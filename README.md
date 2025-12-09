@@ -2,7 +2,7 @@
 
 Platform baca dan kreasi cerita Alternative Universe (AU Classic dan AU Modern Phone interaktif) dengan sistem monetisasi koin berbayar, gamifikasi kompetitif (XP, level, misi, badge koleksi, hadiah turnamen musim), aplikasi mobile Flutter untuk reader dan author, web app Next.js untuk reader dan creator studio, serta panel administrasi Next.js.
 
-> **Status QC per 21 November 2026 WIB.** Rilis terakhir yang terverifikasi memakai Web `2026.11.21.1`, API `2026.11.20.2-ae688cb`, dan Admin `2026.11.20.1`. APK bertanda tangan `1.0.1+2` siap untuk QC Android. Login Google interaktif dan penerimaan push fisik masih perlu diuji. [Panduan audit dan status rilis](docs/QC_ALTVERSE_2026-11-21.md)
+> **Stage 21 November 2026:** LIVE API/Web/Admin `2026.11.21.5` dari `377a118` (17.43.40 WIB), API 60/60 dan smoke 15/15 lulus. APK/AAB lama `1.0.2+3` juga dari `377a118`. Baseline patch auth mobile `c9b2226` serta source lintas stack `working-tree 2026-11-21T20:31:00+07:00` (basis `c9b2226`) masih lokal; migrasi `000033` (moderasi) dan `000034` (i18n paralel) belum diterapkan. **Build APK/AAB, build image dan deploy ditahan atas instruksi owner sampai ada izin baru.** [Panduan QC tunggal dan 111 kasus](docs/QC_ALTVERSE_2026-11-21.md)
 
 Batch ini mencakup Studio Classic/Modern dan Reader, QRIS manual, edit seri, aturan Free/Pro, AI penulisan dengan memori seri, dan panel pengelolaan provider AI. [Indeks dokumentasi](docs/README.md)
 
@@ -31,7 +31,7 @@ altverse/
 │   ├── controllers/      # HTTP handlers: admin, author, reader, gamification, shared
 │   ├── dto/              # Data Transfer Objects & JSON projection filters
 │   ├── internal/database # Inisialisasi DB, indeks performa, dan migrasi additive
-│   ├── migrations/       # Skrip migrasi hingga 000031, termasuk AI Studio dan provider routing
+│   ├── migrations/       # Skrip migrasi hingga 000032, termasuk AI dan hardening akun/sesi
 │   ├── models/           # Definisi entitas GORM (content, user, tracking, finance, gamification)
 │   ├── pkg/              # Library internal: classic, modernau, aiauthor, media, cache, r2, r2gc, midtrans, platformsettings
 │   ├── repositories/     # Abstraksi akses basis data dengan GORM
@@ -159,8 +159,8 @@ npm install
 # 2. Jalankan development server Next.js pada port 3000
 npm run dev -- -p 3000
 ```
-Akses web admin di: `http://localhost:3000`  
-Akun default admin: `admin@gmail.com` / `hakim123`  
+Akses web admin di: `http://localhost:3000`
+Akun Admin mengikuti konfigurasi lingkungan. Gunakan credential operator yang sah; jangan menaruh password produksi di dokumentasi.
 *(Catatan Keamanan: Akun admin diisolasi secara ketat dan hanya dapat digunakan untuk masuk ke portal Web Admin; login ke Web App atau Mobile ditolak dengan 403 Forbidden, dan akun admin dikecualikan dari Leaderboard)*
 
 ---
