@@ -51,8 +51,8 @@ func main() {
 	}
 	// Tabel/kolom yang ditambahkan setelah migrasi bernomor terakhir; AutoMigrate
 	// menambah kolom yang belum ada tanpa menyentuh data lama.
-	if err := db.AutoMigrate(&models.Collection{}, &models.CollectionSeries{}, &models.Withdrawal{}, &models.UserBadge{}, &models.DeviceToken{}, &models.SocialAccount{}, &models.PasswordReset{}); err != nil {
-		log.Printf("[DB] AutoMigrate collections/withdrawals/badges/device_tokens/social_accounts/password_resets warning: %v", err)
+	if err := db.AutoMigrate(&models.Collection{}, &models.CollectionSeries{}, &models.Withdrawal{}, &models.UserBadge{}, &models.DeviceToken{}, &models.SocialAccount{}, &models.PasswordReset{}, &models.Universe{}, &models.UniverseCharacter{}); err != nil {
+		log.Printf("[DB] AutoMigrate collections/withdrawals/badges/device_tokens/social_accounts/password_resets/universes warning: %v", err)
 	}
 	// Skema additive (kolom/tabel/seed) yang dipakai query harus ada sebelum
 	// listener menyala. Indeks performa dibuat secara concurrent di latar
@@ -72,6 +72,7 @@ func main() {
 	// ── Repositories ──────────────────────────────────────────────────────────
 	userRepo := repositories.NewUserRepository(db)
 	seriesRepo := repositories.NewSeriesRepository(db)
+	universeRepo := repositories.NewUniverseRepository(db)
 	episodeRepo := repositories.NewEpisodeRepository(db)
 	socialRepo := repositories.NewSocialRepository(db)
 	txRepo := repositories.NewTransactionRepository(db)
@@ -131,6 +132,10 @@ func main() {
 	)
 	userSvc := services.NewUserService(userRepo, services.WithUserRoleProfiles(roleProfileRepo))
 	seriesSvc := services.NewSeriesService(seriesRepo)
+	if wirer, ok := seriesSvc.(services.SeriesUniverseWirer); ok {
+		wirer.SetUniverseRepository(universeRepo)
+	}
+	universeSvc := services.NewUniverseService(universeRepo)
 	if wirer, ok := seriesSvc.(services.SeriesNotificationWirer); ok {
 		wirer.SetNotificationFanout(notifSvc, socialRepo, userRepo, roleProfileRepo)
 	}
@@ -156,6 +161,17 @@ func main() {
 	// hanya menaruh pekerjaan di antrean. badge_earned dipancarkan dari sini
 	// karena semua pemicu badge bertemu di satu tempat.
 	activitySvc := services.NewActivityService(missionSvc, xpSvc, badgeSvc, gamRepo, notifSvc)
+	if wirer, ok := activitySvc.(services.AuthorTierSyncWirer); ok {
+		wirer.SetAuthorTierSync(func(userID uint64) {
+			services.EvaluateAndSyncAuthorTier(db, userID, notifSvc)
+		})
+	}
+	if wirer, ok := seriesSvc.(services.AuthorMilestoneWirer); ok {
+		wirer.SetAuthorMilestoneHook(activitySvc.RefreshBadges)
+	}
+	if wirer, ok := episodeSvc.(services.AuthorMilestoneWirer); ok {
+		wirer.SetAuthorMilestoneHook(activitySvc.RefreshBadges)
+	}
 	txSvc := services.NewTransactionService(txRepo, userRepo, activitySvc)
 	leaderboardSvc := services.NewLeaderboardService(gamRepo)
 	unlockSvc := services.NewUnlockService(unlockRepo, episodeRepo, seriesRepo, userRepo, notifSvc, activitySvc)
@@ -208,6 +224,10 @@ func main() {
 		uploadCtrl = authorCtrl.NewUploadController(storage, db).WithMediaRegistry(mediaRepo)
 	}
 	classicStudioSvc := services.NewClassicStudioService(classicRepo, seriesRepo, episodeRepo, mediaRepo, storage)
+	if wirer, ok := classicStudioSvc.(services.ClassicUserRepoWirer); ok {
+		wirer.SetUserRepository(userRepo)
+	}
+	unifiedCastSvc := services.NewUnifiedCastService(universeRepo, seriesRepo, classicRepo, storage)
 	classicStudioCtrl := authorCtrl.NewClassicStudioController(classicStudioSvc)
 	classicReaderRepo := repositories.NewClassicReaderRepository(db)
 	classicReaderSvc := services.NewClassicReaderService(classicReaderRepo, services.NewUnlockServiceChecker(unlockSvc))
@@ -242,6 +262,9 @@ func main() {
 	if wirer, ok := classicStudioSvc.(services.MasterlistInvalidatorWirer); ok {
 		wirer.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
 	}
+	if wirer, ok := unifiedCastSvc.(services.MasterlistInvalidatorWirer); ok {
+		wirer.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
+	}
 	if uploadCtrl != nil {
 		uploadCtrl.WithMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
 	}
@@ -266,6 +289,7 @@ func main() {
 		Social:         readerCtrl.NewSocialController(socialSvc, db, activitySvc, notifSvc, ownerRes),
 		Wallet:         readerCtrl.NewWalletController(txSvc, userSvc, notifSvc, userRepo, db, notifRepo),
 		AuthSeries:     authorCtrl.NewSeriesController(seriesSvc, storage),
+		AuthUniverse:   authorCtrl.NewUniverseController(universeSvc, unifiedCastSvc),
 		AuthEp:         authorCtrl.NewEpisodeController(episodeSvc),
 		AuthDash:       authorCtrl.NewDashboardController(db, storage),
 		AdminWd:        adminCtrl.NewWithdrawalController(txSvc, db, notifSvc),
@@ -280,7 +304,7 @@ func main() {
 		AdminSeason:    adminCtrl.NewSeasonController(db),
 		AdminFinance:   adminCtrl.NewFinanceController(db),
 		DB:             db,
-		Gam:            gamCtrl.NewController(xpSvc, missionSvc, badgeSvc, leaderboardSvc, db),
+		Gam:            gamCtrl.NewController(xpSvc, missionSvc, badgeSvc, leaderboardSvc, db).WithNotifier(notifSvc),
 		Image:          imageCtrl,
 		Notif:          readerCtrl.NewNotificationController(notifSvc),
 		DeviceToken:    readerCtrl.NewDeviceTokenController(deviceTokenRepo),
@@ -302,6 +326,25 @@ func main() {
 	}
 	if storage != nil && ctrl.AdminCoin != nil {
 		ctrl.AdminCoin.WithStorage(storage)
+	}
+	if ctrl.AdminSeason != nil {
+		ctrl.AdminSeason.WithHooks(notifSvc, func() {
+			if ctrl.Discover != nil {
+				ctrl.Discover.InvalidateFYP(context.Background())
+			}
+		})
+	}
+	if ctrl.AdminUser != nil {
+		if storage != nil {
+			ctrl.AdminUser.WithStorage(storage)
+		}
+		ctrl.AdminUser.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
+	}
+	if ctrl.AdminContent != nil {
+		if storage != nil {
+			ctrl.AdminContent.WithStorage(storage)
+		}
+		ctrl.AdminContent.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
 	}
 
 	// ── Gin engine ────────────────────────────────────────────────────────────
@@ -344,7 +387,7 @@ func main() {
 	r.Use(cors.New(cors.Config{
 		AllowOrigins:     allowedOrigins,
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization"},
+		AllowHeaders:     []string{"Origin", "Content-Type", "Authorization", "Accept-Language"},
 		AllowCredentials: allowCredentials,
 	}))
 	// Rate limit TIDAK dipasang di engine root. Dulu r.Use(Throttle(60/M)) di
@@ -408,6 +451,43 @@ func main() {
 	// round-trip kunci. Tanpa kredensial ini no-op dan tidak menyentuh jaringan.
 	googleSvc.WarmUpAsync()
 	ctrl.Discover.WarmFYP()
+
+	// Auto-rollover season: jalankan sekali secara sinkron saat startup agar
+	// musim aktif selalu tersedia sebelum request pertama masuk, lalu lanjut
+	// polling berkala tiap 1 jam untuk membagi hadiah otomatis saat end_date lewat.
+	seasonHooks := services.SeasonRolloverHooks{
+		Notifier: notifSvc,
+		OnRotated: func() {
+			if ctrl.Discover != nil {
+				ctrl.Discover.InvalidateFYP(context.Background())
+			}
+		},
+	}
+	checkRollover := func() {
+		res, rotated, err := services.EnsureActiveSeasonAndRolloverIfExpiredWithHooks(db, time.Now(), seasonHooks)
+		if err != nil {
+			log.Printf("[SEASON-ROLLOVER] error: %v", err)
+			return
+		}
+		if rotated && res != nil {
+			log.Printf("[SEASON-ROLLOVER] finished=%q next=%q ends=%s readers=%d authors=%d supporters=%d coins=%d",
+				res.FinishedSeason, res.NextSeason, res.NextSeasonEnd,
+				res.ReadersRewarded, res.AuthorsRewarded, res.SupportersRewarded, res.TotalCoinsAwarded)
+		}
+	}
+	checkRollover()
+	helper.SafeGo("season-rollover-worker", func() {
+		ticker := time.NewTicker(1 * time.Hour)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				checkRollover()
+			}
+		}
+	})
 
 	if storage != nil && strings.ToLower(strings.TrimSpace(os.Getenv("R2_GC_ENABLED"))) != "false" {
 		gcInspector := r2gc.NewGormInspector(db, mediaRepo)
