@@ -198,3 +198,28 @@ func TestProductionJWTSecretError(t *testing.T) {
 		t.Errorf("secret acak panjang ditolak: %v", err)
 	}
 }
+
+func TestGoogleAudiencesSupportsCommaSeparatedAndDeduplicates(t *testing.T) {
+	cfg := &Config{
+		GoogleClientID:        "web-1.apps.googleusercontent.com, web-2.apps.googleusercontent.com ",
+		GoogleAndroidClientID: "android-1.apps.googleusercontent.com,web-1.apps.googleusercontent.com",
+		GoogleIOSClientID:     " ",
+	}
+	got := cfg.GoogleAudiences()
+	want := []string{
+		"web-1.apps.googleusercontent.com",
+		"web-2.apps.googleusercontent.com",
+		"android-1.apps.googleusercontent.com",
+	}
+	if len(got) != len(want) {
+		t.Fatalf("GoogleAudiences() = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("GoogleAudiences()[%d] = %q, want %q", i, got[i], want[i])
+		}
+	}
+	if pub := cfg.GooglePublicClientID(); pub != "web-1.apps.googleusercontent.com" {
+		t.Errorf("GooglePublicClientID() = %q, want web-1", pub)
+	}
+}
