@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type ReportController struct {
@@ -21,6 +22,7 @@ type ReportController struct {
 }
 
 var errSelfModeration = errors.New("cannot moderate own account")
+var errReportAlreadyReviewed = errors.New("report already reviewed")
 
 func NewReportController(db *gorm.DB, notif ...services.NotificationService) *ReportController {
 	var ns services.NotificationService
@@ -123,6 +125,10 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 		helper.BadRequest(c, "action must be none, delete_target, or ban_user", nil)
 		return
 	}
+	if body.Status != "resolved" && body.Action != "" && body.Action != "none" {
+		helper.BadRequest(c, "Laporan yang diabaikan tidak menjalankan tindakan moderasi.", nil)
+		return
+	}
 
 	type repInfo struct {
 		ID         uint64 `gorm:"column:id"`
@@ -130,6 +136,7 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 		TargetType string `gorm:"column:target_type"`
 		TargetID   uint64 `gorm:"column:target_id"`
 		Reason     string `gorm:"column:reason"`
+		Status     string `gorm:"column:status"`
 	}
 	var rep repInfo
 	var targetOwnerID uint64
@@ -137,29 +144,52 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 
 	err := h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Table("soc_reports").
-			Select("id, reporter_id, target_type, target_id, reason").
+			Clauses(clause.Locking{Strength: "UPDATE"}).
+			Select("id, reporter_id, target_type, target_id, reason, status").
 			Where("id = ?", reportID).
-			Scan(&rep).Error; err != nil {
+			Take(&rep).Error; err != nil {
 			return err
 		}
 		if rep.ID == 0 {
 			return gorm.ErrRecordNotFound
 		}
+		if rep.Status != "pending" {
+			return errReportAlreadyReviewed
+		}
 
 		// Cari pemilik konten bila diperlukan untuk tindakan moderasi atau notifikasi
 		switch rep.TargetType {
 		case "series":
-			_ = tx.Raw("SELECT author_id FROM cnt_series WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+			if err := tx.Raw("SELECT author_id FROM cnt_series WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error; err != nil {
+				return err
+			}
 		case "episode":
-			_ = tx.Raw("SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+			if err := tx.Raw("SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = ?", rep.TargetID).Scan(&targetOwnerID).Error; err != nil {
+				return err
+			}
 		case "comment":
-			_ = tx.Raw("SELECT user_id FROM soc_comments WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+			if err := tx.Raw("SELECT user_id FROM soc_comments WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error; err != nil {
+				return err
+			}
 		case "panel_comment":
 			if err := tx.Raw("SELECT user_id FROM classic_panel_comments WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error; err != nil {
 				return err
 			}
 		case "user":
 			targetOwnerID = rep.TargetID
+		}
+		if body.Action == "ban_user" || (body.Action == "delete_target" && rep.TargetType == "user") {
+			if targetOwnerID == 0 {
+				return gorm.ErrRecordNotFound
+			}
+			revokedID = targetOwnerID
+			if revokedID == uint64(middleware.GetUserID(c)) {
+				return errSelfModeration
+			}
+			// Account -> series ordering matches erasure and author writes.
+			if err := services.SetAccountModeration(tx, revokedID, true, nil); err != nil {
+				return err
+			}
 		}
 
 		now := time.Now()
@@ -187,22 +217,14 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 			}
 		}
 
-		if body.Action == "ban_user" && targetOwnerID > 0 {
-			revokedID = targetOwnerID
-		}
-		if revokedID > 0 {
-			if revokedID == uint64(middleware.GetUserID(c)) {
-				return errSelfModeration
-			}
-			if err := services.RevokeAccountSessions(tx, revokedID, true); err != nil {
-				return err
-			}
-		}
-
 		return tx.Exec("UPDATE soc_reports SET status = ?, updated_at = ? WHERE id = ?",
 			body.Status, now, rep.ID).Error
 	})
 	if err != nil {
+		if errors.Is(err, errReportAlreadyReviewed) {
+			helper.Conflict(c, "Laporan ini sudah ditinjau. Muat ulang daftar laporan.")
+			return
+		}
 		if errors.Is(err, errSelfModeration) {
 			helper.BadRequest(c, "Tidak bisa memblokir akun sendiri.", nil)
 			return
