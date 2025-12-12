@@ -4,6 +4,7 @@ import (
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/services"
 	"errors"
 	"github.com/gin-gonic/gin"
@@ -25,8 +26,9 @@ func aiIDs(c *gin.Context) (uint64, uint64, bool) {
 	return uint64(middleware.GetUserID(c)), id, true
 }
 func aiReply(c *gin.Context, data any, err error, status int) {
+	locale := helper.RequestLocale(c)
 	if err == nil {
-		c.JSON(status, helper.Response{Success: true, Message: "Perubahan AI diproses.", Data: data})
+		c.JSON(status, helper.Response{Success: true, Message: l10n.TranslateMessage(locale, "Perubahan AI diproses."), Data: data})
 		return
 	}
 	code, message, httpStatus := "invalid_output", "Fitur AI belum dapat diproses. Draf tetap aman; coba lagi nanti.", 500
@@ -52,7 +54,7 @@ func aiReply(c *gin.Context, data any, err error, status int) {
 			code = "revision_conflict"
 		}
 	}
-	c.JSON(httpStatus, helper.Response{Success: false, Message: message, Data: gin.H{"code": code}})
+	c.JSON(httpStatus, helper.Response{Success: false, Message: l10n.TranslateMessage(locale, message), Data: gin.H{"code": code}})
 }
 func aiBind(c *gin.Context, out any) bool {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, 256<<10)
