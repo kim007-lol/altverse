@@ -6,8 +6,10 @@ import (
 	"time"
 
 	"aureader/backend/controllers"
+	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/pkg/r2"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -15,8 +17,10 @@ import (
 )
 
 type UserController struct {
-	db       *gorm.DB
-	notifSvc services.NotificationService
+	db                    *gorm.DB
+	notifSvc              services.NotificationService
+	storage               *r2.Client
+	masterlistInvalidator func(seriesID uint64)
 }
 
 func NewUserController(db *gorm.DB, notif ...services.NotificationService) *UserController {
@@ -25,6 +29,17 @@ func NewUserController(db *gorm.DB, notif ...services.NotificationService) *User
 		ns = notif[0]
 	}
 	return &UserController{db: db, notifSvc: ns}
+}
+
+// WithStorage attaches an optional R2 client for hard-deleting media assets on account deletion.
+func (h *UserController) WithStorage(storage *r2.Client) *UserController {
+	h.storage = storage
+	return h
+}
+
+// SetMasterlistInvalidator attaches a cache invalidator for deleted author series masterlists.
+func (h *UserController) SetMasterlistInvalidator(fn func(seriesID uint64)) {
+	h.masterlistInvalidator = fn
 }
 
 // ListUsers returns a paginated, searchable list of all users.
@@ -36,19 +51,21 @@ func (h *UserController) ListUsers(c *gin.Context) {
 	pro := c.Query("pro")
 
 	type userRow struct {
-		ID             uint64     `gorm:"column:id"               json:"id"`
-		Name           string     `gorm:"column:name"             json:"name"`
-		Username       *string    `gorm:"column:username"         json:"username"`
-		Email          string     `gorm:"column:email"            json:"email"`
-		Role           string     `gorm:"column:role"             json:"role"`
-		AvatarURL      *string    `gorm:"column:avatar_url"       json:"avatar_url"`
-		Coins          int        `gorm:"column:coins"            json:"coins"`
-		Level          int        `gorm:"column:level"            json:"level"`
-		AuthorProUntil *time.Time `gorm:"column:author_pro_until" json:"author_pro_until"`
-		IsAuthorPro    bool       `gorm:"column:is_author_pro"    json:"is_author_pro"`
-		Status         string     `gorm:"column:status"           json:"status"`
-		CreatedAt      time.Time  `gorm:"column:created_at"       json:"created_at"`
-		DeletedAt      *time.Time `gorm:"column:deleted_at"       json:"deleted_at,omitempty"`
+		ID              uint64     `gorm:"column:id"               json:"id"`
+		Name            string     `gorm:"column:name"             json:"name"`
+		Username        *string    `gorm:"column:username"         json:"username"`
+		Email           string     `gorm:"column:email"            json:"email"`
+		Role            string     `gorm:"column:role"             json:"role"`
+		AvatarURL       *string    `gorm:"column:avatar_url"       json:"avatar_url"`
+		Coins           int        `gorm:"column:coins"            json:"coins"`
+		Level           int        `gorm:"column:level"            json:"level"`
+		AuthorProUntil  *time.Time `gorm:"column:author_pro_until" json:"author_pro_until"`
+		IsAuthorPro     bool       `gorm:"column:is_author_pro"    json:"is_author_pro"`
+		Status          string     `gorm:"column:status"           json:"status"`
+		CreatedAt       time.Time  `gorm:"column:created_at"       json:"created_at"`
+		DeletedAt       *time.Time `gorm:"column:deleted_at"       json:"deleted_at,omitempty"`
+		BannedUntil     *time.Time `gorm:"column:banned_until" json:"banned_until"`
+		AccountErasedAt *time.Time `gorm:"column:account_erased_at" json:"account_erased_at"`
 	}
 
 	baseQuery := func() *gorm.DB {
@@ -78,8 +95,8 @@ func (h *UserController) ListUsers(c *gin.Context) {
 	baseQuery().
 		Select(`id, name, username, email, role, avatar_url, coins, level, author_pro_until,
 		        CASE WHEN author_pro_until IS NOT NULL AND author_pro_until > NOW() THEN TRUE ELSE FALSE END AS is_author_pro,
-		        deleted_at, created_at,
-		        CASE WHEN deleted_at IS NOT NULL THEN 'banned' ELSE 'active' END AS status`).
+		        deleted_at, created_at, banned_until, account_erased_at,
+		        CASE WHEN deleted_at IS NOT NULL OR account_erased_at IS NOT NULL THEN 'banned' WHEN banned_until > NOW() THEN 'suspended' ELSE 'active' END AS status`).
 		Order("created_at DESC, id DESC").
 		Offset((page - 1) * perPage).Limit(perPage).
 		Scan(&rows)
@@ -98,7 +115,8 @@ func (h *UserController) UpdateUserStatus(c *gin.Context) {
 	}
 
 	var body struct {
-		Status string `json:"status" binding:"required"`
+		Status      string     `json:"status" binding:"required"`
+		BannedUntil *time.Time `json:"banned_until"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		helper.UnprocessableEntity(c, err)
@@ -115,35 +133,35 @@ func (h *UserController) UpdateUserStatus(c *gin.Context) {
 		helper.BadRequest(c, "status must be active, banned, or suspended", nil)
 		return
 	}
+	if body.Status == "suspended" && (body.BannedUntil == nil || !body.BannedUntil.After(time.Now())) {
+		helper.BadRequest(c, "Pilih tanggal berakhir pemblokiran sementara yang masih akan datang.", nil)
+		return
+	}
+	if body.Status != "suspended" && body.BannedUntil != nil {
+		helper.BadRequest(c, "Batas waktu hanya digunakan untuk pemblokiran sementara.", nil)
+		return
+	}
 
 	// Perubahan status dan pencabutan refresh token harus bersama: akun yang
 	// di-ban tetapi refresh token-nya masih hidup bisa terus memperpanjang sesi.
 	err = h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
-		if banning {
-			return services.RevokeAccountSessions(tx, id, true)
-		}
-		res := tx.Exec("UPDATE usr_users SET deleted_at = NULL WHERE id = ? AND account_erased_at IS NULL", id)
-		if res.Error != nil {
-			return res.Error
-		}
-		if res.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
-		}
-		return nil
+		return services.SetAccountModeration(tx, id, banning, body.BannedUntil)
 	})
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			helper.NotFound(c, "user not found")
 			return
 		}
-		helper.InternalError(c, "failed to update user status")
+		if app, ok := err.(*errorhandler.AppError); ok {
+			helper.BadRequest(c, app.Message, nil)
+			return
+		}
+		helper.InternalError(c, "Status akun belum dapat diperbarui. Silakan coba lagi.")
 		return
 	}
 
-	if banning {
-		middleware.NotifySessionRevoked(id)
-	}
-	helper.OK(c, "User status updated", gin.H{"user_id": userID, "status": body.Status})
+	middleware.NotifySessionRevoked(id)
+	helper.OK(c, "Status akun diperbarui", gin.H{"user_id": userID, "status": body.Status, "banned_until": body.BannedUntil})
 }
 
 // UpdateAuthorPro mengatur masa aktif Author Pro secara manual oleh admin
@@ -228,29 +246,31 @@ func (h *UserController) GetUserDetail(c *gin.Context) {
 	userID := c.Param("id")
 
 	type userDetail struct {
-		ID             uint64     `gorm:"column:id"               json:"id"`
-		Name           string     `gorm:"column:name"             json:"name"`
-		Email          string     `gorm:"column:email"            json:"email"`
-		Role           string     `gorm:"column:role"             json:"role"`
-		AvatarURL      *string    `gorm:"column:avatar_url"       json:"avatar_url"`
-		PenName        *string    `gorm:"column:pen_name"         json:"pen_name"`
-		Coins          int        `gorm:"column:coins"            json:"coins"`
-		Level          int        `gorm:"column:level"            json:"level"`
-		ExpPoints      int        `gorm:"column:exp_points"       json:"exp_points"`
-		AuthorTier     string     `gorm:"column:author_tier"      json:"author_tier"`
-		AuthorProUntil *time.Time `gorm:"column:author_pro_until" json:"author_pro_until"`
-		IsAuthorPro    bool       `gorm:"column:is_author_pro"    json:"is_author_pro"`
-		Status         string     `gorm:"column:status"           json:"status"`
-		CreatedAt      time.Time  `gorm:"column:created_at"       json:"created_at"`
-		DeletedAt      *time.Time `gorm:"column:deleted_at"       json:"deleted_at,omitempty"`
-		SeriesCount    int64      `gorm:"column:series_count"     json:"series_count"`
+		ID              uint64     `gorm:"column:id"               json:"id"`
+		Name            string     `gorm:"column:name"             json:"name"`
+		Email           string     `gorm:"column:email"            json:"email"`
+		Role            string     `gorm:"column:role"             json:"role"`
+		AvatarURL       *string    `gorm:"column:avatar_url"       json:"avatar_url"`
+		PenName         *string    `gorm:"column:pen_name"         json:"pen_name"`
+		Coins           int        `gorm:"column:coins"            json:"coins"`
+		Level           int        `gorm:"column:level"            json:"level"`
+		ExpPoints       int        `gorm:"column:exp_points"       json:"exp_points"`
+		AuthorTier      string     `gorm:"column:author_tier"      json:"author_tier"`
+		AuthorProUntil  *time.Time `gorm:"column:author_pro_until" json:"author_pro_until"`
+		IsAuthorPro     bool       `gorm:"column:is_author_pro"    json:"is_author_pro"`
+		Status          string     `gorm:"column:status"           json:"status"`
+		CreatedAt       time.Time  `gorm:"column:created_at"       json:"created_at"`
+		DeletedAt       *time.Time `gorm:"column:deleted_at"       json:"deleted_at,omitempty"`
+		BannedUntil     *time.Time `gorm:"column:banned_until" json:"banned_until"`
+		AccountErasedAt *time.Time `gorm:"column:account_erased_at" json:"account_erased_at"`
+		SeriesCount     int64      `gorm:"column:series_count"     json:"series_count"`
 	}
 
 	var row userDetail
 	h.db.Raw(`
 		SELECT u.*,
 		       CASE WHEN u.author_pro_until IS NOT NULL AND u.author_pro_until > NOW() THEN TRUE ELSE FALSE END AS is_author_pro,
-		       CASE WHEN u.deleted_at IS NOT NULL THEN 'banned' ELSE 'active' END AS status,
+		       CASE WHEN u.deleted_at IS NOT NULL OR u.account_erased_at IS NOT NULL THEN 'banned' WHEN u.banned_until > NOW() THEN 'suspended' ELSE 'active' END AS status,
 		       (SELECT COUNT(*) FROM cnt_series s WHERE s.author_id = u.id AND s.deleted_at IS NULL) AS series_count
 		FROM usr_users u
 		WHERE u.id = ?
@@ -262,4 +282,43 @@ func (h *UserController) GetUserDetail(c *gin.Context) {
 	}
 
 	helper.OK(c, "User detail fetched", row)
+}
+
+// DeleteUser permanently deletes a non-admin user and all owned works/data.
+func (h *UserController) DeleteUser(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || id == 0 {
+		helper.BadRequest(c, "ID akun tidak valid.", nil)
+		return
+	}
+
+	var body struct {
+		Confirmation string `json:"confirmation" binding:"required"`
+		Reason       string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		helper.UnprocessableEntity(c, err)
+		return
+	}
+
+	actorID := uint64(middleware.GetUserID(c))
+	if actorID == id {
+		helper.BadRequest(c, "tidak bisa menghapus akun sendiri", nil)
+		return
+	}
+	if !services.ParseAdminDeleteConfirmation(body.Confirmation) {
+		helper.BadRequest(c, "Ketik HAPUS atau DELETE untuk mengonfirmasi penghapusan permanen.", nil)
+		return
+	}
+
+	res, err := services.AdminDeleteUser(c.Request.Context(), h.db, actorID, id, body.Confirmation, services.AdminDeleteOptions{
+		Storage:              h.storage,
+		InvalidateMasterlist: h.masterlistInvalidator,
+	})
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+
+	helper.OK(c, "User permanently deleted", res)
 }
