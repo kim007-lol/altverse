@@ -10,6 +10,7 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -29,8 +30,13 @@ type authorEpisodeView struct {
 	MusicTitle            *string `json:"music_title"`
 }
 
-func toAuthorEpisodeView(ep models.Episode) authorEpisodeView {
-	return authorEpisodeView{Episode: ep, AuScript: ep.AuScript, ExternalURL: ep.ExternalURL, ExternalURLNormalized: ep.ExternalURLNormalized, ExternalReviewReason: ep.ExternalReviewReason, MusicPath: ep.MusicURL, MusicTitle: ep.MusicTitle}
+func toAuthorEpisodeView(ep models.Episode, locale ...string) authorEpisodeView {
+	reason := ep.ExternalReviewReason
+	if reason != nil && len(locale) > 0 && locale[0] != "" {
+		tr := l10n.TranslateMessage(locale[0], *reason)
+		reason = &tr
+	}
+	return authorEpisodeView{Episode: ep, AuScript: ep.AuScript, ExternalURL: ep.ExternalURL, ExternalURLNormalized: ep.ExternalURLNormalized, ExternalReviewReason: reason, MusicPath: ep.MusicURL, MusicTitle: ep.MusicTitle}
 }
 
 func NewEpisodeController(episodeSvc services.EpisodeService) *EpisodeController {
@@ -58,9 +64,10 @@ func (h *EpisodeController) ListEpisodes(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	locale := helper.RequestLocale(c)
 	views := make([]authorEpisodeView, len(episodes))
 	for i := range episodes {
-		views[i] = toAuthorEpisodeView(episodes[i])
+		views[i] = toAuthorEpisodeView(episodes[i], locale)
 	}
 	helper.Paginated(c, "Episodes fetched", views, page, perPage, total)
 }
@@ -79,7 +86,7 @@ func (h *EpisodeController) GetEpisode(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Episode fetched", toAuthorEpisodeView(*ep))
+	helper.OK(c, "Episode fetched", toAuthorEpisodeView(*ep, helper.RequestLocale(c)))
 }
 
 func (h *EpisodeController) CreateEpisode(c *gin.Context) {
@@ -108,7 +115,7 @@ func (h *EpisodeController) CreateEpisode(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Created(c, "Episode created", toAuthorEpisodeView(*ep))
+	helper.Created(c, "Episode created", toAuthorEpisodeView(*ep, helper.RequestLocale(c)))
 }
 
 func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
@@ -141,7 +148,7 @@ func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Episode updated", toAuthorEpisodeView(*ep))
+	helper.OK(c, "Episode updated", toAuthorEpisodeView(*ep, helper.RequestLocale(c)))
 }
 
 func (h *EpisodeController) PublishEpisode(c *gin.Context) {
