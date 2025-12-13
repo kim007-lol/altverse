@@ -1,8 +1,10 @@
 package author
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -306,6 +308,29 @@ func (h *ClassicStudioController) ReorderPanels(c *gin.Context) {
 	helper.OK(c, "Panels reordered", gin.H{"panels": panels})
 }
 
+func (h *ClassicStudioController) MoveOverflowPanels(c *gin.Context) {
+	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid episode id", nil)
+		return
+	}
+	var req services.ClassicMoveOverflowInput
+	if err := c.ShouldBindJSON(&req); err != nil {
+		helper.UnprocessableEntity(c, err)
+		return
+	}
+	if h.svc == nil {
+		helper.ServiceUnavailable(c, "classic studio service unavailable")
+		return
+	}
+	res, err := h.svc.MoveOverflowPanels(c.Request.Context(), episodeID, uint64(middleware.GetUserID(c)), req)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	helper.OK(c, "Overflow slides moved", res)
+}
+
 func classicPolicyFromSettings() media.Policy {
 	return media.ClassicSlidePolicy()
 }
@@ -475,6 +500,74 @@ func (h *ClassicStudioController) UploadEpisodeSlides(c *gin.Context) {
 		return
 	}
 	helper.Created(c, "Upload slides synced", gin.H{"panels": panels})
+}
+
+func (h *ClassicStudioController) ExportEpisodeBackup(c *gin.Context) {
+	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || episodeID == 0 {
+		helper.BadRequest(c, "invalid episode id", nil)
+		return
+	}
+	backupSvc, ok := h.svc.(services.ClassicBackupService)
+	if !ok {
+		helper.ServiceUnavailable(c, "classic backup service unavailable")
+		return
+	}
+	backup, filename, err := backupSvc.ExportEpisodeBackup(c.Request.Context(), episodeID, uint64(middleware.GetUserID(c)))
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	c.Header("X-Backup-Filename", filename)
+	helper.OK(c, "Classic backup exported", gin.H{
+		"filename": filename,
+		"backup":   backup,
+	})
+}
+
+func (h *ClassicStudioController) RestoreEpisodeBackup(c *gin.Context) {
+	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || episodeID == 0 {
+		helper.BadRequest(c, "invalid episode id", nil)
+		return
+	}
+	backupSvc, ok := h.svc.(services.ClassicBackupService)
+	if !ok {
+		helper.ServiceUnavailable(c, "classic backup service unavailable")
+		return
+	}
+
+	rawBody, err := io.ReadAll(io.LimitReader(c.Request.Body, services.ClassicBackupMaxBytes+1))
+	if err != nil {
+		helper.UnprocessableEntity(c, "Gagal membaca payload backup.")
+		return
+	}
+	if len(rawBody) > services.ClassicBackupMaxBytes {
+		helper.UnprocessableEntity(c, "Ukuran file backup melebihi batas maksimal 5 MB.")
+		return
+	}
+
+	mode := strings.TrimSpace(c.Query("mode"))
+	payload := bytes.TrimSpace(rawBody)
+
+	// Support either envelope { "mode": "append"|"replace", "backup": { ... } } OR raw backup JSON with ?mode=
+	var envelope struct {
+		Mode   string          `json:"mode"`
+		Backup json.RawMessage `json:"backup"`
+	}
+	if err := json.Unmarshal(payload, &envelope); err == nil && len(bytes.TrimSpace(envelope.Backup)) > 0 && !bytes.Equal(bytes.TrimSpace(envelope.Backup), []byte("null")) {
+		payload = bytes.TrimSpace(envelope.Backup)
+		if mode == "" && strings.TrimSpace(envelope.Mode) != "" {
+			mode = strings.TrimSpace(envelope.Mode)
+		}
+	}
+
+	res, err := backupSvc.RestoreEpisodeBackup(c.Request.Context(), episodeID, uint64(middleware.GetUserID(c)), payload, mode)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	helper.OK(c, "Classic backup restored", res)
 }
 
 type lazyZipResponseWriter struct {
