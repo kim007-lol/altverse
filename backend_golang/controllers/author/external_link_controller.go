@@ -4,6 +4,7 @@ import (
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/services"
 	"github.com/gin-gonic/gin"
 )
@@ -25,6 +26,11 @@ func (h *EpisodeController) CheckExternalURL(c *gin.Context) {
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
+	}
+	if result != nil {
+		locale := helper.RequestLocale(c)
+		result.ReviewReason = l10n.TranslateMessage(locale, result.ReviewReason)
+		result.Warning = l10n.TranslateMessage(locale, result.Warning)
 	}
 	helper.OK(c, "Tautan diperiksa; persetujuan isi tetap menunggu admin.", result)
 }
