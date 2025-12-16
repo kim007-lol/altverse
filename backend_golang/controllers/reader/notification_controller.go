@@ -9,6 +9,7 @@ import (
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -30,6 +31,13 @@ func (h *NotificationController) List(c *gin.Context) {
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
+	}
+	locale := helper.RequestLocale(c)
+	if locale != "" {
+		for i := range items {
+			items[i].Title = l10n.TranslateMessage(locale, items[i].Title)
+			items[i].Body = l10n.TranslateMessage(locale, items[i].Body)
+		}
 	}
 	helper.OK(c, "Notifications fetched", gin.H{
 		"data":         items,
