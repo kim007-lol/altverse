@@ -12,6 +12,7 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/services"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
@@ -69,7 +70,8 @@ func (h *ReadingController) ExternalReadHandler(db *gorm.DB) gin.HandlerFunc {
 		source := externalReadSource(snapshot)
 		if _, err := helper.VerifyExternalReadToken(body.Token, uid, seriesID, episodeID, snapshot.ExternalRevision, source, peer, now); err != nil {
 			if errors.Is(err, jwt.ErrTokenNotValidYet) {
-				c.JSON(http.StatusTooEarly, helper.Response{Success: false, Message: "Lanjutkan membaca setidaknya 15 detik sebelum progres dicatat.", Data: gin.H{"retry_after_seconds": 15}})
+				msg := l10n.TranslateMessage(helper.RequestLocale(c), "Lanjutkan membaca setidaknya 15 detik sebelum progres dicatat.")
+				c.JSON(http.StatusTooEarly, helper.Response{Success: false, Message: msg, Data: gin.H{"retry_after_seconds": 15}})
 			} else {
 				helper.Conflict(c, "Sesi baca berubah atau kedaluwarsa. Muat ulang episode untuk melanjutkan.")
 			}
