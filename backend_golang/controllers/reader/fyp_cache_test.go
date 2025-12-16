@@ -105,6 +105,8 @@ func TestFYPOnlySuccessfulContentMutationsInvalidate(t *testing.T) {
 		invalidate   bool
 	}{
 		{"PATCH", "/api/v1/author/episodes/1", 200, true}, {"POST", "/api/v1/author/series/1/publish", 204, true},
+		{"DELETE", "/api/v1/admin/users/5", 200, true}, {"DELETE", "/api/v1/admin/content/series/4", 200, true}, {"DELETE", "/api/v1/admin/content/episodes/9", 200, true},
+		{"DELETE", "/api/v1/admin/users/5", 400, false},
 		{"PATCH", "/api/v1/author/episodes/1", 422, false}, {"GET", "/api/v1/author/series", 200, false}, {"POST", "/api/v1/auth/login", 200, false},
 	} {
 		t.Run(tc.method+tc.path+string(rune(tc.code)), func(t *testing.T) {
