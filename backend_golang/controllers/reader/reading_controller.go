@@ -86,8 +86,32 @@ func (h *ReadingController) ReadEpisode(c *gin.Context) {
 		pages = nil
 	}
 
+	var liked bool
+	var likeCount int64
+	var commentsCount int64
+	if h.socialSvc != nil {
+		if userID > 0 {
+			liked, _ = h.socialSvc.IsEpisodeLiked(userID, episodeID)
+		}
+		likeCount, _ = h.socialSvc.CountEpisodeLikes(episodeID)
+		_, commentsCount, _ = h.socialSvc.GetComments(episodeID, 1, 1, 0)
+	}
+
 	episodeMetadata := readerEpisodeMetadata(ep)
-	resp := gin.H{"episode": &episodeMetadata, "locked": !access.HasAccess(), "series_slug": series.Slug, "age_rating": series.AgeRating}
+	episodeMetadata.LikesCount = likeCount
+	episodeMetadata.CommentsCount = commentsCount
+	resp := gin.H{
+		"episode":        &episodeMetadata,
+		"locked":         !access.HasAccess(),
+		"is_own_episode": access.IsOwn,
+		"is_liked":       liked,
+		"like_count":     likeCount,
+		"comments_count": commentsCount,
+		"views_count":    ep.TotalViews,
+		"total_views":    ep.TotalViews,
+		"series_slug":    series.Slug,
+		"age_rating":     series.AgeRating,
+	}
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
 	if c.IsAborted() {
 		return
@@ -153,19 +177,26 @@ func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
 
 	var liked bool
 	var likeCount int64
+	var commentsCount int64
 	if h.socialSvc != nil {
 		if userID > 0 {
 			liked, _ = h.socialSvc.IsEpisodeLiked(userID, episodeID)
 		}
 		likeCount, _ = h.socialSvc.CountEpisodeLikes(episodeID)
+		_, commentsCount, _ = h.socialSvc.GetComments(episodeID, 1, 1, 0)
 	}
 
 	episodeMetadata := readerEpisodeMetadata(ep)
+	episodeMetadata.LikesCount = likeCount
+	episodeMetadata.CommentsCount = commentsCount
 	resp := gin.H{
 		"locked":         !access.HasAccess(),
 		"is_own_episode": access.IsOwn,
 		"is_liked":       liked,
 		"like_count":     likeCount,
+		"comments_count": commentsCount,
+		"views_count":    ep.TotalViews,
+		"total_views":    ep.TotalViews,
 		"episode":        &episodeMetadata,
 		"series_slug":    series.Slug,
 		"age_rating":     series.AgeRating,
@@ -360,6 +391,9 @@ func (h *ReadingController) UpdateProgress(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	if h.activitySvc != nil && access != nil && !access.IsOwn {
+		h.activitySvc.RefreshBadges(userID)
+	}
 	helper.NoContent(c, "Progress saved")
 }
 
@@ -396,11 +430,14 @@ func (h *ReadingController) TrackRead(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	// Event telemetri tetap best-effort: progress hanya disimpan untuk episode
 	// yang benar-benar boleh dibaca user ini.
-	if _, err := h.ensureTrackable(c, userID, req.EpisodeID); err == nil && h.trackingSvc != nil {
+	if access, err := h.ensureTrackable(c, userID, req.EpisodeID); err == nil && h.trackingSvc != nil {
 		_ = h.trackingSvc.UpdateProgress(userID, req.EpisodeID, services.UpdateProgressInput{
 			LastReadPage:       max(req.LastPage, 1),
 			ProgressPercentage: req.Progress,
 		})
+		if h.activitySvc != nil && access != nil && !access.IsOwn {
+			h.activitySvc.RefreshBadges(userID)
+		}
 		if req.Qualified || (req.DwellMs >= 5000 && req.SlidesViewed >= 3) {
 			_ = h.trackingSvc.LogView(req.EpisodeID, &userID, c.ClientIP())
 		}
@@ -735,8 +772,17 @@ func sliceScriptByCheckpoint(raw string, maxIndex int) any {
 // VerifyPasscode memvalidasi sandi lockscreen AU Modern di server
 // (POST /reader/series/:id/verify-passcode).
 func (h *ReadingController) VerifyPasscode(c *gin.Context) {
-	seriesID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	rawSeriesParam := strings.TrimSpace(c.Param("id"))
+	seriesID, err := strconv.ParseUint(rawSeriesParam, 10, 64)
 	if err != nil {
+		if h.episodeSvc != nil && rawSeriesParam != "" {
+			if resolved, lookupErr := h.episodeSvc.GetSeriesByIdentifier(rawSeriesParam); lookupErr == nil && resolved != nil {
+				seriesID = resolved.ID
+				err = nil
+			}
+		}
+	}
+	if err != nil || seriesID == 0 {
 		helper.BadRequest(c, "invalid series id", nil)
 		return
 	}
