@@ -153,6 +153,10 @@ func (s *lockSecuritySocialService) CountEpisodeLikes(episodeID uint64) (int64, 
 	return 0, nil
 }
 
+func (s *lockSecuritySocialService) GetComments(episodeID uint64, page, perPage int, viewerID uint64) ([]models.Comment, int64, error) {
+	return nil, 0, nil
+}
+
 func TestLockedEpisodePaywallIntegrityAndAntiBypass(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
