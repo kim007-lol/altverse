@@ -19,6 +19,7 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
@@ -168,6 +169,19 @@ func NewWalletController(
 	}
 }
 
+func translateTransactions(locale string, txs []models.Transaction) []models.Transaction {
+	if locale == "" || len(txs) == 0 {
+		return txs
+	}
+	for i := range txs {
+		if txs[i].Description != nil && *txs[i].Description != "" {
+			tr := l10n.TranslateMessage(locale, *txs[i].Description)
+			txs[i].Description = &tr
+		}
+	}
+	return txs
+}
+
 func (h *WalletController) GetTransactions(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	page, perPage := controllers.PaginationParams(c)
@@ -176,7 +190,7 @@ func (h *WalletController) GetTransactions(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Transactions fetched", txs, page, perPage, total)
+	helper.Paginated(c, "Transactions fetched", translateTransactions(helper.RequestLocale(c), txs), page, perPage, total)
 }
 
 func (h *WalletController) CreateTopUp(c *gin.Context) {
@@ -437,7 +451,7 @@ func (h *WalletController) GetWalletSummary(c *gin.Context) {
 	}
 	helper.OK(c, "Wallet fetched", gin.H{
 		"coins":                  coins,
-		"transactions":           txs,
+		"transactions":           translateTransactions(helper.RequestLocale(c), txs),
 		"total":                  total,
 		"page":                   page,
 		"per_page":               perPage,
