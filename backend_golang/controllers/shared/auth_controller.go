@@ -13,6 +13,7 @@ import (
 	"aureader/backend/dto"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/repositories"
 	"aureader/backend/services"
 	"aureader/backend/ws"
@@ -151,7 +152,7 @@ func (h *AuthController) Login(c *gin.Context) {
 		c.Header("Retry-After", failedRetryAfterSec)
 		c.JSON(http.StatusTooManyRequests, helper.Response{
 			Success: false,
-			Message: "Terlalu banyak percobaan masuk yang gagal. Silakan coba lagi dalam 15 menit.",
+			Message: l10n.TranslateMessage(helper.RequestLocale(c), "Terlalu banyak percobaan masuk yang gagal. Silakan coba lagi dalam 15 menit."),
 		})
 		return
 	}
