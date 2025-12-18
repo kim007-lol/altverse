@@ -11,6 +11,7 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 	"aureader/backend/repositories"
 	"aureader/backend/services"
 
@@ -1024,6 +1025,7 @@ func (h *SocialController) GetMyComments(c *gin.Context) {
 	h.db.Table("soc_comments c").
 		Joins("JOIN cnt_episodes ep ON ep.id = c.episode_id AND ep.deleted_at IS NULL").
 		Joins("JOIN cnt_series s ON s.id = ep.series_id AND s.deleted_at IS NULL").
+		Where(accountstate.SeriesAuthorSQL("s")).
 		Where("c.user_id = ? AND c.deleted_at IS NULL", userID).
 		Count(&total)
 
@@ -1032,6 +1034,7 @@ func (h *SocialController) GetMyComments(c *gin.Context) {
 		Select("c.id, c.content, TO_CHAR(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, c.episode_id, ep.title AS episode_title, ep.episode_number, s.id AS series_id, s.title AS series_title, s.cover_url AS series_cover").
 		Joins("JOIN cnt_episodes ep ON ep.id = c.episode_id AND ep.deleted_at IS NULL").
 		Joins("JOIN cnt_series s ON s.id = ep.series_id AND s.deleted_at IS NULL").
+		Where(accountstate.SeriesAuthorSQL("s")).
 		Where("c.user_id = ? AND c.deleted_at IS NULL", userID).
 		Order("c.created_at DESC, c.id DESC").Offset(offset).Limit(perPage).Scan(&rows)
 
