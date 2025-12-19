@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"aureader/backend/config"
+	"aureader/backend/pkg/accountstate"
 	"aureader/backend/services"
 
 	"gorm.io/gorm"
@@ -18,11 +19,11 @@ type episodeMediaGuard func(context.Context, string, uint64, bool) (bool, error)
 func (h *ImageProxyController) WithEpisodeMediaGuard(db *gorm.DB, unlocks services.UnlockService) *ImageProxyController {
 	h.episodeMediaGuard = func(ctx context.Context, key string, userID uint64, admin bool) (bool, error) {
 		type candidate struct {
-			EpisodeID                   uint64
-			AuthorID                    uint64
-			EpisodeStatus, SeriesStatus string
-			PriceCoins                  int
-			Preview, Deleted            bool
+			EpisodeID                    uint64
+			AuthorID                     uint64
+			EpisodeStatus, SeriesStatus  string
+			PriceCoins                   int
+			Preview, Deleted, Restricted bool
 		}
 		var entries []candidate
 		// A deduplicated key can belong to more than one episode. It is visible
@@ -34,7 +35,8 @@ func (h *ImageProxyController) WithEpisodeMediaGuard(db *gorm.DB, unlocks servic
 		err := db.WithContext(ctx).Raw(`
 			SELECT e.id AS episode_id, s.author_id, e.status AS episode_status,
 			       s.status AS series_status, e.price_coins,
-			       (e.deleted_at IS NOT NULL OR s.deleted_at IS NOT NULL) AS deleted,
+		       (e.deleted_at IS NOT NULL OR s.deleted_at IS NOT NULL) AS deleted,
+		       NOT (`+accountstate.SeriesAuthorSQL("s")+`) AS restricted,
 			       COALESCE(bool_or(ref.preview), false) AS preview
 			FROM (
 			  SELECT p.episode_id, p.id = (SELECT q.id FROM cnt_pages q
@@ -60,7 +62,13 @@ func (h *ImageProxyController) WithEpisodeMediaGuard(db *gorm.DB, unlocks servic
 			if entry.Deleted {
 				continue
 			}
-			if admin || (userID != 0 && entry.AuthorID == userID) {
+			if admin {
+				return true, nil
+			}
+			if entry.Restricted {
+				continue
+			}
+			if userID != 0 && entry.AuthorID == userID {
 				return true, nil
 			}
 			if entry.EpisodeStatus != "published" || entry.SeriesStatus == "draft" {
