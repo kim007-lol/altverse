@@ -9,8 +9,8 @@ type RegisterRequest struct {
 	Role         string `json:"role"     binding:"omitempty,oneof=reader author"`
 	PenName      string `json:"pen_name" binding:"omitempty,max=255"`
 	Bio          string `json:"bio"      binding:"omitempty,max=2000"`
-	TosAccepted  bool   `json:"tos_accepted"`
-	AgeConfirmed bool   `json:"age_confirmed"`
+	TosAccepted  bool   `json:"tos_accepted" binding:"required"`
+	AgeConfirmed bool   `json:"age_confirmed" binding:"required"`
 }
 
 type DeleteAccountRequest struct {
