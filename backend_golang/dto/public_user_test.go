@@ -39,10 +39,11 @@ func privateUser() models.User {
 		BannerURL:       &banner,
 		Level:           7,
 		ExpPoints:       1234,
-		Coins:           999999,
-		AuthorTier:      "gold",
-		ThemePreference: "light",
-		CreatedAt:       now,
+		Coins:              999999,
+		AuthorTier:         "gold",
+		ThemePreference:    "light",
+		LanguagePreference: "en",
+		CreatedAt:          now,
 		UpdatedAt:       now,
 		DeletedAt:       &deletedAt,
 		RefreshTokens: []models.RefreshToken{{
@@ -63,6 +64,7 @@ var forbiddenUserKeys = []string{
 	"banner_url",
 	"author_tier",
 	"theme_preference",
+	"language_preference",
 	"deleted_at",
 	"refresh_tokens",
 	"token_id",
@@ -87,7 +89,7 @@ func TestPrivateUserFixtureActuallyLeaksWhenUnprojected(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal models.User: %v", err)
 	}
-	for _, key := range []string{`"email"`, `"coins"`, `"social_links"`, `"theme_preference"`} {
+	for _, key := range []string{`"email"`, `"coins"`, `"social_links"`, `"theme_preference"`, `"language_preference"`} {
 		if !strings.Contains(string(raw), key) {
 			t.Fatalf("fixture tidak terisi, kunci %s hilang - test proyeksi jadi palsu", key)
 		}
