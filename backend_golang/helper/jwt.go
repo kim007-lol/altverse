@@ -102,6 +102,9 @@ func issueSessionToken(userID uint, role string, kind TokenType, epoch, googleVe
 
 // ParseToken validates a JWT string and returns its Claims.
 func ParseToken(tokenString string) (*Claims, error) {
+	if config.App == nil || config.App.JWTSecret == "" {
+		return nil, errors.New("jwt secret not configured")
+	}
 	token, err := jwt.ParseWithClaims(tokenString, &Claims{}, func(t *jwt.Token) (interface{}, error) {
 		if _, ok := t.Method.(*jwt.SigningMethodHMAC); !ok {
 			return nil, fmt.Errorf("unexpected signing method: %v", t.Header["alg"])
