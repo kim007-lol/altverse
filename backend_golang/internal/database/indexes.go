@@ -239,21 +239,47 @@ func EnsureSchema(db *gorm.DB) {
 	}
 
 	if err := db.Exec(`
+		CREATE TABLE IF NOT EXISTS gam_season_reward_payouts (
+			id                BIGSERIAL    PRIMARY KEY,
+			season_id         BIGINT       NOT NULL REFERENCES gam_seasons(id) ON DELETE CASCADE,
+			category          VARCHAR(32)  NOT NULL,
+			rank              INT          NOT NULL,
+			user_id           BIGINT       NOT NULL REFERENCES usr_users(id) ON DELETE CASCADE,
+			score             INT          NOT NULL DEFAULT 0,
+			coins_awarded     INT          NOT NULL DEFAULT 0,
+			pro_days_awarded  INT          NOT NULL DEFAULT 0,
+			badge_slug        VARCHAR(128) NOT NULL DEFAULT '',
+			nameplate_id      VARCHAR(64)  NOT NULL DEFAULT '',
+			reward_expires_at TIMESTAMP WITH TIME ZONE,
+			created_at        TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW(),
+			CONSTRAINT uq_gam_season_reward_payouts UNIQUE (season_id, category, user_id)
+		)
+	`).Error; err != nil {
+		log.Printf("[DB] Create gam_season_reward_payouts warning: %v", err)
+	}
+	if err := db.Exec(`CREATE INDEX IF NOT EXISTS idx_gam_season_payouts_spotlight ON gam_season_reward_payouts (category, rank, reward_expires_at DESC)`).Error; err != nil {
+		log.Printf("[DB] Index gam_season_reward_payouts spotlight warning: %v", err)
+	}
+
+	if err := db.Exec(`
 		INSERT INTO gam_badges (name, slug, description, condition_type, condition_value, icon_url, created_at)
 		VALUES
 		('Season Champion', 'season-champion', 'Juara 1 Turnamen Musim Global', 'tournament_rank', 1, 'crown', NOW()),
 		('Podium Perak', 'season-runner-up', 'Peringkat 2 Turnamen Musim Global', 'tournament_rank', 2, 'award', NOW()),
 		('Podium Perunggu', 'season-bronze', 'Peringkat 3 Turnamen Musim Global', 'tournament_rank', 3, 'award', NOW()),
 		('Top 10 Global', 'top-10-global', 'Peringkat 4-10 Turnamen Musim Global', 'tournament_rank', 10, 'award', NOW()),
-		('Author of the Season', 'author-of-the-season', 'Kreator AU Terbaik Musim Ini', 'author_rank', 1, 'sparkles', NOW()),
-		('Elite Author', 'elite-author', 'Kreator Top 3 Musim Ini', 'author_rank', 3, 'sparkles', NOW()),
-		('Top Author', 'top-author', 'Kreator Top 10 Musim Ini', 'author_rank', 10, 'sparkles', NOW()),
+		('Author of the Season', 'author-of-the-season', 'Kreator AU Terbaik #1 Musim Ini', 'author_rank', 1, 'sparkles', NOW()),
+		('Elite Author', 'elite-author', 'Kreator AU Peringkat #2 Musim Ini', 'author_rank', 2, 'sparkles', NOW()),
+		('Podium Author', 'rising-author', 'Kreator AU Peringkat #3 Musim Ini', 'author_rank', 3, 'sparkles', NOW()),
+		('Top 10 Author', 'top-author', 'Kreator AU Top 10 Musim Ini', 'author_rank', 10, 'award', NOW()),
 		('Emperor Supporter', 'emperor-supporter', 'Top Donatur Utama Musim Ini', 'supporter_rank', 1, 'gem', NOW()),
 		('Royal Supporter', 'royal-supporter', 'Top 3 Donatur Musim Ini', 'supporter_rank', 3, 'gem', NOW()),
 		('Top Supporter', 'top-supporter', 'Top 10 Donatur Musim Ini', 'supporter_rank', 10, 'gem', NOW())
 		ON CONFLICT (slug) DO UPDATE SET
 			name = EXCLUDED.name,
 			description = EXCLUDED.description,
+			condition_type = EXCLUDED.condition_type,
+			condition_value = EXCLUDED.condition_value,
 			icon_url = EXCLUDED.icon_url
 	`).Error; err != nil {
 		log.Printf("[DB] Seed rare badges warning: %v", err)
