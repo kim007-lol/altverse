@@ -7,6 +7,7 @@ import (
 	"mime/multipart"
 	"net/http"
 
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/pkg/media"
 
 	"github.com/gin-gonic/gin"
@@ -188,7 +189,7 @@ func FormatBytes(b int64) string {
 // normalizeErrors() akan meratakan map[string]string jadi "map[file:...]" -
 // string Go yang bocor ke UI penulis.
 func RejectUpload(c *gin.Context, err error, p media.Policy) {
-	msg := MediaErrorMessage(err, p)
+	msg := l10n.TranslateMessage(RequestLocale(c), MediaErrorMessage(err, p))
 	c.JSON(http.StatusUnprocessableEntity, Response{
 		Success: false,
 		Message: msg,
