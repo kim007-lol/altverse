@@ -54,7 +54,7 @@ const (
 
 // perMinute adalah kuota default tiap keranjang (request per menit per key).
 var perMinute = map[Bucket]int{
-	BucketAPI:       240,
+	BucketAPI:       600,
 	BucketAuth:      10,
 	BucketUpload:    60,
 	BucketWebhook:   120,
@@ -275,6 +275,14 @@ func keyForBucket(b Bucket) ginlimiter.KeyGetter {
 func subjectKey(c *gin.Context) string {
 	if id := GetUserID(c); id > 0 {
 		return fmt.Sprintf("u%d", id)
+	}
+	if auth := c.GetHeader("Authorization"); strings.HasPrefix(auth, "Bearer ") {
+		tokenStr := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
+		if tokenStr != "" {
+			if claims, err := helper.ParseToken(tokenStr); err == nil && claims != nil && claims.Type == helper.AccessToken && claims.UserID > 0 {
+				return fmt.Sprintf("u%d", claims.UserID)
+			}
+		}
 	}
 	// Unverified headers must not create new buckets; only authenticated context
 	// or the client IP resolved by Gin's trusted-proxy policy identifies a subject.
