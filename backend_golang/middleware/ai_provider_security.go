@@ -6,6 +6,9 @@ import (
 	"net/netip"
 	"strings"
 
+	"aureader/backend/helper"
+	"aureader/backend/pkg/l10n"
+
 	"github.com/gin-gonic/gin"
 )
 
@@ -51,7 +54,8 @@ func AIProviderTransportSecurity(production bool, trusted []string) gin.HandlerF
 			secure = true
 		}
 		if !secure {
-			c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{"success": false, "message": "Pengelolaan penyedia AI memerlukan koneksi HTTPS yang aman."})
+			msg := l10n.TranslateMessage(helper.RequestLocale(c), "Pengelolaan penyedia AI memerlukan koneksi HTTPS yang aman.")
+			c.AbortWithStatusJSON(http.StatusUpgradeRequired, gin.H{"success": false, "message": msg})
 			return
 		}
 		c.Next()
