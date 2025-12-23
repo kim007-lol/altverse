@@ -33,13 +33,16 @@ func UserStatusFromDB(db *gorm.DB) func(context.Context, uint64) (UserSessionSta
 		var row struct {
 			DeletedAt       *time.Time
 			TokenValidAfter *time.Time
+			BannedUntil     *time.Time
+			AccountErasedAt *time.Time
 		}
 		err := db.WithContext(ctx).Table("usr_users").
-			Select("deleted_at", "token_valid_after").Where("id = ?", userID).Take(&row).Error
+			Select("deleted_at", "token_valid_after", "banned_until", "account_erased_at").Where("id = ?", userID).Take(&row).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return UserSessionStatus{Deleted: true}, nil
 		}
-		return UserSessionStatus{Deleted: row.DeletedAt != nil, Epoch: SessionEpoch(row.TokenValidAfter)}, err
+		blocked := row.DeletedAt != nil || row.AccountErasedAt != nil || (row.BannedUntil != nil && row.BannedUntil.After(time.Now()))
+		return UserSessionStatus{Deleted: blocked, Epoch: SessionEpoch(row.TokenValidAfter)}, err
 	}
 }
 
