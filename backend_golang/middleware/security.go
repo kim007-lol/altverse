@@ -1,12 +1,14 @@
 package middleware
 
 import (
+	"net"
 	"net/http"
 	"strings"
 	"sync"
 	"time"
 
 	"aureader/backend/helper"
+	"aureader/backend/pkg/l10n"
 
 	"github.com/gin-gonic/gin"
 )
@@ -49,6 +51,9 @@ func ResetPenaltyBox() {
 // If the IP exceeds maxStrikesInWin within strikeWindow, it is quarantined for banDuration.
 func RecordStrike(ip string) {
 	if ip == "" || ip == "127.0.0.1" || ip == "::1" || ip == "localhost" {
+		return
+	}
+	if parsed := net.ParseIP(ip); parsed != nil && (parsed.IsLoopback() || parsed.IsPrivate()) {
 		return
 	}
 	now := time.Now()
@@ -144,9 +149,10 @@ func SanitizeAndBotGuard() gin.HandlerFunc {
 		for _, sig := range blockedScannerSignatures {
 			if strings.Contains(ua, sig) {
 				RecordStrike(ip)
+				msg := l10n.TranslateMessage(helper.RequestLocale(c), "Akses ditolak oleh sistem keamanan")
 				c.AbortWithStatusJSON(http.StatusForbidden, gin.H{
 					"success": false,
-					"message": "Akses ditolak oleh sistem keamanan",
+					"message": msg,
 				})
 				return
 			}
