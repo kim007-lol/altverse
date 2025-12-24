@@ -15,6 +15,9 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/ulule/limiter/v3"
 	"github.com/ulule/limiter/v3/drivers/store/memory"
+
+	"aureader/backend/config"
+	"aureader/backend/helper"
 )
 
 // limitedEngine meniru bentuk produksi: satu bucket dipasang pada sekelompok
@@ -180,6 +183,28 @@ func TestSubjectKeyKeepsVerifiedUserIdentity(t *testing.T) {
 		if got := w.Body.String(); got != "api:u701" {
 			t.Errorf("Authorization %q: verified user key = %q, want api:u701", auth, got)
 		}
+	}
+
+	// Also verify signed Bearer JWT resolves user key even before Auth middleware runs (e.g. group limiter on /api/v1).
+	prevApp := config.App
+	config.App = &config.Config{JWTSecret: "test-rate-limiter-jwt-secret-key", JWTAccessExpMinutes: 15}
+	defer func() { config.App = prevApp }()
+	rPreAuth := gin.New()
+	_ = rPreAuth.SetTrustedProxies(nil)
+	rPreAuth.GET("/key", func(c *gin.Context) {
+		c.String(http.StatusOK, keyForBucket(BucketAPI)(c))
+	})
+	tok, err := helper.GenerateAccessToken(888, "reader")
+	if err != nil {
+		t.Fatalf("GenerateAccessToken: %v", err)
+	}
+	reqJWT := httptest.NewRequest(http.MethodGet, "/key", nil)
+	reqJWT.RemoteAddr = "172.18.0.5:40000"
+	reqJWT.Header.Set("Authorization", "Bearer "+tok)
+	wJWT := httptest.NewRecorder()
+	rPreAuth.ServeHTTP(wJWT, reqJWT)
+	if got := wJWT.Body.String(); got != "api:u888" {
+		t.Errorf("signed Bearer token before Auth middleware: key = %q, want api:u888", got)
 	}
 }
 
