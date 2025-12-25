@@ -158,9 +158,12 @@ type ClassicCharacter struct {
 	AvatarColor   string          `gorm:"column:avatar_color;type:varchar(16);not null"    json:"avatar_color"`
 	RoleColor     *string         `gorm:"column:role_color;type:varchar(16)"               json:"role_color,omitempty"`
 	RoleTag       *string         `gorm:"column:role_tag;type:varchar(32)"                 json:"role_tag,omitempty"`
-	VerifiedTier  string          `gorm:"column:verified_tier;type:varchar(16);not null"   json:"verified_tier"`
-	IsProtagonist bool            `gorm:"column:is_protagonist;not null;default:false"     json:"is_protagonist"`
-	SortOrder     int             `gorm:"column:sort_order;not null;default:0"             json:"sort_order"`
+	VerifiedTier   string          `gorm:"column:verified_tier;type:varchar(16);not null"          json:"verified_tier"`
+	IsProtagonist  bool            `gorm:"column:is_protagonist;not null;default:false"            json:"is_protagonist"`
+	Gender         string          `gorm:"column:gender;type:varchar(20);not null;default:'unspecified'" json:"gender"`
+	DefaultTheme   string          `gorm:"column:default_theme;type:varchar(16);not null;default:'auto'" json:"default_theme"`
+	ContactAliases json.RawMessage `gorm:"column:contact_aliases;type:jsonb;not null;default:'{}'"  json:"contact_aliases,omitempty"`
+	SortOrder      int             `gorm:"column:sort_order;not null;default:0"                    json:"sort_order"`
 	CreatedAt     time.Time       `gorm:"autoCreateTime"                                  json:"created_at"`
 	UpdatedAt     time.Time       `gorm:"autoUpdateTime"                                  json:"updated_at"`
 }
