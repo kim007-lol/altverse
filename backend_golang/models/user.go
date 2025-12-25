@@ -33,9 +33,10 @@ type User struct {
 	AuthorTier  string  `gorm:"type:varchar(50);not null;default:bronze" json:"author_tier"`
 	NameplateID string  `gorm:"type:varchar(50);not null;default:default" json:"nameplate_id"`
 	// AuthorProUntil: Author Pro aktif selama nilainya di masa depan.
-	AuthorProUntil  *time.Time `gorm:"type:timestamptz" json:"author_pro_until"`
-	ThemePreference string     `gorm:"type:varchar(20);not null;default:light"  json:"theme_preference"`
-	CreatedAt       time.Time  `gorm:"autoCreateTime"                       json:"created_at"`
+	AuthorProUntil     *time.Time `gorm:"type:timestamptz" json:"author_pro_until"`
+	ThemePreference    string     `gorm:"type:varchar(20);not null;default:light"  json:"theme_preference"`
+	LanguagePreference string     `gorm:"type:varchar(10);not null;default:en"     json:"language_preference"`
+	CreatedAt          time.Time  `gorm:"autoCreateTime"                       json:"created_at"`
 	UpdatedAt       time.Time  `gorm:"autoUpdateTime"                       json:"updated_at"`
 	DeletedAt       *time.Time `gorm:"index"                                json:"deleted_at,omitempty"`
 	TokenValidAfter *time.Time `gorm:"type:timestamptz"                     json:"-"`
@@ -43,17 +44,29 @@ type User struct {
 	AgeConfirmed    bool       `gorm:"not null;default:false"               json:"-"`
 	PasswordAuth    *bool      `gorm:"type:boolean"                         json:"-"`
 	AccountErasedAt *time.Time `gorm:"type:timestamptz"                     json:"-"`
+	BannedUntil     *time.Time `gorm:"type:timestamptz;index"               json:"-"`
 
 	RefreshTokens []RefreshToken `gorm:"foreignKey:UserID" json:"-"`
 
 	// Turunan (bukan kolom): menandakan akun punya profil per peran. Diisi
 	// handler profil. Klien memakai ini alih-alih menebak dari pen_name, supaya
 	// label "author" tidak bergantung pada peran yang sedang aktif.
-	HasAuthorProfile bool `gorm:"-" json:"has_author_profile"`
-	HasReaderProfile bool `gorm:"-" json:"has_reader_profile"`
+	HasAuthorProfile         bool `gorm:"-" json:"has_author_profile"`
+	HasReaderProfile         bool `gorm:"-" json:"has_reader_profile"`
+	IsAuthorProActive        bool `gorm:"-" json:"is_author_pro"`
+	CanCustomizeBanner       bool `gorm:"-" json:"can_customize_banner"`
+	CanCustomizeReaderBanner bool `gorm:"-" json:"can_customize_reader_banner"`
+	CanCustomizeAuthorBanner bool `gorm:"-" json:"can_customize_author_banner"`
+	ReaderBannerMinLevel     int  `gorm:"-" json:"reader_banner_min_level"`
 }
 
 func (User) TableName() string { return "usr_users" }
+
+// IsRestricted separates a reversible moderation window from account erasure.
+// Expiry permits a fresh login; the old session epoch remains revoked.
+func (u User) IsRestricted(now time.Time) bool {
+	return u.DeletedAt != nil || u.AccountErasedAt != nil || (u.BannedUntil != nil && u.BannedUntil.After(now))
+}
 
 type RefreshToken struct {
 	ID     uint64 `gorm:"primaryKey;autoIncrement"                json:"id"`
@@ -78,6 +91,9 @@ func (u User) IsAuthorPro() bool {
 func (u *User) AfterFind(*gorm.DB) error {
 	u.XP = u.ExpPoints
 	u.LifetimeXP = u.ExpPoints
+	if u.LanguagePreference == "" {
+		u.LanguagePreference = "en"
+	}
 	return nil
 }
 
