@@ -21,6 +21,8 @@ func (Genre) TableName() string { return "cnt_genres" }
 type Series struct {
 	ID         uint64  `gorm:"primaryKey;autoIncrement"                     json:"id"`
 	AuthorID   uint64  `gorm:"not null;index"                               json:"author_id"`
+	UniverseID *uint64 `gorm:"column:universe_id;index"                     json:"universe_id"`
+	PenName    string  `gorm:"column:pen_name;type:varchar(120);not null;default:''" json:"pen_name"`
 	Title      string  `gorm:"type:varchar(512);not null"                   json:"title"`
 	Slug       string  `gorm:"type:varchar(512);not null;unique"           json:"slug"`
 	Synopsis   *string `gorm:"type:text"                                    json:"synopsis"`
@@ -63,9 +65,11 @@ type Series struct {
 	//                          ketukan berikutnya justru meng-unfollow.
 	//   AuthorFollowersCount → jumlah follower author, dipakai kartu author
 	//                          di halaman detail seri
-	IsLiked              bool  `gorm:"-" json:"is_liked"`
-	IsFollowingAuthor    bool  `gorm:"-" json:"is_following"`
-	AuthorFollowersCount int64 `gorm:"-" json:"followers_count"`
+	IsLiked              bool                    `gorm:"-" json:"is_liked"`
+	IsBookmarked         bool                    `gorm:"-" json:"is_bookmarked"`
+	IsFollowingAuthor    bool                    `gorm:"-" json:"is_following"`
+	AuthorFollowersCount int64                   `gorm:"-" json:"followers_count"`
+	LastReadEpisode      *LastReadEpisodeSummary `gorm:"-" json:"last_read_episode,omitempty"`
 
 	CreatedAt time.Time  `gorm:"autoCreateTime"                               json:"created_at"`
 	UpdatedAt time.Time  `gorm:"autoUpdateTime"                               json:"updated_at"`
@@ -130,8 +134,25 @@ type Episode struct {
 	CommentsCount int64 `gorm:"-" json:"comments_count"`
 	LikesCount    int64 `gorm:"-" json:"likes_count"`
 
+	// IsRead, IsLastRead, dan ReadProgress diisi per viewer pada daftar episode
+	// agar pembaca langsung melihat episode mana yang sudah & terakhir dibaca.
+	IsRead       bool    `gorm:"-" json:"is_read"`
+	IsLastRead   bool    `gorm:"-" json:"is_last_read"`
+	ReadProgress float64 `gorm:"-" json:"read_progress,omitempty"`
+
 	Series Series `gorm:"foreignKey:SeriesID"  json:"series,omitempty"`
 	Pages  []Page `gorm:"foreignKey:EpisodeID" json:"pages,omitempty"`
+}
+
+// LastReadEpisodeSummary meringkas episode terakhir yang dibaca user pada sebuah
+// seri agar halaman detail seri bisa menampilkan tombol Lanjutkan Membaca.
+type LastReadEpisodeSummary struct {
+	EpisodeID          uint64    `json:"episode_id"`
+	EpisodeNumber      float64   `json:"episode_number"`
+	Title              string    `json:"title"`
+	LastReadPage       int       `json:"last_read_page"`
+	ProgressPercentage float64   `json:"progress_percentage"`
+	LastReadAt         time.Time `json:"last_read_at"`
 }
 
 func (Episode) TableName() string { return "cnt_episodes" }
