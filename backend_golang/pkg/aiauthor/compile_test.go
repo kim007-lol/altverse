@@ -177,3 +177,67 @@ func TestCompileModernRejectsEmptyDialogueAndUnknownReferences(t *testing.T) {
 		t.Fatal("existing note rejected", err)
 	}
 }
+
+func TestCompileClassicResolvesCastAliasesAndAllowsPanelMetadata(t *testing.T) {
+	raw := json.RawMessage(`{"panels":[{"id":"beat_1","title":"Pembuka","skin":"imessage_glass","mode":"chat","doc":{"messages":[{"senderId":"Alya","text":"Halo Reza!"}]}}]}`)
+	out, err := CompileClassic(raw, CompileOptions{
+		AllowedCast:  map[string]bool{"char_101": true},
+		CastAliases:  map[string]string{"alya": "char_101", "@alya": "char_101"},
+		DefaultRatio: "4:5",
+	})
+	if err != nil || len(out) != 1 || len(out[0].CastRefs) != 1 || out[0].CastRefs[0] != "char_101" {
+		t.Fatalf("expected cast alias Alya to resolve to char_101, got out=%#v err=%v", out, err)
+	}
+}
+
+func TestCompileModernSupportsCallArrayTranscriptAndConvertsIntermediateEndingBeforeSuffix(t *testing.T) {
+	current := json.RawMessage(`{"format_version":2,"phone":{"characters":{"owner":{"id":"raka","name":"Raka"},"companion":{"id":"dira","name":"Dira"}}},"script":{"flow":{"start":"s1","scenes":[{"id":"s1","type":"narasi","text":"Pembuka","next":"s_end"},{"id":"s_end","type":"ending","text":"Penutup lama"}]}}}`)
+	proposal := json.RawMessage(`{"scenes":[{"id":"c1","type":"call","caller":"Dira","transcript":[{"sender":"Dira","text":"Raka, kamu di mana?"}]},{"id":"c2","type":"ending","text":"Raka segera berlari menuju stasiun."}]}`)
+	res, err := CompileModern(current, proposal, CompileOptions{InsertMode: "append", AnchorSceneID: "s1", IDPrefix: "job2"})
+	if err != nil {
+		t.Fatalf("expected call array transcript and trailing ending before suffix to compile cleanly, got: %v", err)
+	}
+	if !strings.Contains(string(res.Document), `"next":"s_end"`) {
+		t.Fatalf("expected converted ending to link to existing suffix s_end: %s", res.Document)
+	}
+}
+
+func TestCompileModernQ12DegradesUnavailablePhotoAndNoteUnlockAndMapsReadableTypes(t *testing.T) {
+	current := json.RawMessage(`{"format_version":2,"phone":{"characters":{"owner":{"id":"rani","name":"Rani"},"companion":{"id":"dimas","name":"Dimas"}}},"script":{"flow":{"start":"s1","scenes":[{"id":"s1","type":"chat","messages":[{"sender":"dimas","text":"Halo"}],"next":"s_end"},{"id":"s_end","type":"blackout","text":"Gelap"}]}}}`)
+	proposal := json.RawMessage(`{"scenes":[
+		{"id":"b1","type":"Write a note","title":"Catatan Rani","note_text":"Jangan lupa kunci pintu."},
+		{"id":"b2","type":"Unlock note","title":"Buka catatan","passcode":"pesanpertama","text":"Isi catatan rahasia."},
+		{"id":"b3","type":"Send photo","title":"Foto stasiun","caption":"Rani memotret papan jadwal stasiun."},
+		{"id":"b4","type":"Narration","text":"Langkahnya terhenti di peron."}
+	]}`)
+	res, err := CompileModern(current, proposal, CompileOptions{InsertMode: "append", AnchorSceneID: "s1", IDPrefix: "q12"})
+	if err != nil {
+		t.Fatalf("expected readable blueprint types without assets/notes to compile gracefully, got: %v", err)
+	}
+	if !strings.Contains(string(res.Document), `"type":"write_note"`) || !strings.Contains(string(res.Document), `"Rani memotret papan jadwal stasiun."`) {
+		t.Fatalf("expected degraded scenes to preserve authored content: %s", res.Document)
+	}
+}
+
+func TestCompileModernQ13HandlesAliasesChoicesSceneNoteIDAndExtraMetadata(t *testing.T) {
+	current := json.RawMessage(`{"format_version":2,"phone":{"characters":{"owner":{"id":"rani","name":"Rani"},"companion":{"id":"dimas","name":"Dimas"}}},"script":{"flow":{"start":"s1","scenes":[{"id":"s1","type":"note_unlock","note_id":"catatan-pertama","passcode":"1234","text":"Catatan awal","next":"s_end"},{"id":"s_end","type":"blackout","text":"Layar padam"}]}}}`)
+	proposal := json.RawMessage(`{"scenes":[
+		{"id":"b1","scene_type":"chat","beat_id":"beat_1","mood":"tense","lines":[{"speaker":"Dimas (companion)","content":"Kamu sudah baca catatan itu?"}]},
+		{"id":"b2","type":"choice","text":"Pilih langkahmu","choices":[{"label":"Tanya langsung","next":"b3","responses":[{"speaker":"Rani (me)","text":"Siapa yang menulisnya?"}]},{"label":"Diam dulu","target":"s_end"}]},
+		{"id":"b3","type":"note_unlock","note_id":"catatan-pertama","note_title":"Catatan kedua","unlocked_text":"Kunci ada di loker.","passcode":"1234"},
+		{"id":"b4","type":"ending","text":"Langkah Rani makin cepat."}
+	]}`)
+	res, err := CompileModern(current, proposal, CompileOptions{InsertMode: "append", AnchorSceneID: "s1", IDPrefix: "q13"})
+	if err != nil {
+		t.Fatalf("expected Q13 real-world Modern proposal with aliases, scene note_id, choice to suffix, and extra metadata to compile: %v", err)
+	}
+	if !strings.Contains(string(res.Document), `"note_text":"Kunci ada di loker."`) {
+		t.Fatalf("expected unlocked_text alias to populate note_text: %s", res.Document)
+	}
+	if strings.Contains(string(res.Document), `"beat_id"`) || strings.Contains(string(res.Document), `"mood"`) {
+		t.Fatalf("expected auxiliary non-schema metadata keys to be stripped cleanly: %s", res.Document)
+	}
+	if !strings.Contains(string(res.Document), `"to":"s_end"`) {
+		t.Fatalf("expected choice targeting suffix s_end to remain intact: %s", res.Document)
+	}
+}
