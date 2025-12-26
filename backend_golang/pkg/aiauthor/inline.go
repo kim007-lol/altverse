@@ -97,6 +97,8 @@ func CompileInlineClassic(original classic.PanelInput, proposal json.RawMessage,
 	}
 	var candidate struct {
 		Panels []struct {
+			ID      string          `json:"id"`
+			Title   string          `json:"title"`
 			Mode    string          `json:"mode"`
 			Skin    string          `json:"skin"`
 			Doc     json.RawMessage `json:"doc"`
