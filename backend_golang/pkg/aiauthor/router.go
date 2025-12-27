@@ -14,7 +14,7 @@ type Router struct {
 
 func NewRouter(store RoutingStore, fallback Provider, cfg RouterConfig) *Router {
 	if cfg.TotalTimeout <= 0 || cfg.TotalTimeout > 2*time.Minute {
-		cfg.TotalTimeout = 90 * time.Second
+		cfg.TotalTimeout = 115 * time.Second
 	}
 	if cfg.MaxAttempts < 1 || cfg.MaxAttempts > 3 {
 		cfg.MaxAttempts = 3
