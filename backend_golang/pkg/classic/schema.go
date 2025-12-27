@@ -82,13 +82,16 @@ var Categories = []CategoryDefinition{
 	{ID: "call", Label: "Panggilan", Description: "iOS Audio/FaceTime, Group FaceTime 6 Orang, Discord Voice Call"},
 	{ID: "lockscreen", Label: "Lockscreen", Description: "iOS Lockscreen, Stacked Notifications, Music Player"},
 	{ID: "live", Label: "Live Stream", Description: "TikTok Live & Instagram Live"},
-	{ID: "inbox", Label: "Daftar Inbox", Description: "iMessage Inbox, IG DM Inbox"},
+	{ID: "inbox", Label: "Daftar Inbox", Description: "iMessage Inbox, IG DM Inbox, X DM Inbox"},
 	{ID: "corpo", Label: "Kantor / Corpo", Description: "Email Thread (Gmail) & Work Chat (Teams)"},
+	{ID: "dating", Label: "Kencan / Bumble", Description: "Bumble Kartu Swipe & Match"},
+	{ID: "search", Label: "Pencarian Web", Description: "Halaman Pencarian Google & Autocomplete"},
 }
 
 var PanelModes = []string{
 	"chat", "post", "narration", "profile", "story", "story_notes",
 	"call", "lockscreen", "live", "inbox", "corpo", "image", "cover",
+	"dating", "search",
 }
 
 var Skins = []SkinDefinition{
@@ -138,6 +141,14 @@ var Skins = []SkinDefinition{
 	{ID: "upload_image", Label: "Upload Foto Langsung", Category: "narration", Mode: "image", Phase: 4},
 	{ID: "photo_collage", Label: "Kolase Foto (2-4 Grid)", Category: "narration", Mode: "image", Phase: 4},
 	{ID: "cover_title", Label: "Kartu Judul / Cover Part", Category: "narration", Mode: "cover", Phase: 4},
+	{ID: "wa_status", Label: "Status WhatsApp", Category: "story", Mode: "story", Phase: 7},
+	{ID: "bumble_swipe", Label: "Bumble Kartu Swipe", Category: "dating", Mode: "dating", Phase: 7},
+	{ID: "bumble_match", Label: "Bumble It's a Match", Category: "dating", Mode: "dating", Phase: 7},
+	{ID: "bumble_chat", Label: "Bumble Chat", Category: "chat", Mode: "chat", Phase: 7},
+	{ID: "x_dm", Label: "X / Twitter DM", Category: "chat", Mode: "chat", Phase: 7},
+	{ID: "x_dm_inbox", Label: "Kotak Masuk DM X", Category: "inbox", Mode: "inbox", Phase: 7},
+	{ID: "x_home", Label: "Beranda X (Multi-Post)", Category: "post", Mode: "post", Phase: 7},
+	{ID: "google_search", Label: "Pencarian Google", Category: "search", Mode: "search", Phase: 7},
 }
 
 var SkinAliases = map[string]string{
@@ -237,6 +248,14 @@ var Tokens = DesignTokens{
 		"kakao": {
 			"light": {"bg": "#BACEE0", "headerBg": "#A9BDCE", "meBubble": "#FEE500", "meText": "#191919", "otherBubble": "#FFFFFF", "otherText": "#191919", "subText": "#475569"},
 			"dark":  {"bg": "#1A1D21", "headerBg": "#22262B", "meBubble": "#FEE500", "meText": "#191919", "otherBubble": "#2C3035", "otherText": "#F1F5F9", "subText": "#9CA3AF"},
+		},
+		"bumble_chat": {
+			"light": {"bg": "#FFFFFF", "headerBg": "#FFFFFF", "meBubble": "#FFC629", "meText": "#1A1A1A", "otherBubble": "#F3F4F6", "otherText": "#111827", "subText": "#6B7280"},
+			"dark":  {"bg": "#121212", "headerBg": "#1A1A1A", "meBubble": "#FFC629", "meText": "#1A1A1A", "otherBubble": "#262626", "otherText": "#F3F4F6", "subText": "#9CA3AF"},
+		},
+		"x_dm": {
+			"light": {"bg": "#FFFFFF", "headerBg": "#FFFFFF", "meBubble": "#1D9BF0", "meText": "#FFFFFF", "otherBubble": "#EFF3F4", "otherText": "#0F1419", "subText": "#536471"},
+			"dark":  {"bg": "#000000", "headerBg": "#000000", "meBubble": "#1D9BF0", "meText": "#FFFFFF", "otherBubble": "#2F3336", "otherText": "#E7E9EA", "subText": "#71767B"},
 		},
 		"twitter": {
 			"light": {"bg": "#FFFFFF", "cardBg": "#FFFFFF", "text": "#0F1419", "subText": "#536471", "accent": "#1D9BF0", "border": "#EFF3F4"},
