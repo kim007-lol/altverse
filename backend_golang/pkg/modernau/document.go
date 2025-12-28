@@ -11,19 +11,46 @@ import (
 type Document map[string]json.RawMessage
 
 func CanonicalSceneType(value string) string {
-	switch strings.TrimSpace(value) {
-	case "tweet":
+	trimmed := strings.TrimSpace(value)
+	lower := strings.ToLower(trimmed)
+	normalized := strings.NewReplacer(" ", "_", "-", "_").Replace(lower)
+	switch normalized {
+	case "tweet", "x", "post_on_x", "post_x", "x_post":
 		return ScenePostOnX
-	case "linear":
+	case "linear", "chat", "message", "messages", "percakapan":
 		return SceneChat
-	case "x":
-		return ScenePostOnX
-	case "note":
+	case "narration", "narasi", "narrative":
+		return SceneNarrative
+	case "choice", "choices", "pilihan", "branch":
+		return SceneChoice
+	case "reply_choices", "reply_choice", "pilihan_balasan":
+		return SceneReplyChoices
+	case "note", "write_note", "write_a_note", "tulis_catatan", "catatan":
 		return SceneWriteNote
-	case "instagram":
+	case "note_unlock", "unlock_note", "unlock_a_note", "buka_catatan", "locked_note":
+		return SceneNoteUnlock
+	case "send_photo", "send_a_photo", "kirim_foto":
+		return SceneSendPhoto
+	case "photo", "foto":
+		return ScenePhoto
+	case "image", "gambar":
+		return SceneImage
+	case "call", "phone_call", "voice_call", "telepon", "panggilan":
+		return SceneCall
+	case "incoming_call", "panggilan_masuk":
+		return SceneIncomingCall
+	case "facetime", "video_call", "panggilan_video":
+		return SceneFaceTime
+	case "instagram", "open_instagram", "buka_instagram":
 		return SceneOpenInstagram
+	case "email", "mail":
+		return SceneMail
+	case "end", "ending", "akhir", "akhir_cerita":
+		return SceneEnding
+	case "blackout", "layar_padam":
+		return SceneBlackout
 	}
-	return strings.TrimSpace(value)
+	return trimmed
 }
 
 func NormalizeDocument(raw json.RawMessage) (Document, error) {
@@ -59,8 +86,29 @@ func validationView(raw, kind string) string {
 	if kind == KindPhone {
 		if chars, ok := obj["characters"].([]any); ok {
 			obj["characters"] = normBuildCharacters(chars)
+		} else if charMap, ok := obj["characters"].(map[string]any); ok {
+			for _, roleKey := range []string{"owner", "companion"} {
+				if s, ok := charMap[roleKey].(string); ok && strings.TrimSpace(s) == "" {
+					delete(charMap, roleKey)
+				}
+			}
 		}
 		if dev, ok := obj["device"].(map[string]any); ok {
+			if ownerObj, ok := dev["owner"].(map[string]any); ok {
+				dev["owner"] = str(ownerObj["name"])
+			}
+			if hsArr, ok := dev["home_screen"].([]any); ok && len(hsArr) == 0 {
+				delete(dev, "home_screen")
+			}
+			if smStr, ok := dev["start_minute"].(string); ok {
+				if strings.TrimSpace(smStr) == "" {
+					delete(dev, "start_minute")
+				} else if strings.Contains(smStr, ":") {
+					dev["start_minute"] = ClockToMinute(smStr)
+				} else if n, e := strconv.Atoi(strings.TrimSpace(smStr)); e == nil {
+					dev["start_minute"] = n
+				}
+			}
 			for _, key := range []string{"chat_app", "secondary_chat_app"} {
 				if v, ok := dev[key].(string); ok {
 					switch v {
@@ -278,6 +326,12 @@ func ValidateDraft(raw, kind string) error {
 					}
 				}
 			}
+		}
+		// Pastikan struktur dokumen ponsel kompatibel dengan format publish sejak
+		// simpan draf agar penulis tidak terjebak di draf yang tidak bisa terbit.
+		var phoneCheck PhoneDoc
+		if err := json.Unmarshal([]byte(validationView(raw, KindPhone)), &phoneCheck); err != nil {
+			return describeUnmarshalError(err, KindPhone)
 		}
 	}
 	if kind == KindScript {
