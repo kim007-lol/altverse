@@ -2,6 +2,7 @@ package modernau
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -214,11 +215,41 @@ func validatePhoneAssets(doc *PhoneDoc) error {
 	return nil
 }
 
+func describeUnmarshalError(err error, kind string) error {
+	var ute *json.UnmarshalTypeError
+	if errors.As(err, &ute) && strings.TrimSpace(ute.Field) != "" {
+		fieldPath := strings.TrimSpace(ute.Field)
+		docLabel := "konfigurasi ponsel"
+		if kind == KindScript {
+			docLabel = "naskah episode"
+		}
+		details := map[string]any{"field": kind + "." + fieldPath}
+		switch fieldPath {
+		case "device.home_screen":
+			return errorhandler.NewValidationWithDetails("Bagian layar utama ponsel (home_screen) harus berupa objek berisi daftar aplikasi, dock, atau widget.", details)
+		case "device.start_minute":
+			return errorhandler.NewValidationWithDetails("Jam mulai ponsel (start_minute) harus berupa angka menit antara 0 dan 1439.", details)
+		case "device.owner":
+			return errorhandler.NewValidationWithDetails("Nama pemilik ponsel (device.owner) harus berupa teks.", details)
+		case "device.wallpapers":
+			return errorhandler.NewValidationWithDetails("Daftar wallpaper ponsel (device.wallpapers) harus berupa daftar teks tautan gambar.", details)
+		case "characters", "characters.owner", "characters.companion", "characters.people":
+			return errorhandler.NewValidationWithDetails(fmt.Sprintf("Bagian tokoh (%s) pada %s tidak sesuai format yang dikenali.", fieldPath, docLabel), details)
+		default:
+			return errorhandler.NewValidationWithDetails(fmt.Sprintf("Bagian %s pada %s tidak sesuai format yang dikenali.", fieldPath, docLabel), details)
+		}
+	}
+	if kind == KindPhone {
+		return errorhandler.NewValidation("Konfigurasi ponsel bukan format yang dikenali.")
+	}
+	return errorhandler.NewValidation("Naskah episode bukan format yang dikenali.")
+}
+
 // validatePhone memeriksa dokumen konfigurasi ponsel (KindPhone).
 func validatePhone(raw string) error {
 	var doc PhoneDoc
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		return errorhandler.NewValidation("Konfigurasi ponsel bukan format yang dikenali.")
+		return describeUnmarshalError(err, KindPhone)
 	}
 	if err := validatePhoneAssets(&doc); err != nil {
 		return err
@@ -330,7 +361,7 @@ func validateHomeScreen(hs *HomeScreen) error {
 func validateScript(raw string, forPublish bool) error {
 	var doc ScriptDoc
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		return errorhandler.NewValidation("Naskah episode bukan format yang dikenali.")
+		return describeUnmarshalError(err, KindScript)
 	}
 
 	if err := validateNestedMediaValue(doc.InstagramPosts); err != nil {
