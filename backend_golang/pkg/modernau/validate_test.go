@@ -419,3 +419,38 @@ func TestValidateRejectsNestedAppMediaURLsAndDocumentLimits(t *testing.T) {
 	validateTestInvalid(t, KindScript, `{"checkpoints":[{"id":1,"title":"`+strings.Repeat("T", 201)+`"}]}`)
 	validateTestInvalid(t, KindScript, `{"flow":{"scenes":[{"id":"s1","type":"ending","title":"`+strings.Repeat("T", 201)+`"}]}}`)
 }
+
+func TestValidatePhoneMinimalAndFieldSpecificErrors_QC11(t *testing.T) {
+	// Minimal API phone config shapes that should normalize cleanly without blocking publish
+	minimalCases := []string{
+		`{"format_version":2,"device":{"frame":"iphone","appearance":"dark","start_minute":"20:00","home_screen":[],"passcode":"1234","owner":""},"characters":{"owner":""}}`,
+		`{"format_version":2,"device":{"frame":"android","appearance":"light","owner":{"name":"Rani"},"home_screen":{}}}`,
+	}
+	for _, raw := range minimalCases {
+		if err := ValidateDraft(raw, KindPhone); err != nil {
+			t.Fatalf("expected minimal draft to pass, got %v for %s", err, raw)
+		}
+		if err := Validate(raw, KindPhone); err != nil {
+			t.Fatalf("expected minimal publish validation to pass, got %v for %s", err, raw)
+		}
+	}
+
+	// Structurally invalid phone fields should name the offending field in both ValidateDraft and Validate
+	badHomeScreen := `{"format_version":2,"device":{"home_screen":["whatsapp"]}}`
+	draftErr := ValidateDraft(badHomeScreen, KindPhone)
+	var appErr *errorhandler.AppError
+	if !errors.As(draftErr, &appErr) || !strings.Contains(appErr.Message, "home_screen") {
+		t.Fatalf("expected ValidateDraft to report home_screen field error, got %#v", draftErr)
+	}
+	pubMsg := validateTestInvalid(t, KindPhone, badHomeScreen)
+	if !strings.Contains(pubMsg, "home_screen") {
+		t.Fatalf("expected Validate to report home_screen field error, got %q", pubMsg)
+	}
+
+	badOwner := `{"format_version":2,"device":{"owner":12345}}`
+	draftOwnerErr := ValidateDraft(badOwner, KindPhone)
+	appErr = nil
+	if !errors.As(draftOwnerErr, &appErr) || !strings.Contains(appErr.Message, "device.owner") {
+		t.Fatalf("expected ValidateDraft to report device.owner error, got %#v", draftOwnerErr)
+	}
+}
