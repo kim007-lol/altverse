@@ -108,7 +108,7 @@ func Defaults() Settings {
 	return Settings{
 		AIStudioEnabled: true, AIFreeDailyChatLimit: 25, AIProDailyChatLimit: 250,
 		AIFreeDailyApplyLimit: 3, AIProDailyApplyLimit: 35, AIFreeDailyDigestLimit: 5, AIProDailyDigestLimit: 50,
-		AIMaxPromptChars: 1500, AIVisionDigestMaxImagesPerEpisode: 15, AIMaxOutputTokens: 6000,
+		AIMaxPromptChars: 1500, AIVisionDigestMaxImagesPerEpisode: 15, AIMaxOutputTokens: 12000,
 		MinWithdrawalIDR:           80000,
 		PlatformFeePercent:         20,
 		MaxTipsPerDay:              20,
