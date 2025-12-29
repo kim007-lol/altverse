@@ -63,13 +63,9 @@ func (r *AIStudioRepository) Apply(ctx context.Context, change AIApplyChange) (*
 			return ErrAIConflict
 		}
 		if change.Validate != nil {
-			// Lock and re-read the tier at the commit boundary. A concurrent
-			// subscription downgrade must not authorize a stale Pro proposal.
-			var user models.User
-			if err := tx.Clauses(clause.Locking{Strength: "SHARE"}).Where("id = ? AND deleted_at IS NULL", record.AuthorID).First(&user).Error; err != nil {
-				return err
-			}
-			snap.Series.Author = user
+			// loadAICanvas locks User before Series/Episode and preloads the
+			// live tier under that lock. It remains authoritative until commit;
+			// a concurrent downgrade cannot authorize a stale Pro proposal.
 			if err := change.Validate(snap); err != nil {
 				return err
 			}
