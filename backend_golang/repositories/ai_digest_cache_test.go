@@ -13,8 +13,10 @@ func TestAIDigestCacheCloneCreatesResultWithoutUsageReservation(t *testing.T) {
 	source := &AICanvasSnapshot{Series: models.Series{ID: 1, AuType: "modern"}, Episode: models.Episode{ID: 12, SeriesID: 1}, Cast: []models.ClassicCharacter{}}
 	db := episodeTestDB(t,
 		episodeSQLStep{pattern: "^BEGIN$"},
+		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_series" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(1)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(12)}}},
+		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE`, columns: []string{"id", "series_id"}, values: [][]driver.Value{{int64(12), int64(1)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_series" WHERE .*FOR UPDATE$`, columns: []string{"id", "au_type"}, values: [][]driver.Value{{int64(1), "modern"}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id", "series_id"}, values: [][]driver.Value{{int64(12), int64(1)}}},
@@ -47,6 +49,7 @@ func TestAIReserveUsesLiveFreeOrProTier(t *testing.T) {
 		}
 		steps := []episodeSQLStep{
 			{pattern: "^BEGIN$"},
+			{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
 			{pattern: `^SELECT .* FROM "cnt_series" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(1)}}},
 			{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(12)}}},
 			{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id", "author_pro_until"}, values: [][]driver.Value{{int64(7), expiry}}},
