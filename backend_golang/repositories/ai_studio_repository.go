@@ -64,6 +64,11 @@ func (r *AIStudioRepository) OwnedSeries(ctx context.Context, author, series uin
 	return &out, err
 }
 func loadAICanvas(tx *gorm.DB, author, episode uint64, locked bool) (*AICanvasSnapshot, error) {
+	if locked {
+		if err := lockAIAccount(tx, author); err != nil {
+			return nil, err
+		}
+	}
 	var ep models.Episode
 	if err := tx.Where("id = ? AND deleted_at IS NULL", episode).First(&ep).Error; err != nil {
 		return nil, err
@@ -152,25 +157,38 @@ func (r *AIStudioRepository) MemoryRows(ctx context.Context, author, series uint
 	return out, err
 }
 func (r *AIStudioRepository) SaveMemory(ctx context.Context, author, series uint64, expected int64, ref string) error {
-	q := r.db.WithContext(ctx).Model(&models.AISeriesMemory{}).Where("series_id = ? AND author_id = ? AND revision = ?", series, author, expected).Updates(map[string]any{"payload_ref": ref, "revision": expected + 1})
-	if q.Error != nil {
-		return q.Error
-	}
-	if q.RowsAffected != 1 {
-		return ErrAIConflict
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockAIOwnedSeries(tx, author, series); err != nil {
+			return err
+		}
+		q := tx.Model(&models.AISeriesMemory{}).Where("series_id = ? AND author_id = ? AND revision = ?", series, author, expected).Updates(map[string]any{"payload_ref": ref, "revision": expected + 1})
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected != 1 {
+			return ErrAIConflict
+		}
+		return nil
+	})
 }
 func (r *AIStudioRepository) SaveSession(ctx context.Context, s *models.AIEpisodeSession, expected int64) error {
-	q := r.db.WithContext(ctx).Model(&models.AIEpisodeSession{}).Where("episode_id = ? AND series_id = ? AND author_id = ? AND revision = ?", s.EpisodeID, s.SeriesID, s.AuthorID, expected).Updates(map[string]any{"payload_ref": s.PayloadRef, "stage": s.Stage, "revision": expected + 1, "last_apply_id": s.LastApplyID})
-	if q.Error != nil {
-		return q.Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockAIOwnedIdentity(tx, s.AuthorID, s.SeriesID, s.EpisodeID); err != nil {
+			return err
+		}
+		q := tx.Model(&models.AIEpisodeSession{}).Where("episode_id = ? AND series_id = ? AND author_id = ? AND revision = ?", s.EpisodeID, s.SeriesID, s.AuthorID, expected).Updates(map[string]any{"payload_ref": s.PayloadRef, "stage": s.Stage, "revision": expected + 1, "last_apply_id": s.LastApplyID})
+		if q.Error != nil {
+			return q.Error
+		}
+		if q.RowsAffected != 1 {
+			return ErrAIConflict
+		}
+		return nil
+	})
+	if err == nil {
+		s.Revision = expected + 1
 	}
-	if q.RowsAffected != 1 {
-		return ErrAIConflict
-	}
-	s.Revision = expected + 1
-	return nil
+	return err
 }
 func (r *AIStudioRepository) SaveRecap(ctx context.Context, author, series, episode uint64, expectedHash string, recap *models.AIEpisodeMemory) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -221,11 +239,31 @@ func (r *AIStudioRepository) Quota(ctx context.Context, author uint64, day time.
 	return out, err
 }
 
-// All AI writes acquire parent identities in the same order as Apply/Undo.
-// Taking User first can deadlock against Episode's FK checks on an apply row.
-func lockAIOwnedIdentity(tx *gorm.DB, author, series, episode uint64) error {
+// Lock the account before owned works, matching erasure/moderation and ensuring
+// later AI row FK checks never introduce the opposite User/Series lock order.
+func lockAIAccount(tx *gorm.DB, author uint64) error {
+	var user models.User
+	if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted_at IS NULL", author).First(&user).Error; err != nil {
+		return err
+	}
+	if user.IsRestricted(time.Now()) {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func lockAIOwnedSeries(tx *gorm.DB, author, series uint64) error {
+	if err := lockAIAccount(tx, author); err != nil {
+		return err
+	}
 	var parent models.Series
-	if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND author_id = ? AND deleted_at IS NULL", series, author).First(&parent).Error; err != nil {
+	return tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND author_id = ? AND deleted_at IS NULL", series, author).First(&parent).Error
+}
+
+// Every AI identity path shares User -> Series -> Episode, including attachment
+// admission and digest-cache reuse which acquire their own user row again later.
+func lockAIOwnedIdentity(tx *gorm.DB, author, series, episode uint64) error {
+	if err := lockAIOwnedSeries(tx, author, series); err != nil {
 		return err
 	}
 	var child models.Episode
