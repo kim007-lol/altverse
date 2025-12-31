@@ -57,6 +57,7 @@ func TestAIFingerprintDetectsManualSourceEditsButNotViews(t *testing.T) {
 
 func TestAIReserveIdempotentRetryDoesNotReserveAgain(t *testing.T) {
 	db := episodeTestDB(t, episodeSQLStep{pattern: "^BEGIN$"},
+		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_series" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(1)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(12)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
@@ -69,6 +70,7 @@ func TestAIReserveIdempotentRetryDoesNotReserveAgain(t *testing.T) {
 
 func TestAIReserveSerializesUserAndRejectsActiveJobBeforeUsage(t *testing.T) {
 	db := episodeTestDB(t, episodeSQLStep{pattern: "^BEGIN$"},
+		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_series" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(1)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(12)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
@@ -82,6 +84,7 @@ func TestAIReserveSerializesUserAndRejectsActiveJobBeforeUsage(t *testing.T) {
 
 func TestAIReserveRejectsRequestIDReuseForDifferentOperation(t *testing.T) {
 	db := episodeTestDB(t, episodeSQLStep{pattern: "^BEGIN$"},
+		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_series" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(1)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(12)}}},
 		episodeSQLStep{pattern: `^SELECT .* FROM "usr_users" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(7)}}},
