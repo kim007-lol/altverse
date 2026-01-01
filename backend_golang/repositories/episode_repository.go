@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 
 	"gorm.io/gorm"
 )
@@ -37,7 +38,7 @@ func NewEpisodeRepository(db *gorm.DB) EpisodeRepository {
 
 func (r *episodeRepository) FindByID(id uint64) (*models.Episode, error) {
 	var ep models.Episode
-	err := r.db.Where("id = ? AND deleted_at IS NULL", id).First(&ep).Error
+	err := r.db.Where("id = ? AND deleted_at IS NULL", id).Where(accountstate.EpisodeParentSQL("cnt_episodes")).First(&ep).Error
 	if err != nil {
 		return &ep, err
 	}
@@ -52,14 +53,14 @@ func (r *episodeRepository) FindBySeriesAndIdentifier(seriesID uint64, identifie
 	// 1. Prioritaskan episode_number (contoh: "1", "2.5") agar URL /series/:id/:episode
 	// tidak tertukar dengan ID episode lain di seri yang sama.
 	if num, err := strconv.ParseFloat(identifier, 64); err == nil {
-		if err := r.db.Where("series_id = ? AND episode_number = ? AND deleted_at IS NULL", seriesID, num).First(&ep).Error; err == nil {
+		if err := r.db.Where("series_id = ? AND episode_number = ? AND deleted_at IS NULL", seriesID, num).Where(accountstate.EpisodeParentSQL("cnt_episodes")).First(&ep).Error; err == nil {
 			found = true
 		}
 	}
 	// 2. Fallback cocokkan sebagai ID numerik episode.
 	if !found {
 		if id, err := strconv.ParseUint(identifier, 10, 64); err == nil {
-			if err := r.db.Where("series_id = ? AND id = ? AND deleted_at IS NULL", seriesID, id).First(&ep).Error; err == nil {
+			if err := r.db.Where("series_id = ? AND id = ? AND deleted_at IS NULL", seriesID, id).Where(accountstate.EpisodeParentSQL("cnt_episodes")).First(&ep).Error; err == nil {
 				found = true
 			}
 		}
@@ -80,7 +81,7 @@ func (r *episodeRepository) FindBySeriesID(seriesID uint64, page, perPage int) (
 		perPage = 20
 	}
 	var eps []models.Episode
-	q := r.db.Model(&models.Episode{}).Where("series_id = ? AND deleted_at IS NULL", seriesID)
+	q := r.db.Model(&models.Episode{}).Where("series_id = ? AND deleted_at IS NULL", seriesID).Where(accountstate.EpisodeParentSQL("cnt_episodes"))
 	offset := (page - 1) * perPage
 	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
 		return nil, 0, err
@@ -114,6 +115,7 @@ func (r *episodeRepository) FindPublishedBySeriesID(seriesID uint64, page, perPa
 	var eps []models.Episode
 	q := r.db.Model(&models.Episode{}).
 		Where("series_id = ? AND status = 'published' AND deleted_at IS NULL", seriesID)
+	q = q.Where(accountstate.EpisodeParentSQL("cnt_episodes"))
 	q = q.Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')")
 	offset := (page - 1) * perPage
 	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
