@@ -9,7 +9,7 @@ import (
 func TestUnlockLibraryIncludesOnlyPublicSeriesMetadata(t *testing.T) {
 	db := episodeTestDB(t,
 		episodeSQLStep{
-			pattern: `^SELECT count\(\*\) FROM "trx_episode_unlocks" WHERE user_id = \$1$`,
+			pattern: `^SELECT count\(\*\) FROM "trx_episode_unlocks" WHERE user_id = \$1 AND \(EXISTS \(SELECT 1 FROM cnt_episodes AS visible_episode WHERE visible_episode\.id = trx_episode_unlocks\.episode_id AND visible_episode\.deleted_at IS NULL AND visible_episode\.status = 'published' AND .*visible_series\.id = visible_episode\.series_id AND visible_series\.deleted_at IS NULL.*visible_author\.id = visible_series\.author_id AND ` + unlockActiveAuthorGuard + `.*\)$`,
 			columns: []string{"count"}, values: [][]driver.Value{{int64(2)}},
 			check: func(args []driver.NamedValue) {
 				if len(args) != 1 || args[0].Value != int64(7) {
@@ -18,7 +18,7 @@ func TestUnlockLibraryIncludesOnlyPublicSeriesMetadata(t *testing.T) {
 			},
 		},
 		episodeSQLStep{
-			pattern: `^SELECT \* FROM "trx_episode_unlocks" WHERE user_id = \$1 ORDER BY created_at DESC, id DESC LIMIT \$2$`,
+			pattern: `^SELECT \* FROM "trx_episode_unlocks" WHERE user_id = \$1 AND \(EXISTS \(SELECT 1 FROM cnt_episodes AS visible_episode.*visible_episode\.deleted_at IS NULL AND visible_episode\.status = 'published'.*visible_series\.deleted_at IS NULL.*` + unlockActiveAuthorGuard + `.*ORDER BY created_at DESC, id DESC LIMIT \$2$`,
 			columns: []string{"id", "user_id", "episode_id", "coins_spent"},
 			values:  [][]driver.Value{{int64(31), int64(7), int64(12), int64(20)}, {int64(30), int64(7), int64(13), int64(15)}},
 		},
