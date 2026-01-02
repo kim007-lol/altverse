@@ -186,9 +186,12 @@ func (r *gamificationRepository) GetCoinsSpent(userID uint64) (int64, error) {
 }
 
 func (r *gamificationRepository) AddSeasonXP(userID, seasonID uint64, delta int) error {
+	if delta <= 0 {
+		return nil
+	}
 	var role string
 	r.db.Table("usr_users").Where("id = ?", userID).Select("role").Scan(&role)
-	if role == "admin" {
+	if role != "reader" {
 		return nil
 	}
 	return r.db.Exec(`
@@ -208,7 +211,7 @@ func (r *gamificationRepository) AddSeasonSupport(userID, authorID uint64, coins
 	}
 	return r.db.Exec(`
 		INSERT INTO gam_season_supporters (user_id, author_id, season_id, coins_spent, created_at, updated_at)
-		SELECT ?, ?, id, ?, NOW(), NOW() FROM gam_seasons WHERE is_active = true LIMIT 1
+		SELECT ?, ?, id, ?, NOW(), NOW() FROM gam_seasons WHERE is_active = true ORDER BY id DESC LIMIT 1
 		ON CONFLICT (user_id, author_id, season_id)
 		DO UPDATE SET coins_spent = gam_season_supporters.coins_spent + EXCLUDED.coins_spent, updated_at = NOW()`,
 		userID, authorID, coins,
@@ -225,7 +228,7 @@ func (r *gamificationRepository) AddSeasonAuthorEarnings(authorID uint64, coins 
 	rate := platformsettings.Current().CoinToIDRRate
 	return r.db.Exec(`
 		INSERT INTO gam_season_author_earnings (author_id, season_id, coins_earned, rupiah_earned, created_at, updated_at)
-		SELECT ?, id, ?, ?::int * ?, NOW(), NOW() FROM gam_seasons WHERE is_active = true LIMIT 1
+		SELECT ?, id, ?, ?::int * ?, NOW(), NOW() FROM gam_seasons WHERE is_active = true ORDER BY id DESC LIMIT 1
 		ON CONFLICT (author_id, season_id)
 		DO UPDATE SET coins_earned = gam_season_author_earnings.coins_earned + EXCLUDED.coins_earned,
 		              rupiah_earned = gam_season_author_earnings.rupiah_earned + EXCLUDED.rupiah_earned,
@@ -327,7 +330,7 @@ func (r *gamificationRepository) UpdateUserMission(um *models.UserMission) error
 
 func (r *gamificationRepository) GetActiveSeason() (*models.Season, error) {
 	var season models.Season
-	err := r.db.Where("is_active = true").First(&season).Error
+	err := r.db.Where("is_active = true").Order("id DESC").First(&season).Error
 	return &season, err
 }
 
@@ -360,7 +363,7 @@ func (r *gamificationRepository) GetSeasonLeaderboard(seasonID uint64, page, per
 	var entries []models.SeasonXP
 	q := r.db.Model(&models.SeasonXP{}).
 		Joins("JOIN usr_users u ON u.id = gam_season_xp.user_id").
-		Where("gam_season_xp.season_id = ? AND u.role != 'admin' AND u.deleted_at IS NULL", seasonID)
+		Where("gam_season_xp.season_id = ? AND gam_season_xp.xp > 0 AND u.role = 'reader' AND u.deleted_at IS NULL", seasonID)
 	offset := (page - 1) * perPage
 	err := q.Session(&gorm.Session{}).Preload("User").Order(seasonLeaderboardOrder).Offset(offset).Limit(perPage).Find(&entries).Error
 	if err != nil {
