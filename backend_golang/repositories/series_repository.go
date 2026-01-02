@@ -6,17 +6,20 @@ import (
 
 	"aureader/backend/helper"
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type SeriesFilter struct {
-	AuthorID *uint64
-	Status   string
-	Type     string
-	AuType   string
-	GenreID  *uint64
-	Search   string
+	AuthorID   *uint64
+	UniverseID *uint64
+	Status     string
+	Type       string
+	AuType     string
+	GenreID    *uint64
+	Search     string
 	// OrderBy accepts named presets: "views", "likes", "newest", "updated".
 	// Defaults to "updated" when empty.
 	OrderBy string
@@ -52,6 +55,11 @@ type SeriesBatchFinder interface {
 	FindByIDs(ids []uint64) ([]models.Series, error)
 }
 
+// SeriesAuthorUniverseFinder is optionally implemented to filter an author's series by universe_id.
+type SeriesAuthorUniverseFinder interface {
+	FindByAuthorIDAndUniverse(authorID uint64, universeID *uint64, page, perPage int) ([]models.Series, int64, error)
+}
+
 type seriesRepository struct{ db *gorm.DB }
 
 // FindByIDs loads series matching ids in one round-trip while preserving caller order.
@@ -75,6 +83,7 @@ func (r *seriesRepository) FindByIDs(ids []uint64) ([]models.Series, error) {
 		Joins("Author").
 		Preload("Genres").
 		Where("cnt_series.id IN ? AND cnt_series.deleted_at IS NULL", unique).
+		Where(accountstate.SeriesAuthorSQL("cnt_series")).
 		Find(&rows).Error
 	if err != nil {
 		return nil, err
@@ -163,7 +172,8 @@ func (r *seriesRepository) fillSeriesCounters(series []models.Series) {
 func (r *seriesRepository) FindByID(id uint64) (*models.Series, error) {
 	var s models.Series
 	err := r.db.Joins("Author").Preload("Genres").
-		Where("cnt_series.id = ? AND cnt_series.deleted_at IS NULL", id).First(&s).Error
+		Where("cnt_series.id = ? AND cnt_series.deleted_at IS NULL", id).
+		Where(accountstate.SeriesAuthorSQL("cnt_series")).First(&s).Error
 	if err != nil {
 		return &s, err
 	}
@@ -175,7 +185,8 @@ func (r *seriesRepository) FindByID(id uint64) (*models.Series, error) {
 func (r *seriesRepository) FindBySlug(slug string) (*models.Series, error) {
 	var s models.Series
 	err := r.db.Joins("Author").Preload("Genres").
-		Where("cnt_series.slug = ? AND cnt_series.deleted_at IS NULL", slug).First(&s).Error
+		Where("cnt_series.slug = ? AND cnt_series.deleted_at IS NULL", slug).
+		Where(accountstate.SeriesAuthorSQL("cnt_series")).First(&s).Error
 	if err != nil {
 		return &s, err
 	}
@@ -191,10 +202,13 @@ func (r *seriesRepository) FindAll(f SeriesFilter) ([]models.Series, int64, erro
 	if f.PerPage < 1 {
 		f.PerPage = 20
 	}
-	q := r.db.Model(&models.Series{}).Where("cnt_series.deleted_at IS NULL")
+	q := r.db.Model(&models.Series{}).Where("cnt_series.deleted_at IS NULL").Where(accountstate.SeriesAuthorSQL("cnt_series"))
 
 	if f.AuthorID != nil {
 		q = q.Where("cnt_series.author_id = ?", *f.AuthorID)
+	}
+	if f.UniverseID != nil {
+		q = q.Where("cnt_series.universe_id = ?", *f.UniverseID)
 	}
 	switch {
 	case f.Status == SeriesVisibleStatus:
@@ -249,7 +263,11 @@ func (r *seriesRepository) FindAll(f SeriesFilter) ([]models.Series, int64, erro
 }
 
 func (r *seriesRepository) FindByAuthorID(authorID uint64, page, perPage int) ([]models.Series, int64, error) {
-	list, total, err := r.FindAll(SeriesFilter{AuthorID: &authorID, Page: page, PerPage: perPage})
+	return r.FindByAuthorIDAndUniverse(authorID, nil, page, perPage)
+}
+
+func (r *seriesRepository) FindByAuthorIDAndUniverse(authorID uint64, universeID *uint64, page, perPage int) ([]models.Series, int64, error) {
+	list, total, err := r.FindAll(SeriesFilter{AuthorID: &authorID, UniverseID: universeID, Page: page, PerPage: perPage})
 	if err != nil || len(list) == 0 {
 		return list, total, err
 	}
@@ -294,20 +312,53 @@ func (r *seriesRepository) FindByAuthorID(authorID uint64, page, perPage int) ([
 }
 
 func (r *seriesRepository) Create(series *models.Series) error {
-	return r.db.Create(series).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockActiveSeriesAuthor(tx, series.AuthorID); err != nil {
+			return err
+		}
+		return tx.Omit(clause.Associations).Create(series).Error
+	})
 }
 
 func (r *seriesRepository) Update(series *models.Series) error {
-	return r.db.Save(series).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockActiveSeriesAuthor(tx, series.AuthorID); err != nil {
+			return err
+		}
+		return updateExistingSeries(tx, series)
+	})
 }
 
 func (r *seriesRepository) UpdateWithGenres(series *models.Series, genres []models.Genre) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Omit("Genres").Save(series).Error; err != nil {
+		if err := lockActiveSeriesAuthor(tx, series.AuthorID); err != nil {
+			return err
+		}
+		if err := updateExistingSeries(tx, series); err != nil {
 			return err
 		}
 		return tx.Model(&models.Series{ID: series.ID}).Association("Genres").Replace(genres)
 	})
+}
+
+func lockActiveSeriesAuthor(tx *gorm.DB, authorID uint64) error {
+	var owner struct{ ID uint64 }
+	return tx.Table("usr_users").Select("id").Clauses(clause.Locking{Strength: "SHARE"}).
+		Where("id = ?", authorID).Where(accountstate.ActiveSQL("usr_users")).Take(&owner).Error
+}
+
+func updateExistingSeries(tx *gorm.DB, series *models.Series) error {
+	// Updates must not turn a stale Save into an upsert after account erasure.
+	result := tx.Model(&models.Series{}).
+		Where("id = ? AND author_id = ? AND deleted_at IS NULL", series.ID, series.AuthorID).
+		Select("*").Omit(clause.Associations, "id", "author_id", "created_at", "deleted_at").Updates(series)
+	if result.Error != nil {
+		return result.Error
+	}
+	if result.RowsAffected != 1 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
 }
 
 func (r *seriesRepository) SoftDelete(id uint64) error {
@@ -322,7 +373,19 @@ func (r *seriesRepository) FindAllGenres() ([]models.Genre, error) {
 }
 
 func (r *seriesRepository) SyncGenres(seriesID uint64, genres []models.Genre) error {
-	return r.db.Model(&models.Series{ID: seriesID}).Association("Genres").Replace(genres)
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var series models.Series
+		if err := tx.Select("id", "author_id").Where("id = ? AND deleted_at IS NULL", seriesID).Take(&series).Error; err != nil {
+			return err
+		}
+		if err := lockActiveSeriesAuthor(tx, series.AuthorID); err != nil {
+			return err
+		}
+		if err := tx.Select("id").Where("id = ? AND deleted_at IS NULL", seriesID).Clauses(clause.Locking{Strength: "UPDATE"}).Take(&series).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Series{ID: seriesID}).Association("Genres").Replace(genres)
+	})
 }
 
 func (r *seriesRepository) FindOrCreateGenreByName(name string) (*models.Genre, error) {
