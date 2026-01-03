@@ -45,6 +45,7 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.GET("/users/:id", ctrl.AdminUser.GetUserDetail)
 	g.POST("/users/:id/status", ctrl.AdminUser.UpdateUserStatus)
 	g.POST("/users/:id/author-pro", ctrl.AdminUser.UpdateAuthorPro)
+	g.DELETE("/users/:id", ctrl.AdminUser.DeleteUser)
 	g.POST("/users/:id/coins", ctrl.AdminCoin.AdjustCoins)
 	g.GET("/users/:id/coins/history", ctrl.AdminCoin.GetCoinHistory)
 
@@ -53,6 +54,8 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.GET("/content/series/:id", ctrl.AdminContent.GetSeriesDetail)
 	g.POST("/content/series/:id/takedown", ctrl.AdminContent.TakedownSeries)
 	g.POST("/content/series/:id/restore", ctrl.AdminContent.RestoreSeries)
+	g.DELETE("/content/series/:id", ctrl.AdminContent.DeleteSeries)
+	g.DELETE("/content/episodes/:id", ctrl.AdminContent.DeleteEpisode)
 	externalLinks := adminCtrl.NewExternalLinkController(db, services.NewExternalLinkValidator())
 	g.GET("/episodes/external-links", externalLinks.List)
 	g.POST("/episodes/:id/external-link/review", externalLinks.Review)
