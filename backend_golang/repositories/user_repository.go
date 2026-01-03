@@ -2,7 +2,9 @@ package repositories
 
 import (
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 	"context"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -48,13 +50,13 @@ func (r *userRepository) FindByID(id uint64) (*models.User, error) {
 
 func (r *userRepository) FindByEmail(email string) (*models.User, error) {
 	var user models.User
-	err := r.db.Where("email = ? AND deleted_at IS NULL", email).First(&user).Error
+	err := r.db.Where("LOWER(email) = LOWER(?) AND deleted_at IS NULL", strings.TrimSpace(email)).Where(accountstate.ActiveSQL("usr_users")).First(&user).Error
 	return &user, err
 }
 
 func (r *userRepository) FindByUsername(username string) (*models.User, error) {
 	var user models.User
-	err := r.db.Where("LOWER(username) = LOWER(?) AND deleted_at IS NULL", username).First(&user).Error
+	err := r.db.Where("LOWER(username) = LOWER(?) AND deleted_at IS NULL", username).Where(accountstate.ActiveSQL("usr_users")).First(&user).Error
 	return &user, err
 }
 
@@ -107,7 +109,11 @@ func (r *userRepository) DeductCoins(userID uint64, delta int) (bool, error) {
 
 func (r *userRepository) SoftDelete(id uint64) error {
 	return r.db.Model(&models.User{}).Where("id = ?", id).
-		Update("deleted_at", gorm.Expr("NOW()")).Error
+		Updates(map[string]any{
+			"deleted_at": gorm.Expr("NOW()"),
+			"email":      gorm.Expr("'deleted+' || id::text || '@deleted.altverse.local'"),
+			"username":   nil,
+		}).Error
 }
 
 func (r *userRepository) CreateRefreshToken(token *models.RefreshToken) error {
@@ -154,6 +160,7 @@ func (r *userRepository) FindPopularAuthors(limit int) ([]models.User, error) {
 	err := r.db.
 		Joins("LEFT JOIN (SELECT followed_id, COUNT(*) AS follower_count FROM soc_follows GROUP BY followed_id) fc ON fc.followed_id = usr_users.id").
 		Where("usr_users.role = 'author' AND usr_users.deleted_at IS NULL").
+		Where(accountstate.ActiveSQL("usr_users")).
 		Order("COALESCE(fc.follower_count, 0) DESC, usr_users.id DESC").
 		Limit(limit).
 		Find(&users).Error
