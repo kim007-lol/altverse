@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -53,6 +54,7 @@ func (r *trackingRepository) FindReadingHistoriesByUser(userID uint64, page, per
 	q := r.db.Model(&models.ReadingHistory{}).
 		Joins("JOIN cnt_episodes ep ON ep.id = trc_reading_histories.episode_id AND ep.deleted_at IS NULL").
 		Joins("JOIN cnt_series s ON s.id = ep.series_id AND s.deleted_at IS NULL").
+		Where(accountstate.SeriesAuthorSQL("s")).
 		Where("trc_reading_histories.user_id = ? AND s.status <> 'draft' AND (ep.status = 'published' OR s.author_id = ?)", userID, userID)
 	offset := (page - 1) * perPage
 	err := q.Session(&gorm.Session{}).
