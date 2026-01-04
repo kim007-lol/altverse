@@ -16,9 +16,19 @@ import (
 )
 
 func (s *AIStudioService) compileOptions(ctx context.Context, snap *repositories.AICanvasSnapshot, current json.RawMessage, in AIStartInput, prefix string) (aiauthor.CompileOptions, error) {
-	options := aiauthor.CompileOptions{InsertMode: in.InsertMode, AnchorSceneID: in.AnchorSceneID, AnchorChoiceIndex: in.AnchorChoiceIndex, IDPrefix: "ai_" + strings.ReplaceAll(prefix, "-", "")[:min(24, len(strings.ReplaceAll(prefix, "-", "")))], DefaultRatio: snap.Episode.ClassicAspectRatio, AllowedCast: map[string]bool{}, AllowedMedia: map[string]bool{}}
+	options := aiauthor.CompileOptions{InsertMode: in.InsertMode, AnchorSceneID: in.AnchorSceneID, AnchorChoiceIndex: in.AnchorChoiceIndex, IDPrefix: "ai_" + strings.ReplaceAll(prefix, "-", "")[:min(24, len(strings.ReplaceAll(prefix, "-", "")))], DefaultRatio: snap.Episode.ClassicAspectRatio, AllowedCast: map[string]bool{}, CastAliases: map[string]string{}, AllowedMedia: map[string]bool{}}
 	for _, c := range snap.Cast {
 		options.AllowedCast[c.CharKey] = true
+		options.CastAliases[strings.ToLower(strings.TrimSpace(c.CharKey))] = c.CharKey
+		if name := strings.ToLower(strings.TrimSpace(c.DisplayName)); name != "" {
+			options.CastAliases[name] = c.CharKey
+		}
+		if c.Handle != nil {
+			if h := strings.ToLower(strings.TrimPrefix(strings.TrimSpace(*c.Handle), "@")); h != "" {
+				options.CastAliases[h] = c.CharKey
+				options.CastAliases["@"+h] = c.CharKey
+			}
+		}
 		if c.AvatarR2Key != nil {
 			options.AllowedMedia[*c.AvatarR2Key] = true
 		}
