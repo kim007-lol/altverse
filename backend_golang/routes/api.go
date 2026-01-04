@@ -21,6 +21,7 @@ type Controllers struct {
 	Social         *readerCtrl.SocialController
 	Wallet         *readerCtrl.WalletController
 	AuthSeries     *authorCtrl.SeriesController
+	AuthUniverse   *authorCtrl.UniverseController
 	AuthEp         *authorCtrl.EpisodeController
 	AuthDash       *authorCtrl.DashboardController
 	AdminWd        *adminCtrl.WithdrawalController
@@ -58,7 +59,7 @@ type Controllers struct {
 // global, reader yang membuka episode 40 halaman kehabisan kuota API di tengah
 // baca karena setiap halaman dihitung sebagai request.
 func Register(r *gin.Engine, ctrl Controllers) {
-	v1 := r.Group("/api/v1", middleware.ConcurrencyThrottle(2048), middleware.Limit(middleware.BucketAPI))
+	v1 := r.Group("/api/v1", middleware.Locale(), middleware.ConcurrencyThrottle(2048), middleware.Limit(middleware.BucketAPI))
 	if ctrl.Discover != nil {
 		v1.Use(ctrl.Discover.InvalidateContentCache())
 	}
@@ -101,7 +102,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		if ctrl.PasswordReset != nil {
 			auth.POST("/forgot-password", strict, ctrl.PasswordReset.ForgotPassword)
 			auth.POST("/reset-password", strict, ctrl.PasswordReset.ResetPassword)
-			auth.GET("/reset-password/validate", strict, ctrl.PasswordReset.ValidateResetToken)
+			auth.GET("/reset-password/validate", ctrl.PasswordReset.ValidateResetToken)
 		}
 	}
 
@@ -171,6 +172,8 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authed.GET("/user/profile", ctrl.Profile.GetProfile)
 		authed.PUT("/user/profile", writeLim, ctrl.Profile.UpdateProfile)
 		authed.POST("/user/profile", writeLim, ctrl.Profile.UpdateProfile)
+		authed.POST("/user/profile/banner", middleware.Limit(middleware.BucketUpload), ctrl.Profile.UploadBanner)
+		authed.DELETE("/user/profile/banner", writeLim, ctrl.Profile.DeleteBanner)
 		authed.GET("/user/wallet", ctrl.Profile.GetWallet)
 
 		// Reading
@@ -277,11 +280,17 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authed.POST("/missions/:missionId/claim", finLim, ctrl.Gam.ClaimMissionByParam)
 		authed.POST("/missions/claim-all", finLim, ctrl.Gam.ClaimAllMissions)
 
-		// Badges (Flutter contract: /wallet/badges + /users/badges/:id/pin)
+		// Badges (Flutter & Web contract: /wallet/badges + /users/badges + /users/badges/:id/pin)
+		authed.GET("/users/badges", ctrl.Gam.GetWalletBadges)
 		authed.POST("/users/badges/:id/pin", writeLim, ctrl.Gam.PinBadge)
+		authed.GET("/collections", ctrl.Collection.List)
 
-		// Tier progress
+		// Tier progress & Author Pro subscription (accessible to any authenticated reader or author)
 		authed.GET("/wallet/tier-progress", ctrl.Gam.GetTierProgress)
+		authed.GET("/pro/status", ctrl.AuthDash.AuthorProStatus)
+		authed.POST("/pro/subscribe", finLim, ctrl.AuthDash.SubscribeAuthorPro)
+		authed.GET("/author/pro/status", ctrl.AuthDash.AuthorProStatus)
+		authed.POST("/author/pro/subscribe", finLim, ctrl.AuthDash.SubscribeAuthorPro)
 
 		// Reports (user's own submissions)
 		authed.POST("/reports", writeLim, ctrl.Social.CreateReport)
@@ -315,6 +324,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authed.GET("/reader/collections", ctrl.Collection.List)
 		authed.POST("/reader/collections", ctrl.Collection.Create)
 		authed.GET("/reader/collections/:id", ctrl.Collection.Detail)
+		authed.PUT("/reader/collections/:id", ctrl.Collection.Update)
 		authed.DELETE("/reader/collections/:id", ctrl.Collection.Delete)
 		authed.POST("/reader/collections/:id/series", ctrl.Collection.AddSeries)
 		authed.DELETE("/reader/collections/:id/series/:seriesId", ctrl.Collection.RemoveSeries)
@@ -368,10 +378,23 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authorGroup.POST("/series/:id/publish", ctrl.AuthSeries.PublishSeries)
 		authorGroup.DELETE("/series/:id", ctrl.AuthSeries.DeleteSeries)
 
+		// Universe & Unified Cast (shared story worlds and cross-studio character import)
+		if ctrl.AuthUniverse != nil {
+			authorGroup.GET("/universes", ctrl.AuthUniverse.ListUniverses)
+			authorGroup.POST("/universes", writeLim, ctrl.AuthUniverse.CreateUniverse)
+			authorGroup.GET("/universes/:id", ctrl.AuthUniverse.GetUniverse)
+			authorGroup.PUT("/universes/:id", writeLim, ctrl.AuthUniverse.UpdateUniverse)
+			authorGroup.DELETE("/universes/:id", writeLim, ctrl.AuthUniverse.DeleteUniverse)
+			authorGroup.GET("/universes/:id/characters", ctrl.AuthUniverse.ListUniverseCharacters)
+			authorGroup.POST("/universes/:id/characters", writeLim, ctrl.AuthUniverse.UpsertUniverseCharacter)
+			authorGroup.DELETE("/universes/:id/characters/:charKey", writeLim, ctrl.AuthUniverse.DeleteUniverseCharacter)
+			authorGroup.GET("/cast-sources", ctrl.AuthUniverse.ListCastSources)
+			authorGroup.POST("/series/:id/classic-characters/import", writeLim, ctrl.AuthUniverse.ImportClassicCharacters)
+			authorGroup.POST("/series/:id/modern-characters/import", writeLim, ctrl.AuthUniverse.ImportModernCharacters)
+		}
+
 		// Dashboard & analitik author
 		authorGroup.GET("/dashboard", ctrl.AuthDash.Dashboard)
-		authorGroup.GET("/pro/status", ctrl.AuthDash.AuthorProStatus)
-		authorGroup.POST("/pro/subscribe", finLim, ctrl.AuthDash.SubscribeAuthorPro)
 		authorGroup.GET("/series-counts", ctrl.AuthDash.SeriesCounts)
 		authorGroup.GET("/analytics/overview", ctrl.AuthDash.AnalyticsOverview)
 		authorGroup.GET("/analytics/trend", ctrl.AuthDash.AnalyticsTrend)
@@ -385,7 +408,8 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authorGroup.POST("/banner", middleware.Limit(middleware.BucketUpload), ctrl.Profile.UploadBanner)
 		authorGroup.DELETE("/banner", writeLim, ctrl.Profile.DeleteBanner)
 
-		// Withdrawals (Flutter calls these under /author, reuse wallet handlers)
+		// Withdrawals & wallet (backward-compatible alias under /author, reuse wallet handlers)
+		authorGroup.GET("/wallet", ctrl.Wallet.GetWalletSummary)
 		authorGroup.GET("/withdrawals", ctrl.Wallet.GetWithdrawals)
 		authorGroup.POST("/withdrawals", finLim, ctrl.Wallet.RequestWithdrawal)
 
@@ -446,8 +470,11 @@ func Register(r *gin.Engine, ctrl Controllers) {
 			authorGroup.POST("/panels/:panelId/duplicate", writeLim, ctrl.ClassicStudio.DuplicatePanel)
 			authorGroup.DELETE("/panels/:panelId", writeLim, ctrl.ClassicStudio.DeletePanel)
 			authorGroup.PATCH("/episodes/:id/panels/reorder", writeLim, ctrl.ClassicStudio.ReorderPanels)
+			authorGroup.POST("/episodes/:id/panels/move-overflow", writeLim, ctrl.ClassicStudio.MoveOverflowPanels)
 			authorGroup.POST("/panels/:panelId/render-upload", middleware.ConcurrencyThrottle(16), middleware.Limit(middleware.BucketUpload), ctrl.ClassicStudio.RenderUploadPanel)
 			authorGroup.GET("/episodes/:id/export-zip", ctrl.ClassicStudio.ExportEpisodeZip)
+			authorGroup.GET("/episodes/:id/classic-backup", ctrl.ClassicStudio.ExportEpisodeBackup)
+			authorGroup.POST("/episodes/:id/classic-restore", writeLim, ctrl.ClassicStudio.RestoreEpisodeBackup)
 		}
 	}
 
