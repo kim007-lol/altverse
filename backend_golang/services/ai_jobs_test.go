@@ -49,7 +49,7 @@ func TestAIModelOutputBoundsAuxiliaryListsBeforeReturningToClients(t *testing.T)
 		name         string
 		got          []string
 		count, chars int
-	}{{"chips", parsed.QuickChips, 5, 120}, {"questions", parsed.ClarifyingQuestions, 3, 500}, {"characters", parsed.DetectedCharacters, 40, 160}} {
+	}{{"chips", parsed.QuickChips, 5, 120}, {"questions", parsed.ClarifyingQuestions, 1, 500}, {"characters", parsed.DetectedCharacters, 40, 160}} {
 		if len(tc.got) != tc.count {
 			t.Fatalf("%s count = %d; want %d", tc.name, len(tc.got), tc.count)
 		}
@@ -105,7 +105,7 @@ func TestAIExplicitBlueprintStillRejectsMalformedOrInvalidPlan(t *testing.T) {
 
 func TestAIExplicitBlueprintRemainsUnapprovedAndAdvancesRevision(t *testing.T) {
 	for _, previous := range []*AIBlueprint{nil, {Revision: 4, Approved: true}} {
-		proposal, err := aiBlueprintForAction("blueprint", `{"title":"Rencana baru","approved":true,"beats":[{"id":"beat-1","title":"Pertemuan"}]}`, previous)
+		proposal, err := aiBlueprintForAction("blueprint", `{"title":"Rencana baru","summary":"Laras menemui Nara untuk memeriksa pesan yang baru ditemukan.","approved":true,"beats":[{"id":"beat-1","title":"Pertemuan","description":"Laras mengajak Nara memeriksa pesan lama di perpustakaan."}]}`, previous)
 		if err != nil || proposal == nil || proposal.Approved || proposal.Title != "Rencana baru" || len(proposal.Beats) != 1 {
 			t.Fatalf("explicit blueprint did not preserve review semantics: %v", err)
 		}
