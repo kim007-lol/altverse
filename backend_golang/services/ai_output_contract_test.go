@@ -42,7 +42,7 @@ func TestAIAvailabilityUsesLiveHealthWithoutOneSecondReadyProbe(t *testing.T) {
 
 func TestAIActionOutputNormalizesOnlyKnownStructuredFields(t *testing.T) {
 	for _, value := range []any{`{"panels":[{"doc":{"text":"Dialog author"}}]}`, map[string]any{"panels": []any{map[string]any{"doc": map[string]any{"text": "Dialog author"}}}}} {
-		raw, _ := json.Marshal(map[string]any{"canvas_json": value})
+		raw, _ := json.Marshal(map[string]any{"canvas_json": value, "summary": "Usulan memperjelas dialog author pada panel yang dipilih."})
 		out, err := aiDecodeActionOutput("inline", raw)
 		if err != nil || !json.Valid([]byte(out.CanvasJSON)) {
 			t.Fatalf("equivalent structured output rejected: %v", err)
@@ -60,7 +60,7 @@ func TestAIActionOutputRejectsMissingActionContent(t *testing.T) {
 			t.Fatalf("empty %s accepted: %v", action, err)
 		}
 	}
-	for _, tc := range []struct{ action, raw string }{{"chat", `{"reply_text":"Ide cerita yang jelas"}`}, {"digest", `{"summary":"Pertemuan di perpustakaan","detected_characters":["Rani"]}`}, {"blueprint", `{"reply_text":"Rencana awal","blueprint_json":{"title":"Pertemuan","beats":[{"id":"first","title":"Di perpustakaan"}]}}`}} {
+	for _, tc := range []struct{ action, raw string }{{"chat", `{"reply_text":"Ide cerita yang jelas"}`}, {"digest", `{"summary":"Pertemuan di perpustakaan","detected_characters":["Rani"]}`}, {"blueprint", `{"reply_text":"Rencana awal","blueprint_json":{"title":"Pertemuan","summary":"Rani menemukan pengirim pesan saat mengembalikan buku.","beats":[{"id":"first","title":"Di perpustakaan","description":"Rani mencocokkan tulisan pada pesan dengan catatan peminjam buku."}]}}`}, {"blueprint", `{"reply_text":"","blueprint_json":"` + "```json\\n{\\\"title\\\":\\\"Pertemuan\\\",\\\"summary\\\":\\\"Rani menemukan pengirim pesan.\\\",\\\"beats\\\":[{\\\"id\\\":1,\\\"title\\\":\\\"\\\",\\\"description\\\":\\\"Rani mencocokkan tulisan pada pesan.\\\"}]}\\n```" + `"}`}, {"generate", `{"reply_text":"Menambahkan adegan percakapan di perpustakaan.","summary":"","canvas_json":"` + "```json\\n{\\\"scenes\\\":[{\\\"id\\\":\\\"a\\\",\\\"type\\\":\\\"narasi\\\",\\\"text\\\":\\\"Rani masuk.\\\"}]}\\n```" + `"}`}} {
 		if _, err := aiDecodeActionOutput(tc.action, json.RawMessage(tc.raw)); err != nil {
 			t.Fatalf("valid %s rejected: %v", tc.action, err)
 		}
