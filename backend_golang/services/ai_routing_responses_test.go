@@ -7,7 +7,7 @@ func TestAIRoutingResponsesProviderConfiguration(t *testing.T) {
 	if err := normalizeAIRoutingProvider(&in, false); err != nil {
 		t.Fatal("Responses protocol rejected", err)
 	}
-	if in.Endpoint != "https://api.openai.com/v1/responses" || in.MaxOutputTokens != 6000 || in.TimeoutSeconds != 90 {
+	if in.Endpoint != "https://api.openai.com/v1/responses" || in.MaxOutputTokens != 12000 || in.TimeoutSeconds != 90 {
 		t.Fatal("Responses defaults changed", in)
 	}
 	for _, endpoint := range []string{"http://provider.example/responses", "https://user:secret@provider.example/responses", "https://provider.example/responses?token=secret", "https://127.0.0.1/responses"} {
