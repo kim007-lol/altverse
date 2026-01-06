@@ -173,7 +173,7 @@ func normalizeAIRoutingProvider(in *AIRoutingProviderInput, allowLocal bool) err
 		return errorhandler.NewValidation("Format API penyedia belum didukung. Pilih OpenAI compatible, OpenAI compatible (system role), OpenAI Responses, Anthropic, atau Gemini.")
 	}
 	if in.MaxOutputTokens == 0 {
-		in.MaxOutputTokens = 6000
+		in.MaxOutputTokens = 12000
 	}
 	if in.TimeoutSeconds == 0 {
 		in.TimeoutSeconds = 90
