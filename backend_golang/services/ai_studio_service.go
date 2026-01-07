@@ -292,7 +292,7 @@ func (s *AIStudioService) State(ctx context.Context, author, episode uint64) (ma
 	if err != nil {
 		return nil, err
 	}
-	ex, _, err := s.native(ctx, snap)
+	ex, current, err := s.native(ctx, snap)
 	if err != nil {
 		return nil, err
 	}
@@ -391,11 +391,14 @@ func (s *AIStudioService) State(ctx context.Context, author, episode uint64) (ma
 			publicSession["last_apply"] = map[string]any{"id": record.ID, "can_undo": !record.Undone && record.AfterFingerprint == snap.Fingerprint()}
 		}
 	}
+	var envelope map[string]any
+	_ = json.Unmarshal(current, &envelope)
+	canvasLimits, _ := aiPromptCanvasLimits(snap, envelope, AIStartInput{})
 	return map[string]any{
 		"series":       map[string]any{"id": snap.Series.ID, "title": snap.Series.Title, "au_type": snap.Series.AuType},
 		"episode":      map[string]any{"id": episode, "episode_number": snap.Episode.EpisodeNumber, "title": snap.Episode.Title, "modern_source_type": snap.Episode.ModernSourceType},
 		"capabilities": map[string]any{"enabled": settings.AIStudioEnabled, "configured": availability.Configured, "available": availability.Available, "availability": availability.State, "retry_at": availability.RetryAt, "can_generate": availability.Available && settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "can_digest": availability.Available && settings.AIStudioEnabled, "can_apply": settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "max_prompt_chars": aiEffectivePromptChars(settings.AIMaxPromptChars), "reason": reason},
-		"canvas":       map[string]any{"fingerprint": aiSourceFingerprint(snap, ex), "source_hash": aiSourceFingerprint(snap, ex), "revision": snap.Episode.ModernRevision, "is_empty": ex.Empty, "anchors": ex.Anchors},
+		"canvas":       map[string]any{"fingerprint": aiSourceFingerprint(snap, ex), "source_hash": aiSourceFingerprint(snap, ex), "revision": snap.Episode.ModernRevision, "is_empty": ex.Empty, "anchors": ex.Anchors, "character_names": aiCanvasCharacterNames(snap, current), "max_new_units": canvasLimits["max_new_units"]},
 		"memory":       map[string]any{"revision": m.Revision, "story_bible": bible, "episodes": entries},
 		"session":      publicSession,
 		"context":      map[string]any{"greeting": greeting, "previous_episode_id": prevID, "previous_summary": prevSummary, "previous_tail": prevTail, "previous_source_hash": prevHash, "needs_recap": len(missing) > 0, "missing_episodes": missing, "current_source": currentSource, "warnings": warnings, "branches": branches}, "quota": quota,
