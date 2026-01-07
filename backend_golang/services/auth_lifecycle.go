@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"aureader/backend/errorhandler"
@@ -19,6 +20,9 @@ func lockSessionUser(tx *gorm.DB, id uint64) (*models.User, error) {
 	var user models.User
 	err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 		Where("id = ? AND deleted_at IS NULL", id).Take(&user).Error
+	if err == nil && user.IsRestricted(time.Now()) {
+		err = gorm.ErrRecordNotFound
+	}
 	return &user, err
 }
 
@@ -156,7 +160,8 @@ func confirmAccountDeletion(user *models.User, googleLinked bool, googleAt int64
 	if status.PasswordRequired {
 		return errorhandler.NewBadRequest("Masukkan kata sandi untuk mengonfirmasi penghapusan akun.")
 	}
-	if confirmation != "HAPUS" {
+	cleaned := strings.ToUpper(strings.TrimSpace(confirmation))
+	if cleaned != "HAPUS" && cleaned != "DELETE" {
 		return errorhandler.NewBadRequest("Ketik HAPUS untuk mengonfirmasi penghapusan akun.")
 	}
 	return nil
@@ -186,6 +191,9 @@ func (s *authService) DeleteAccount(ctx context.Context, claims *helper.Claims, 
 			return err
 		}
 		if err := RevokeAccountSessions(tx, id, true); err != nil {
+			return err
+		}
+		if err := eraseOwnedWorksTx(tx, id); err != nil {
 			return err
 		}
 		identifiers := map[string]any{
