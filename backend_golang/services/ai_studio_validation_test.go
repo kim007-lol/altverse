@@ -1,6 +1,12 @@
 package services
 
 import (
+	"aureader/backend/errorhandler"
+	"aureader/backend/models"
+	"aureader/backend/pkg/aiauthor"
+	"aureader/backend/repositories"
+	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 )
@@ -56,5 +62,69 @@ func TestAILegacyInlinePlacementAllowsOnlyEquivalentAppendMode(t *testing.T) {
 	choice := 1
 	if matcher.matchesPlacement(AIApplyInput{InsertMode: "append", AnchorSceneID: "scene-a", AnchorChoiceIndex: &choice}, "target") {
 		t.Fatal("inline compatibility changed branch choice")
+	}
+}
+
+func TestValidateAIModernAnchorRejectsMissingOrAmbiguousAnchorBeforeLLM(t *testing.T) {
+	snap := &repositories.AICanvasSnapshot{Series: models.Series{AuType: "modern"}}
+	nonEmpty := json.RawMessage(`{"phone":{},"script":{"flow":{"start":"s1","scenes":[{"id":"s1","type":"choice","choices":[{"text":"A","to":"end"},{"text":"B","to":"end"}]},{"id":"end","type":"ending","text":"Selesai"}]}}}`)
+	empty := json.RawMessage(`{"phone":{},"script":{"flow":{"scenes":[]}}}`)
+
+	if err := validateAIModernAnchor(snap, empty, AIStartInput{InsertMode: "append"}, "generate"); err != nil {
+		t.Fatalf("empty modern episode should allow append without anchor: %v", err)
+	}
+	var app *errorhandler.AppError
+	if err := validateAIModernAnchor(snap, nonEmpty, AIStartInput{InsertMode: "append"}, "generate"); !errors.As(err, &app) || app.Code != 422 || app.ErrorCode != "ambiguous_anchor" {
+		t.Fatalf("missing anchor on non-empty modern episode should fail upfront 422, got %v", err)
+	}
+	if err := validateAIModernAnchor(snap, nonEmpty, AIStartInput{InsertMode: "append", AnchorSceneID: "s1"}, "generate"); !errors.As(err, &app) || app.ErrorCode != "ambiguous_anchor" {
+		t.Fatalf("choice anchor without branch index should fail upfront 422, got %v", err)
+	}
+	branch := 1
+	if err := validateAIModernAnchor(snap, nonEmpty, AIStartInput{InsertMode: "append", AnchorSceneID: "s1", AnchorChoiceIndex: &branch}, "generate"); err != nil {
+		t.Fatalf("valid choice branch anchor rejected: %v", err)
+	}
+	if err := validateAIModernAnchor(snap, nonEmpty, AIStartInput{InsertMode: "append", AnchorSceneID: "end", AnchorChoiceIndex: &branch}, "generate"); !errors.As(err, &app) || app.ErrorCode != "ambiguous_anchor" {
+		t.Fatalf("non-choice anchor with branch index should fail upfront 422, got %v", err)
+	}
+	if err := validateAIModernAnchor(snap, nonEmpty, AIStartInput{InsertMode: "append", AnchorSceneID: "end"}, "generate"); err != nil {
+		t.Fatalf("valid ending anchor rejected: %v", err)
+	}
+	if code, msg := aiProviderFailure(aiauthor.ErrAmbiguousAnchor); code != "invalid_output" || msg != aiauthor.ErrAmbiguousAnchor.Error() {
+		t.Fatalf("ambiguous anchor error masked: code=%s msg=%s", code, msg)
+	}
+}
+
+func TestAIClassicEmptyCastPromptRestrictsSendersToMeOrThem(t *testing.T) {
+	packet := map[string]any{}
+	snap := &repositories.AICanvasSnapshot{Series: models.Series{AuType: "classic"}}
+	if err := aiPromptDetails(packet, snap, nil, aiauthor.CompileOptions{}, AIStartInput{InsertMode: "replace_empty"}, "generate"); err != nil {
+		t.Fatal(err)
+	}
+	task, _ := packet["task"].(string)
+	if !strings.Contains(task, "live_characters kosong") || !strings.Contains(task, `"me"`) || !strings.Contains(task, `"them"`) {
+		t.Fatalf("classic empty-cast prompt missing me/them restriction: %q", task)
+	}
+}
+
+func TestValidateAIModernAnchorRejectsOrphanEndingAfterBlackoutAndFiltersTypes(t *testing.T) {
+	snap := &repositories.AICanvasSnapshot{Series: models.Series{AuType: "modern"}}
+	withOrphan := json.RawMessage(`{"phone":{},"script":{"flow":{"start":"s1","scenes":[{"id":"s1","type":"narasi","text":"Mulai","next":"blk"},{"id":"blk","type":"blackout","text":"Padam"},{"id":"orphan_end","type":"ending","text":"Tamat"}]}}}`)
+	var app *errorhandler.AppError
+	if err := validateAIModernAnchor(snap, withOrphan, AIStartInput{InsertMode: "append", AnchorSceneID: "orphan_end"}, "generate"); !errors.As(err, &app) || app.ErrorCode != "ambiguous_anchor" {
+		t.Fatalf("orphan ending after blackout should fail upfront 422, got %v", err)
+	}
+
+	packet := map[string]any{}
+	if err := aiPromptDetails(packet, snap, withOrphan, aiauthor.CompileOptions{}, AIStartInput{InsertMode: "append", AnchorSceneID: "s1"}, "generate"); err != nil {
+		t.Fatal(err)
+	}
+	types, _ := packet["valid_scene_types"].([]string)
+	for _, forbidden := range []string{"photo", "image", "send_photo", "note_unlock", "ending", "blackout"} {
+		for _, got := range types {
+			if got == forbidden {
+				t.Fatalf("unexpected scene type %q when media/notes empty or appending: %v", forbidden, types)
+			}
+		}
 	}
 }
