@@ -80,7 +80,24 @@ type episodeService struct {
 	modernStorage         modernDocumentStore
 	classicChecker        repositories.ClassicPanelChecker
 	masterlistInvalidator func(seriesID uint64)
+	authorMilestoneHook   func(authorID uint64)
 	externalChecker       ExternalLinkChecker
+}
+
+// AuthorMilestoneWirer attaches an author milestone callback (e.g. RefreshBadges +
+// author tier promotion) invoked after publishing episodes or completing a series.
+type AuthorMilestoneWirer interface {
+	SetAuthorMilestoneHook(fn func(authorID uint64))
+}
+
+func (s *episodeService) SetAuthorMilestoneHook(fn func(authorID uint64)) {
+	s.authorMilestoneHook = fn
+}
+
+func (s *episodeService) triggerAuthorMilestone(authorID uint64) {
+	if s.authorMilestoneHook != nil && authorID > 0 {
+		s.authorMilestoneHook(authorID)
+	}
 }
 
 // EpisodeActorWirer attaches user/role-profile lookups so new_episode notifications
@@ -744,6 +761,7 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 	// satu kali; publikasi ulang (status sudah published) tidak.
 	if prevStatus != "published" && ep.Status == "published" {
 		s.notifyNewEpisode(series, ep)
+		s.triggerAuthorMilestone(authorID)
 	}
 
 	updated, err := s.episodeRepo.FindByID(ep.ID)
@@ -782,7 +800,11 @@ func (s *episodeService) publish(id, authorID uint64, expectedRevision *int64) e
 		return errorhandler.NewValidation("Tautan belum disetujui admin. Tunggu review sebelum menerbitkan.")
 	}
 	if series.AuType == "modern" && !ep.IsExternalLink() && ep.ModernDraft != nil {
-		return s.publishModern(ep, series, authorID)
+		if err := s.publishModern(ep, series, authorID); err != nil {
+			return err
+		}
+		s.triggerAuthorMilestone(authorID)
+		return nil
 	}
 	// Guard transisi: Publish pada episode yang sudah published tidak boleh
 	// menyalakan notifikasi lagi (tombol publish bisa ditekn dua kali).
@@ -802,6 +824,7 @@ func (s *episodeService) publish(id, authorID uint64, expectedRevision *int64) e
 	s.invalidateMasterlist(ep.SeriesID)
 	if !wasPublished {
 		s.notifyNewEpisode(series, ep)
+		s.triggerAuthorMilestone(authorID)
 	}
 	return nil
 }
