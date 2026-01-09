@@ -214,7 +214,7 @@ func (s *FCMPushSender) Send(ctx context.Context, userID uint64, payload map[str
 	title := strings.TrimSpace(fmt.Sprint(payload["title"]))
 	body := strings.TrimSpace(fmt.Sprint(payload["body"]))
 	if title == "" || title == "<nil>" {
-		title = "AU Reader"
+		title = "AltVerse"
 	}
 	if body == "<nil>" {
 		body = ""
