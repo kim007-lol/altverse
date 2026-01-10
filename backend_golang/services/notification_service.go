@@ -56,7 +56,7 @@ var (
 	authorNotificationTypes = []string{
 		"new_follower", "new_comment", "episode_like",
 		"series_like", "series_like_milestone", "episode_unlock", "tip_received",
-		"announcement",
+		"badge_earned", "announcement",
 	}
 	readerNotificationTypes = []string{
 		"comment_reply", "comment_like", "new_series", "new_episode",
@@ -191,6 +191,32 @@ func (s *notificationService) Create(input CreateNotificationInput) (*models.Not
 		s.pushToDevice(n)
 	}
 	return n, nil
+}
+
+// PublishPersistedNotification delivers an already-committed notification row
+// over Redis WebSocket pub/sub and device push (FCM) while respecting the
+// recipient's push_enabled preference. Best-effort: safe when svc is nil.
+func PublishPersistedNotification(svc NotificationService, n *models.Notification) {
+	ns, ok := svc.(*notificationService)
+	if !ok || ns == nil || n == nil || n.UserID == 0 {
+		return
+	}
+	pushEnabled := true
+	if ns.repo != nil {
+		if prefs, err := ns.repo.ListPreferences(n.UserID); err == nil {
+			for _, p := range prefs {
+				if p.NotificationType == n.Type {
+					pushEnabled = p.Enabled && p.PushEnabled
+					break
+				}
+			}
+		}
+	}
+	if !pushEnabled {
+		return
+	}
+	ns.publish(n)
+	ns.pushToDevice(n)
 }
 
 // PublishBroadcast sends a real-time broadcast event to Redis "notifications"
