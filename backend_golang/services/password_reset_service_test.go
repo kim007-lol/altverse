@@ -513,3 +513,14 @@ func TestValidateTokenBerbagaiKondisi(t *testing.T) {
 // Kontrak: layanan hanya bergantung pada subset UserRepository, sehingga
 // repositories.UserRepository asli tetap kompatibel.
 var _ PasswordResetUserStore = (repositories.UserRepository)(nil)
+
+func TestRequestResetHandlesMixedCaseEmailLookup(t *testing.T) {
+	rig := newPRRig(t)
+	rig.seedReader()
+	if err := rig.svc.RequestReset(context.Background(), "  PEMBACA@ALTVERSE.TEST "); err != nil {
+		t.Fatalf("RequestReset with uppercase email failed: %v", err)
+	}
+	if len(rig.mailer.calls) != 1 {
+		t.Fatalf("expected 1 reset email sent for mixed-case lookup, got %d", len(rig.mailer.calls))
+	}
+}
