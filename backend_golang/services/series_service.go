@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/models"
+	"aureader/backend/pkg/classic"
 	"aureader/backend/pkg/moderation"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
@@ -22,6 +25,8 @@ type CreateSeriesInput struct {
 	Type            string
 	AuType          string
 	AgeRating       string
+	UniverseID      *uint64
+	PenName         *string
 	PhoneConfig     *string
 	Characters      *string
 	AuPublishedSlug *string
@@ -42,6 +47,9 @@ type UpdateSeriesInput struct {
 	Type            *string
 	AuType          *string
 	AgeRating       *string
+	UniverseIDSet   bool
+	UniverseID      *uint64
+	PenName         *string
 	PhoneConfig     *string
 	Characters      *string
 	AuPublishedSlug *string
@@ -64,14 +72,34 @@ type SeriesSummaryBatchLister interface {
 	GetSummariesByIDs(ids []uint64) ([]models.Series, error)
 }
 
+// SeriesUniverseLister is optionally implemented to filter author series by universe_id.
+type SeriesUniverseLister interface {
+	ListByAuthorInUniverse(authorID uint64, universeID *uint64, page, perPage int) ([]models.Series, int64, error)
+}
+
+// SeriesUniverseWirer attaches universe ownership verification to SeriesService.
+type SeriesUniverseWirer interface {
+	SetUniverseRepository(repo repositories.UniverseRepository)
+}
+
 type seriesService struct {
 	seriesRepo            repositories.SeriesRepository
+	universeRepo          repositories.UniverseRepository
 	storage               *r2.Client
 	masterlistInvalidator func(seriesID uint64)
+	authorMilestoneHook   func(authorID uint64)
 	notifSvc              NotificationService
 	followers             FollowerIDLister
 	userRepo              repositories.UserRepository
 	roleProfiles          repositories.RoleProfileRepository
+}
+
+func (s *seriesService) SetUniverseRepository(repo repositories.UniverseRepository) {
+	s.universeRepo = repo
+}
+
+func (s *seriesService) SetAuthorMilestoneHook(fn func(authorID uint64)) {
+	s.authorMilestoneHook = fn
 }
 
 // SeriesNotificationWirer attaches follower fan-out dependencies for series publish events.
@@ -231,7 +259,35 @@ func (s *seriesService) GetSummariesByIDs(ids []uint64) ([]models.Series, error)
 }
 
 func (s *seriesService) ListByAuthor(authorID uint64, page, perPage int) ([]models.Series, int64, error) {
-	list, total, err := s.seriesRepo.FindByAuthorID(authorID, page, perPage)
+	return s.ListByAuthorInUniverse(authorID, nil, page, perPage)
+}
+
+func (s *seriesService) ListByAuthorInUniverse(authorID uint64, universeID *uint64, page, perPage int) ([]models.Series, int64, error) {
+	var (
+		list  []models.Series
+		total int64
+		err   error
+	)
+	if universeID != nil {
+		if finder, ok := s.seriesRepo.(repositories.SeriesAuthorUniverseFinder); ok {
+			list, total, err = finder.FindByAuthorIDAndUniverse(authorID, universeID, page, perPage)
+		} else {
+			all, _, fErr := s.seriesRepo.FindByAuthorID(authorID, 1, 200)
+			if fErr != nil {
+				return nil, 0, fErr
+			}
+			filtered := make([]models.Series, 0, len(all))
+			for _, item := range all {
+				if item.UniverseID != nil && *item.UniverseID == *universeID {
+					filtered = append(filtered, item)
+				}
+			}
+			total = int64(len(filtered))
+			list = filtered
+		}
+	} else {
+		list, total, err = s.seriesRepo.FindByAuthorID(authorID, page, perPage)
+	}
 	if err != nil {
 		return nil, 0, err
 	}
@@ -239,6 +295,38 @@ func (s *seriesService) ListByAuthor(authorID uint64, page, perPage int) ([]mode
 		s.hydrateSeries(&list[i])
 	}
 	return list, total, nil
+}
+
+func sanitizeSeriesPenName(raw *string) (string, error) {
+	if raw == nil {
+		return "", nil
+	}
+	clean := classic.StripUnsafeControl(*raw)
+	if len([]rune(clean)) > 120 {
+		return "", errorhandler.NewValidation("Nama pena maksimal 120 karakter.")
+	}
+	return clean, nil
+}
+
+func (s *seriesService) verifyOwnedUniverse(authorID uint64, universeID *uint64) (*uint64, error) {
+	if universeID == nil || *universeID == 0 {
+		return nil, nil
+	}
+	if s.universeRepo == nil {
+		return nil, errorhandler.NewServiceUnavailable("Layanan universe belum tersedia.")
+	}
+	u, err := s.universeRepo.FindByID(context.Background(), *universeID)
+	if err != nil {
+		if err == repositories.ErrUniverseNotFound {
+			return nil, errorhandler.NewNotFound("Universe tidak ditemukan.")
+		}
+		return nil, err
+	}
+	if u.AuthorID != authorID {
+		return nil, errorhandler.NewForbidden("Universe ini bukan milik Anda.")
+	}
+	idCopy := u.ID
+	return &idCopy, nil
 }
 
 func validateOptionalJSONDoc(raw *string, maxBytes int, label string) error {
@@ -273,8 +361,33 @@ func normalizeAndValidateSourceURL(raw *string) (*string, error) {
 	if strings.HasPrefix(lower, "javascript:") || strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "vbscript:") {
 		return nil, errorhandler.NewValidation("Format link referensi tidak diizinkan.")
 	}
-	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+	if strings.HasPrefix(lower, "http://") {
+		return nil, errorhandler.NewValidation("Link referensi wajib menggunakan protokol HTTPS (https://).")
+	}
+	if !strings.HasPrefix(lower, "https://") {
+		if strings.Contains(trimmed, "://") {
+			return nil, errorhandler.NewValidation("Link referensi wajib menggunakan protokol HTTPS (https://).")
+		}
 		trimmed = "https://" + trimmed
+	}
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Scheme != "https" || parsed.User != nil {
+		return nil, errorhandler.NewValidation("Link referensi tidak valid. Gunakan tautan HTTPS publik.")
+	}
+	host := strings.ToLower(strings.TrimSuffix(parsed.Hostname(), "."))
+	if host == "" || !strings.Contains(host, ".") {
+		return nil, errorhandler.NewValidation("Link referensi harus memiliki domain publik yang valid.")
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") || strings.HasSuffix(host, ".internal") {
+		return nil, errorhandler.NewValidation("Link referensi tidak boleh mengarah ke alamat jaringan internal.")
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		if ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() {
+			return nil, errorhandler.NewValidation("Link referensi tidak boleh mengarah ke alamat IP lokal atau privat.")
+		}
+	}
+	if host == "altverse.web.id" || strings.HasSuffix(host, ".altverse.web.id") {
+		return nil, errorhandler.NewValidation("Link referensi tidak boleh mengarah ke domain internal AltVerse.")
 	}
 	return &trimmed, nil
 }
@@ -290,6 +403,14 @@ func (s *seriesService) Create(authorID uint64, input CreateSeriesInput) (*model
 		return nil, err
 	}
 	sourceURL, err := normalizeAndValidateSourceURL(input.SourceURL)
+	if err != nil {
+		return nil, err
+	}
+	penName, err := sanitizeSeriesPenName(input.PenName)
+	if err != nil {
+		return nil, err
+	}
+	universeID, err := s.verifyOwnedUniverse(authorID, input.UniverseID)
 	if err != nil {
 		return nil, err
 	}
@@ -325,6 +446,8 @@ func (s *seriesService) Create(authorID uint64, input CreateSeriesInput) (*model
 	}
 	series := &models.Series{
 		AuthorID:    authorID,
+		UniverseID:  universeID,
+		PenName:     penName,
 		Title:       input.Title,
 		Slug:        s.uniqueSlug(slugify(input.Title)),
 		Synopsis:    input.Synopsis,
@@ -473,6 +596,20 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	if input.AgeRating != nil && *input.AgeRating != "" {
 		series.AgeRating = *input.AgeRating
 	}
+	if input.PenName != nil {
+		penName, err := sanitizeSeriesPenName(input.PenName)
+		if err != nil {
+			return nil, err
+		}
+		series.PenName = penName
+	}
+	if input.UniverseIDSet || input.UniverseID != nil {
+		universeID, err := s.verifyOwnedUniverse(authorID, input.UniverseID)
+		if err != nil {
+			return nil, err
+		}
+		series.UniverseID = universeID
+	}
 	if input.PhoneConfig != nil {
 		if series.AuType == "modern" {
 			normalized, err := normalizeAndValidatePhone(input.PhoneConfig)
@@ -533,6 +670,9 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	hydrated := s.hydrateSeries(updated)
 	if !isPublicSeriesStatus(prevStatus) && isPublicSeriesStatus(hydrated.Status) {
 		s.notifyNewSeries(hydrated)
+	}
+	if prevStatus != "completed" && hydrated.Status == "completed" && s.authorMilestoneHook != nil {
+		s.authorMilestoneHook(authorID)
 	}
 	return hydrated, nil
 }
