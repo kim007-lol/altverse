@@ -13,15 +13,18 @@ import (
 )
 
 type UpdateProfileInput struct {
-	Role            *string
-	Name            *string
-	PenName         *string
-	Bio             *string
-	ThemePreference *string
-	Username        *string
-	ThemeColor      *string
-	SocialLinks     *string // JSON mentah dari klien (kolom jsonb)
-	AvatarURL       *string
+	Role               *string
+	Name               *string
+	PenName            *string
+	Bio                *string
+	ThemePreference    *string
+	LanguagePreference *string
+	Username           *string
+	ThemeColor         *string
+	SocialLinks        *string // JSON mentah dari klien (kolom jsonb)
+	AvatarURL          *string
+	BannerURL          *string
+	RemoveBanner       bool
 }
 
 type UserService interface {
@@ -29,6 +32,8 @@ type UserService interface {
 	UpdateProfile(userID uint64, input UpdateProfileInput) (*models.User, error)
 	UpdateAvatar(userID uint64, avatarURL string) error
 	SetBanner(userID uint64, bannerURL *string) error
+	SetBannerForRole(userID uint64, targetRole string, bannerURL *string) error
+	CheckBannerEligibility(userID uint64, targetRole string) (string, error)
 	GetCoins(userID uint64) (int, error)
 	AddCoins(userID uint64, amount int) error
 	DeductCoins(userID uint64, amount int) error
@@ -124,16 +129,94 @@ func overlayRoleProfileOnUser(user *models.User, role string, prof *models.UserR
 	}
 }
 
+func populateUserBannerMeta(user *models.User) {
+	if user == nil {
+		return
+	}
+	user.IsAuthorProActive = user.IsAuthorPro()
+	effectiveLevel := EffectiveReaderLevel(user.Level, user.ExpPoints)
+	if effectiveLevel > user.Level {
+		user.Level = effectiveLevel
+	}
+	user.ReaderBannerMinLevel = ReaderBannerMinLevel
+	user.CanCustomizeReaderBanner = CanCustomizeReaderBanner(effectiveLevel)
+	user.CanCustomizeAuthorBanner = CanCustomizeAuthorBanner(user.AuthorTier, user.IsAuthorProActive)
+	if user.Role == models.RoleAuthor {
+		user.CanCustomizeBanner = user.CanCustomizeAuthorBanner
+	} else {
+		user.CanCustomizeBanner = user.CanCustomizeReaderBanner
+	}
+}
+
+func resolveBannerRoles(currentUser *models.User, requestedRole string) (activeRole, targetRole string) {
+	activeRole = models.RoleReader
+	if currentUser != nil && (currentUser.Role == models.RoleAuthor || currentUser.Role == models.RoleReader) {
+		activeRole = currentUser.Role
+	}
+	targetRole = activeRole
+	switch strings.ToLower(strings.TrimSpace(requestedRole)) {
+	case models.RoleReader:
+		targetRole = models.RoleReader
+	case models.RoleAuthor:
+		targetRole = models.RoleAuthor
+	}
+	return activeRole, targetRole
+}
+
+func (s *userService) validateBannerEligibility(currentUser *models.User, targetRole string) error {
+	if currentUser == nil {
+		return errorhandler.NewNotFound("Pengguna tidak ditemukan.")
+	}
+	if targetRole == models.RoleAuthor {
+		hasAuthor := currentUser.Role == models.RoleAuthor ||
+			(currentUser.PenName != nil && strings.TrimSpace(*currentUser.PenName) != "")
+		if !hasAuthor && s.roleProfiles != nil {
+			if prof, err := s.roleProfiles.Find(currentUser.ID, models.RoleAuthor); err == nil && prof != nil {
+				hasAuthor = true
+			}
+		}
+		if !hasAuthor {
+			return errorhandler.NewForbidden("Profil Author belum aktif pada akun ini.")
+		}
+		if !CanCustomizeAuthorBanner(currentUser.AuthorTier, currentUser.IsAuthorPro()) {
+			return errorhandler.NewForbidden("Banner profil Author tersedia mulai tier Silver atau dengan langganan Author Pro.")
+		}
+		return nil
+	}
+
+	effectiveLevel := EffectiveReaderLevel(currentUser.Level, currentUser.ExpPoints)
+	if !CanCustomizeReaderBanner(effectiveLevel) {
+		return errorhandler.NewForbidden("Banner profil Reader terbuka mulai Level 5. Kumpulkan XP dengan membaca dan menyelesaikan misi.")
+	}
+	return nil
+}
+
+func (s *userService) CheckBannerEligibility(userID uint64, targetRole string) (string, error) {
+	currentUser, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return "", errorhandler.NewNotFound("Pengguna tidak ditemukan.")
+	}
+	_, resolvedTarget := resolveBannerRoles(currentUser, targetRole)
+	if err := s.validateBannerEligibility(currentUser, resolvedTarget); err != nil {
+		return resolvedTarget, err
+	}
+	return resolvedTarget, nil
+}
+
 func (s *userService) GetProfile(userID uint64) (*models.User, error) {
 	user, err := s.userRepo.FindByID(userID)
 	if err != nil {
 		return nil, errorhandler.NewNotFound("Pengguna tidak ditemukan.")
+	}
+	if user.LanguagePreference == "" {
+		user.LanguagePreference = "en"
 	}
 	if s.roleProfiles != nil && (user.Role == models.RoleReader || user.Role == models.RoleAuthor) {
 		if prof, err := s.roleProfiles.Find(userID, user.Role); err == nil && prof != nil {
 			overlayRoleProfileOnUser(user, user.Role, prof)
 		}
 	}
+	populateUserBannerMeta(user)
 	return user, nil
 }
 
@@ -149,13 +232,16 @@ func (s *userService) UpdateProfile(userID uint64, input UpdateProfileInput) (*m
 		return nil, errorhandler.NewNotFound("Pengguna tidak ditemukan.")
 	}
 
-	activeRole := currentUser.Role
-	if activeRole != models.RoleAuthor && activeRole != models.RoleReader {
-		activeRole = models.RoleReader
+	requestedRole := ""
+	if input.Role != nil {
+		requestedRole = *input.Role
 	}
-	targetRole := activeRole
-	if input.Role != nil && (*input.Role == models.RoleReader || *input.Role == models.RoleAuthor) {
-		targetRole = *input.Role
+	activeRole, targetRole := resolveBannerRoles(currentUser, requestedRole)
+
+	if !input.RemoveBanner && input.BannerURL != nil && strings.TrimSpace(*input.BannerURL) != "" {
+		if err := s.validateBannerEligibility(currentUser, targetRole); err != nil {
+			return nil, err
+		}
 	}
 
 	if s.roleProfiles != nil {
@@ -193,6 +279,11 @@ func (s *userService) UpdateProfile(userID uint64, input UpdateProfileInput) (*m
 		if input.AvatarURL != nil {
 			profileValues["avatar_url"] = *input.AvatarURL
 		}
+		if input.RemoveBanner {
+			profileValues["banner_url"] = nil
+		} else if input.BannerURL != nil {
+			profileValues["banner_url"] = *input.BannerURL
+		}
 		if len(profileValues) > 0 {
 			_ = s.roleProfiles.Upsert(userID, targetRole, profileValues)
 		}
@@ -202,13 +293,16 @@ func (s *userService) UpdateProfile(userID uint64, input UpdateProfileInput) (*m
 	if input.ThemePreference != nil {
 		values["theme_preference"] = *input.ThemePreference
 	}
+	if input.LanguagePreference != nil {
+		values["language_preference"] = *input.LanguagePreference
+	}
 	if input.ThemeColor != nil {
 		values["theme_color"] = input.ThemeColor
 	}
 
 	// Hanya sinkronkan kolom identitas usr_users bila pengeditan menargetkan
 	// role yang sedang aktif (atau jalur tanpa roleProfiles). Dengan begitu,
-	// mengedit profil Reader tidak pernah menimpa pen_name/bio/social_links Author,
+	// mengedit profil Reader tidak pernah menimpa pen_name/bio/banner/social_links Author,
 	// dan mengedit profil Author tidak pernah menimpa profil Reader.
 	if s.roleProfiles == nil || targetRole == activeRole {
 		if targetRole == models.RoleReader {
@@ -241,6 +335,11 @@ func (s *userService) UpdateProfile(userID uint64, input UpdateProfileInput) (*m
 		if input.AvatarURL != nil {
 			values["avatar_url"] = *input.AvatarURL
 		}
+		if input.RemoveBanner {
+			values["banner_url"] = nil
+		} else if input.BannerURL != nil {
+			values["banner_url"] = *input.BannerURL
+		}
 	} else if targetRole == models.RoleAuthor && input.PenName != nil {
 		// Jaga kolom pen_name di usr_users tetap mutakhir untuk query kartu seri.
 		values["pen_name"] = input.PenName
@@ -255,14 +354,40 @@ func (s *userService) UpdateProfile(userID uint64, input UpdateProfileInput) (*m
 	return s.GetProfile(userID)
 }
 
-// SetBanner menyimpan URL banner; nil berarti hapus banner.
+// SetBanner menyimpan URL banner pada role aktif; nil berarti hapus banner.
 func (s *userService) SetBanner(userID uint64, bannerURL *string) error {
-	if err := s.userRepo.UpdateColumns(userID, map[string]any{"banner_url": bannerURL}); err != nil {
-		return errorhandler.NewInternalError("Gagal menyimpan banner.")
+	return s.SetBannerForRole(userID, "", bannerURL)
+}
+
+// SetBannerForRole menyimpan atau menghapus URL banner untuk peran tertentu
+// ("reader" atau "author") secara terisolasi penuh pada usr_role_profiles.
+func (s *userService) SetBannerForRole(userID uint64, targetRole string, bannerURL *string) error {
+	currentUser, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		return errorhandler.NewNotFound("Pengguna tidak ditemukan.")
 	}
+	activeRole, resolvedTarget := resolveBannerRoles(currentUser, targetRole)
+
+	// Validasi syarat unlock hanya saat memasang banner baru; menghapus banner
+	// tetap diizinkan agar pengguna tidak terjebak bila Author Pro berakhir.
+	if bannerURL != nil && strings.TrimSpace(*bannerURL) != "" {
+		if err := s.validateBannerEligibility(currentUser, resolvedTarget); err != nil {
+			return err
+		}
+	}
+
 	if s.roleProfiles != nil {
-		if user, err := s.userRepo.FindByID(userID); err == nil {
-			_ = s.roleProfiles.Upsert(userID, user.Role, map[string]any{"banner_url": bannerURL})
+		if existing, err := s.roleProfiles.Find(userID, activeRole); err == nil && existing == nil {
+			_ = s.roleProfiles.Upsert(userID, activeRole, seedRoleProfileFromUser(currentUser, activeRole))
+		}
+		if err := s.roleProfiles.Upsert(userID, resolvedTarget, map[string]any{"banner_url": bannerURL}); err != nil {
+			return errorhandler.NewInternalError("Gagal menyimpan banner.")
+		}
+	}
+
+	if s.roleProfiles == nil || resolvedTarget == activeRole {
+		if err := s.userRepo.UpdateColumns(userID, map[string]any{"banner_url": bannerURL}); err != nil {
+			return errorhandler.NewInternalError("Gagal menyimpan banner.")
 		}
 	}
 	return nil
