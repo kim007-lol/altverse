@@ -6,7 +6,7 @@
   "job_statuses": ["queued", "running", "succeeded", "failed", "cancelled"],
   "actions": ["chat", "blueprint", "generate", "inline", "digest"],
   "quality": ["native", "complete", "partial", "sparse", "manual"],
-  "limits": {"max_beats": 12, "max_recent_messages": 30, "max_attachments_per_request": 5, "max_attachment_bytes": 5242880, "max_context_chars": 24000},
+  "limits": {"max_beats": 12, "max_recent_messages": 30, "max_attachments_per_request": 5, "max_attachment_bytes": 5242880, "max_context_chars": 24000, "max_character_names": 64, "max_character_key_chars": 128, "max_character_name_chars": 160, "max_clarifying_questions": 1},
   "endpoints": {
     "state": "GET /author/episodes/:episodeId/ai/state",
     "chat": "POST /author/episodes/:episodeId/ai/chat",
@@ -25,6 +25,7 @@
     "usage": "GET /admin/ai/usage"
   },
   "state_fields": ["series", "episode", "capabilities", "canvas", "memory", "session", "context", "quota"],
+  "canvas_fields": ["fingerprint", "source_hash", "revision", "is_empty", "anchors", "character_names", "max_new_units"],
   "capability_fields": ["enabled", "configured", "available", "availability", "retry_at", "can_generate", "can_digest", "can_apply", "max_prompt_chars", "reason"],
   "current_source_fields": ["episode_id", "episode_number", "title", "source_hash", "source_kind", "quality", "confirmed", "stale", "needs_recap", "summary", "tail_text", "has_images", "reason"],
   "request_guards": ["request_id", "expected_session_revision", "expected_memory_revision", "expected_canvas_fingerprint"],
@@ -32,10 +33,13 @@
   "memory_bible_fields": ["premise", "tone", "world_rules", "pinned_notes", "character_notes", "open_threads"],
   "beat_fields": ["id", "title", "description", "type", "character_keys"],
   "proposal_fields": ["id", "summary", "kind", "content", "insert_mode", "target_id", "anchor_scene_id", "anchor_choice_index"],
-  "error_codes": ["needs_recap", "source_changed", "revision_conflict", "quota_exhausted", "provider_unconfigured", "provider_unavailable", "provider_timeout", "provider_refused", "incomplete_output", "invalid_output", "job_active", "attachment_expired", "attachment_limit", "context_too_large", "feature_disabled", "not_found", "forbidden", "unauthorized"],
+  "error_codes": ["needs_recap", "source_changed", "revision_conflict", "quota_exhausted", "canvas_limit_reached", "provider_unconfigured", "provider_unavailable", "provider_timeout", "provider_refused", "incomplete_output", "invalid_output", "job_active", "attachment_expired", "attachment_limit", "context_too_large", "feature_disabled", "not_found", "forbidden", "unauthorized"],
   "invariants": [
     "Every state, memory, attachment, job and proposal is authorized by live author ownership of its series and episode.",
     "Provider output never changes pinned author facts, canvas, publication or external source mode without explicit author approval.",
+    "Optional canvas.character_names is a bounded display-only key-to-name map from the already-owned Classic cast or Modern phone characters. Missing maps default to an empty object; unsafe keys, missing names and ambiguous mappings are omitted. No media or phone configuration is exposed.",
+    "Optional canvas.max_new_units reports the current bounded insertion capacity from existing server quota checks, from 0 to 12. Legacy clients default to 12. Capacity zero blocks generation with canvas_limit_reached before provider work, while chat and one-target inline refinement remain available; final compilation and atomic apply recheck the authoritative limits.",
+    "AI-produced blueprints contain a title, concrete summary and at least one described beat, remain unapproved, and are distinct from incomplete human-authored draft plans. Chat answers the author first and asks at most one essential clarifying question.",
     "Generation and digest are durable jobs; request_id is unique per author and prevents duplicate charge or writes.",
     "Failed jobs release their daily author quota reservation exactly once; successful jobs and explicit cancellations keep their existing usage semantics. Configuration is reported separately from current provider eligibility.",
     "Heavy payloads and screenshots use encrypted private object snapshots; no public URL is returned.",
