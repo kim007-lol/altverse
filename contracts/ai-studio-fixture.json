@@ -3,7 +3,7 @@
   "series": {"id": 10, "title": "Catatan Laras", "au_type": "modern"},
   "episode": {"id": 103, "episode_number": 3, "title": "Panggilan berikutnya", "modern_source_type": "studio"},
   "capabilities": {"enabled": true, "configured": true, "can_generate": true, "can_digest": true, "can_apply": true, "max_prompt_chars": 1500, "reason": ""},
-  "canvas": {"fingerprint": "fixture-canvas-v1", "source_hash": "fixture-canvas-v1", "revision": 2, "is_empty": true, "anchors": []},
+  "canvas": {"fingerprint": "fixture-canvas-v1", "source_hash": "fixture-canvas-v1", "revision": 2, "is_empty": true, "anchors": [], "character_names": {"laras":"Laras", "me":"Laras"}, "max_new_units": 12},
   "memory": {
     "revision": 4,
     "story_bible": {"premise": "Laras menemukan catatan lama", "tone": "santai", "world_rules": "Semua transaksi adalah fiksi", "pinned_notes": "Identitas penelepon belum diketahui", "character_notes": "Laras selalu mengetik huruf kecil", "open_threads": "Siapa penelepon Laras?"},
