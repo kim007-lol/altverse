@@ -13,8 +13,10 @@
     { "id": "call", "label": "Panggilan", "description": "iOS Audio/FaceTime, Group FaceTime 6 Orang, Discord Voice Call" },
     { "id": "lockscreen", "label": "Lockscreen", "description": "iOS Lockscreen, Stacked Notifications, Music Player" },
     { "id": "live", "label": "Live Stream", "description": "TikTok Live & Instagram Live" },
-    { "id": "inbox", "label": "Daftar Inbox", "description": "iMessage Inbox, IG DM Inbox" },
-    { "id": "corpo", "label": "Kantor / Corpo", "description": "Email Thread (Gmail) & Work Chat (Teams)" }
+    { "id": "inbox", "label": "Daftar Inbox", "description": "iMessage Inbox, IG DM Inbox, X DM Inbox" },
+    { "id": "corpo", "label": "Kantor / Corpo", "description": "Email Thread (Gmail) & Work Chat (Teams)" },
+    { "id": "dating", "label": "Kencan / Bumble", "description": "Bumble Kartu Swipe & Match" },
+    { "id": "search", "label": "Pencarian Web", "description": "Halaman Pencarian Google & Autocomplete" }
   ],
   "panel_modes": [
     "chat",
@@ -29,7 +31,9 @@
     "inbox",
     "corpo",
     "image",
-    "cover"
+    "cover",
+    "dating",
+    "search"
   ],
   "skins": [
     { "id": "imessage_glass", "label": "iMessage (iOS Liquid Glass)", "category": "chat", "mode": "chat", "phase": 1 },
@@ -77,7 +81,15 @@
     { "id": "teams_work_chat", "label": "Work Chat (Microsoft Teams)", "category": "corpo", "mode": "corpo", "phase": 6 },
     { "id": "upload_image", "label": "Upload Foto Langsung", "category": "narration", "mode": "image", "phase": 4 },
     { "id": "photo_collage", "label": "Kolase Foto (2-4 Grid)", "category": "narration", "mode": "image", "phase": 4 },
-    { "id": "cover_title", "label": "Kartu Judul / Cover Part", "category": "narration", "mode": "cover", "phase": 4 }
+    { "id": "cover_title", "label": "Kartu Judul / Cover Part", "category": "narration", "mode": "cover", "phase": 4 },
+    { "id": "wa_status", "label": "Status WhatsApp", "category": "story", "mode": "story", "phase": 7 },
+    { "id": "bumble_swipe", "label": "Bumble Kartu Swipe", "category": "dating", "mode": "dating", "phase": 7 },
+    { "id": "bumble_match", "label": "Bumble It's a Match", "category": "dating", "mode": "dating", "phase": 7 },
+    { "id": "bumble_chat", "label": "Bumble Chat", "category": "chat", "mode": "chat", "phase": 7 },
+    { "id": "x_dm", "label": "X / Twitter DM", "category": "chat", "mode": "chat", "phase": 7 },
+    { "id": "x_dm_inbox", "label": "Kotak Masuk DM X", "category": "inbox", "mode": "inbox", "phase": 7 },
+    { "id": "x_home", "label": "Beranda X (Multi-Post)", "category": "post", "mode": "post", "phase": 7 },
+    { "id": "google_search", "label": "Pencarian Google", "category": "search", "mode": "search", "phase": 7 }
   ],
   "skin_aliases": {
     "imessage_ios26": "imessage_glass",
