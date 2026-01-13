@@ -1,6 +1,10 @@
 # Panduan audit QC Altverse per 21 November 2026
 
-Panduan ini mencakup 20 commit dari `77ca294` sampai `f3d29ef` di branch `kim007-lol/feat/author-studio-cross-platform`. Perubahannya meliputi Author Studio dan Reader, pembayaran QRIS manual, pengelolaan seri, batas Author Free/Pro, AI Author Studio, routing provider di Admin, serta perbaikan akun, notifikasi, dan UI. Baseline sebelum batch adalah `3034454`.
+Batch awal panduan ini mencakup 20 commit dari `77ca294` sampai `f3d29ef` di branch `kim007-lol/feat/author-studio-cross-platform`. Perubahannya meliputi Author Studio dan Reader, pembayaran QRIS manual, pengelolaan seri, batas Author Free/Pro, AI Author Studio, routing provider di Admin, serta perbaikan akun, notifikasi, dan UI. Baseline sebelum batch adalah `3034454`.
+
+**LIVE:** API/Web/Admin `2026.11.21.5` dari `377a118`, dirilis **21 November 2026 pukul 17.43.40 WIB**. Penerimaan API 60/60 dan smoke publik 15/15 lulus. **DITAHAN:** perbaikan Google, persetujuan, penghapusan akun, moderasi, dan UX AI terbaru masih lokal bersama dependensi locale; owner meminta tidak membangun APK/AAB maupun image dan tidak deploy sampai ada izin baru. [Status lengkap live, lokal, dan artefak](#rilis-qc-10-terverifikasi-dan-perubahan-lokal-yang-ditahan)
+
+Putaran lanjutan QC-10 menindaklanjuti 25 temuan audit lapangan. Perubahan kode dan hasil uji terbaru dibedakan dari snapshot produksi sebelumnya pada [rekonsiliasi QC-10](#rekonsiliasi-temuan-qc-10). Dokumen ini tetap menjadi panduan QC tunggal; laporan terdahulu dipertahankan sebagai bukti historis.
 
 ## Daftar isi dan persiapan QC
 
@@ -8,10 +12,13 @@ Panduan ini mencakup 20 commit dari `77ca294` sampai `f3d29ef` di branch `kim007
 | --- | --- |
 | [Author Studio Classic, Modern, dan Reader](#studio-classic-modern-dan-reader) | Cara menemukan Studio, editor dan preview, draft, publikasi, player, konten lama, serta tema terang/gelap dan layar sempit. |
 | [QRIS manual, seri, dan Author Pro](#qris-manual-pengelolaan-seri-dan-author-pro) | Pemilihan paket, modal pembayaran, kirim atau ganti bukti, WhatsApp, verifikasi, edit seri, kategori, dan batas paket. |
-| [AI Author Studio dan AI Router](#ai-author-studio-dan-router) | Diskusi, memori seri, Blueprint, proposal, apply/undo, sumber foto/link, kuota, rotasi key, fallback, dan operasi Admin. |
+| [AI Author Studio dan AI Router](#ai-author-studio-dan-router) | Tujuan bantuan, memori seri, rencana episode, proposal, apply/undo, sumber foto/link, kuota, rotasi key, fallback, dan operasi Admin. |
 | [Akun, push, dan stabilitas layar](#akun-notifikasi-dan-stabilitas-layar) | Google Web/APK, Firebase, isolasi akun dan role, Profile, loading/retry, katalog gagal, dan cache Web. |
+| [Hardening keamanan dan Android](#hardening-keamanan-akun-dan-android) | Hapus akun, sesi dan WS ticket, laporan/moderasi, rute legal, secure storage, App Links, R8, serta batas distribusi Play. |
+| [Rekonsiliasi QC-10](#rekonsiliasi-temuan-qc-10) | Penyebab, perbaikan, dan batas penutupan Q10-01 sampai Q10-25, termasuk countdown QRIS Web/Flutter. |
+| [Live dan perubahan yang ditahan](#rilis-qc-10-terverifikasi-dan-perubahan-lokal-yang-ditahan) | Rilis 5 yang sudah aktif, APK lama, patch lokal, instruksi penahanan build/deploy, serta batas verifikasi perangkat. |
 
-[Bukti uji dan kriteria sign-off](#bukti-uji-dan-kriteria-sign-off) ? [Jejak commit](#jejak-commit-untuk-audit-kode)
+[Bukti uji dan kriteria sign-off](#bukti-uji-dan-kriteria-sign-off) | [Jejak commit](#jejak-commit-untuk-audit-kode)
 
 Siapkan satu Reader, satu Author Free, satu Author Pro, dan satu Admin uji. Pakai satu seri Classic dan satu seri Modern khusus QC. Untuk uji akses, siapkan reader yang memiliki dan tidak memiliki akses episode. Untuk QRIS, gangguan provider, dan skenario kegagalan yang mengubah data, gunakan staging atau fixture. Lakukan smoke publik dengan GET tanpa sesi. Untuk Android, catat versi APK, versi OS, tema, pembesaran teks, dan keadaan aplikasi ketika push diterima.
 
@@ -25,12 +32,13 @@ Jalankan satu alur lengkap per format dari Hub Author sampai Reader. Ulangi dari
 
 | Komponen | Versi yang tercatat | Bukti dan batas |
 | --- | --- | --- |
-| Go produksi | `altverse-api:2026.11.20.2-ae688cb` | API sehat saat deploy dan saat pemeriksaan Web 21 November. Sender Firebase aktif dengan credential read-only. [Hasil deploy API dan Firebase](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md) |
-| Web produksi | `altverse-web:2026.11.21.1`, `716e363`, aktif sejak 11.29.23 WIB pada 21 November | Login, Playground, dan rute kedua Studio memberi HTTP 200. API Studio memberi 401 tanpa sesi. Interaksi Studio diuji dengan fixture pada image yang sama. [Audit UI dan rilis Web](STUDIO_UI_AUDIT_2026-11-21.md) |
-| Admin produksi | `altverse-admin:2026.11.20.1` | Container yang sama teramati pada pemeriksaan terakhir. Pengelolaan provider dan impor tercatat pada audit sebelumnya. [E2E dan impor](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) |
-| Android | APK release `1.0.1+2`, package `com.altverse.app`, minimum API 24 | Signature v2 diverifikasi. APK dibangun dari stage `716e363` dengan patch Settings lokal yang sudah ada. Pemeriksaan fisik menunggu perangkat. [APK lokal](../scratch/studio-ui-20261121/altverse-1.0.1-studio-ui.apk) |
+| Go produksi | `altverse-api:2026.11.21.5`, `377a118` | API sehat, skema sampai `000032` aktif, Firebase override dipertahankan, 60 pemeriksaan penerimaan API serta 15 smoke publik lulus. |
+| Web produksi | `altverse-web:2026.11.21.5`, `377a118` | Legal, deletion, robots, dan App Links terverifikasi publik. Kode Web sama dengan yang lulus browser fixture dan 14 kombinasi Studio pada build lokal. |
+| Admin produksi | `altverse-admin:2026.11.21.5`, `377a118` | Container berjalan dengan restart count nol; robots publik terverifikasi. Pool 5 provider/16 key tetap ada. |
+| Android yang sudah dibangun | APK/AAB `1.0.2+3`, source `377a118` beserta patch Settings lama, package `com.altverse.app`, minimum API 24/target 36 | Signature APK v2 dan AAB JAR diverifikasi. **Belum memuat patch Google/consent/delete lokal terbaru.** [APK lama](../scratch/qc10-fixes-20261121/altverse-1.0.2-qc10.apk), [AAB lama](../scratch/qc10-fixes-20261121/altverse-1.0.2-qc10.aab), [metadata](../scratch/qc10-fixes-20261121/release-verification.json). |
 | iOS | Source Flutter dan integrasi platform, minimum iOS 15 | Build dan penerimaan perangkat masih perlu dilakukan pada lingkungan Apple dengan konfigurasi Firebase dan APNs yang sesuai. [Handoff push](PUSH_NOTIFICATION_HANDOFF_2026-11-20.md) |
 | Pool AI | Snapshot setelah impor pada 20 November | 5 provider, 16 key, 9 key aktif dari Token Harbor dan AnyModel, 7 dijeda. Status sehat, kuota, dan cooldown bisa berubah. Periksa Admin saat QC. [Bukti live](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) |
+| Source lokal terbaru | Baseline Flutter auth `c9b2226`; source lintas stack `working-tree 2026-11-21T20:31:00+07:00`, basis `c9b2226`, dengan migrasi lokal `000033` (moderasi) dan `000034` (kepemilikan i18n paralel) | Belum dirilis. Tidak ada APK/AAB baru dari source ini. Kelanjutan build dan deploy menunggu izin baru owner. |
 
 ## Perubahan yang masuk ke batch ini
 
@@ -45,13 +53,13 @@ Jalankan satu alur lengkap per format dari Hub Author sampai Reader. Ulangi dari
 | Akun, push, dan layar | Google runtime config, Firebase dan lifecycle sesi, profil XP, layout dan retry, pemisahan data per akun, serta header cache privat. | `5809042`, `ae688cb`, `cd19014` |
 | Keterbacaan Studio | Tema kontrol Classic Flutter selaras dengan latar editor. Toolbar tetap dapat diakses pada layar kecil. Modern Flutter menjaga judul, aksi simpan, dan preview. Kedua Studio Web membungkus judul panjang dan tombol Modern menyesuaikan kontras aksen. | `716e363` |
 
-Migrasi di batch ini bersifat additive. `000026` menambah snapshot Modern, `000027` menambah ID panel Classic dari klien, `000028` menambah template Classic per seri, `000029` menambah sumber eksternal episode, `000030` menambah penyimpanan AI Studio, dan `000031` menambah routing provider. Urutan dan prasyarat operasi ada pada [runbook DevOps](DEVOPS_AI_ROUTER_DEPLOY_2026-11-20.md) dan [aturan database](../DATABASE_GUARD.md).
+Migrasi di batch ini bersifat additive. `000026` menambah snapshot Modern, `000027` menambah ID panel Classic dari klien, `000028` menambah template Classic per seri, `000029` menambah sumber eksternal episode, `000030` menambah penyimpanan AI Studio, `000031` menambah routing provider, dan `000032` menambah hardening akun/sesi. Rilis QC-10 yang sudah aktif tidak memerlukan migrasi setelah `000032`. Patch moderasi lokal berikutnya menyiapkan migrasi additive `000033`, yang belum diterapkan ke produksi. Urutan dan prasyarat operasi ada pada [runbook DevOps](DEVOPS_AI_ROUTER_DEPLOY_2026-11-20.md) dan [aturan database](../DATABASE_GUARD.md).
 
 ## Bukti uji dan kriteria sign-off
 
 | Bukti tercatat | Cara membacanya |
 | --- | --- |
-| Audit live 20 November, 57 dari 59 pemeriksaan inti lulus | Mencakup edit seri, save Studio, penguncian, alur AI, dan baca snapshot QC. Inline Modern ditolak compiler pada saat uji live. Digest menghasilkan ringkasan dengan aktor yang salah dan diperbaiki author QC. Prompt inline yang telah diperbaiki lulus uji provider nyata dengan compiler lokal. Pengujian ulang endpoint live sesudah rilis masih terbuka. [Laporan E2E](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) |
+| Audit live 20 November, 57 dari 59 pemeriksaan inti lulus | Mencakup edit seri, save Studio, penguncian, alur AI, dan baca snapshot QC. Inline Modern ditolak compiler pada saat uji live. Digest menghasilkan ringkasan dengan aktor yang salah dan diperbaiki author QC. Prompt inline yang telah diperbaiki lulus uji provider nyata dengan compiler lokal. Pada snapshot 20 November pengujian ulang ini masih terbuka; penerimaan rilis 5 kemudian tercatat pada [hasil QC-10](#rilis-qc-10-terverifikasi-dan-perubahan-lokal-yang-ditahan). [Laporan E2E](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) |
 | Audit layar dan Studio akhir, 567 tes Flutter dan 322 tes Web lulus | Flutter analyzer bersih. Build Web produksi lulus. Chromium lulus di 14 kombinasi dan 35 state. Kontras di bawah 4,5:1 dan overflow yang ditemukan pada state yang diukur turun menjadi nol. [Bukti UI](STUDIO_UI_AUDIT_2026-11-21.md) |
 | Google dan Firebase | Endpoint config aktif dan FCM `validate_only` lulus. Penyelesaian login Google melalui picker dan penerimaan push fisik masih terbuka. [Bukti deploy](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md) |
 | Kemampuan scene dan aplikasi Modern | Periksa status per scene dan aplikasi dalam matriks. Kasus `Limited` tetap memerlukan pencatatan batas saat sign-off. [Matriks Modern](research/2026-11-19-modern-capability-matrix.md) |
@@ -62,14 +70,14 @@ Jika ada kasus gagal atau terblokir, catat langkah reproduksi, versi, dan efek p
 
 Revisi 21 November 2026 WIB. Cakupan mulai dari penyelarasan Studio, sumber eksternal, dan Reader di `77ca294`, perbaikan integrasi editor di `b0a19cb`, sampai perbaikan tema dan layout di `716e363`.
 
-Dokumen ini memandu pengujian Classic dan Modern di Web Next.js serta Flutter dengan backend Go. Pembayaran, manajemen seri, dan asisten AI mempunyai panduan QC tersendiri.
+Dokumen ini memandu pengujian Classic dan Modern di Web Next.js serta Flutter dengan backend Go. Pembayaran, manajemen seri, dan asisten AI dibahas pada bagian berikutnya dalam file yang sama.
 
 ### Akun, perangkat, dan data uji
 
 - Pakai lingkungan QC yang bisa menyimpan draf, menerbitkan cerita, mengunggah media, dan meninjau tautan. Siapkan dua akun author yang berbeda, satu Author Free dan satu Author Pro, satu reader, akses tamu, serta akun admin untuk review sumber eksternal.
 - Siapkan seri Classic, seri Modern, satu draf dan satu episode terbit per format. Sisakan episode berbayar untuk uji unlock. Pakai karakter fiksi, gambar portrait, audio pendek, dan URL video yang dapat dibuka. Siapkan satu situs HTTPS uji yang mengizinkan embed dan satu yang melarangnya.
 - Jalankan alur Web pada desktop 1440 px dan HP 390 px. Ulangi regresi UI pada 320 px, tema terang dan gelap, serta zoom 125%. Uji Flutter pada layar sempit, tema terang dan gelap, ukuran teks default dan 2×, dengan keyboard tertutup dan terbuka. Catat build, browser atau perangkat, akun uji, ID episode, revisi bila relevan, hasil aktual, dan bukti per ID kasus.
-- Gunakan APK `1.0.1+2` untuk perbaikan UI Flutter dan Web `2026.11.21.1` untuk rilis 21 November. Sumber Web, API, dan Admin mempunyai tag rilis terpisah. [Bukti rilis Studio](STUDIO_UI_AUDIT_2026-11-21.md).
+- Untuk QC rilis yang sudah aktif, gunakan Web `2026.11.21.5` dan APK lama `1.0.2+3` dari `377a118`. APK ini belum memuat patch Google/consent/delete terbaru. Uji fitur lokal baru mengikuti [status penahanan](#rilis-qc-10-terverifikasi-dan-perubahan-lokal-yang-ditahan); jangan membangun atau merilis penggantinya tanpa izin baru.
 
 ```mermaid
 flowchart LR
@@ -315,21 +323,42 @@ merupakan instruksi penerimaan yang dapat diulang QA.
 
 ### Cara kerja untuk penulis
 
-1. Buka episode Classic native atau Modern native. Simpan kanvas yang sedang
-   diedit. Buka **Teman AI** dari toolbar atau menu Studio. Buka **Ingatan seri**
-   dari pengelolaan seri/episode untuk memeriksa Bible.
+Alur berikut mengikuti source lokal terbaru yang sudah diuji, belum rilis 5.
+UI AI mendukung English default dan pilihan Bahasa Indonesia. Istilah API
+`blueprint` tetap dipakai pada kontrak, sedangkan UI memakai **Episode plan /
+Rencana episode** agar lebih mudah dipahami author.
+
+1. Buka episode Classic native atau Modern native, lalu buka bantuan AI dari
+   toolbar atau menu Studio. Host menyimpan dokumen native terbaru sebelum
+   mengambil konteks AI. Classic tidak merender dan mengunggah ulang gambar hanya
+   karena membuka AI; draf yang bersih melewati penulisan ulang. Save yang gagal
+   menampilkan informasi pemulihan dan menghentikan pengambilan state yang usang.
+   Buka **Series memory / Ingatan seri** untuk memeriksa Bible.
 2. Periksa konteks. Bible menyimpan premis, tone, aturan dunia, catatan paten,
    karakter dan konflik terbuka per pasangan author dan seri. Timeline membaca
    episode sebelumnya secara numerik termasuk nomor pecahan. Sumber episode
    aktif ditampilkan terpisah. Perubahan data asli membatalkan konteks usang.
-3. Diskusikan arah cerita. Buat Blueprint untuk memecah alur menjadi maksimal
-   12 bagian. Ubah judul dan bagian, urutkan ulang, lalu setujui. Mengedit
-   Blueprint setelah persetujuan mengharuskan persetujuan dan usulan generasi baru.
-4. Siapkan proposal. Classic menambahkan panel ke akhir atau mengisi kanvas
-   kosong. Modern dapat menyambungkan rangkaian adegan ke titik/cabang terpilih.
-   **Inline** memoles teks panel atau adegan aktif dengan mempertahankan
-   identitas unit, karakter, media, dan relasi yang sudah ada.
-5. Periksa hasil dan konfirmasi **Terapkan ke draf**. Go memeriksa pemilik,
+3. Pilih tujuan: mencari ide, melanjutkan cerita, merencanakan episode, atau
+   memoles slide/adegan terpilih. Tulis arahan, lalu kirim saat siap. Berganti
+   tujuan mempertahankan arahan yang belum dikirim. Contoh arahan dan pertanyaan
+   AI hanya membantu mengisi editor; keduanya tidak menjalankan job sendiri.
+   Kelanjutan dan rencana episode memakai brief author untuk menyusun maksimal
+   12 bagian, mengikuti kapasitas episode yang masih tersedia. Ubah judul,
+   urutkan dan lengkapi bagian, lalu setujui. Perubahan rencana membatalkan
+   persetujuan sebelumnya.
+4. Buat draf untuk ditinjau setelah menyetujui rencana. Classic menambahkan
+   panel ke akhir atau mengisi kanvas kosong. Modern menyambungkan rangkaian
+   adegan ke titik/cabang yang dipilih secara eksplisit. Polesan satu target
+   mencakup seluruh slide atau adegan terpilih beserta dialognya, sambil
+   mempertahankan identitas unit, karakter, media, dan relasi yang sudah ada.
+   Kapasitas nol dapat berasal dari jumlah adegan atau batas fitur akun. Periksa
+   jumlah adegan serta fitur Author Free/Pro sebelum menambah bagian. Ide atau
+   polesan tetap mengikuti guard tier, konteks, kuota dan compiler masing-masing.
+   Kuota yang ditampilkan mengikuti aksi yang dipilih.
+5. Periksa seluruh teks, pembicara, media dan sambungan pada proposal; buka
+   ekspansi lokal untuk transkrip panjang. Bagian yang tidak dapat dipratinjau
+   lengkap tidak dapat dikonfirmasi atau diterapkan. Centang pemeriksaan, lalu
+   pilih aksi menerapkan usulan ke draf. Go memeriksa pemilik,
    kecocokan revisi sesi, Bible dan kanvas, fingerprint sumber, struktur
    hasil, serta tier. Web/Flutter memuat ulang draf tersimpan dari server.
 6. Periksa di preview sebelum terbit. Modern memakai snapshot reader terpisah,
@@ -392,6 +421,11 @@ diuji sampai ada bukti dari APK yang dipasang di perangkat.
 | AI-11 | Dengan Free dan Pro, baca kuota efektif dan capai batas berbeda memakai provider fixture. Uji prompt 500/501 setelah batas staging diatur 500, termasuk karakter Unicode. | Web, Flutter dan Go memakai hitungan yang selaras. Permintaan setelah kuota habis ditolak aman dengan 429. Job, draf, dan kuota akun lain tidak berubah. |
 | AI-12 | Matikan fitur atau jalankan fixture yang pool-nya kosong. Buka UI, coba job, simpan recap dan Bible manual. | Pesan menjelaskan AI sementara tidak dapat digunakan. Draf dan ingatan masih dapat dibuka. Server tidak membuat output pengganti fiktif. |
 | AI-13 | Jalankan job yang tertunda pada akun A, mulai job untuk akun B, lalu batalkan A. Uji layar 320 px dengan keyboard dan teks besar. | Akun B dapat berproses selama slot tersedia. Status A dapat dilihat dan dibatalkan bila job masih berjalan. Aksi AI dapat dijangkau dan form tidak mengalami overflow. |
+| AI-14 | Buka AI pada Web/Flutter, tulis arahan mendekati batas, lalu ganti Cari ide, Lanjutkan cerita, Rencanakan episode dan Poles bagian. Pilih contoh arahan tanpa mengirim. | Pergantian tujuan tidak mengirim job atau menghapus arahan. Contoh hanya mengisi editor dan tidak memotong teks diam-diam. Submit eksplisit memakai arahan author yang sama melalui chat/blueprint atau satu target inline yang benar. |
+| AI-15 | Uji pertanyaan klarifikasi kosong dan tiga pertanyaan lama, kuota setiap jenis, job aktif, konteks belum lengkap, target belum dipilih, episode penuh, dan provider tidak tersedia. Gagalkan job setelah diterima. | Tombol dan kuota mengikuti jenis aksi. Pertanyaan hanya membantu mengisi arahan. Kapasitas nol dapat berasal dari jumlah adegan atau batas fitur paket akun. Penambahan dihentikan dengan penjelasan yang tepat; ide dan polesan tetap mengikuti capability, tier, konteks, kuota, dan compiler masing-masing. Error/antrean tampil ramah dalam EN/ID; arahan tetap dapat dipulihkan dan tidak ada retry otomatis yang ambigu. |
+| AI-16 | Tinjau panggilan berisi lebih dari 40 baris, semua panel/adegan, speaker, gambar/audio, email, post Classic, narasi dan cabang. Buka seluruh pratinjau dan coba satu bagian yang tidak terbaca. | Tidak ada baris/panel yang dibuang diam-diam. Ekspansi lokal tidak memakai kuota; nama serta judul sambungan terbaca dan fallback tidak memamerkan ID. Bagian yang tidak terbaca menonaktifkan acknowledgement dan Apply. Teks cerita author tidak diterjemahkan otomatis. |
+| AI-17 | Lanjutkan kanvas yang sudah berisi cerita; uji Modern Free mendekati batas, kapasitas nol, plan kosong/placeholder, dan request generate yang mencoba menimpa alur. | Backend menghitung kapasitas dari validator yang sudah ada, membatasi penambahan tanpa mengganti isi lama, dan menolak rencana/output yang tidak bermakna. Batas provider tetap terpisah dari kuota author; CAS, persetujuan plan, tinjauan, Apply dan Undo tetap berlaku. Uji konkuren penghapusan akun menolak job atau save terlambat; tidak ada referensi ingatan/sesi yang hidup kembali. |
+| AI-18 | Buka/reload AI Classic saat draf bersih dan kotor, termasuk slide baru, gagalkan save, lanjutkan diskusi/polish, lalu uji digest sumber gambar dan publikasi. | Draf native disimpan serta dibaca ulang tanpa render/upload setiap diskusi; UID, urutan, isi dan fingerprint terjaga. Save gagal menghentikan state GET dan job. Single-flight mencegah save ganda. Dirty render flags tetap ada; pembacaan gambar yang memerlukan render dan publikasi tetap memakai Save & Render. |
 
 ### Cara kerja untuk Admin
 
@@ -422,6 +456,20 @@ memilih key lain pada provider yang sama bila pilihan lain tidak tersedia.
 Timeout setelah pengiriman, 5xx, kegagalan baca ambigu, atau policy refusal
 berakhir sesuai klasifikasi tanpa mengulang pemrosesan berbayar otomatis.
 Ini mempertahankan satu job dan satu reservasi kuota author saat failover.
+
+Respons terminal yang secara eksplisit terpotong karena batas keluaran juga
+dapat berpindah ke provider berbeda dalam batas percobaan dan timeout yang
+sama. Key lain dari provider tersebut dilewati untuk job itu. Hasil parsial
+tidak diterapkan; budget token dan jumlah percobaan tidak dinaikkan otomatis.
+Tambahan percobaan dapat menambah pemakaian token upstream. Semua pemakaian
+yang dilaporkan dicatat per key, termasuk ketika permintaannya gagal.
+
+Status key yang masih dapat dipakai dipisahkan dari hasil permintaan terakhir.
+`incomplete_output` dan `provider_refused` dicatat sebagai kegagalan permintaan,
+sementara key tetap dapat berstatus `ready`. Admin menampilkan hasil terakhir
+tersebut; status aktif tidak lagi berarti permintaan terakhir pasti berhasil.
+Perbaikan statistik berlaku pada penyelesaian setelah rilis, tanpa menulis
+ulang penghitung historis yang tidak memiliki bukti respons lengkap.
 
 | Status pool | Arti yang dapat diperiksa |
 | --- | --- |
@@ -506,7 +554,7 @@ persiapan yang tercatat dalam handoff router.
 | Local AI Studio sebelum router, 20 November WIB | 20 kasus HTTP (13 baseline dan 7 audit), browser Web ke Go/DB/storage untuk Modern dan Classic sampai reader. Browser recovery membuat satu POST. Classic diuji dengan render browser dan hash aset. | Provider loopback memakai keluaran terkontrol. Flutter memakai analyzer, widget/unit dan build Android. [Handoff dan bukti](AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md), [audit Studio](AI_AUTHOR_STUDIO_REVIEW_2026-11-20.md) |
 | Local router final, 20 November WIB | 1.236 tes Go, 22 Admin, 313 Web, 351 Flutter, dan 12 kasus HTTP router final. Tes lokal mencakup konkurensi PostgreSQL, fallback, guards, keamanan, dan responsive Admin. | Angka ini adalah snapshot untuk batch router. Hasil dari suite berbeda atau rerun tidak dijumlahkan. [Bukti router](AI_PROVIDER_ROUTING_HANDOFF_2026-11-20.md) |
 | Import dan E2E live, 20 November WIB | Awalnya 0 provider/0 key dan `provider_unconfigured`. Setelah import oleh owner, 5 provider/16 key. Token Harbor (5) dan AnyModel (4) aktif. XingchiAPI (5) dijeda berdasarkan paket, sedangkan OneAI (1) dan Google Gemini AI Studio (1) gagal probe live dan tetap dijeda. Audit E2E mencatat 57 dari 59 pemeriksaan inti lulus. | Status provider adalah hasil observasi saat import. Periksa panel saat QC terbaru. Akses, biaya, kualitas, dan kuota provider bisa berubah. [Audit live](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md), [penerimaan lokal](AI_PROVIDER_LOCAL_ACCEPTANCE_2026-11-20.md) |
-| Perbaikan setelah live dan rilis Web berikutnya | Inline Modern dilindungi compiler saat gagal di live. Prompt diperbaiki dan satu hasil provider nyata diterima compiler Go lokal. Rilis API yang memuat fix sudah dicatat. Web `2026.11.21.1` lulus pemeriksaan UI browser dan rute publik. | Ulangi AI-06 lewat endpoint produksi setelah rilis dan catat bukti. AI-09 perlu memeriksa nama aktor dan kebenaran cerita karena satu digest live sebelumnya salah menafsirkan aktor. Uji APK pada perangkat fisik masih terbuka. [Audit live](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md), [rilis API](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md), [rilis Web](STUDIO_UI_AUDIT_2026-11-21.md) |
+| Perbaikan setelah live dan rilis Web berikutnya | Inline Modern dilindungi compiler saat gagal di live. Prompt diperbaiki dan satu hasil provider nyata diterima compiler Go lokal. Rilis API yang memuat fix sudah dicatat. Web `2026.11.21.1` lulus pemeriksaan UI browser dan rute publik. | Instruksi uji ulang ini berasal dari snapshot lama; tiga job AI penerimaan rilis 5 berhasil, sebagaimana [bukti QC-10](#rilis-qc-10-terverifikasi-dan-perubahan-lokal-yang-ditahan). AI-09 perlu memeriksa nama aktor dan kebenaran cerita karena satu digest live sebelumnya salah menafsirkan aktor. Uji APK pada perangkat fisik masih terbuka. [Audit live](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md), [rilis API](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md), [rilis Web](STUDIO_UI_AUDIT_2026-11-21.md) |
 
 Laporkan setiap kasus dengan ID, lingkungan/tag, waktu WIB, peran akun,
 seri dan episode fixture, langkah, hasil aktual, serta bukti tersunting.
@@ -539,7 +587,7 @@ Snapshot 21 November 2026 WIB. Perubahan utama berada di `5809042`, `ae688cb`, d
 
 ### Skenario penerimaan
 
-Siapkan APK `1.0.1+2`, perangkat Android API 24+, dua akun QC berbeda, akun Google uji, dan lingkungan uji dengan data Reader dan Author. Gunakan notifikasi yang ditujukan ke akun uji. Uji kondisi API gagal melalui fixture atau staging.
+Siapkan APK rilis lama `1.0.2+3` dari `377a118` untuk baseline; patch Google terbaru belum tersedia dalam APK. Untuk QC perangkat, siapkan Android API 24+, dua akun QC berbeda, akun Google uji, dan lingkungan uji dengan data Reader dan Author. Gunakan notifikasi yang ditujukan ke akun uji. Uji kondisi API gagal melalui fixture atau staging.
 
 | ID | Langkah | Hasil yang diharapkan |
 | --- | --- | --- |
@@ -548,6 +596,8 @@ Siapkan APK `1.0.1+2`, perangkat Android API 24+, dua akun QC berbeda, akun Goog
 | AUTH-03 | Dalam staging, uji Web dengan konfigurasi Google yang tidak tersedia. Pada APK, uji respons disabled atau platform tanpa konfigurasi. | Jalur login utama tetap berfungsi. Tombol Google menyesuaikan kesiapan platform dan kegagalan tampil dalam bahasa pengguna. |
 | AUTH-04 | Login Reader A, buka Profile dan Home, lalu keluar dan login Reader B. Ulangi untuk Author di Dashboard. Dengan fixture, tunda respons akun A sampai akun B aktif. | Profil, konten, dan navigasi mengikuti akun aktif. Respons lama tidak memulihkan sesi atau data akun A. |
 | AUTH-05 | Pindah role dan buka lagi tab yang sebelumnya tampil. Ulangi sambil request sesi ditunda pada fixture. | Shell dan halaman memakai role terbaru. Data privat dan navigasi role sebelumnya tidak muncul. |
+| AUTH-06 | Pada fixture Flutter, tunda inisialisasi/pemilih akun Google, batalkan atau putuskan alur, lalu selesaikan callback lama setelah timeout/logout. Ulangi dengan perubahan akun. | Loading berakhir dengan pesan dan pilihan mencoba lagi. Tidak ada pemilih native kedua yang berjalan bersamaan, callback lama tidak membuat sesi, dan error mentah SDK tidak bocor. Login Google pada perangkat fisik tetap perlu diperiksa. |
+| AUTH-07 | Daftar melalui email dan Google tanpa mencentang persetujuan, centang lalu batalkan lagi. Kirim nilai consent hilang, false, string, dan angka melalui API fixture. | Petunjuk persetujuan terlihat pada langkah akhir; kedua jalur pembuatan akun hanya menerima `tos_accepted=true` dan `age_confirmed=true`. Login Google akun yang sudah ada tetap dapat digunakan tanpa membuat akun baru diam-diam. |
 | PUSH-01 | Instal APK, login, beri izin OS, dan periksa `GET /api/v1/notifications/device-token` untuk akun uji. Ulangi dengan izin ditolak. | Registrasi terlihat sebagai metadata yang disamarkan saat izin dan konfigurasi siap. Penolakan izin tidak menghalangi login atau akses inbox. |
 | PUSH-02 | Biarkan aplikasi terbuka. Picu satu notifikasi terarah. Buka inbox dan cek jumlah belum dibaca. | Satu event menghasilkan satu item dan pembaruan hitungan yang sesuai. Peristiwa yang diterima kembali tidak menggandakan item. |
 | PUSH-03 | Kirim satu notifikasi saat aplikasi di-background. Ulangi setelah swipe dari recent apps. Ketuk notifikasi pada masing-masing kondisi. | Perilaku delivery dicatat terpisah untuk masing-masing perangkat dan keadaan OS. Saat pesan diterima, tap membuka tujuan berizin atau inbox. Catat `force stop` dari Settings sebagai kondisi tersendiri karena OS dapat menunda penerimaan sampai aplikasi dibuka lagi. |
@@ -575,6 +625,156 @@ Siapkan APK `1.0.1+2`, perangkat Android API 24+, dua akun QC berbeda, akun Goog
 - API dan BFF Google memberi HTTP 200 dengan login aktif. Server FCM melakukan `validate_only` dengan HTTP 200. Uji `AUTH-01`, `AUTH-02`, dan delivery fisik `PUSH-01` sampai `PUSH-04` masih menunggu hasil perangkat atau sesi pengguna. [Bukti deploy](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md)
 - APK release lolos pemeriksaan tanda tangan. Pada snapshot ini iOS masih memerlukan konfigurasi Firebase Runner, provisioning dan APNs yang sesuai, serta build dan uji di perangkat Apple. [Handoff push](PUSH_NOTIFICATION_HANDOFF_2026-11-20.md)
 
+## Hardening keamanan akun dan Android
+
+Bagian ini menindaklanjuti [rencana hardening](plans/2026-11-21-playstore-readiness-and-security-plan.md). Go berada pada `b57f30a` dan perbaikan media `51dbfe8`, Web/Admin pada `a4f626f`, serta Flutter pada `8a996d5` dan shortcut Bantuan/Laporan `49531cb`. Cakupan mempertahankan QRIS manual, teks Kebijakan Privasi, dan alur FCM FID. Publish ke Play Console dan konfigurasi akun Cloudflare memiliki kebutuhan eksternal yang dijelaskan pada [runbook penerapan](PLAYSTORE_INFRA_CHECKLIST_2026-11-21.md).
+
+### Inventaris perubahan hardening
+
+| Task rencana | Hasil implementasi | Batas yang perlu diperiksa |
+| --- | --- | --- |
+| 1: Skema akun dan laporan | Migrasi additive `000032` menambah cutoff sesi, waktu persetujuan, konfirmasi usia, penanda metode password, dan waktu anonimisasi. Enum `panel_comment` membedakan laporan komentar panel dari komentar episode. Indeks partial mendukung pencarian pending. | Laporan lama tidak dihapus. Pembuatan laporan baru memakai transaksi row lock pelapor dan pemeriksaan pending, sehingga duplikat serentak ditahan tanpa mengganti histori. |
+| 2: JWT dan WebSocket | Middleware Auth dan OptionalAuth memeriksa akun aktif serta epoch sesi dari PostgreSQL. Logout-all, ban, reset password, dan penghapusan mencabut sesi. Refresh diserialisasi dengan row lock dan satu refresh hanya dapat dirotasi sekali. `/ws` menerima ticket Redis sekali pakai 30 detik. JWT query ditolak. | Redis gagal menahan autentikasi, dengan respons layanan yang sesuai. WS menerima pemberitahuan pencabutan dan memeriksa sesi koneksi. APK lama memerlukan pembaruan. |
+| 3: Hapus akun | `GET /api/v1/auth/account` menentukan bentuk konfirmasi. `DELETE` memvalidasi password atau sesi Google terverifikasi yang masih baru dan teks `HAPUS`. Identitas akun/peran dianonimkan, login/push/refresh dicabut, job AI dibatalkan, attachment privat kedaluwarsa dan payload privat dilepas ke GC. | Riwayat finansial/audit dan konten publik yang dijelaskan pada halaman penghapusan tetap tersimpan. Avatar/banner R2 lama belum dihapus otomatis karena pointer belum mempunyai bukti kepemilikan storage yang cukup. |
+| 4: Report dan moderasi | Server memvalidasi target masih ada, menolak laporan akun sendiri, dan memberi 409 pada pending duplikat. Komentar panel memakai namespace tersendiri di klien dan Admin. Filter frasa teks berlaku pada komentar, judul/sinopsis, bio, dan output AI sebelum disimpan. | Filter terbatas pada pola frasa yang diuji. Ia tidak menilai setiap konteks, bahasa, atau media gambar. Report dan review Admin tetap diperlukan. |
+| 5: Endpoint dan privasi | Diagnostics memerlukan Admin. Supporter menggunakan pengeluaran dan tidak fallback ke saldo dompet. Profil publik menyembunyikan tanggal Pro serta daftar bookmark/pembelian/following privat. Following hanya pemilik. ILIKE meng-escape wildcard, OAuth capacity menggusur satu state tertua, CORS produksi menolak wildcard/HTTP, dan Redis outage memakai limiter lokal terbatas untuk jalur sensitif. | Keterbatasan limiter lokal adalah per proses selama Redis tidak tersedia. TTL access token contoh deploy diturunkan menjadi 60 menit. |
+| 5: PIN dan media | PIN attempt dibatasi per seri dan subjek login/IP. Payload Modern legacy disembunyikan sebelum PIN, lalu phone/script dikirim setelah verifikasi episode. Proxy Go memeriksa referensi halaman/render serta akses sebelum cache atau 304. Proxy Web meneruskan session dan tidak fallback CDN saat akses ditolak. | Upload publik terdaftar yang belum menjadi halaman tetap tersedia sebagai foto inspector/aset Modern. Referensi halaman mengalahkan pengecualian upload itu. Cover, audio, serta URL CDN/R2 publik tetap mengikuti kebijakan storage. |
+| 6 dan 7: Web | `/terms`, `/eula`, dan `/delete-account` tersedia, persetujuan 13+ dipasang saat pendaftaran, Author/Wallet menunggu hidrasi sesi, guest diarahkan dengan next yang aman, dan DELETE BFF meneruskan body serta membersihkan cookie sukses. Web/Admin robots dan sitemap diperbarui. | Konfirmasi umur bersifat pernyataan pengguna. Halaman penghapusan dapat dibuka publik, sedangkan aksi penghapusan tetap memerlukan sesi. |
+| 8 dan 9: Android | R8 dan resource shrinking aktif, transport cleartext serta backup dimatikan, adaptive icon, query mailto, App Links, dan permission storage API 24-28 ditambahkan. JWT/refresh/user cache berpindah ke secure storage dengan migrasi dan pembersihan preferensi lama secara berurutan. WS ticket mengganti JWT di URL. | Fingerprint App Links saat ini milik upload certificate lokal. Sertifikat Play App Signing tetap perlu didaftarkan setelah tersedia. API minimum 24 dan target 36 diverifikasi pada APK. |
+| 10 dan 11: Flutter | Settings menampilkan versi platform, retry preferensi, penghapusan akun, dan akses langsung dari Author. Report tersedia pada komentar, profil non-self, dan episode Modern. Tautan eksternal dibatasi HTTPS, register/onboarding meminta persetujuan, dan seri 17+/18+ meminta konfirmasi sebelum baca. Legacy PIN memuat payload hasil verifikasi. | Lifecycle Google, OS notification dan permission storage masih memerlukan perangkat nyata. Dua layar payment WebView lama yang tidak terhubung dihapus dari source. |
+| 12: Operasi | Tool `cmd/qc_inventory` menginventaris akun QC berdasarkan username persis dengan transaksi read-only. Runbook MX, Cloudflare Access, versi signing dan langkah penerapan disiapkan. | Tidak ada penghapusan massal data QC. MX belum ditemukan pada pemeriksaan DNS, dan Cloudflare Access belum dikonfigurasi pada sesi ini. |
+| 13: Verifikasi dan artefak | Go full suite dan vet lulus. Web 331 tes serta build produksi Web/Admin lulus. Flutter full suite 574 tes, regresi tambahan shortcut navigasi dan analyzer lulus. APK/AAB ditandatangani dengan R8 mapping tersedia. Rilis server aktif dan 25 pemeriksaan publik lulus. | Tes login Google dan push fisik belum dijalankan karena tidak ada perangkat ADB. |
+
+### Kasus QC keamanan dan penerapan
+
+Gunakan fixture PostgreSQL/Redis lokal atau staging khusus. Penghapusan hanya pada akun QC yang dibuat untuk uji tersebut. Bukti menampilkan ID, kode HTTP, dan status yang disamarkan. Jangan menyalin bearer, ticket, password, file Firebase, atau key AI ke screenshot audit.
+
+| ID | Langkah uji | Hasil yang diharapkan |
+| --- | --- | --- |
+| SEC-01 | Buat sesi A, lakukan logout-all, lalu coba JWT dan refresh lama serta OptionalAuth. Login lagi segera pada akun sama. Ulangi saat Admin ban dan reset password. | JWT dan refresh lama ditolak. OptionalAuth memperlakukan sesi dicabut sebagai anonim. Login baru setelah logout-all berhasil tanpa kesalahan pembulatan waktu. Akun banned tidak mendapat sesi aktif. |
+| SEC-02 | Minta `POST ws/ticket`, buka WS, gunakan ticket yang sama lagi dan gunakan JWT query. Uji ticket setelah 30 detik dan ticket yang dibuat sebelum pencabutan sesi. | Ticket hanya dapat dipakai sekali dalam TTL. Query JWT, replay, kedaluwarsa, dan sesi dicabut ditolak. Koneksi akun yang dicabut berhenti menerima data akun. |
+| SEC-03 | Pada akun uji password, baca opsi penghapusan, kirim password salah lalu benar. Uji endpoint dengan sesi lama setelah sukses. | Konfirmasi salah tidak mengubah akun. Sukses menganonimkan identitas dan mencabut sesi serta target notifikasi. Riwayat finansial tetap ada. UI keluar dari akun setelah konfirmasi server. |
+| SEC-04 | Pada akun Google-only, coba penghapusan tanpa login Google baru. Lakukan login Google pada akun yang sama, lalu masukkan HAPUS. | Server meminta autentikasi ulang bila bukti Google usang. Konfirmasi hanya diterima dari sesi akun yang sah. Input body tidak dapat mengaku sudah reauth. |
+| SEC-05 | Laporkan target hilang, diri sendiri, komentar episode dan panel yang kebetulan memiliki ID sama. Kirim delapan laporan identik bersamaan. Buka detail di Admin dan lakukan tindakan pada target QC. | Target hilang 404, diri sendiri 400, duplikat 409. Tepat satu laporan pending dibuat. Namespace panel dan episode tetap terpisah, dan Admin menampilkan pemilik serta isi target yang benar. |
+| SEC-06 | Kirim teks uji moderasi dan teks cerita/pencegahan yang sah pada judul, bio, komentar serta output AI fixture. | Frasa pelanggaran yang didukung filter ditolak dengan pesan aman. Contoh narasi dan edukasi yang diuji tetap diterima. Draft tidak diganti oleh output AI yang ditolak. |
+| SEC-07 | Dengan konfigurasi staging, buka diagnostics tanpa sesi lalu dengan Admin. Periksa supporter kosong, profil akun lain, dan following akun lain. Cari teks mengandung `%`, `_`, dan backslash. | Diagnostics membutuhkan Admin. Supporter kosong tetap kosong. Data privat tidak muncul pada profil publik, following ditolak 403, dan karakter pencarian diperlakukan literal. |
+| SEC-08 | Dengan dua subjek pada seri sama, gagalkan PIN A hingga dibatasi lalu gunakan PIN benar pada B. Periksa respons GET Modern legacy dan verifikasi PIN salah/benar dengan episode_id. | A tidak mengunci B. Sebelum PIN, script/app payload tersembunyi. PIN salah tidak mengirim cerita. PIN benar mengembalikan payload episode yang telah lolos akses. |
+| SEC-09 | Buka gambar halaman premium, halaman preview yang sah, halaman gratis, dan draft lewat proxy. Ganti episode yang tadi ter-cache menjadi draft. Ulangi dengan If-None-Match dan sesi berbeda. | Pemeriksaan akses terjadi sebelum respons cache/304. Anonymous tidak mendapat halaman premium akhir atau draft. Owner/unlocked mendapat halaman yang diizinkan. Respons gambar yang dilindungi private/no-store. |
+| SEC-10 | Putuskan Redis pada fixture, kirim request sensitif lebih dari kuota, dan coba subjek baru. Penuhi OAuth state capacity dengan login uji. | Limiter fallback tetap membatasi dan memiliki kapasitas memori. OAuth hanya menggusur state tertua, sehingga login lain yang valid masih dapat diselesaikan. |
+| SEC-11 | Pada Android, mulai dari sesi preferensi lama lalu upgrade APK. Restart, refresh, logout, dan periksa storage uji. Buka App Link seri/episode/panel dari cold start. | Token lama dimigrasikan ke secure storage dan key preferensi dihapus. Logout tidak dipulihkan write terlambat. Link memulihkan sesi sebelum memuat tujuan serta mempertahankan episode dan panel yang dimaksud. |
+| SEC-12 | Buka halaman legal/delete tanpa sesi, akses Wallet/Author sebagai guest, daftar tanpa persetujuan, lalu lakukan account deletion menggunakan browser fixture. Periksa manifest/signature APK dan AAB. | Halaman legal tersedia, guest diarahkan dengan next lokal aman, pendaftaran menunggu persetujuan, DELETE meneruskan body, cookie dihapus saat sukses, dan manifest/signature sesuai metadata release. |
+| SEC-13 | Hapus akun author QC melalui kata sandi dan HAPUS/reauth Google. Tunda cleanup saat dialog Settings diganti halaman login; ulangi dari Settings yang dibuka lewat router dan push. Jalankan reservasi/Apply AI serta save ingatan/sesi bersamaan dengan penghapusan akun. | Seri/episode milik akun tidak lagi publik, sesi dicabut, dan Web/Flutter berhenti pada halaman yang sah. Dialog lama tidak mem-pop halaman login baru. Histori finansial/audit dipertahankan; akun yang dihapus sendiri tidak dapat dipulihkan dengan tombol unban. Lock akun lebih dahulu menjaga Reserve/Apply dari deadlock dan mencegah save ingatan/sesi lama menghidupkan kembali referensi akun yang sudah dihapus. |
+| SEC-14 | Dari Admin fixture pilih ban 1/7/30 hari, waktu custom yang salah dan benar, lalu cek katalog, FYP cache, saran pencarian, profil, Reader dan media proxy. Uji expiry serta pulihkan akses, lalu bandingkan ban permanen. | Waktu lampau ditolak. Ban sementara memakai `suspended` dan `banned_until` RFC3339, menyembunyikan karya selama aktif dan berakhir otomatis tanpa menerbitkan ulang konten yang ditakedown. Sesi lama tetap dicabut; akun perlu login lagi. Ban permanen memerlukan pemulihan Admin. |
+| SEC-15 | Selesaikan laporan lewat Resolve Saja, Dismiss, Hapus Target dan Ban Pelaku pada fixture. Coba dismissal dengan aksi destruktif, pengiriman ulang dan dua reviewer bersamaan. Gagalkan refresh daftar sesudah respons sukses. | Resolve/Dismiss saja tidak menghapus konten atau memblokir akun. Dismissal destruktif ditolak tanpa perubahan; tindakan review tidak berulang. Takedown menyembunyikan target dan ban pelaku menyembunyikan seluruh karyanya. Baris/detail Admin segera mengikuti status server dan tidak menawarkan aksi kedua yang usang. |
+
+### Bukti hardening dan batas sign-off
+
+- [Rute dan middleware Go](../backend_golang/routes/api.go), [lifecycle akun](../backend_golang/services/auth_lifecycle.go), [tiket WS](../backend_golang/ws/ticket.go), [migrasi 000032](../backend_golang/migrations/000032_playstore_safety_and_auth_hardening.up.sql), [guard media](../backend_golang/controllers/shared/episode_media_guard.go).
+- Fixture nyata PostgreSQL/Redis memeriksa consent, refresh serentak, revokasi, anonimisasi, report duplikat serentak, dan akses media sebelum cache. File uji: [akun](../backend_golang/controllers/shared/account_delete_test.go), [WS](../backend_golang/ws/hub_ticket_test.go), [report](../backend_golang/controllers/reader/social_report_fixture_test.go), [media](../backend_golang/controllers/shared/episode_media_guard_fixture_test.go). Fixture opt-in dikunci pada alamat database lokal pengujian.
+- Build container dari arsip commit server yang bersih lulus untuk ketiga image. Image Web yang sama lulus Chromium untuk halaman legal, guest guard, consent, penghapusan akun fixture, dan 14 kombinasi Studio.
+- [APK hardening](../scratch/playstore-readiness-20261121/altverse-1.0.1-playstore.apk), [AAB hardening](../scratch/playstore-readiness-20261121/altverse-1.0.1-playstore.aab), dan [metadata verifikasi](../scratch/playstore-readiness-20261121/release-verification.json). Artefak Flutter tetap menyertakan patch Settings lama yang dipertahankan di working tree. Artefak pada baris ini adalah bukti historis. APK/AAB QC-10 yang sudah tersedia adalah `1.0.2+3` dari `377a118`; patch mobile berikutnya belum dibangun dan menunggu izin owner.
+- Tidak ada bukti delivery push fisik, login Google dari APK yang dipasang, upload Play Console, atau MX mailbox aktif. APK/AAB berhasil dibangun tidak menutup kebutuhan pemeriksaan perangkat dan konfigurasi distribusi. [Runbook operasional dan sumber aturan primer](PLAYSTORE_INFRA_CHECKLIST_2026-11-21.md)
+
+### Rilis hardening dan hasil server
+
+Rilis `2026.11.21.2` aktif pada **14.58.32 WIB**, commit server `51dbfe8`. Backup PostgreSQL berada pada `/opt/altverse/releases/2026.11.21.2/db.before.dump` dengan mode `0600`. Backup konfigurasi tersimpan pada direktori rilis yang berizin terbatas. Migrasi additive diterapkan sebelum pergantian container. Redis dan tunnel dipertahankan.
+
+Pemeriksaan publik menguji 25 kondisi: diagnostics anonim 401, legal/robots/App Links 200, registrasi akun QC 201, opsi hapus akun 200, privasi profil, following akun lain 403, target report hilang 404, self-report 400, ticket WS 200 lalu handshake 101, replay ticket 401, JWT query 401, password hapus salah 400, penghapusan akun 200, serta penolakan access/refresh lama 401. Akun QC ID 30 sudah dianonimkan melalui endpoint penghapusan itu sendiri. Pemeriksaan server mengonfirmasi identitas anonim dan tidak ada refresh, social-account, atau device credential tersisa untuk akun tersebut. Tidak ada penghapusan massal data.
+
+Semua container aplikasi teramati berjalan dengan restart count 0 dan API sehat. Pool AI tetap memuat 5 provider/16 credential. Pemeriksaan log sejak deploy tidak menemukan pola `panic:` atau `FATAL`. Bukti lokal aman: [hasil deploy](../scratch/playstore-readiness-20261121/server-deploy.json), [uji publik](../scratch/playstore-readiness-20261121/public-acceptance.json), dan [pemeriksaan server](../scratch/playstore-readiness-20261121/server-postcheck.json).
+
+Percobaan penerapan awal berhenti sebelum migrasi/pergantian layanan karena izin file backup hasil container. Izin dan kepemilikan backup diperbaiki sebelum percobaan yang berhasil. Regresi foto inspector juga ditemukan melalui review silang sebelum perubahan aktif, diperbaiki dan diuji PostgreSQL nyata, lalu masuk ke rilis akhir.
+
+## Rekonsiliasi temuan QC-10
+
+Sumber audit adalah berkas `QC-AUDIT-10-2026-11-21 (1).md` yang diberikan owner. Temuannya berasal dari produksi sebelum/peralihan rilis `2026.11.21.2`; hasil lama tidak diganti seolah-olah pengujian baru. Tabel berikut menjelaskan perubahan pada source dan hal yang harus diuji ulang setelah rilis. Uji lokal memakai fixture tersendiri, tanpa mengubah seri asli owner atau memproses transaksi nyata.
+
+| Temuan | Penyebab dan perbaikan | Bukti atau batas penutupan |
+| --- | --- | --- |
+| Q10-01, Q10-10, Q10-21 | Daftar author dimuat ulang setelah sesi tersedia, menerima envelope array yang didukung, dan memakai error/retry tersendiri. Hub membedakan loading, daftar kosong, serta episode gagal dimuat. | Browser memeriksa akses langsung, reload, respons 503, dan retry sukses. Reader tidak dapat menjalankan request author. |
+| Q10-02 | Duplikat Classic membawa `panel_uid` serta metadata render panel asal. Salinan sekarang mendapat identitas baru dan render ulang, sehingga create/update/reorder tidak menulis panel yang sama. | Browser mutable fixture menyimpan dan me-render panel hasil duplikat dengan UID berbeda; regresi Web/Flutter memeriksa identitas. |
+| Q10-03 | API menolak variasi transkrip panggilan berupa array yang tidak sama dengan tipe validator. Normalisasi validasi kini menerima teks dan array terurut tanpa merusak representasi yang tersimpan. | Regresi Go/Web/Flutter mencakup transkrip teks, baris, objek, dan penolakan transkrip kosong. |
+| Q10-04 | Keberhasilan HTTP provider belum memeriksa kontrak tindakan AI, dan status job gagal tidak melepaskan reservasi kuota. Validator kini berjalan sebelum route dinyatakan berhasil; keluaran selesai yang tidak valid mendapat fallback terbatas. Transisi running ke failed dan refund kuota berjalan atomik/idempoten. Status konfigurasi juga dipisahkan dari kesehatan runtime melalui capabilities.available, availability, dan retry_at, lalu dikonsumsi Web/Flutter. | PostgreSQL lokal menguji 12 penyelesaian gagal bersamaan, satu refund, retry dengan request ID sama, lease kedaluwarsa dan keberhasilan tanpa refund. Respons ambigu, timeout, refusal, dan lifecycle Responses tidak diulang sembarangan. Pemakaian historis job yang sudah gagal tidak ditulis ulang. |
+| Q10-05 | Identitas merchant/NMID dan deadline belum diteruskan ke modal Web. API kini menyertakan `created_at`, `expires_at`, serta `server_time` untuk top-up dan Pro, termasuk history/pending. Deadline dihitung tetap 24 jam dari waktu order dibuat. | Web dan Flutter menampilkan countdown absolut. Timestamp yang kosong tidak diganti dengan 24 jam baru. QRIS manual tidak dapat dibatalkan pada aplikasi bank oleh timer ini. |
+| Q10-06 | Pemilihan foto tersembunyi membuat aksi pertama tidak jelas. Modal Web kini menyediakan label pemilih foto, preview, validasi jenis/ukuran file, serta tombol pengiriman terpisah yang mempertahankan gambar saat gagal. | Browser memilih berkas, mengirim bukti, dan membuka WhatsApp hanya setelah bukti diterima. Uji concurrency/cooldown sebelumnya tetap berlaku. |
+| Q10-07 | Layout author hanya memeriksa keberadaan sesi. Gate sekarang mensyaratkan role author sebelum child editor/request ditampilkan. Perubahan role juga membersihkan cache akun. | Browser reader diarahkan ke beranda tanpa request author; server tetap menerapkan AuthorOnly. |
+| Q10-08 | Refresh dapat memperpanjang sesi Admin tanpa batas absolut. JWT sekarang membawa waktu autentikasi awal dan membatasi sesi Admin 8 jam termasuk rotasi refresh. UI menyembunyikan sesi lama, dan API tetap memverifikasi token. | Tes memeriksa token legacy, akses/refresh, expiry database, rotasi dan sesi Reader yang tidak ikut dipendekkan. Session Admin yang melewati batas harus login lagi setelah rilis. |
+| Q10-09 | Impor Playground hanya membuat karya baru. Dialog kini menawarkan karya Classic yang sudah ada serta episode baru/draft kosong, memvalidasi ownership/isi, memberi namespace cast, dan memulihkan retry pembuatan episode yang tertunda. | Regresi Web/Flutter menahan episode berisi/published, menghindari penimpaan cast, dan memakai kembali draft kosong yang cocok. |
+| Q10-11, Q10-19 | Komposer pilihan mengandalkan tombol keyboard virtual. Keyboard fisik kini mengubah state balasan dan mengaktifkan kirim sesuai aturan pilihan. | Browser desktop/mobile mengetik, mengirim balasan, dan memeriksa penyimpanan progres; regresi kedua klien lulus. |
+| Q10-12 | Playground membuat kembali draft contoh saat kunjungan biasa, dan banner tidak mendengar penghapusan draft. Penyimpanan contoh kini menunggu tindakan pengguna; banner mengikuti perubahan storage/draft. | Regresi memastikan impor sukses/reset tidak menumbuhkan draft contoh baru hanya karena halaman dibuka. |
+| Q10-13 | Katalog kosong dan sampul 1x1 adalah keadaan data audit. Kartu seri kini menampilkan fallback judul saat sampul 1x1, bukan ruang kosong. | Seri yang dihapus owner tidak dipulihkan. Episode tidak dipublikasikan otomatis; sampul asli perlu diganti oleh pemilik bila memang tidak valid. Tidak ada bacaan/revenue palsu yang dibuat sebagai perbaikan. |
+| Q10-14 | Total episode menghitung hanya published; sekarang total memasukkan draft milik author dan memisahkan published. Search menahan respons lama, wallet membedakan loading/error/kosong, status Free/Pro ditampilkan, dan AI ownership 404 menggunakan kode not_found. | Fixture PostgreSQL memeriksa draft/published/soft-delete/author lain. Typo dalam hasil model perlu review author; identitas akun Google picker mengikuti sesi Google pengguna. |
+| Q10-15 | Konten chat lebih tinggi dari area capture. Kanvas menyesuaikan konten, memberi peringatan keterbacaan, serta menyediakan pemisahan slide; reader mendukung tampilan penuh. | Browser menguji chat padat, pecah slide, dan render seluruh hasil. Bitmap lama yang sudah terpotong tetap perlu dirender ulang dari draft asli karena piksel yang hilang tidak dapat dipulihkan oleh reader. |
+| Q10-16 | Progres tamu dapat ditimpa state awal sebelum hidrasi dokumen berizin. Penyimpanan kini terikat identitas/revisi dan dipulihkan setelah PIN diverifikasi. | Browser reload meminta PIN lagi lalu melanjutkan state dan balasan sebelumnya. PIN tetap diperiksa server; kode/dokumen terlindungi tidak disimpan untuk melewati gerbang akses. |
+| Q10-17 | Kata pembuka catatan memang rahasia tersendiri, bukan PIN ponsel. Label dan petunjuk kini membedakan kedua fungsi di Web/Flutter. | Perilaku tidak menggabungkan dua rahasia atau membuka catatan otomatis. Author dapat menyamakan nilainya secara sengaja. |
+| Q10-18 | Editor akhir membuat entri ending yang bertabrakan dengan ID adegan terminal. Penyuntingan terminal kini mengubah metadata adegan yang benar dan menormalkan alias lama. | Regresi menerima blackout/ending terminal yang sesuai dan tetap menolak tabrakan ID adegan nonterminal. |
+| Q10-20 | Anggota grup memakai fallback angka 3. Jumlah kini berasal dari peserta/kontak/pembicara aktual. | Fixture grup lima karakter menampilkan 5 anggota pada Studio dan hasil render. |
+| Q10-22 | Semua widget dirender, placeholder tanggal kosong dihilangkan, nilai suhu 0 tetap valid, dan post X masuk riwayat. Sebelum PIN, notifikasi generik ditampilkan tanpa membocorkan narasi. View tamu diterima dengan IP, dan Web mengirim event setelah konten dibuka. Featured berhenti berputar saat pointer/fokus berada di kartu. | Browser 390/1440 px memeriksa widget, input, dan progres. View dideduplikasi per proses selama 30 menit dan dikirim secara best-effort. Bentuk huruf I/l mengikuti font skin dan tidak diubah menjadi isi teks lain. |
+| Q10-23 | Cache daftar Finance diperbarui segera saat approve/reject diterima, lalu query terkait diinvalidasi. | Baris tidak menawarkan approve kedua sambil menunggu fetch ulang. Bukti pengganti memakai pesan sukses dan status tersimpan tanpa perubahan saldo sebelum verifikasi. |
+| Q10-24 | Sumber cerita eksternal adalah mode episode tersendiri, bukan adegan YouTube/Safari. Studio kini menjelaskan dan menautkan langsung pembuatan episode eksternal, di Web dan Flutter. | URL tetap harus diperiksa lewat form sumber eksternal; review/publish memakai kontrak backend yang sudah ada. Draft native tidak dikonversi atau ditimpa tanpa pilihan author. |
+| Q10-25 | Field URL media Modern belum mengikuti validasi kontrak secara konsisten. HTTP, alamat lokal, credential URL, dan halaman aplikasi internal ditolak; referensi aset media publik yang sah tetap diterima. | Regresi Go/Web/Flutter membedakan media/tautan adegan dan sumber cerita eksternal. Fragment tautan yang sah tetap dipertahankan. |
+
+### Countdown QRIS Web dan Flutter
+
+Untuk top-up koin maupun Author Pro, order yang sama selalu memakai deadline dari `created_at + 24 jam`, termasuk saat dibuka ulang dari history atau pending order. Klien menghitung selisih timestamp setiap tick dan saat kembali aktif. Saat waktu habis, QR serta ajakan pembayaran baru disembunyikan. Unggah/ganti bukti dan WhatsApp tetap dapat digunakan untuk pembayaran yang sudah terlanjur dikirim. Timer tidak mengubah order menjadi sukses/gagal dan tidak menambah saldo atau masa Pro. Server tetap memerlukan verifikasi bukti.
+
+Order lama yang masih tersimpan juga mendapat deadline dari waktu pembuatan aslinya setelah backend baru aktif; membuka ulang tidak membuat deadline baru. Tanpa timestamp valid, UI tidak mengarang hitung mundur. Perbedaan jam perangkat tetap perlu diperiksa pada QC fisik.
+
+### Bukti regresi QC-10
+
+- Browser Classic: duplikasi dengan UID baru, empat render-upload, lima anggota, chat padat dan split. [Hasil](../scratch/qc10-fixes-20261121/classic-browser.json)
+- Browser Modern: ukuran 390/1440 px, keyboard fisik, widget, serta progres setelah PIN. [Hasil](../scratch/qc10-fixes-20261121/modern-browser.json)
+- Browser akun/pembayaran: gate Reader/Author, reload Hub, error/retry daftar, merchant/NMID, countdown, unggah bukti, dan expiry. [Hasil](../scratch/qc10-fixes-20261121/workflows-browser.json)
+- Go: `go test ./... -count=1` serta `go vet ./...` lulus. Fixture PostgreSQL lokal memeriksa refund kuota bersamaan, lease gagal, serta jumlah episode draft/published. Log lengkap disimpan pada `.tasks/qc10-go-final.log` dan `.tasks/qc10-go-postgres-final.log`.
+- Pengujian browser dan widget tidak menggantikan login Google, penerimaan FCM, atau pemindaian QRIS pada HP fisik. Status distribusi/build terbaru dicatat sesudah artefak final diverifikasi.
+
+## Rilis QC-10 terverifikasi dan perubahan lokal yang ditahan
+
+### Status yang menjadi acuan saat melanjutkan
+
+| Area | Fakta terverifikasi | Tindakan berikutnya |
+| --- | --- | --- |
+| Produksi yang sudah aktif | API, Web, Admin `2026.11.21.5`, source `377a118`, sejak 21 November 2026 pukul 17.43.40 WIB. Ketiga image dibangun di server, API sehat, restart count 0 saat postcheck. Skema sampai `000032`. | Tetap memakai rilis ini selama penahanan. Tidak ada rilis 6 yang diklaim. |
+| Penerimaan rilis 5 | 60/60 pemeriksaan API dan 15/15 smoke publik lulus. Akun QA ID 34 dianonimkan melalui endpoint resmi dan postcheck mengonfirmasi pencabutan sesi. | Bukti ini berlaku untuk rilis 5, bukan patch lokal Google atau moderasi yang muncul sesudahnya. |
+| Artefak Android yang sudah ada | APK/AAB `1.0.2+3` dari `377a118`, package `com.altverse.app`, min SDK 24/target 36. APK v2, AAB JAR, R8, transport dan backup diverifikasi; metadata mencatat patch Settings lama yang dipertahankan. | **Belum memuat perbaikan Google/consent/delete `c9b2226`.** Jangan menganggap instalasi artefak ini menguji patch baru tersebut. |
+| Mobile auth baseline | Commit `c9b2226`, 597 tes penuh dan 75 tes terarah lulus, analyzer penuh bersih pada baseline tersebut. UX AI dan perubahan bilingual lokal yang berikutnya mengikuti bukti stage sendiri. | Belum dibangun menjadi APK/AAB baru karena instruksi owner. |
+| Backend, Web, Admin lokal | Source `working-tree 2026-11-21T20:31:00+07:00`, basis `c9b2226`. Go 1,359 tes dalam 38 package dan vet lulus; PostgreSQL milik pengujian pada loopback 50 tes/5 package lulus; Web 375 tes penuh terbaru lulus; Admin 31 tes lulus; kedua TypeScript global bersih. Build produksi Web/Admin yang terdahulu adalah baseline, bukan build untuk UX AI terbaru. | Migrasi `000033` (moderasi) dan `000034` (i18n paralel) masih lokal, keduanya belum diterapkan. Build image, penerapan migrasi dan deploy menunggu izin baru. |
+| AI author UX lokal | Web/Classic 65 regresi terarah lulus; Flutter AI 67 tes terarah lulus; browser lokal memeriksa 390/1280 serta EN/ID pada sukses, provider tidak tersedia, batas adegan/fitur akun dan kuota habis, ditambah 2 skenario workspace Classic asli. Flutter 617 tes penuh terbaru lulus; analyzer global bersih dan hash source Dart tidak berubah selama pengujian akhir. | Bukti source/fixture lokal; belum ada image server atau APK/AAB baru untuk stage ini. |
+
+**Instruksi terakhir owner menahan build APK/AAB, build image server dan deploy.** Dokumentasi serta pengujian lokal tetap dilanjutkan. Tidak ada izin otomatis untuk melanjutkan rilis hanya karena pengujian source sudah lulus. Perubahan bilingual yang sedang dikerjakan terpisah mengikuti standar dan plan miliknya, bukan bukti bahwa seluruh aplikasi sudah beralih bahasa.
+
+### Perubahan lokal setelah rilis 5
+
+1. **Login Google Flutter:** jalur canceled/interrupted sebelumnya dapat kembali tanpa pesan. SDK juga dapat menggolongkan kesalahan konfigurasi sebagai pembatalan, sehingga memilih akun lalu tidak melihat perubahan bukan bukti tunggal salah konfigurasi OAuth. UI baru menampilkan progres dan error yang aman, memberi batas tunggu inisialisasi 30 detik, autentikasi native 90 detik, serta request auth 40 detik. Operasi native yang belum selesai tetap dijaga setelah timeout; token/callback lama tidak boleh menulis sesi baru. Paket dan sertifikat APK cocok dengan catatan konfigurasi lokal, tetapi pasangan OAuth di Console dan login fisik belum dinyatakan lulus.
+   Pengujian integrasi locale juga menemukan teks tombol Google Bahasa Indonesia yang meluap pada layar sempit; layout tombol pada source lokal sudah diperbaiki dan diverifikasi lewat fixture. Perubahan label tes mengikuti dictionary sebenarnya, tanpa mengubah default bahasa produk atau menghapus assertion login.
+2. **Persetujuan pendaftaran:** Flutter menampilkan kembali checkbox/petunjuk pada langkah akhir, Web menjelaskan alasan tombol belum aktif. Email dan Google signup memerlukan persetujuan usia minimum 13 tahun serta Syarat Layanan/EULA. Backend memeriksa boolean sebenarnya pada DTO dan service; menghilangkan `signup` bukan jalur untuk membuat akun Google tanpa persetujuan.
+3. **Penghapusan akun dan layar kosong:** empat regresi Flutter membuktikan dialog lama dapat mem-pop halaman login yang baru menggantikannya. Dialog sekarang memeriksa kepemilikan route sebelum menutup. Web membersihkan state lokal dan mengalihkan setelah DELETE sukses tanpa request logout kedua; logout biasa mempunyai timeout. Backend mengunci akun dan karya miliknya, menyembunyikan seri/episode serta melepas referensi konten terkait dalam transaksi penghapusan, sambil mempertahankan catatan finansial/audit.
+4. **Moderasi sementara dan laporan:** `000033` menambah `banned_until`. Admin menawarkan ban sementara 1/7/30 hari atau tanggal custom, ban permanen, dan pemulihan. Predicate aktif yang sama melindungi seri, episode, profil, katalog, FYP cache dan media proxy. Waktu ban selesai otomatis membuka kembali kelayakan akses, tetapi tidak menghidupkan token lama atau menerbitkan ulang konten yang ditakedown. Resolve/Dismiss saja tetap sekadar menutup laporan; tindakan hapus/ban harus dipilih. Review diserialisasi dan pengiriman ulang ditolak. Cache baris/detail Admin diperbarui segera setelah respons berhasil.
+5. **UX AI author Web/Flutter:** empat tujuan eksplisit (ide, kelanjutan, rencana episode, polesan target) menjaga arahan yang belum terkirim. Rencana memakai brief author, pertanyaan terstruktur membantu mengisi editor, dan ringkasan/konteks yang sudah cukup menjadi bagian sekunder. Kuota chat/apply/digest tidak tertukar. Antrean, kapasitas dan kegagalan ditampilkan dengan langkah lanjut yang jelas. Preview mempertahankan semua panel/adegan, transkrip panjang, nama, media dan cabang, dengan ekspansi lokal serta blok Apply bila tidak terbaca. Tidak ada approval, Apply, perubahan kanon atau permintaan generasi tersembunyi.
+6. **Kontrak dan save Classic:** backend menghitung `canvas.max_new_units` dari batas jumlah adegan dan validasi fitur Free/Pro yang sudah ada, lalu memberi optional `character_names`; klien lama tetap mendapat default aman. Prompt generasi membedakan append dari penggantian dan menolak plan placeholder. Web Classic menyimpan dokumen/fingerprint sebelum bantuan AI tanpa render gambar berulang; Save & Render masih wajib saat publikasi dan dipertahankan untuk digest yang membaca gambar. Semua guard pemilik, revision, idempotency, pembacaan ulang dan Undo tetap dipakai. Pengujian PostgreSQL lokal juga mereproduksi lalu memperbaiki inversi lock Reserve/Apply terhadap penghapusan akun, serta save ingatan/sesi lama yang dapat memulihkan referensi yang sudah dihapus: transaksi AI kini mengunci akun lebih dahulu, memeriksa pembatasan saat lock dipegang, lalu mengunci seri/episode. Backend melaporkan 38 tes repository AI terarah serta 19 tes AI/quota PostgreSQL lokal lulus; angka ini tidak dijumlahkan dengan suite yang memuat tes yang sama.
+
+Snapshot lokal diidentifikasi dengan waktu `2026-11-21T20:31:00+07:00`, basis `c9b2226`, dan [manifest SHA-256 berkas yang direview](../scratch/qc10-fixes-20261121/reviewed-working-tree.json) ketika mode working-tree dipakai. Manifest ini tidak menyatakan seluruh working tree bersih, tidak memasukkan kredensial, serta tidak menandai perubahan i18n paralel sebagai sudah dirilis.
+
+**Dependensi source bersama:** UX AI memakai fondasi locale lokal Web/Flutter dan predicate `User.IsRestricted` yang berbagi berkas dengan pekerjaan i18n. Karena sebagian fondasi tersebut belum dikomit terpisah, stage ini harus ditinjau sebagai snapshot working tree yang memiliki hash berkas, bukan dianggap commit AI mandiri yang aman di-cherry-pick. Manifest mencatat hash dependensi tersebut secara terpisah. [Standar bilingual](I18N_LANGUAGE_STANDARD.md) dan [plan i18n](plans/2026-11-21-bilingual-i18n-en-default-plan.md) tetap menjadi acuan pekerjaan bahasa; hasil browser AI EN/ID tidak mengklaim seluruh layar aplikasi sudah melalui audit visual. Migrasi locale `000034` juga masih lokal dan tidak mengubah fakta bahwa produksi rilis 5 baru diverifikasi sampai `000032`.
+
+Implementasi: [Google client](../frontend/lib/core/services/google_auth_client.dart), [AuthProvider](../frontend/lib/core/services/auth_provider.dart), [Settings](../frontend/lib/features/shared/screens/settings_screen.dart), [Web consent](../web_app/app/register/page.tsx), [Web account deletion](../web_app/components/shared/account-deletion-form.tsx), [moderasi akun](../backend_golang/services/account_moderation.go), [predicate publik](../backend_golang/pkg/accountstate/visibility.go), [Admin pengguna](../web_admin/app/dashboard/users/page.tsx), [Admin laporan](../web_admin/app/dashboard/reports/page.tsx), dan [migrasi lokal 000033](../backend_golang/migrations/000033_account_moderation_visibility.up.sql).
+
+### Kronologi dan bukti rilis QC-10
+
+Putaran pertama pada rilis `2026.11.21.3` menemukan perbedaan presisi timestamp Go dan PostgreSQL saat deadline Pro dibaca ulang. Commit `6893695` menormalkan waktu pembuatan kedua jalur QRIS ke UTC microsecond dan dirilis sebagai `2026.11.21.4`. Putaran kedua masih mencatat inline `invalid_output`, sementara diskusi, digest, countdown dan refund kuota berhasil. Kedua hasil gagal dipertahankan.
+
+Probe cerita sintetis terpisah menemukan satu provider mencapai batas keluaran 6.000 token, sedangkan provider lain menghasilkan adegan yang lolos parser dan compiler. Tidak ada respons mentah dari kegagalan live lama, sehingga penyebab spesifiknya tidak ditebak. Commit `377a118` memperbaiki pelaporan `ErrIncomplete`, statistik/hasil terakhir Admin, serta fallback ke provider berbeda hanya untuk truncation terminal yang pasti. Hasil parsial tidak diterapkan. Batas percobaan, timeout dan budget tetap berlaku; satu job memakai satu reservasi kuota author, walaupun fallback dapat menambah penggunaan token upstream. Respons ambigu dan refusal tidak diulang sembarangan. Penghitung historis tidak direkayasa ulang.
+
+Penerimaan akhir rilis 5 memakai akun QA milik pengujian ID 34: Modern array-call save/CAS/publish di bawah induk draft, duplikasi Classic terpisah, tiga job AI nyata (diskusi, digest, inline), deadline top-up/Pro dan read-back, serta pencabutan sesi setelah anonimisasi. Tidak ada pembayaran, approve order, publikasi seri induk atau perubahan pool. Seri/episode privat serta order pending tersimpan sebagai audit. Akun QA putaran pertama ID 31 dan kedua ID 32 juga dianonimkan; histori finansial dan revenue QC tidak dipalsukan atau dibersihkan massal.
+
+Bukti rilis: [deploy server](../scratch/qc10-fixes-20261121/server-deploy.json), [API akhir 60/60](../scratch/qc10-fixes-20261121/live-acceptance.json), [putaran pertama](../scratch/qc10-fixes-20261121/live-acceptance-round1.json), [putaran kedua](../scratch/qc10-fixes-20261121/live-acceptance-round2.json), [smoke 15/15](../scratch/qc10-fixes-20261121/public-smoke.json), [postcheck akun 34](../scratch/qc10-fixes-20261121/server-postcheck.json), [probe batas keluaran](../scratch/qc10-fixes-20261121/inline-output-limit-result.log), [probe inline valid](../scratch/qc10-fixes-20261121/inline-wire-result.log), [tes perbaikan AI](../scratch/qc10-fixes-20261121/inline-final-tests.json), serta [metadata APK/AAB lama](../scratch/qc10-fixes-20261121/release-verification.json).
+
+Bukti lokal baru: [consent Web](../scratch/qc10-fixes-20261121/registration-consent-browser.json), [Admin moderasi](../scratch/qc10-fixes-20261121/moderation-admin-browser.json), [browser AI EN/ID dan pratinjau lengkap](../scratch/qc10-fixes-20261121/ai-web-ux/browser-results.json), [workspace Classic save native dan render](../scratch/qc10-fixes-20261121/ai-web-ux/classic-native-browser.json), [audit konfigurasi Android sebelum fix login](../scratch/qc10-fixes-20261121/google-android-config-audit-before-login-fix.json), [handoff Flutter](../.tasks/qc10-mobile-auth-consent-delete-handoff.md), dan [handoff Web/Admin](../.tasks/qc10-auth-web-admin-handoff.md). Seluruh aksi moderasi dan AI pada bukti browser baru adalah fixture lokal; tidak ada request provider, laporan atau ban pelanggan yang dikirim.
+
+Hasil source yang dibekukan: [rekap verifikasi akhir lintas stack](../scratch/qc10-fixes-20261121/held-stage-final-verification.json), [Go/vet/PostgreSQL lokal](../scratch/qc10-fixes-20261121/held-source-tests.json), [log Go](../.tasks/qc10-held-go-tests.log), [log PostgreSQL 50 tes](../.tasks/qc10-held-owned-postgres.log), [Flutter penuh dan hash seluruh source Dart](../scratch/qc10-fixes-20261121/ai-final-flutter-checks.json), [log Flutter penuh](../scratch/qc10-fixes-20261121/ai-final-flutter-tests.log), [Web/Admin dan TypeScript](../scratch/qc10-fixes-20261121/ai-final-web-checks.json), [log Web](../scratch/qc10-fixes-20261121/ai-final-web-tests.log), dan [log Admin](../scratch/qc10-fixes-20261121/ai-final-admin-tests.log). Analyzer Flutter akhir mencatat `No issues found!` pada rekap verifikasi. Tes PostgreSQL tersebut memakai database milik pengujian di loopback, bukan perubahan migrasi atau data produksi. Tidak ada build APK/AAB, build image, deploy, request provider live, atau perubahan migrasi live pada stage verifikasi ini.
+
+Batas terbuka: tidak ada perangkat ADB, sehingga login Google/FCM fisik dan scan QRIS nyata belum terverifikasi. Play Console/App Signing, mailbox/MX/Access dan kebijakan storage langsung tetap mengikuti runbook. Bitmap Classic lama yang sudah terpotong perlu Simpan & Render ulang dari draft oleh pemilik. Pemeriksaan source/fixture bukan klaim bebas bug untuk setiap perangkat, provider atau data lama.
+
 ## Jejak commit untuk audit kode
 
 | Commit | Perubahan |
@@ -599,6 +799,14 @@ Siapkan APK `1.0.1+2`, perangkat Android API 24+, dua akun QC berbeda, akun Goog
 | `c6823a3` | Bukti rilis API/Web dan konfigurasi Google/Firebase. |
 | `716e363` | Perbaikan tema, kontras, dan tata letak kedua Studio serta regresi browser dan widget. |
 | `f3d29ef` | Bukti rilis Web `2026.11.21.1` dan artefak APK `1.0.1+2`. |
+| `b57f30a`, `a4f626f`, `8a996d5`, `49531cb`, `51dbfe8` | Hardening akun/sesi, media, Web dan Android. |
+| `d24a461` | Validasi kontrak output AI, availability dan refund kuota gagal. |
+| `342e1ba` | Perbaikan Classic/Modern lintas klien dan regresi Studio/Reader. |
+| `1d4857d` | Deadline QRIS, gate Author, sesi Admin dan penghitung episode. |
+| `6893695` | Presisi timestamp order pada insert dan read-back PostgreSQL. |
+| `377a118` | Rilis 5: fallback truncation terminal, pesan author serta statistik/hasil terakhir Admin. |
+| `c9b2226` | Lokal: feedback dan guard Google, consent, serta lifecycle dialog penghapusan Flutter; belum ada APK baru. |
+| `working-tree 2026-11-21T20:31:00+07:00` | Lokal: backend/Web/Admin untuk consent, erasure karya dan moderasi sementara; belum deploy. |
 
 ```sh
 git log --reverse --oneline 3034454..f3d29ef
