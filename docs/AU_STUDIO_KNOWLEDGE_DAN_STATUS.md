@@ -5,6 +5,8 @@ description: Arsitektur dan riwayat AU Studio dengan rujukan stage QC 21 Novembe
 
 # Knowledge Base & Status AU Studio (Modern & Classic)
 
+**Stage 21 November 2026:** LIVE API/Web/Admin `2026.11.21.5` dari `377a118` (17.43.40 WIB), API 60/60 dan smoke 15/15 lulus. APK/AAB lama `1.0.2+3` juga dari `377a118`. Baseline patch auth mobile `c9b2226` serta source lintas stack `working-tree 2026-11-21T20:31:00+07:00` (basis `c9b2226`) masih lokal; migrasi `000033` (moderasi) dan `000034` (i18n paralel) belum diterapkan. **Build APK/AAB, build image dan deploy ditahan atas instruksi owner sampai ada izin baru.** [Rincian dan 111 kasus QC](QC_ALTVERSE_2026-11-21.md)
+
 Dokumen ini menjelaskan arsitektur, riwayat, dan tujuan AU Studio Classic dan Modern. Rincian implementasi di bawah menggunakan snapshot 19 November 2026. [Status rilis, perubahan berikutnya, dan kriteria QC](QC_ALTVERSE_2026-11-21.md)
 
 Gate server sebelum PIN sudah diterapkan untuk dokumen Modern canonical. Cakupan per scene, aplikasi, dan batas isolasi spoiler dicatat di [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). [Langkah uji lintas klien](QC_ALTVERSE_2026-11-21.md#studio-classic-modern-dan-reader)
