@@ -1,6 +1,6 @@
 # DEPLOY.md, Panduan Deploy Altverse (AU Reader V2)
 
-Stage yang terverifikasi pada 21 November memakai Web `2026.11.21.1`, API `2026.11.20.2-ae688cb`, dan Admin `2026.11.20.1`. Tambahan migrasi sampai `000031`, pemasangan provider AI, dan override Firebase dijelaskan pada runbook rilis masing-masing. [Status, bukti, dan tautan runbook](../docs/QC_ALTVERSE_2026-11-21.md)
+**Stage 21 November 2026:** LIVE API/Web/Admin `2026.11.21.5` dari `377a118` (17.43.40 WIB), API 60/60 dan smoke 15/15 lulus. APK/AAB lama `1.0.2+3` juga dari `377a118`. Baseline patch auth mobile `c9b2226` serta source lintas stack `working-tree 2026-11-21T20:31:00+07:00` (basis `c9b2226`) masih lokal; migrasi `000033` (moderasi) dan `000034` (i18n paralel) belum diterapkan. **Build APK/AAB, build image dan deploy ditahan atas instruksi owner sampai ada izin baru.** [Status, bukti dan panduan QC](../docs/QC_ALTVERSE_2026-11-21.md)
 
 Dokumen ini adalah sumber kebenaran cara deploy Altverse ke server-kimm.
 Dokumen ini dipakai setiap kali deploy pertama, update, maupun rollback.
