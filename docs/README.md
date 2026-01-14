@@ -5,11 +5,15 @@ root repo.
 
 ## Dokumen aktif (sumber kebenaran)
 
+**Stage 21 November 2026:** LIVE API/Web/Admin `2026.11.21.5` dari `377a118` (17.43.40 WIB), API 60/60 dan smoke 15/15 lulus. APK/AAB lama `1.0.2+3` juga dari `377a118`. Baseline patch auth mobile `c9b2226` serta source lintas stack `working-tree 2026-11-21T20:31:00+07:00` (basis `c9b2226`) masih lokal; migrasi `000033` (moderasi) dan `000034` (i18n paralel) belum diterapkan. **Build APK/AAB, build image dan deploy ditahan atas instruksi owner sampai ada izin baru.**
+
 Mulai dari [panduan audit QC Altverse 21 November](QC_ALTVERSE_2026-11-21.md) untuk melihat stage rilis, daftar perubahan, dan matriks penerimaan. Dokumen bertanggal lebih awal menyimpan bukti dari stage masing-masing.
 
 | Dokumen | Isi |
 | --- | --- |
-| [Panduan audit QC Altverse](QC_ALTVERSE_2026-11-21.md) | Versi Web, API, Admin dan APK, inventaris commit, bukti pengujian, dan 89 skenario QC dalam satu file. |
+| [Standar wajib sistem bilingual EN/ID](I18N_LANGUAGE_STANDARD.md) | Aturan wajib bahasa default Inggris (`en`) dan switch Bahasa Indonesia (`id`), glosarium brand, arsitektur `web_app`/`frontend`/`backend_golang`, serta checklist DoD fitur baru. |
+| [Panduan audit QC Altverse](QC_ALTVERSE_2026-11-21.md) | Stage LIVE `2026.11.21.5`, artefak Android lama, patch lokal yang ditahan, 25 temuan QC-10 dan 111 skenario QC dalam satu file. |
+| [Runbook hardening dan distribusi Android](PLAYSTORE_INFRA_CHECKLIST_2026-11-21.md) | Urutan penerapan, kompatibilitas APK, signing, MX dan Access, serta batas distribusi Play. |
 | [Audit keterbacaan dan layout Studio AU](STUDIO_UI_AUDIT_2026-11-21.md) | Perbaikan Classic dan Modern di Flutter dan Web, bukti uji tema dan layar sempit, APK, serta status rilis. |
 | [Hasil deploy Firebase dan Google](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md) | Bukti API/Web terbaru, FCM aktif, client Google baru, rollback, validasi server, dan batas uji perangkat. |
 | [Audit live dan perbaikan mobile](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) | Hasil endpoint publik/server, episode AI Modern/Classic, penyebab blank Profile, Google origin mismatch, notifikasi, perbaikan source, dan batas pengujian. |
