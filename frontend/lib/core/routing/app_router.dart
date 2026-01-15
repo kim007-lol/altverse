@@ -20,9 +20,16 @@ class AppRouter {
 
   static GoRouter? _router;
 
+  @visibleForTesting
+  static void resetForTest() {
+    _router?.dispose();
+    _router = null;
+  }
+
   /// Router dibuat sekali agar navigasi tidak ter-reset setiap rebuild tema.
-  /// Guard memakai AuthProvider: rute privat menolak tamu, dan rute login
-  /// mengembalikan sesi aktif ke beranda sesuai peran.
+  /// Guard memakai AuthProvider: rute privat menolak tamu, tamu yang memilih
+  /// mode baca (isGuestMode) boleh mengakses beranda & bacaan publik, dan rute
+  /// login mengembalikan sesi aktif ke beranda sesuai peran.
   static GoRouter routerFor(AuthProvider auth) {
     return _router ??= GoRouter(
       initialLocation: '/',
@@ -30,10 +37,20 @@ class AppRouter {
       redirect: (context, state) {
         final location = state.matchedLocation;
         final loggedIn = auth.isLoggedIn;
-        final isPublic = location == '/' || location == '/login' || location == '/register' || location == '/onboarding' || location == classicPlaygroundPath || location.startsWith('/series/');
+        final isGuest = auth.isGuestMode;
+        final isPublic = location == '/' ||
+            location == '/login' ||
+            location == '/register' ||
+            location == '/onboarding' ||
+            location == classicPlaygroundPath ||
+            location.startsWith('/series/');
+        final isGuestAllowed = isGuest &&
+            (location == '/home' ||
+                location.startsWith('/reading/') ||
+                location == '/design-theme');
 
         if (!loggedIn) {
-          return isPublic ? null : '/login';
+          return (isPublic || isGuestAllowed) ? null : '/login';
         }
 
         final isAuthor = auth.role == 'author' || auth.role == 'admin';
