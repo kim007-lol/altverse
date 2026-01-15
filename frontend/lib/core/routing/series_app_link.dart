@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../features/reader/screens/reading_screen.dart';
 import '../../features/reader/screens/series_detail_screen.dart';
+import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
 import '../services/auth_provider.dart';
 
@@ -64,15 +65,16 @@ class _SeriesAppLinkState extends State<SeriesAppLink> {
       }
       final destination = snapshot.data;
       if (destination == null) {
+        final s = context.strings;
         return Scaffold(
-          appBar: AppBar(title: const Text('Tautan cerita')),
+          appBar: AppBar(title: Text(s.tr('Story link', 'Tautan cerita'))),
           body: Center(child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text('Cerita belum dapat dibuka.'),
+              Text(s.tr('Unable to open this story right now.', 'Cerita belum dapat dibuka.')),
               TextButton(
                 onPressed: () => setState(() => _destination = _resolve()),
-                child: const Text('Coba lagi'),
+                child: Text(s.retry),
               ),
             ],
           )),
