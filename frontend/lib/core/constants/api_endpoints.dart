@@ -13,6 +13,9 @@ class ApiEndpoints {
   static const String logout = 'auth/logout';
   static const String me = 'auth/me';
   static const String updateProfile = 'auth/profile';
+  static const String profileBanner = 'user/profile/banner';
+  static String profileBannerForRole(String role) =>
+      'user/profile/banner?profile_role=$role';
   static const String switchRole = 'auth/switch-role';
 
   /// Permintaan link reset password (publik, tanpa sesi). Backend menjawab 200
@@ -202,6 +205,8 @@ class ApiEndpoints {
       'author/panels/$panelUid/duplicate';
   static String authorEpisodeClassicPanelsReorder(int episodeId) =>
       'author/episodes/$episodeId/panels/reorder';
+  static String authorEpisodeClassicMoveOverflow(int episodeId) =>
+      'author/episodes/$episodeId/panels/move-overflow';
   static String authorClassicPanelRenderUpload(String panelUid) =>
       'author/panels/$panelUid/render-upload';
   static String authorEpisodeExportZip(int episodeId) =>
@@ -212,6 +217,24 @@ class ApiEndpoints {
       'author/series/$seriesId/classic-assets/$assetId';
   static String authorEpisodeClassicUploadSlides(int episodeId) =>
       'author/episodes/$episodeId/panels/upload-slides';
+  static String authorEpisodeClassicBackup(int episodeId) =>
+      'author/episodes/$episodeId/classic-backup';
+  static String authorEpisodeClassicRestore(int episodeId) =>
+      'author/episodes/$episodeId/classic-restore';
+
+  // ─── Author: Universe & Unified Cast (Fase 3) ───
+  static const String authorUniverses = 'author/universes';
+  static String authorUniverseDetail(int universeId) =>
+      'author/universes/$universeId';
+  static String authorUniverseCharacters(int universeId) =>
+      'author/universes/$universeId/characters';
+  static String authorUniverseCharacterDelete(int universeId, String charKey) =>
+      'author/universes/$universeId/characters/${Uri.encodeComponent(charKey)}';
+  static const String authorCastSources = 'author/cast-sources';
+  static String authorClassicCharactersImport(int seriesId) =>
+      'author/series/$seriesId/classic-characters/import';
+  static String authorModernCharactersImport(int seriesId) =>
+      'author/series/$seriesId/modern-characters/import';
 
   // ─── Leaderboard ───
   static const String leaderboardOverview = 'leaderboard/overview';
