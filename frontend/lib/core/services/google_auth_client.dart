@@ -4,6 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
+import '../l10n/app_strings.dart';
+import 'api_service.dart';
+
 /// ─── GOOGLE SIGN-IN SEAM ────────────────────────────────────────────────────
 ///
 /// Kontraknya tetap kecil: "berikan satu Google ID token, atau null kalau user
@@ -76,8 +79,11 @@ abstract interface class GoogleAuthClient {
 
 /// Kegagalan Google Sign-In yang bukan pembatalan oleh user.
 class GoogleAuthFailure implements Exception {
-  final String message;
-  const GoogleAuthFailure(this.message);
+  final String _rawMessage;
+  const GoogleAuthFailure(this._rawMessage);
+
+  String get message =>
+      AppStrings.translateServerMessage(_rawMessage, ApiService.languageCode);
 
   @override
   String toString() => message;
@@ -211,7 +217,11 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
       }
       return token;
     } on GoogleSignInException catch (e) {
-      debugPrint('[google_auth] sign-in ${e.code.name}');
+      final desc = (e.description ?? '').trim();
+      final lowerDesc = desc.toLowerCase();
+      debugPrint(
+        '[google_auth] sign-in ${e.code.name}${desc.isEmpty ? '' : ': $desc'}',
+      );
       if (e.code == GoogleSignInExceptionCode.canceled) {
         return null;
       }
@@ -224,6 +234,14 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
           e.code == GoogleSignInExceptionCode.providerConfigurationError) {
         throw const GoogleAuthFailure(
           'Konfigurasi Google Sign-In Android belum lengkap (periksa OAuth Client / SHA-1).',
+        );
+      }
+      if (lowerDesc.contains('no credential') ||
+          lowerDesc.contains('28444') ||
+          lowerDesc.contains('developer console') ||
+          lowerDesc.contains('cannot find a matching credential')) {
+        throw const GoogleAuthFailure(
+          'Akun Google tidak tersedia atau sertifikat SHA-1 / OAuth Android belum cocok. Pastikan akun Google aktif di perangkat, atau gunakan email dan kata sandi.',
         );
       }
       throw GoogleAuthFailure(
