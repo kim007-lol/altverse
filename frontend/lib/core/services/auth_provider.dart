@@ -3,10 +3,12 @@ import 'dart:io';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timeago/timeago.dart' as timeago;
 import 'api_service.dart';
 import 'google_auth_client.dart';
 import 'push_token_service.dart';
 import 'session_storage.dart';
+import '../l10n/app_strings.dart';
 import '../theme/app_theme.dart';
 import '../constants/api_endpoints.dart';
 import '../utils/user_message.dart';
@@ -64,6 +66,7 @@ class AuthProvider extends ChangeNotifier {
   String? _googleSignInProgress;
   bool _deletingAccount = false;
   bool _isLoggedIn = false;
+  bool _isGuestMode = false;
   int _sessionVersion = 0;
   String? _token;
   Map<String, dynamic>? _user;
@@ -74,6 +77,8 @@ class AuthProvider extends ChangeNotifier {
     AppThemePreset.popPanel,
     Brightness.light,
   );
+  Locale _locale = const Locale('en');
+  bool _hasLocalLanguageOverride = false;
 
   /// Transport HTTP (default: ApiService asli).
   final AuthApi _http;
@@ -88,6 +93,7 @@ class AuthProvider extends ChangeNotifier {
   bool _googleAuthEnabledOnServer = false;
   bool _googleAuthConfigChecked = false;
   bool _lastGoogleNewAccount = false;
+  bool _lastGoogleSignupRequired = false;
   bool _googleLinked = false;
   String? _googleClientId;
   String? _googleLinkedEmail;
@@ -103,6 +109,10 @@ class AuthProvider extends ChangeNotifier {
        _googleRequestTimeout = googleRequestTimeout,
        _authRequestTimeout = authRequestTimeout,
        _http = http ?? const ApiServiceAuthApi() {
+    timeago.setLocaleMessages('id', timeago.IdMessages());
+    timeago.setLocaleMessages('en', timeago.EnMessages());
+    timeago.setDefaultLocale(_locale.languageCode);
+    ApiService.setLanguageCode(_locale.languageCode);
     _loadLocalTheme();
     // Expired credentials must be cleared locally. Calling logout() here
     // sends another authenticated request and can recursively trigger a 401.
@@ -117,6 +127,24 @@ class AuthProvider extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get googleSignInProgress => _googleSignInProgress;
   bool get isLoggedIn => _isLoggedIn;
+  bool get isGuestMode => _isGuestMode && !_isLoggedIn;
+
+  /// Enters read-only guest browsing mode without authentication.
+  void enterGuestMode() {
+    if (_isLoggedIn) return;
+    if (!_isGuestMode) {
+      _isGuestMode = true;
+      notifyListeners();
+    }
+  }
+
+  /// Exits guest browsing mode (for example when returning to auth flows).
+  void exitGuestMode() {
+    if (_isGuestMode) {
+      _isGuestMode = false;
+      notifyListeners();
+    }
+  }
   String? get token => _token;
   Map<String, dynamic>? get user => _user;
   String? get errorMessage => _errorMessage;
@@ -127,6 +155,9 @@ class AuthProvider extends ChangeNotifier {
   ThemeMode get themeMode => _themeMode;
   bool get isDarkMode => _themeMode == ThemeMode.dark;
   AppThemePreset get designPreset => _designPreset;
+  Locale get locale => _locale;
+  String get languageCode => _locale.languageCode;
+  AppStrings get strings => AppStrings.forCode(languageCode);
 
   // ─── Google sign-in ───
 
@@ -150,6 +181,10 @@ class AuthProvider extends ChangeNotifier {
   /// True jika Google sign-in terakhir baru saja membuat akun baru dan belum
   /// memilih peran di `/role-choice`.
   bool get lastGoogleNewAccount => _lastGoogleNewAccount;
+
+  /// True jika Google sign-in dengan `signup: false` ditolak karena akun belum
+  /// terdaftar sehingga layar login dapat menawarkan tombol menuju `/register`.
+  bool get lastGoogleSignupRequired => _lastGoogleSignupRequired;
 
   void clearGoogleNewAccount() {
     if (_lastGoogleNewAccount) {
@@ -215,8 +250,10 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> googleSignIn({bool? signup, bool acceptedTerms = false}) async {
     if (_authenticationInFlight) return false;
     if (signup == true && !acceptedTerms) {
-      _errorMessage =
-          'Centang persetujuan usia dan syarat layanan sebelum membuat akun.';
+      _errorMessage = strings.tr(
+        'Please confirm your age and accept the Terms of Service before creating an account.',
+        'Centang persetujuan usia dan syarat layanan sebelum membuat akun.',
+      );
       notifyListeners();
       return false;
     }
@@ -224,9 +261,13 @@ class AuthProvider extends ChangeNotifier {
     final sessionVersion = _sessionVersion;
     _authenticationInFlight = true;
     _isLoading = true;
-    _googleSignInProgress = 'Membuka pilihan akun Google…';
+    _googleSignInProgress = strings.tr(
+      'Opening Google account chooser...',
+      'Membuka pilihan akun Google...',
+    );
     _errorMessage = null;
     _lastGoogleNewAccount = false;
+    _lastGoogleSignupRequired = false;
     notifyListeners();
 
     try {
@@ -239,14 +280,23 @@ class AuthProvider extends ChangeNotifier {
       }
       if (!enabled) {
         _errorMessage = _googleAuthConfigChecked
-            ? 'Login Google belum diaktifkan. Gunakan email dan kata sandi.'
-            : 'Pengaturan login Google belum dapat dimuat. Periksa koneksi lalu coba lagi.';
+            ? strings.tr(
+                'Google Sign-In is not enabled. Please sign in with email and password.',
+                'Login Google belum diaktifkan. Gunakan email dan kata sandi.',
+              )
+            : strings.tr(
+                'Unable to load Google Sign-In settings. Check your connection and try again.',
+                'Pengaturan login Google belum dapat dimuat. Periksa koneksi lalu coba lagi.',
+              );
         notifyListeners();
         return false;
       }
 
       if (!_googleAuthClient.isConfigured) {
-        _errorMessage = 'Login Google belum tersedia pada perangkat ini.';
+        _errorMessage = strings.tr(
+          'Google Sign-In is not available on this device.',
+          'Login Google belum tersedia pada perangkat ini.',
+        );
         notifyListeners();
         return false;
       }
@@ -259,13 +309,18 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
       if (idToken == null || idToken.trim().isEmpty) {
-        _errorMessage =
-            'Login Google belum diselesaikan. Silakan pilih akun lagi atau gunakan email dan kata sandi.';
+        _errorMessage = strings.tr(
+          'Google Sign-In was not completed. Please select an account again or use email and password.',
+          'Login Google belum diselesaikan. Silakan pilih akun lagi atau gunakan email dan kata sandi.',
+        );
         return false;
       }
 
       // (c) Tukar ID token dengan session (backend yang memverifikasi token).
-      _googleSignInProgress = 'Memverifikasi akun Google…';
+      _googleSignInProgress = strings.tr(
+        'Verifying Google account...',
+        'Memverifikasi akun Google...',
+      );
       notifyListeners();
       final response = await _http
           .post(
@@ -287,45 +342,61 @@ class AuthProvider extends ChangeNotifier {
         // (d) Persis jalur login email/password: satu tempat persist sesi.
         final payload = _payload(data);
         _lastGoogleNewAccount = _isTruthy(payload['new_account']);
-        _googleSignInProgress = 'Menyiapkan akunmu…';
+        _googleSignInProgress = strings.tr(
+          'Setting up your account...',
+          'Menyiapkan akunmu...',
+        );
         notifyListeners();
         await _persistSession(payload, applyServerTheme: true);
         notifyListeners();
         return attempt == _authAttemptVersion && _isLoggedIn;
       } else {
-        _errorMessage = data == null
+        final errorCode = data is Map ? data['code']?.toString() : null;
+        final resolved = data == null
             ? userMessage(response)
             : _extractError(data is Map<String, dynamic> ? data : {});
+        _lastGoogleSignupRequired =
+            response.statusCode == 403 &&
+            signup == false &&
+            (errorCode == 'signup_required' ||
+                resolved.toLowerCase().contains('belum terdaftar') ||
+                resolved.toLowerCase().contains('not registered'));
+        _errorMessage = resolved;
         notifyListeners();
         return false;
       }
     } on GoogleAuthFailure catch (e) {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage = e.message;
+      _errorMessage = AppStrings.translateServerMessage(e.message, languageCode);
       notifyListeners();
       return false;
     } on SocketException {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage =
-          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      _errorMessage = strings.networkOfflineMessage;
       notifyListeners();
       return false;
     } on TimeoutException {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage =
-          'Login Google belum selesai. Periksa koneksi lalu coba lagi, atau gunakan email dan kata sandi.';
+      _errorMessage = strings.tr(
+        'Google Sign-In timed out. Check your connection and try again, or use email and password.',
+        'Login Google belum selesai. Periksa koneksi lalu coba lagi, atau gunakan email dan kata sandi.',
+      );
       notifyListeners();
       return false;
     } on FormatException {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage =
-          'Sesi Google belum dapat disimpan. Silakan coba masuk lagi.';
+      _errorMessage = strings.tr(
+        'Google session could not be saved. Please try signing in again.',
+        'Sesi Google belum dapat disimpan. Silakan coba masuk lagi.',
+      );
       notifyListeners();
       return false;
     } catch (_) {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage =
-          'Login Google belum berhasil. Silakan coba lagi atau gunakan email dan kata sandi.';
+      _errorMessage = strings.tr(
+        'Google Sign-In failed. Please try again or use email and password.',
+        'Login Google belum berhasil. Silakan coba lagi atau gunakan email dan kata sandi.',
+      );
       notifyListeners();
       return false;
     } finally {
@@ -372,13 +443,19 @@ class AuthProvider extends ChangeNotifier {
           : await refreshGoogleAuthConfig();
       if (sessionVersion != _sessionVersion) return false;
       if (!enabled) {
-        _errorMessage = 'Tautan Google belum diaktifkan di server.';
+        _errorMessage = strings.tr(
+          'Google account linking is not enabled on the server.',
+          'Tautan Google belum diaktifkan di server.',
+        );
         notifyListeners();
         return false;
       }
 
       if (!_googleAuthClient.isConfigured) {
-        _errorMessage = 'Tautan Google belum tersedia pada perangkat ini.';
+        _errorMessage = strings.tr(
+          'Google account linking is not available on this device.',
+          'Tautan Google belum tersedia pada perangkat ini.',
+        );
         notifyListeners();
         return false;
       }
@@ -413,23 +490,28 @@ class AuthProvider extends ChangeNotifier {
       }
     } on GoogleAuthFailure catch (e) {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage = e.message;
+      _errorMessage = AppStrings.translateServerMessage(e.message, languageCode);
       notifyListeners();
       return false;
     } on SocketException {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage =
-          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      _errorMessage = strings.networkOfflineMessage;
       notifyListeners();
       return false;
     } on TimeoutException {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
+      _errorMessage = strings.tr(
+        'Connection timed out. Please try again.',
+        'Koneksi timeout. Silakan coba lagi.',
+      );
       notifyListeners();
       return false;
     } catch (e) {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage = 'Gagal menautkan Google: ${e.toString()}';
+      _errorMessage = strings.tr(
+        'Failed to link Google account: ${e.toString()}',
+        'Gagal menautkan Google: ${e.toString()}',
+      );
       notifyListeners();
       return false;
     } finally {
@@ -464,8 +546,10 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     if (_authenticationInFlight) return false;
     if (!acceptedTerms) {
-      _errorMessage =
-          'Centang persetujuan usia dan syarat layanan sebelum membuat akun.';
+      _errorMessage = strings.tr(
+        'Please confirm your age and accept the Terms of Service before creating an account.',
+        'Centang persetujuan usia dan syarat layanan sebelum membuat akun.',
+      );
       notifyListeners();
       return false;
     }
@@ -515,8 +599,10 @@ class AuthProvider extends ChangeNotifier {
       }
     } catch (_) {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage =
-          'Registrasi belum berhasil. Periksa koneksi lalu coba lagi.';
+      _errorMessage = strings.tr(
+        'Registration could not be completed. Check your connection and try again.',
+        'Registrasi belum berhasil. Periksa koneksi lalu coba lagi.',
+      );
       notifyListeners();
       return false;
     } finally {
@@ -563,23 +649,31 @@ class AuthProvider extends ChangeNotifier {
       }
     } on SocketException {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage =
-          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      _errorMessage = strings.networkOfflineMessage;
       notifyListeners();
       return false;
     } on TimeoutException {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
+      _errorMessage = strings.tr(
+        'Connection timed out. Please try again.',
+        'Koneksi timeout. Silakan coba lagi.',
+      );
       notifyListeners();
       return false;
     } on FormatException {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage = 'Format response tidak valid.';
+      _errorMessage = strings.tr(
+        'Invalid response format from server.',
+        'Format response tidak valid.',
+      );
       notifyListeners();
       return false;
     } catch (_) {
       if (attempt != _authAttemptVersion) return false;
-      _errorMessage = 'Login belum berhasil. Periksa koneksi lalu coba lagi.';
+      _errorMessage = strings.tr(
+        'Sign-in could not be completed. Check your connection and try again.',
+        'Login belum berhasil. Periksa koneksi lalu coba lagi.',
+      );
       notifyListeners();
       return false;
     } finally {
@@ -591,37 +685,25 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Pesan seragam backend saat permintaan link reset diterima (200).
-  ///
-  /// Backend sengaja memakai kalimat yang sama untuk email terdaftar maupun
-  /// tidak (anti-enumeration). App hanya menampilkannya apa adanya dan tidak
-  /// boleh pernah menyimpulkan "email tidak terdaftar" dari respons ini.
-  static const String _passwordResetSentMessage =
-      'Jika email ini terdaftar, link reset password sudah dikirim. '
-      'Cek inbox atau folder spam kamu.';
+  String get _passwordResetSentMessage => strings.tr(
+    'If this email is registered, a password reset link has been sent. Please check your inbox or spam folder.',
+    'Jika email ini terdaftar, link reset password sudah dikirim. Cek inbox atau folder spam kamu.',
+  );
 
-  /// Pesan umum saat server tidak terjangkau (offline, timeout, DNS, dsb).
-  static const String _passwordResetNetworkMessage =
-      'Tidak dapat terhubung ke server. Periksa koneksi internet kamu, '
-      'lalu coba lagi.';
+  String get _passwordResetNetworkMessage => strings.tr(
+    'Unable to connect to the server. Check your internet connection and try again.',
+    'Tidak dapat terhubung ke server. Periksa koneksi internet kamu, lalu coba lagi.',
+  );
 
-  /// Minta link reset password dikirim ke [email].
-  ///
-  /// Hasilnya record ({success, message}) supaya pemanggil (bottom sheet)
-  /// bisa menampilkan pesan backend apa adanya: 200 selalu pesan seragam
-  /// anti-enumeration, 422/429/503 membawa pesan server yang bisa
-  /// ditindaklanjuti, dan kegagalan jaringan memakai pesan umum Indonesia.
-  ///
-  /// Tidak seperti [login]/[googleSignIn], method ini TIDAK menyentuh sesi:
-  /// tidak ada token, tidak ada WebSocket, tidak ada perubahan isLoading
-  /// global (state loading dikelola sheet pemanggil). Reset password sendiri
-  /// terjadi di web app lewat link email; app hanya meminta pengiriman email.
   Future<({bool success, String message})> requestPasswordReset(
     String email,
   ) async {
     final trimmed = email.trim();
     if (trimmed.isEmpty) {
-      return (success: false, message: 'Email wajib diisi.');
+      return (
+        success: false,
+        message: strings.tr('Email is required.', 'Email wajib diisi.'),
+      );
     }
 
     try {
@@ -638,15 +720,11 @@ class AuthProvider extends ChangeNotifier {
         return (
           success: true,
           message: (serverMessage != null && serverMessage.isNotEmpty)
-              ? serverMessage
+              ? AppStrings.translateServerMessage(serverMessage, languageCode)
               : _passwordResetSentMessage,
         );
       }
 
-      // 422 (validasi), 429 (rate limit), 503 (belum dikonfigurasi): pesan
-      // backend diteruskan apa adanya lewat jalur extract yang sama dengan
-      // login. Tanpa envelope (kegagalan jaringan dari ApiService) pakai
-      // pesan umum, bukan teks teknis.
       final message = data is Map<String, dynamic>
           ? _extractError(data)
           : _passwordResetNetworkMessage;
@@ -654,7 +732,13 @@ class AuthProvider extends ChangeNotifier {
     } on SocketException {
       return (success: false, message: _passwordResetNetworkMessage);
     } on TimeoutException {
-      return (success: false, message: 'Koneksi timeout. Silakan coba lagi.');
+      return (
+        success: false,
+        message: strings.tr(
+          'Connection timed out. Please try again.',
+          'Koneksi timeout. Silakan coba lagi.',
+        ),
+      );
     } catch (e) {
       debugPrint('Password reset request error: $e');
       return (success: false, message: _passwordResetNetworkMessage);
@@ -743,6 +827,13 @@ class AuthProvider extends ChangeNotifier {
     } else if (pref == 'dark') {
       _themeMode = ThemeMode.dark;
     }
+    final langPref = _user?['language_preference'];
+    if (!_hasLocalLanguageOverride && (langPref == 'en' || langPref == 'id')) {
+      final code = langPref as String;
+      _locale = Locale(code);
+      ApiService.setLanguageCode(code);
+      timeago.setDefaultLocale(code);
+    }
   }
 
   /// Refresh user profile data from server
@@ -786,9 +877,17 @@ class AuthProvider extends ChangeNotifier {
     required Map<String, dynamic> confirmation,
   }) async {
     if (_deletingAccount) {
-      return 'Penghapusan akun sedang diproses. Tunggu sebentar.';
+      return strings.tr(
+        'Account deletion is already in progress. Please wait.',
+        'Penghapusan akun sedang diproses. Tunggu sebentar.',
+      );
     }
-    if (!_isLoggedIn) return 'Sesi sudah berakhir. Silakan masuk kembali.';
+    if (!_isLoggedIn) {
+      return strings.tr(
+        'Session has expired. Please sign in again.',
+        'Sesi sudah berakhir. Silakan masuk kembali.',
+      );
+    }
     _deletingAccount = true;
     final generation = _sessionVersion;
     try {
@@ -796,12 +895,17 @@ class AuthProvider extends ChangeNotifier {
         ApiEndpoints.deleteAccount,
         body: confirmation,
       ).timeout(_authRequestTimeout);
-      if (generation != _sessionVersion) return 'Sesi sudah berubah.';
+      if (generation != _sessionVersion) {
+        return strings.tr('Session has changed.', 'Sesi sudah berubah.');
+      }
       if (!response.success) return userMessage(response);
       await _clearSession();
       return null;
     } catch (_) {
-      return 'Status penghapusan belum dapat dikonfirmasi. Periksa koneksi lalu coba lagi.';
+      return strings.tr(
+        'Deletion status could not be confirmed. Check your connection and try again.',
+        'Status penghapusan belum dapat dikonfirmasi. Periksa koneksi lalu coba lagi.',
+      );
     } finally {
       _deletingAccount = false;
     }
@@ -882,17 +986,21 @@ class AuthProvider extends ChangeNotifier {
       }
     } on SocketException {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage =
-          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      _errorMessage = strings.networkOfflineMessage;
       return false;
     } on TimeoutException {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
+      _errorMessage = strings.tr(
+        'Connection timed out. Please try again.',
+        'Koneksi timeout. Silakan coba lagi.',
+      );
       return false;
     } catch (e) {
       if (sessionVersion != _sessionVersion) return false;
-      _errorMessage =
-          'Tidak dapat memproses permintaan ubah role: ${e.toString()}';
+      _errorMessage = strings.tr(
+        'Unable to process role switch request: ${e.toString()}',
+        'Tidak dapat memproses permintaan ubah role: ${e.toString()}',
+      );
       debugPrint('Switch role error: $e');
       return false;
     } finally {
@@ -935,6 +1043,7 @@ class AuthProvider extends ChangeNotifier {
     _token = accessToken;
     _user = payload['user'];
     _isLoggedIn = true;
+    _isGuestMode = false;
     if (accountChanged) {
       _googleLinked = false;
       _googleLinkedEmail = null;
@@ -992,6 +1101,7 @@ class AuthProvider extends ChangeNotifier {
     _token = null;
     _user = null;
     _isLoggedIn = false;
+    _isGuestMode = false;
     _isLoading = false;
     _lastGoogleNewAccount = false;
     _googleLinked = false;
@@ -1002,12 +1112,24 @@ class AuthProvider extends ChangeNotifier {
     await clearingTokens;
   }
 
-  /// Load standalone theme (so it persists even if logged out)
+  /// Load standalone theme & language preference (persists even if logged out)
   Future<void> _loadLocalTheme() async {
     final prefs = await SharedPreferences.getInstance();
     final savedMode = prefs.getString('theme_preference');
     final savedColor = prefs.getString('theme_color');
     final savedPreset = prefs.getString('design_preset');
+    final savedLang = prefs.getString('pref_language_code');
+
+    if (savedLang == 'id' || savedLang == 'en') {
+      _locale = Locale(savedLang!);
+      _hasLocalLanguageOverride = true;
+      ApiService.setLanguageCode(savedLang);
+      timeago.setDefaultLocale(savedLang);
+    } else {
+      _locale = const Locale('en');
+      ApiService.setLanguageCode('en');
+      timeago.setDefaultLocale('en');
+    }
 
     if (savedMode != null) {
       _themeMode = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
@@ -1034,6 +1156,36 @@ class AuthProvider extends ChangeNotifier {
     );
     await prefs.setString('theme_color', AppTheme.colorToHex(_primaryColor));
     await prefs.setString('design_preset', _designPreset.name);
+    await prefs.setString('pref_language_code', _locale.languageCode);
+  }
+
+  /// Switch display language ('en' or 'id'), persist locally, and sync to server.
+  Future<void> setLanguage(String code, {bool syncServer = true}) async {
+    final normalized = code.trim().toLowerCase().startsWith('id') ? 'id' : 'en';
+    _locale = Locale(normalized);
+    _hasLocalLanguageOverride = true;
+    ApiService.setLanguageCode(normalized);
+    timeago.setDefaultLocale(normalized);
+    if (_user != null) {
+      _user!['language_preference'] = normalized;
+      unawaited(_saveSession());
+    }
+    notifyListeners();
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString('pref_language_code', normalized);
+    } catch (_) {}
+
+    if (_isLoggedIn && syncServer) {
+      unawaited(
+        _http
+            .put(
+              ApiEndpoints.updateProfile,
+              body: {'language_preference': normalized},
+            )
+            .catchError((_) => ApiResponse(success: false, message: '')),
+      );
+    }
   }
 
   /// Terapkan preset tampilan: signature accent + brightness bawaan preset.
@@ -1087,19 +1239,29 @@ class AuthProvider extends ChangeNotifier {
     return body is Map<String, dynamic> ? body : <String, dynamic>{};
   }
 
-  /// Extract error message from Laravel JSON response
+  /// Extract error message from server JSON response
   String _extractError(Map<String, dynamic> data) {
     // Check for validation errors (422)
     if (data['errors'] != null) {
       final errors = data['errors'] as Map<String, dynamic>;
       final firstField = errors.values.first;
       if (firstField is List && firstField.isNotEmpty) {
-        return firstField.first.toString();
+        return AppStrings.translateServerMessage(
+          firstField.first.toString(),
+          languageCode,
+        );
       }
-      return firstField.toString();
+      return AppStrings.translateServerMessage(
+        firstField.toString(),
+        languageCode,
+      );
     }
     // Check for simple message (401, 403, etc)
-    return data['message']?.toString() ?? 'Terjadi kesalahan.';
+    final msg = data['message']?.toString();
+    if (msg != null && msg.isNotEmpty) {
+      return AppStrings.translateServerMessage(msg, languageCode);
+    }
+    return strings.genericErrorMessage;
   }
 
   /// Update theme color preference
