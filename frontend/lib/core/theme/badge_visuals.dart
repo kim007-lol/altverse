@@ -12,7 +12,7 @@ class BadgeVisual {
   const BadgeVisual(this.icon, this.color);
 }
 
-/// Badge bawaan seed backend (cmd/seed). Slug adalah kunci stabil.
+/// Badge bawaan seed backend (cmd/seed) dan badge turnamen musim. Slug adalah kunci stabil.
 const Map<String, BadgeVisual> _badgeBySlug = {
   'first-fan': BadgeVisual(Icons.group_add_rounded, Color(0xFFEC4899)),
   'popular-author': BadgeVisual(Icons.auto_awesome_rounded, Color(0xFF8B5CF6)),
@@ -23,7 +23,33 @@ const Map<String, BadgeVisual> _badgeBySlug = {
   'patron': BadgeVisual(Icons.volunteer_activism_rounded, Color(0xFFF97316)),
   'big-spender': BadgeVisual(Icons.diamond_rounded, Color(0xFF06B6D4)),
   'social-butterfly': BadgeVisual(Icons.diversity_3_rounded, Color(0xFF6366F1)),
+  // Seasonal tournament badges
+  'season-champion': BadgeVisual(Icons.emoji_events_rounded, Color(0xFFF59E0B)),
+  'season-runner-up': BadgeVisual(Icons.military_tech_rounded, Color(0xFF94A3B8)),
+  'season-bronze': BadgeVisual(Icons.military_tech_rounded, Color(0xFFD97706)),
+  'top-10-global': BadgeVisual(Icons.workspace_premium_rounded, Color(0xFF6366F1)),
+  'author-of-the-season': BadgeVisual(Icons.auto_awesome_rounded, Color(0xFFA855F7)),
+  'elite-author': BadgeVisual(Icons.stars_rounded, Color(0xFFF59E0B)),
+  'rising-author': BadgeVisual(Icons.trending_up_rounded, Color(0xFF94A3B8)),
+  'top-author': BadgeVisual(Icons.workspace_premium_rounded, Color(0xFF8B5CF6)),
+  'emperor-supporter': BadgeVisual(Icons.diamond_rounded, Color(0xFFA855F7)),
+  'royal-supporter': BadgeVisual(Icons.diamond_rounded, Color(0xFF06B6D4)),
+  'top-supporter': BadgeVisual(Icons.volunteer_activism_rounded, Color(0xFF10B981)),
 };
+
+/// Warna kanonik untuk tier badge (`bronze`, `silver`, `gold`, `legendary`).
+Color badgeTierColor(String? tier) {
+  switch ((tier ?? '').toLowerCase().trim()) {
+    case 'legendary':
+      return const Color(0xFFA855F7);
+    case 'gold':
+      return const Color(0xFFF59E0B);
+    case 'silver':
+      return const Color(0xFF94A3B8);
+    default:
+      return const Color(0xFFD97706);
+  }
+}
 
 /// Varian untuk badge yang tidak dikenal, dipilih deterministik dari slug/nama
 /// supaya dua badge berbeda tidak pernah tampil identik.
