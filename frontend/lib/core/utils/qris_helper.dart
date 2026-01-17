@@ -8,6 +8,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/api_endpoints.dart';
+import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/pop_panel.dart';
@@ -127,13 +128,21 @@ class QrisHelper {
     required String itemLabel,
     required int amountIdr,
   }) {
-    final message =
-        'Halo Admin AltVerse, saya ingin mengonfirmasi pembayaran QRIS.\n'
-        'Nomor pesanan: $orderId\n'
-        'Paket: $itemLabel\n'
-        'Nominal: Rp ${formatRupiah(amountIdr)}\n\n'
-        'Bukti pembayaran sudah saya unggah ke pesanan. Saya akan melampirkan '
-        'screenshot yang sama di chat WhatsApp ini untuk pengecekan.';
+    final s = AppStrings.current;
+    final message = s.tr(
+      'Hello AltVerse Admin, I would like to confirm my QRIS payment.\n'
+      'Order ID: $orderId\n'
+      'Package: $itemLabel\n'
+      'Amount: Rp ${formatRupiah(amountIdr)}\n\n'
+      'I have uploaded the payment proof to the order. I will attach the '
+      'same screenshot in this WhatsApp chat for verification.',
+      'Halo Admin AltVerse, saya ingin mengonfirmasi pembayaran QRIS.\n'
+      'Nomor pesanan: $orderId\n'
+      'Paket: $itemLabel\n'
+      'Nominal: Rp ${formatRupiah(amountIdr)}\n\n'
+      'Bukti pembayaran sudah saya unggah ke pesanan. Saya akan melampirkan '
+      'screenshot yang sama di chat WhatsApp ini untuk pengecekan.',
+    );
     return Uri.https('wa.me', '/$supportWhatsappNumber', {'text': message});
   }
 
@@ -143,6 +152,11 @@ class QrisHelper {
     required String itemLabel,
     required int amountIdr,
   }) async {
+    final s = AppStrings.current;
+    final copiedMsg = s.tr(
+      'WhatsApp confirmation link copied. Open WhatsApp and attach the same payment screenshot.',
+      'Tautan konfirmasi WhatsApp disalin. Buka WhatsApp dan lampirkan screenshot bukti yang sama.',
+    );
     final uri = buildPaymentWhatsappUri(
       orderId: orderId,
       itemLabel: itemLabel,
@@ -157,11 +171,7 @@ class QrisHelper {
         await Clipboard.setData(ClipboardData(text: uri.toString()));
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Tautan konfirmasi WhatsApp disalin. Buka WhatsApp dan lampirkan screenshot bukti yang sama.',
-              ),
-            ),
+            SnackBar(content: Text(copiedMsg)),
           );
         }
       }
@@ -170,11 +180,7 @@ class QrisHelper {
       await Clipboard.setData(ClipboardData(text: uri.toString()));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Tautan konfirmasi WhatsApp disalin. Buka WhatsApp dan lampirkan screenshot bukti yang sama.',
-            ),
-          ),
+          SnackBar(content: Text(copiedMsg)),
         );
       }
       return false;
@@ -186,6 +192,11 @@ class QrisHelper {
     String? subject,
     String? body,
   }) async {
+    final s = AppStrings.current;
+    final copiedMsg = s.tr(
+      'Support email ($supportEmail) copied to clipboard.',
+      'Email bantuan ($supportEmail) telah disalin ke clipboard.',
+    );
     final uri = buildSupportEmailUri(subject: subject, body: body);
     try {
       final launched = await launchUrl(
@@ -196,11 +207,7 @@ class QrisHelper {
         await Clipboard.setData(const ClipboardData(text: supportEmail));
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Email bantuan ($supportEmail) telah disalin ke clipboard.',
-              ),
-            ),
+            SnackBar(content: Text(copiedMsg)),
           );
         }
       }
@@ -209,11 +216,7 @@ class QrisHelper {
       await Clipboard.setData(const ClipboardData(text: supportEmail));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Email bantuan ($supportEmail) telah disalin ke clipboard.',
-            ),
-          ),
+          SnackBar(content: Text(copiedMsg)),
         );
       }
       return false;
@@ -532,10 +535,14 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
       }
 
       if (!mounted) return;
+      final s = AppStrings.current;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            'QRIS Rp $formattedAmount berhasil diunduh ($savedLocation)',
+            s.tr(
+              'QRIS Rp $formattedAmount downloaded ($savedLocation)',
+              'QRIS Rp $formattedAmount berhasil diunduh ($savedLocation)',
+            ),
           ),
           backgroundColor: Colors.green.shade700,
         ),
@@ -543,8 +550,13 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal mengunduh gambar QRIS. Coba lagi.'),
+          SnackBar(
+            content: Text(
+              AppStrings.current.tr(
+                'Failed to download QRIS image. Please try again.',
+                'Gagal mengunduh gambar QRIS. Coba lagi.',
+              ),
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -562,6 +574,7 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
   /// juga menyediakan opsi "Simpan ke Galeri".
   Future<void> _saveOrShareQr(String payload, String formattedAmount) async {
     setState(() => _isSavingQr = true);
+    final s = AppStrings.current;
     try {
       final bytes = await QrisImageExporter.renderCardToPng(
         payload: payload,
@@ -579,16 +592,23 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
       await SharePlus.instance.share(
         ShareParams(
           files: [XFile(file.path, mimeType: 'image/png')],
-          text:
-              'QRIS himstore - ${widget.itemLabel} - Rp $formattedAmount. Scan untuk bayar dengan nominal otomatis.',
+          text: s.tr(
+            'QRIS himstore - ${widget.itemLabel} - Rp $formattedAmount. Scan to pay with automatic amount.',
+            'QRIS himstore - ${widget.itemLabel} - Rp $formattedAmount. Scan untuk bayar dengan nominal otomatis.',
+          ),
           subject: 'QRIS himstore',
         ),
       );
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal menyiapkan gambar QRIS. Coba lagi.'),
+          SnackBar(
+            content: Text(
+              s.tr(
+                'Failed to prepare QRIS image. Please try again.',
+                'Gagal menyiapkan gambar QRIS. Coba lagi.',
+              ),
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -601,6 +621,7 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     final payload = QrisHelper.generateDynamicQris(widget.amountIdr);
     final formattedAmount = QrisHelper.formatRupiah(widget.amountIdr);
     if (widget.compact) {
@@ -647,7 +668,11 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                 ? null
                 : () => _downloadQrToDevice(payload, formattedAmount),
             icon: const Icon(Icons.download_rounded, size: 16),
-            label: Text(_isSavingQr ? 'Menyiapkan...' : 'Download QRIS'),
+            label: Text(
+              _isSavingQr
+                  ? s.tr('Preparing...', 'Menyiapkan...')
+                  : s.tr('Download QRIS', 'Download QRIS'),
+            ),
           ),
         ],
       );
@@ -696,9 +721,9 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                     ),
                   ),
                   const SizedBox(width: 6),
-                  const Text(
-                    'Standar Pembayaran Nasional',
-                    style: TextStyle(
+                  Text(
+                    s.tr('National Payment Standard', 'Standar Pembayaran Nasional'),
+                    style: const TextStyle(
                       color: Colors.black87,
                       fontSize: 10,
                       fontWeight: FontWeight.w700,
@@ -765,7 +790,10 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                 const SizedBox(width: 6),
                 Flexible(
                   child: Text(
-                    'HARGA OTOMATIS SAAT DI-SCAN: Rp $formattedAmount',
+                    s.tr(
+                      'AUTO AMOUNT ON SCAN: Rp $formattedAmount',
+                      'HARGA OTOMATIS SAAT DI-SCAN: Rp $formattedAmount',
+                    ),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       color: Colors.green.shade900,
@@ -795,7 +823,10 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
 
           const SizedBox(height: 10),
           Text(
-            'Paket: ${widget.itemLabel} (Rp $formattedAmount)',
+            s.tr(
+              'Package: ${widget.itemLabel} (Rp $formattedAmount)',
+              'Paket: ${widget.itemLabel} (Rp $formattedAmount)',
+            ),
             textAlign: TextAlign.center,
             style: const TextStyle(
               color: Colors.black87,
@@ -804,10 +835,13 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
             ),
           ),
           const SizedBox(height: 2),
-          const Text(
-            'SATU QRIS UNTUK SEMUA • Dicetak oleh: ${QrisHelper.printedBy}',
+          Text(
+            s.tr(
+              'ONE QRIS FOR ALL • Printed by: ${QrisHelper.printedBy}',
+              'SATU QRIS UNTUK SEMUA • Dicetak oleh: ${QrisHelper.printedBy}',
+            ),
             textAlign: TextAlign.center,
-            style: TextStyle(
+            style: const TextStyle(
               color: Colors.black54,
               fontSize: 10,
               fontWeight: FontWeight.w600,
@@ -838,8 +872,14 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                 ),
                 label: Text(
                   _showOriginalSheet
-                      ? 'Tampilkan QR Otomatis (Rp $formattedAmount)'
-                      : 'Lihat Kartu QRIS Asli (himstore)',
+                      ? s.tr(
+                          'Show Dynamic QR (Rp $formattedAmount)',
+                          'Tampilkan QR Otomatis (Rp $formattedAmount)',
+                        )
+                      : s.tr(
+                          'View Original QRIS Card (himstore)',
+                          'Lihat Kartu QRIS Asli (himstore)',
+                        ),
                   style: const TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w700,
@@ -858,14 +898,19 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                   );
                   ScaffoldMessenger.of(context).showSnackBar(
                     SnackBar(
-                      content: Text('Nominal Rp $formattedAmount disalin!'),
+                      content: Text(
+                        AppStrings.current.tr(
+                          'Amount Rp $formattedAmount copied!',
+                          'Nominal Rp $formattedAmount disalin!',
+                        ),
+                      ),
                     ),
                   );
                 },
                 icon: const Icon(Icons.copy_rounded, size: 14),
-                label: const Text(
-                  'Salin Nominal',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                label: Text(
+                  s.tr('Copy Amount', 'Salin Nominal'),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               ),
               OutlinedButton.icon(
@@ -884,9 +929,9 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                         child: CircularProgressIndicator(strokeWidth: 2),
                       )
                     : const Icon(Icons.download_rounded, size: 14),
-                label: const Text(
-                  'Download QRIS',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                label: Text(
+                  s.tr('Download QRIS', 'Download QRIS'),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               ),
               OutlinedButton.icon(
@@ -899,9 +944,9 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                     ? null
                     : () => _saveOrShareQr(payload, formattedAmount),
                 icon: const Icon(Icons.share_rounded, size: 14),
-                label: const Text(
-                  'Bagikan QR',
-                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                label: Text(
+                  s.tr('Share QR', 'Bagikan QR'),
+                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               ),
             ],
@@ -1052,9 +1097,13 @@ class QrisImageExporter {
       weight: FontWeight.w700,
       color: Colors.black87,
     );
+    final s = AppStrings.current;
     _paintText(
       canvas,
-      'Nominal: Rp ${QrisHelper.formatRupiah(amountIdr)}',
+      s.tr(
+        'Amount: Rp ${QrisHelper.formatRupiah(amountIdr)}',
+        'Nominal: Rp ${QrisHelper.formatRupiah(amountIdr)}',
+      ),
       centeredInWidth: width,
       y: qrTop + qrSize + 64,
       fontSize: 15,
@@ -1070,7 +1119,7 @@ class QrisImageExporter {
     final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
     image.dispose();
     if (byteData == null) {
-      throw Exception('Gagal merender gambar QRIS.');
+      throw Exception(s.tr('Failed to render QRIS image.', 'Gagal merender gambar QRIS.'));
     }
     return byteData.buffer.asUint8List();
   }
@@ -1201,8 +1250,13 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal memilih gambar bukti transfer.'),
+          SnackBar(
+            content: Text(
+              AppStrings.current.tr(
+                'Failed to select transfer proof image.',
+                'Gagal memilih gambar bukti transfer.',
+              ),
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -1213,6 +1267,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
   Future<void> _submitProof() async {
     final file = _localProofFile;
     if (file == null || _isUploadingProof) return;
+    final s = AppStrings.current;
     setState(() {
       _isUploadingProof = true;
       _proofError = null;
@@ -1229,7 +1284,10 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
         if (url.trim().isEmpty) {
           setState(() {
             _isUploadingProof = false;
-            _proofError = 'Bukti belum tersimpan. Coba kirim lagi.';
+            _proofError = s.tr(
+              'Proof was not saved. Please try submitting again.',
+              'Bukti belum tersimpan. Coba kirim lagi.',
+            );
           });
           return;
         }
@@ -1248,29 +1306,42 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
           _isUploadingProof = false;
           _proofError = res.message.isNotEmpty
               ? res.message
-              : 'Bukti gagal dikirim. Coba lagi.';
+              : s.tr('Failed to upload proof. Please try again.', 'Bukti gagal dikirim. Coba lagi.');
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isUploadingProof = false;
-          _proofError = 'Bukti gagal dikirim. Periksa koneksi lalu coba lagi.';
+          _proofError = s.tr(
+            'Failed to upload proof. Check your connection and try again.',
+            'Bukti gagal dikirim. Periksa koneksi lalu coba lagi.',
+          );
         });
       }
     }
   }
 
   String _buildSupportEmailBody() {
+    final s = AppStrings.current;
     final buf = StringBuffer(
-      'Halo Tim Support Altverse,\n\n'
-      'Mohon bantuannya untuk verifikasi pembayaran QRIS berikut:\n'
-      '- Nomor Pemesanan: ${widget.orderOrRefId}\n'
-      '- Item: ${widget.itemLabel}\n'
-      '- Nominal QRIS: Rp ${QrisHelper.formatRupiah(widget.amountIdr)}',
+      s.tr(
+        'Hello AltVerse Support Team,\n\n'
+        'Please help verify the following QRIS payment:\n'
+        '- Order ID: ${widget.orderOrRefId}\n'
+        '- Item: ${widget.itemLabel}\n'
+        '- QRIS Amount: Rp ${QrisHelper.formatRupiah(widget.amountIdr)}',
+        'Halo Tim Support Altverse,\n\n'
+        'Mohon bantuannya untuk verifikasi pembayaran QRIS berikut:\n'
+        '- Nomor Pemesanan: ${widget.orderOrRefId}\n'
+        '- Item: ${widget.itemLabel}\n'
+        '- Nominal QRIS: Rp ${QrisHelper.formatRupiah(widget.amountIdr)}',
+      ),
     );
     if (_uploadedProofUrl != null && _uploadedProofUrl!.startsWith('http')) {
-      buf.write('\n- Link Bukti TF: $_uploadedProofUrl');
+      buf.write(
+        s.tr('\n- Transfer Proof Link: $_uploadedProofUrl', '\n- Link Bukti TF: $_uploadedProofUrl'),
+      );
     }
     return buf.toString();
   }
@@ -1278,6 +1349,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     final formatted = QrisHelper.formatRupiah(widget.amountIdr);
     final isProofSubmitted = _proofUploadSucceeded;
     final expired =
@@ -1285,6 +1357,10 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
     final canSubmitLocalFile =
         _localProofFile != null &&
         (!_proofUploadSucceeded || _hasPendingLocalFile);
+    final localDeadline = widget.expiresAt?.toLocal();
+    final formattedDeadline = localDeadline != null
+        ? '${s.formatDate(localDeadline)} ${localDeadline.hour.toString().padLeft(2, '0')}:${localDeadline.minute.toString().padLeft(2, '0')}'
+        : '';
 
     return PopScope(
       canPop: !_isUploadingProof,
@@ -1303,7 +1379,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Pembayaran QRIS',
+                            s.tr('QRIS Payment', 'Pembayaran QRIS'),
                             style: TextStyle(
                               color: tokens.textSecondary,
                               fontSize: 12,
@@ -1341,7 +1417,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                       ),
                     ),
                     IconButton(
-                      tooltip: 'Tutup pembayaran',
+                      tooltip: s.tr('Close payment', 'Tutup pembayaran'),
                       onPressed: _isUploadingProof
                           ? null
                           : () => Navigator.pop(context),
@@ -1367,7 +1443,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Nomor pesanan',
+                                  s.tr('Order ID', 'Nomor pesanan'),
                                   style: TextStyle(
                                     fontSize: 11,
                                     color: tokens.textSecondary,
@@ -1385,14 +1461,16 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                             ),
                           ),
                           IconButton(
-                            tooltip: 'Salin nomor pesanan',
+                            tooltip: s.tr('Copy order ID', 'Salin nomor pesanan'),
                             onPressed: () {
                               Clipboard.setData(
                                 ClipboardData(text: widget.orderOrRefId),
                               );
                               ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(
-                                  content: Text('Nomor pesanan disalin.'),
+                                SnackBar(
+                                  content: Text(
+                                    AppStrings.current.tr('Order ID copied.', 'Nomor pesanan disalin.'),
+                                  ),
                                 ),
                               );
                             },
@@ -1410,8 +1488,14 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                           padding: const EdgeInsets.only(bottom: 12),
                           child: Text(
                             expired
-                                ? 'Waktu pembayaran berakhir. Jika sudah membayar, tetap kirim bukti transfer untuk verifikasi. Jika belum, buat pesanan baru.'
-                                : 'Bayar sebelum ${widget.expiresAt!.toLocal().day}/${widget.expiresAt!.toLocal().month}/${widget.expiresAt!.toLocal().year} ${widget.expiresAt!.toLocal().hour.toString().padLeft(2, '0')}:${widget.expiresAt!.toLocal().minute.toString().padLeft(2, '0')}\nSisa waktu ${QrisHelper.paymentCountdown(widget.expiresAt!, _now)}',
+                                ? s.tr(
+                                    'Payment window expired. If you already paid, please still upload your transfer proof for verification. Otherwise, create a new order.',
+                                    'Waktu pembayaran berakhir. Jika sudah membayar, tetap kirim bukti transfer untuk verifikasi. Jika belum, buat pesanan baru.',
+                                  )
+                                : s.tr(
+                                    'Pay before $formattedDeadline\nTime remaining ${QrisHelper.paymentCountdown(widget.expiresAt!, _now)}',
+                                    'Bayar sebelum $formattedDeadline\nSisa waktu ${QrisHelper.paymentCountdown(widget.expiresAt!, _now)}',
+                                  ),
                             key: const ValueKey('payment-countdown'),
                             textAlign: TextAlign.center,
                             style: TextStyle(
@@ -1432,7 +1516,10 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                       const SizedBox(height: 12),
                       if (!expired)
                         Text(
-                          'Bayar Rp $formatted, lalu kirim screenshot bukti transfer.',
+                          s.tr(
+                            'Pay Rp $formatted, then upload your transfer proof screenshot.',
+                            'Bayar Rp $formatted, lalu kirim screenshot bukti transfer.',
+                          ),
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12,
@@ -1469,7 +1556,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                               onPressed: _isUploadingProof
                                   ? null
                                   : _pickProofImage,
-                              child: const Text('Ganti foto'),
+                              child: Text(s.tr('Change photo', 'Ganti foto')),
                             ),
                           ],
                         ),
@@ -1477,10 +1564,13 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                       TextButton(
                         onPressed: () => QrisHelper.openSupportEmail(
                           context,
-                          subject: 'Bantuan pembayaran ${widget.orderOrRefId}',
+                          subject: s.tr(
+                            'Payment help ${widget.orderOrRefId}',
+                            'Bantuan pembayaran ${widget.orderOrRefId}',
+                          ),
                           body: _buildSupportEmailBody(),
                         ),
-                        child: const Text('Bantuan pembayaran'),
+                        child: Text(s.tr('Payment help', 'Bantuan pembayaran')),
                       ),
                     ],
                   ),
@@ -1512,10 +1602,19 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                     ],
                     Text(
                       canSubmitLocalFile
-                          ? 'Foto siap dikirim. Periksa kembali sebelum mengirim.'
+                          ? s.tr(
+                              'Photo ready to send. Review it before submitting.',
+                              'Foto siap dikirim. Periksa kembali sebelum mengirim.',
+                            )
                           : isProofSubmitted
-                          ? 'Bukti terkirim. Menunggu verifikasi.'
-                          : 'Sudah membayar? Kirim screenshot bukti transfer di sini.',
+                          ? s.tr(
+                              'Proof submitted. Waiting for verification.',
+                              'Bukti terkirim. Menunggu verifikasi.',
+                            )
+                          : s.tr(
+                              'Already paid? Upload your transfer proof screenshot here.',
+                              'Sudah membayar? Kirim screenshot bukti transfer di sini.',
+                            ),
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.3,
@@ -1525,7 +1624,10 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                     if (isProofSubmitted) ...[
                       const SizedBox(height: 6),
                       Text(
-                        'Mengirim bukti baru akan mengganti bukti sebelumnya untuk pesanan ini.',
+                        s.tr(
+                          'Uploading a new proof will replace the previous proof for this order.',
+                          'Mengirim bukti baru akan mengganti bukti sebelumnya untuk pesanan ini.',
+                        ),
                         style: TextStyle(
                           fontSize: 12,
                           height: 1.3,
@@ -1537,9 +1639,9 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                     PopButton(
                       label: isProofSubmitted
                           ? canSubmitLocalFile
-                                ? 'Kirim bukti pengganti'
-                                : 'Ganti bukti transfer'
-                          : 'Kirim bukti transfer',
+                                ? s.tr('Send replacement proof', 'Kirim bukti pengganti')
+                                : s.tr('Replace transfer proof', 'Ganti bukti transfer')
+                          : s.tr('Upload transfer proof', 'Kirim bukti transfer'),
                       icon: Icons.upload_rounded,
                       isLoading: _isUploadingProof,
                       onPressed: _isUploadingProof
@@ -1550,7 +1652,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                     ),
                     const SizedBox(height: 8),
                     PopButton(
-                      label: 'Chat WhatsApp Admin',
+                      label: s.walletConfirmWhatsApp,
                       icon: Icons.chat_outlined,
                       isPrimary: false,
                       onPressed: isProofSubmitted && !_isUploadingProof
@@ -1565,8 +1667,14 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
                     const SizedBox(height: 6),
                     Text(
                       isProofSubmitted
-                          ? 'Lampirkan screenshot yang sama saat menghubungi admin.'
-                          : 'WhatsApp aktif setelah bukti berhasil terkirim.',
+                          ? s.tr(
+                              'Attach the same screenshot when messaging admin.',
+                              'Lampirkan screenshot yang sama saat menghubungi admin.',
+                            )
+                          : s.tr(
+                              'WhatsApp becomes available after your proof is uploaded.',
+                              'WhatsApp aktif setelah bukti berhasil terkirim.',
+                            ),
                       textAlign: TextAlign.center,
                       style: TextStyle(
                         fontSize: 11,
