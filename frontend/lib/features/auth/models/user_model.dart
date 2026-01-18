@@ -10,6 +10,7 @@ class UserModel {
   final int level;
   final String authorTier;
   final String themePreference;
+  final String languagePreference;
   
   UserModel({
     required this.id,
@@ -23,6 +24,7 @@ class UserModel {
     required this.level,
     required this.authorTier,
     required this.themePreference,
+    this.languagePreference = 'en',
   });
   
   factory UserModel.fromJson(Map<String, dynamic> json) {
@@ -38,6 +40,7 @@ class UserModel {
       level: json['level'] as int? ?? 1,
       authorTier: json['author_tier'] as String? ?? 'bronze',
       themePreference: json['theme_preference'] as String? ?? 'light',
+      languagePreference: json['language_preference'] as String? ?? 'en',
     );
   }
   
@@ -54,6 +57,7 @@ class UserModel {
       'level': level,
       'author_tier': authorTier,
       'theme_preference': themePreference,
+      'language_preference': languagePreference,
     };
   }
   
