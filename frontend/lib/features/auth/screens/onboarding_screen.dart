@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
+import '../../shared/widgets/language_selector_sheet.dart';
 
 /// Layar Onboarding Interaktif untuk pengguna baru.
 ///
@@ -37,21 +39,30 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   // ─── State Interaktif Slide 3: Badge Showcase ───
   int _selectedBadgeIndex = 0;
-  final List<Map<String, dynamic>> _badgeShowcase = [
+  List<Map<String, dynamic>> _badgeShowcase(AppStrings s) => [
     {
       'name': 'First Fan',
       'icon': Icons.star_rounded,
-      'desc': 'Diberikan saat kamu menjadi pendukung pertama sebuah kisah AU!',
+      'desc': s.tr(
+        'Awarded when you become the first supporter of an AU story!',
+        'Diberikan saat kamu menjadi pendukung pertama sebuah kisah AU!',
+      ),
     },
     {
       'name': 'Avid Reader',
       'icon': Icons.menu_book_rounded,
-      'desc': 'Selesaikan membaca 5 episode AU dalam satu hari.',
+      'desc': s.tr(
+        'Finish reading 5 AU episodes in a single day.',
+        'Selesaikan membaca 5 episode AU dalam satu hari.',
+      ),
     },
     {
       'name': 'Patron Creator',
       'icon': Icons.monetization_on_rounded,
-      'desc': 'Kirimkan tip koin untuk mengapresiasi kerja keras author.',
+      'desc': s.tr(
+        'Send coin tips to appreciate your favorite author\'s hard work.',
+        'Kirimkan tip koin untuk mengapresiasi kerja keras author.',
+      ),
     },
   ];
 
@@ -82,6 +93,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -111,7 +123,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                       const SizedBox(width: 8),
                       Text(
-                        'AU READER',
+                        'ALTVERSE',
                         style: AppTheme.fontDisplay(
                           context,
                           fontSize: 18,
@@ -122,20 +134,27 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                     ],
                   ),
-                  TextButton(
-                    onPressed: () => _completeOnboarding(destination: '/login'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: tokens.textSecondary,
-                    ),
-                    child: Text(
-                      'Lewati',
-                      style: AppTheme.fontBody(
-                        context,
-                        fontSize: 14,
-                        fontWeight: FontWeight.w700,
-                        color: tokens.textSecondary,
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const LanguagePillButton(),
+                      const SizedBox(width: 6),
+                      TextButton(
+                        onPressed: () => _completeOnboarding(destination: '/login'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: tokens.textSecondary,
+                        ),
+                        child: Text(
+                          s.onboardingSkip,
+                          style: AppTheme.fontBody(
+                            context,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                       ),
-                    ),
+                    ],
                   ),
                 ],
               ),
@@ -147,9 +166,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 controller: _pageController,
                 onPageChanged: (idx) => setState(() => _currentPage = idx),
                 children: [
-                  _buildSlide1Genres(tokens),
-                  _buildSlide2TipJar(tokens),
-                  _buildSlide3Badges(tokens),
+                  _buildSlide1Genres(tokens, s),
+                  _buildSlide2TipJar(tokens, s),
+                  _buildSlide3Badges(tokens, s),
                 ],
               ),
             ),
@@ -199,7 +218,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                         Expanded(
                           flex: 1,
                           child: PopButton(
-                            text: 'Kembali',
+                            text: s.back,
                             backgroundColor: tokens.surfaceAlt,
                             foregroundColor: tokens.textPrimary,
                             height: 48,
@@ -216,7 +235,9 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       Expanded(
                         flex: 2,
                         child: PopButton(
-                          text: _currentPage == 2 ? 'Mulai Petualangan' : 'Lanjutkan',
+                          text: _currentPage == 2
+                              ? s.tr('Start Adventure', 'Mulai Petualangan')
+                              : s.tr('Continue', 'Lanjutkan'),
                           icon: _currentPage == 2 ? Icons.rocket_launch_rounded : Icons.arrow_forward_rounded,
                           height: 48,
                           onPressed: _nextPage,
@@ -229,7 +250,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     TextButton(
                       onPressed: () => _completeOnboarding(destination: '/login'),
                       child: Text(
-                        'Sudah punya akun? Login',
+                        s.tr('Already have an account? Sign In', 'Sudah punya akun? Login'),
                         style: AppTheme.fontBody(
                           context,
                           fontSize: 13,
@@ -249,19 +270,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   // ─── SLIDE 1: Interactive Genre Playground ───
-  Widget _buildSlide1Genres(AppThemeTokens tokens) {
+  Widget _buildSlide1Genres(AppThemeTokens tokens, AppStrings s) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Column(
         children: [
           PopTag(
-            label: 'Eksplorasi Tanpa Batas',
+            label: s.tr('Limitless Exploration', 'Eksplorasi Tanpa Batas'),
             backgroundColor: tokens.accentSecondary,
             textColor: tokens.textPrimary,
           ),
           const SizedBox(height: 12),
           Text(
-            'Jelajahi Beragam Semesta AU',
+            s.tr('Explore Diverse AU Universes', 'Jelajahi Beragam Semesta AU'),
             style: AppTheme.fontDisplay(
               context,
               fontSize: 24,
@@ -273,7 +294,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Ketuk genre yang kamu sukai di bawah ini untuk menguji personalisasi cerita:',
+            s.tr(
+              'Tap your favorite genres below to preview story personalization:',
+              'Ketuk genre yang kamu sukai di bawah ini untuk menguji personalisasi cerita:',
+            ),
             style: AppTheme.fontBody(
               context,
               fontSize: 13,
@@ -295,7 +319,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
                     Text(
-                      'Pilih Genre Favorit:',
+                      s.tr('Pick Favorite Genres:', 'Pilih Genre Favorit:'),
                       style: AppTheme.fontDisplay(
                         context,
                         fontSize: 14,
@@ -304,7 +328,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       ),
                     ),
                     PopTag(
-                      label: '${_selectedGenres.length} Terpilih',
+                      label: s.tr(
+                        '${_selectedGenres.length} Selected',
+                        '${_selectedGenres.length} Terpilih',
+                      ),
                       backgroundColor: tokens.accent.withAlpha(40),
                       textColor: tokens.accent,
                     ),
@@ -386,19 +413,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   // ─── SLIDE 2: Interactive Tip Jar Demo ───
-  Widget _buildSlide2TipJar(AppThemeTokens tokens) {
+  Widget _buildSlide2TipJar(AppThemeTokens tokens, AppStrings s) {
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Column(
         children: [
           PopTag(
-            label: 'Apresiasi & Komunitas',
+            label: s.tr('Appreciation & Community', 'Apresiasi & Komunitas'),
             backgroundColor: tokens.accentSecondary,
             textColor: tokens.textPrimary,
           ),
           const SizedBox(height: 12),
           Text(
-            'Dukung Author Favoritmu',
+            s.tr('Support Your Favorite Authors', 'Dukung Author Favoritmu'),
             style: AppTheme.fontDisplay(
               context,
               fontSize: 24,
@@ -410,7 +437,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Beri tip langsung ke author favoritmu dan apresiasi karya hebat mereka agar terus bersemangat menciptakan cerita terbaik!',
+            s.tr(
+              'Send tips directly to your favorite authors and support their best stories!',
+              'Beri tip langsung ke author favoritmu dan apresiasi karya hebat mereka agar terus bersemangat menciptakan cerita terbaik!',
+            ),
             style: AppTheme.fontBody(
               context,
               fontSize: 13,
@@ -445,7 +475,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 const SizedBox(height: 14),
 
                 Text(
-                  'Koin Tip Terkumpul:',
+                  s.tr('Tip Coins Collected:', 'Koin Tip Terkumpul:'),
                   style: AppTheme.fontBody(
                     context,
                     fontSize: 13,
@@ -461,7 +491,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                     Icon(Icons.monetization_on_rounded, size: 28, color: tokens.accentSecondary),
                     const SizedBox(width: 8),
                     Text(
-                      '$_tipCoins KOIN',
+                      s.tr('$_tipCoins COINS', '$_tipCoins KOIN'),
                       style: AppTheme.fontDisplay(
                         context,
                         fontSize: 26,
@@ -475,7 +505,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
                 // Tap to Tip Button
                 PopButton(
-                  text: 'Ketuk untuk Kirim Tip (+10)',
+                  text: s.tr('Tap to Send Tip (+10)', 'Ketuk untuk Kirim Tip (+10)'),
                   icon: Icons.add_circle_outline_rounded,
                   backgroundColor: tokens.accentSecondary,
                   foregroundColor: tokens.textPrimary,
@@ -493,21 +523,22 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
   }
 
   // ─── SLIDE 3: Interactive Badge Showcase ───
-  Widget _buildSlide3Badges(AppThemeTokens tokens) {
-    final activeBadge = _badgeShowcase[_selectedBadgeIndex];
+  Widget _buildSlide3Badges(AppThemeTokens tokens, AppStrings s) {
+    final badges = _badgeShowcase(s);
+    final activeBadge = badges[_selectedBadgeIndex];
 
     return SingleChildScrollView(
       padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 12),
       child: Column(
         children: [
           PopTag(
-            label: 'Gamifikasi Seru',
+            label: s.tr('Fun Gamification', 'Gamifikasi Seru'),
             backgroundColor: tokens.accentSecondary,
             textColor: tokens.textPrimary,
           ),
           const SizedBox(height: 12),
           Text(
-            'Koleksi Lencana & Naikkan Level',
+            s.tr('Collect Badges & Level Up', 'Koleksi Lencana & Naikkan Level'),
             style: AppTheme.fontDisplay(
               context,
               fontSize: 24,
@@ -519,7 +550,10 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
           ),
           const SizedBox(height: 8),
           Text(
-            'Selesaikan quest harian, puncaki leaderboard musim, dan pamerkan lencana prestisius di profilmu!',
+            s.tr(
+              'Complete daily quests, climb the seasonal leaderboard, and showcase prestigious badges on your profile!',
+              'Selesaikan quest harian, puncaki leaderboard musim, dan pamerkan lencana prestisius di profilmu!',
+            ),
             style: AppTheme.fontBody(
               context,
               fontSize: 13,
@@ -540,8 +574,8 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                 // 3 Selectable Badges Row
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: List.generate(_badgeShowcase.length, (idx) {
-                    final item = _badgeShowcase[idx];
+                  children: List.generate(badges.length, (idx) {
+                    final item = badges[idx];
                     final isSelected = _selectedBadgeIndex == idx;
 
                     return GestureDetector(
