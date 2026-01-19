@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
@@ -55,7 +56,11 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
         );
       } else {
         setState(() {
-          _errorMsg = auth.errorMessage ?? 'Gagal membuat profil Author.';
+          _errorMsg = auth.errorMessage ??
+              context.strings.tr(
+                'Failed to create Author profile.',
+                'Gagal membuat profil Author.',
+              );
         });
       }
     }
@@ -65,6 +70,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
     final onAccent = AppTheme.onColor(tokens.accent);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -117,7 +123,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                 const SizedBox(height: 20),
                 Center(
                   child: Text(
-                    'Buat Profil Author',
+                    s.tr('Create Author Profile', 'Buat Profil Author'),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 24,
@@ -129,7 +135,10 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                 const SizedBox(height: 8),
                 Center(
                   child: Text(
-                    'Pen Name akan tampil publik di semua series\ndan hasil pencarian. Pilih nama yang mewakili karyamu.',
+                    s.tr(
+                      'Your Pen Name is displayed publicly on all series and search results. Choose a name that represents your work.',
+                      'Pen Name akan tampil publik di semua series\ndan hasil pencarian. Pilih nama yang mewakili karyamu.',
+                    ),
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,
@@ -175,7 +184,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
 
                 // Pen Name field
                 Text(
-                  'Pen Name *',
+                  s.tr('Pen Name *', 'Pen Name *'),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -186,7 +195,10 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                 TextFormField(
                   controller: _penNameCtrl,
                   decoration: InputDecoration(
-                    hintText: 'Contoh: Kreator Budi, Senpai Art, dll.',
+                    hintText: s.tr(
+                      'e.g. Studio Aria, Senpai Art, etc.',
+                      'Contoh: Kreator Budi, Senpai Art, dll.',
+                    ),
                     hintStyle: TextStyle(
                       color: tokens.textSecondary.withAlpha(150),
                       fontSize: 14,
@@ -219,13 +231,13 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   ),
                   validator: (v) {
                     if (v == null || v.trim().isEmpty) {
-                      return 'Pen Name wajib diisi.';
+                      return s.tr('Pen Name is required.', 'Pen Name wajib diisi.');
                     }
                     if (v.trim().length < 2) {
-                      return 'Pen Name minimal 2 karakter.';
+                      return s.tr('Pen Name must be at least 2 characters.', 'Pen Name minimal 2 karakter.');
                     }
                     if (v.trim().length > 100) {
-                      return 'Pen Name maksimal 100 karakter.';
+                      return s.tr('Pen Name must be at most 100 characters.', 'Pen Name maksimal 100 karakter.');
                     }
                     return null;
                   },
@@ -234,7 +246,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
 
                 // Bio field
                 Text(
-                  'Bio Singkat (opsional)',
+                  s.tr('Short Bio (optional)', 'Bio Singkat (opsional)'),
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
@@ -246,7 +258,10 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   controller: _bioCtrl,
                   maxLines: 3,
                   decoration: InputDecoration(
-                    hintText: 'Ceritakan tentang dirimu sebagai author...',
+                    hintText: s.tr(
+                      'Tell readers about yourself as an author...',
+                      'Ceritakan tentang dirimu sebagai author...',
+                    ),
                     hintStyle: TextStyle(
                       color: tokens.textSecondary.withAlpha(150),
                       fontSize: 14,
@@ -292,8 +307,10 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Profil Author terpisah dari profil Reader Anda. '
-                          'Keduanya bisa dicari secara independen di halaman Discover.',
+                          s.tr(
+                            'Your Author profile is separate from your Reader profile. Both can be discovered independently in Explore.',
+                            'Profil Author terpisah dari profil Reader Anda. Keduanya bisa dicari secara independen di halaman Discover.',
+                          ),
                           style: TextStyle(
                             fontSize: 12,
                             color: tokens.textSecondary,
@@ -334,7 +351,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                             ),
                           )
                         : Text(
-                            'Buat Profil & Lanjut',
+                            s.tr('Create Profile & Continue', 'Buat Profil & Lanjut'),
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
