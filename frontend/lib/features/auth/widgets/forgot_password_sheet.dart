@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -128,12 +129,13 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
   // ─── Form ───
 
   Widget _buildForm(AppThemeTokens tokens) {
+    final s = context.strings;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Reset Password',
+          s.forgotPasswordTitle,
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: tokens.displayFamily,
@@ -145,8 +147,10 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Masukkan email akun kamu. Kami akan mengirim link untuk membuat '
-          'password baru.',
+          s.tr(
+            'Enter your account email. We will send a link to create a new password.',
+            'Masukkan email akun kamu. Kami akan mengirim link untuk membuat password baru.',
+          ),
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: AppTheme.bodyFontFamily,
@@ -170,7 +174,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
               fontSize: 14,
             ),
             decoration: InputDecoration(
-              hintText: 'your@email.com',
+              hintText: s.emailHint,
               hintStyle: TextStyle(
                 color: tokens.textSecondary.withAlpha(140),
                 fontSize: 14,
@@ -206,11 +210,9 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
                 borderSide: BorderSide(color: tokens.accent, width: 1.5),
               ),
             ),
-            // Hanya cek non-empty di client; format email divalidasi backend
-            // (422) supaya aturannya satu sumber dengan server.
             validator: (value) {
               if (value == null || value.trim().isEmpty) {
-                return 'Email wajib diisi';
+                return s.tr('Email is required', 'Email wajib diisi');
               }
               return null;
             },
@@ -241,7 +243,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
                     ),
                   )
                 : Text(
-                    'Kirim Link Reset',
+                    s.tr('Send Reset Link', 'Kirim Link Reset'),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 15,
@@ -255,9 +257,8 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
     );
   }
 
-  // ─── Sukses: email diminta, pesan seragam backend ───
-
   Widget _buildSuccess(AppThemeTokens tokens) {
+    final s = context.strings;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -278,7 +279,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
         ),
         const SizedBox(height: 16),
         Text(
-          'Cek email kamu',
+          s.tr('Check your email', 'Cek email kamu'),
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: tokens.displayFamily,
@@ -300,8 +301,10 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
         ),
         const SizedBox(height: 8),
         Text(
-          'Kalau email belum masuk, cek folder spam atau promosi kamu dan '
-          'tunggu beberapa menit.',
+          s.tr(
+            'If the email has not arrived yet, check your spam or promotions folder and wait a few minutes.',
+            'Kalau email belum masuk, cek folder spam atau promosi kamu dan tunggu beberapa menit.',
+          ),
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: AppTheme.bodyFontFamily,
@@ -323,7 +326,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
               ),
             ),
             child: Text(
-              'Tutup',
+              s.close,
               style: TextStyle(
                 fontFamily: tokens.displayFamily,
                 fontSize: 15,
@@ -337,9 +340,8 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
     );
   }
 
-  // ─── Gagal: pesan backend / jaringan, bisa coba lagi ───
-
   Widget _buildError(AppThemeTokens tokens) {
+    final s = context.strings;
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -353,7 +355,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
         ),
         const SizedBox(height: 16),
         Text(
-          'Gagal mengirim link',
+          s.tr('Failed to send link', 'Gagal mengirim link'),
           textAlign: TextAlign.center,
           style: TextStyle(
             fontFamily: tokens.displayFamily,
@@ -387,7 +389,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
               ),
             ),
             child: Text(
-              'Coba lagi',
+              s.retry,
               style: TextStyle(
                 fontFamily: tokens.displayFamily,
                 fontSize: 15,
@@ -404,7 +406,7 @@ class _ForgotPasswordSheetState extends State<ForgotPasswordSheet> {
             foregroundColor: tokens.textSecondary,
           ),
           child: Text(
-            'Tutup',
+            s.close,
             style: TextStyle(
               fontFamily: AppTheme.bodyFontFamily,
               fontSize: 14,
