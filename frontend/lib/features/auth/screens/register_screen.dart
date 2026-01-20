@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../widgets/registration_consent.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/routing/classic_playground_route.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../shared/widgets/language_selector_sheet.dart';
 import '../widgets/auth_banner.dart';
 import 'login_screen.dart';
 
@@ -23,8 +25,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
   bool _acceptedTerms = false;
   bool _showConsentError = false;
 
-  static const _consentMessage =
-      'Centang persetujuan usia dan syarat layanan sebelum membuat akun.';
+  String _consentMessage(AppStrings s) => s.tr(
+    'Please confirm your age and accept the Terms of Service before creating an account.',
+    'Centang persetujuan usia dan syarat layanan sebelum membuat akun.',
+  );
 
   bool _checkConsent() {
     if (_acceptedTerms) return true;
@@ -34,11 +38,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Widget _buildConsent(int step) {
     final auth = context.watch<AuthProvider>();
+    final s = context.strings;
     return RegistrationConsent(
       key: ValueKey('registration-consent-step-$step'),
       value: _acceptedTerms,
       enabled: !auth.isLoading,
-      errorText: _showConsentError ? _consentMessage : null,
+      errorText: _showConsentError ? _consentMessage(s) : null,
       onChanged: (value) => setState(() {
         _acceptedTerms = value;
         _showConsentError = false;
@@ -89,37 +94,38 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void _nextStep() {
     if (context.read<AuthProvider>().isLoading) return;
+    final s = context.strings;
     if (_currentStep == 0) {
       if (_nameCtrl.text.trim().isEmpty) {
-        _showError('Nama lengkap wajib diisi!');
+        _showError(s.tr('Full name is required.', 'Nama lengkap wajib diisi!'));
         return;
       }
       if (_usernameCtrl.text.trim().isEmpty) {
-        _showError('Username wajib diisi!');
+        _showError(s.tr('Username is required.', 'Username wajib diisi!'));
         return;
       }
       if (_emailCtrl.text.trim().isEmpty) {
-        _showError('Email wajib diisi!');
+        _showError(s.tr('Email is required.', 'Email wajib diisi!'));
         return;
       }
       if (!_emailCtrl.text.contains('@')) {
-        _showError('Format email tidak valid!');
+        _showError(s.tr('Invalid email format.', 'Format email tidak valid!'));
         return;
       }
       if (_passCtrl.text.isEmpty) {
-        _showError('Kata sandi wajib diisi!');
+        _showError(s.tr('Password is required.', 'Kata sandi wajib diisi!'));
         return;
       }
       if (_passCtrl.text.length < 8) {
-        _showError('Kata sandi minimal 8 karakter!');
+        _showError(s.tr('Password must be at least 8 characters.', 'Kata sandi minimal 8 karakter!'));
         return;
       }
       if (_passConfirmCtrl.text.isEmpty) {
-        _showError('Konfirmasi kata sandi wajib diisi!');
+        _showError(s.tr('Password confirmation is required.', 'Konfirmasi kata sandi wajib diisi!'));
         return;
       }
       if (_passCtrl.text != _passConfirmCtrl.text) {
-        _showError('Kata sandi dan konfirmasi tidak cocok!');
+        _showError(s.tr('Password and confirmation do not match.', 'Kata sandi dan konfirmasi tidak cocok!'));
         return;
       }
       if (!_checkConsent()) return;
@@ -156,11 +162,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Future<void> _handleRegister() async {
     if (context.read<AuthProvider>().isLoading || !_checkConsent()) return;
+    final s = context.strings;
     if (_nameCtrl.text.trim().isEmpty ||
         _usernameCtrl.text.trim().isEmpty ||
         _emailCtrl.text.trim().isEmpty ||
         _passCtrl.text.isEmpty) {
-      _showError('Mohon lengkapi Data Akun di Langkah 1 terlebih dahulu!');
+      _showError(
+        s.tr(
+          'Please complete your account details in Step 1 first.',
+          'Mohon lengkapi Data Akun di Langkah 1 terlebih dahulu!',
+        ),
+      );
       _pageController.animateToPage(
         0,
         duration: const Duration(milliseconds: 300),
@@ -170,7 +182,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
     if (_passCtrl.text.length < 8) {
-      _showError('Kata sandi minimal 8 karakter!');
+      _showError(s.tr('Password must be at least 8 characters.', 'Kata sandi minimal 8 karakter!'));
       _pageController.animateToPage(
         0,
         duration: const Duration(milliseconds: 300),
@@ -180,7 +192,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
     if (_passCtrl.text != _passConfirmCtrl.text) {
-      _showError('Kata sandi dan konfirmasi tidak cocok!');
+      _showError(s.tr('Password and confirmation do not match.', 'Kata sandi dan konfirmasi tidak cocok!'));
       _pageController.animateToPage(
         0,
         duration: const Duration(milliseconds: 300),
@@ -190,7 +202,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
       return;
     }
     if (_selectedRole == 'author' && _penNameCtrl.text.trim().isEmpty) {
-      _showError('Nama Pena wajib diisi untuk peran Penulis/Author!');
+      _showError(
+        s.tr(
+          'Pen Name is required for the Author role.',
+          'Nama Pena wajib diisi untuk peran Penulis/Author!',
+        ),
+      );
       return;
     }
 
@@ -211,7 +228,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
     if (success) {
       _goToRoleHome(authProvider);
     } else {
-      _showError(authProvider.errorMessage ?? 'Registrasi gagal.');
+      _showError(
+        authProvider.errorMessage ??
+            s.tr('Registration failed.', 'Registrasi gagal.'),
+      );
     }
   }
 
@@ -277,6 +297,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Widget _buildStep1BasicData(AppThemeTokens tokens) {
+    final s = context.strings;
     return Center(
       child: SingleChildScrollView(
         padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
@@ -285,11 +306,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              const Align(
+                alignment: Alignment.centerRight,
+                child: LanguagePillButton(),
+              ),
+              const SizedBox(height: 8),
               // Clean Illustration Hero Banner
               const ComicAuthBanner(icon: Icons.person_add_rounded),
 
               Text(
-                'Create Account',
+                s.registerTitle,
                 style: TextStyle(
                   fontFamily: tokens.displayFamily,
                   fontWeight: FontWeight.w800,
@@ -301,7 +327,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Join the AltVerse community',
+                s.tr('Join the AltVerse community', 'Bergabung dengan komunitas AltVerse'),
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFontFamily,
                   fontSize: 14,
@@ -312,16 +338,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
               const SizedBox(height: 24),
 
               // Form fields directly on screen (NO box wrapper)
-              _buildFieldLabel('Full Name', tokens),
+              _buildFieldLabel(s.tr('Full Name', 'Nama Lengkap'), tokens),
               _buildInput(
                 controller: _nameCtrl,
-                hint: 'Your full name',
+                hint: s.tr('Your full name', 'Nama lengkap kamu'),
                 icon: Icons.person_outline_rounded,
                 tokens: tokens,
               ),
               const SizedBox(height: 14),
 
-              _buildFieldLabel('Username', tokens),
+              _buildFieldLabel(s.usernameLabel, tokens),
               _buildInput(
                 controller: _usernameCtrl,
                 hint: 'username_au',
@@ -330,17 +356,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 14),
 
-              _buildFieldLabel('Email', tokens),
+              _buildFieldLabel(s.emailLabel, tokens),
               _buildInput(
                 controller: _emailCtrl,
-                hint: 'your@email.com',
+                hint: s.emailHint,
                 icon: Icons.email_outlined,
                 keyboardType: TextInputType.emailAddress,
                 tokens: tokens,
               ),
               const SizedBox(height: 14),
 
-              _buildFieldLabel('Password', tokens),
+              _buildFieldLabel(s.passwordLabel, tokens),
               _buildInput(
                 controller: _passCtrl,
                 hint: '••••••••',
@@ -360,7 +386,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 14),
 
-              _buildFieldLabel('Confirm Password', tokens),
+              _buildFieldLabel(s.confirmPasswordLabel, tokens),
               _buildInput(
                 controller: _passConfirmCtrl,
                 hint: '••••••••',
@@ -398,7 +424,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                   child: Text(
-                    'Continue',
+                    s.tr('Continue', 'Lanjutkan'),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 15,
@@ -420,7 +446,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
-                    'Already have an account? ',
+                    '${s.haveAccountPrompt} ',
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 14,
@@ -430,7 +456,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   GestureDetector(
                     onTap: _goToLogin,
                     child: Text(
-                      'Sign In',
+                      s.signInButton,
                       style: TextStyle(
                         fontFamily: tokens.displayFamily,
                         fontSize: 14,
@@ -451,6 +477,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   Widget _buildStep2RoleSelection(AppThemeTokens tokens) {
     final authProvider = Provider.of<AuthProvider>(context);
+    final s = context.strings;
 
     return Center(
       child: SingleChildScrollView(
@@ -464,7 +491,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               const ComicAuthBanner(icon: Icons.auto_stories_rounded),
 
               Text(
-                'Choose Your Role',
+                s.tr('Choose Your Role', 'Pilih Peran Kamu'),
                 style: TextStyle(
                   fontFamily: tokens.displayFamily,
                   fontWeight: FontWeight.w800,
@@ -476,7 +503,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Select how you want to use AltVerse',
+                s.tr(
+                  'Select how you want to use AltVerse',
+                  'Pilih cara kamu ingin menggunakan AltVerse',
+                ),
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFontFamily,
                   fontSize: 14,
@@ -492,8 +522,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Expanded(
                     child: _buildRoleCard(
                       role: 'reader',
-                      title: 'Reader',
-                      subtitle: 'Read & enjoy AU stories',
+                      title: s.roleReaderTitle,
+                      subtitle: s.tr('Read & enjoy AU stories', 'Baca & nikmati cerita AU'),
                       icon: Icons.menu_book_rounded,
                       tokens: tokens,
                     ),
@@ -502,8 +532,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   Expanded(
                     child: _buildRoleCard(
                       role: 'author',
-                      title: 'Author',
-                      subtitle: 'Write & share your AU',
+                      title: s.tr('Author', 'Kreator'),
+                      subtitle: s.tr('Write & share your AU', 'Tulis & bagikan AU-mu'),
                       icon: Icons.brush_rounded,
                       tokens: tokens,
                     ),
@@ -525,8 +555,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   children: [
                     Text(
                       _selectedRole == 'reader'
-                          ? 'As a Reader, you can:'
-                          : 'As an Author, you can:',
+                          ? s.tr('As a Reader, you can:', 'Sebagai Pembaca, kamu bisa:')
+                          : s.tr('As an Author, you can:', 'Sebagai Kreator, kamu bisa:'),
                       style: TextStyle(
                         fontFamily: tokens.displayFamily,
                         fontWeight: FontWeight.w700,
@@ -536,31 +566,37 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                     const SizedBox(height: 12),
                     if (_selectedRole == 'reader') ...[
-                      _buildBulletItem('Read unlimited AU stories', tokens),
-                      _buildBulletItem('Follow your favorite authors', tokens),
                       _buildBulletItem(
-                        'Get personalized recommendations',
+                        s.tr('Read unlimited AU stories', 'Baca cerita AU tanpa batas'),
                         tokens,
                       ),
                       _buildBulletItem(
-                        'Collect achievements & rewards',
+                        s.tr('Follow your favorite authors', 'Ikuti kreator favoritmu'),
+                        tokens,
+                      ),
+                      _buildBulletItem(
+                        s.tr('Get personalized recommendations', 'Dapatkan rekomendasi khusus untukmu'),
+                        tokens,
+                      ),
+                      _buildBulletItem(
+                        s.tr('Collect achievements & rewards', 'Kumpulkan pencapaian & hadiah'),
                         tokens,
                       ),
                     ] else ...[
                       _buildBulletItem(
-                        'Upload & publish your AU stories',
+                        s.tr('Upload & publish your AU stories', 'Unggah & terbitkan cerita AU-mu'),
                         tokens,
                       ),
                       _buildBulletItem(
-                        'Build your follower base & community',
+                        s.tr('Build your follower base & community', 'Bangun pengikut & komunitas'),
                         tokens,
                       ),
                       _buildBulletItem(
-                        'Track reader analytics & performance',
+                        s.tr('Track reader analytics & performance', 'Pantau analitik & performa pembaca'),
                         tokens,
                       ),
                       _buildBulletItem(
-                        'Collect achievements & author rewards',
+                        s.tr('Collect achievements & author rewards', 'Kumpulkan pencapaian & hadiah kreator'),
                         tokens,
                       ),
                     ],
@@ -571,16 +607,16 @@ class _RegisterScreenState extends State<RegisterScreen> {
               // Extra Inputs for Author Role
               if (_selectedRole == 'author') ...[
                 const SizedBox(height: 18),
-                _buildFieldLabel('Pen Name (Nama Pena) *', tokens),
+                _buildFieldLabel(s.tr('Pen Name *', 'Nama Pena *'), tokens),
                 _buildInput(
                   controller: _penNameCtrl,
-                  hint: 'Nama pena publik karyamu...',
+                  hint: s.tr('Your public creator pen name...', 'Nama pena publik karyamu...'),
                   icon: Icons.badge_outlined,
                   tokens: tokens,
                 ),
                 const SizedBox(height: 14),
 
-                _buildFieldLabel('Bio Singkat (Opsional)', tokens),
+                _buildFieldLabel(s.tr('Short Bio (Optional)', 'Bio Singkat (Opsional)'), tokens),
                 TextFormField(
                   controller: _bioCtrl,
                   maxLines: 3,
@@ -590,8 +626,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     fontSize: 14,
                   ),
                   decoration: InputDecoration(
-                    hintText:
-                        'Tuliskan sedikit tentang karya atau dunia AU-mu...',
+                    hintText: s.tr(
+                      'Write a little about your works or AU universe...',
+                      'Tuliskan sedikit tentang karya atau dunia AU-mu...',
+                    ),
                     hintStyle: TextStyle(
                       color: tokens.textSecondary.withAlpha(140),
                       fontSize: 14,
@@ -659,7 +697,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                           ),
                         ),
                         child: Text(
-                          'Back',
+                          s.back,
                           style: TextStyle(
                             fontFamily: tokens.displayFamily,
                             fontWeight: FontWeight.w700,
@@ -701,7 +739,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                 ),
                               )
                             : Text(
-                                'Create Account',
+                                s.signUpButton,
                                 style: TextStyle(
                                   fontFamily: tokens.displayFamily,
                                   fontSize: 15,
