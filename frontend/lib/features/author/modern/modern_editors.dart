@@ -8,7 +8,7 @@ import 'modern_document.dart';
 import 'modern_errors.dart';
 
 const modernAppNames = <String, String>{
-  'chat': 'Chats & groups',
+  'chat': 'Chat Utama (otomatis)',
   'whatsapp': 'WhatsApp',
   'line': 'LINE',
   'kakao': 'KakaoTalk',
@@ -36,24 +36,69 @@ const modernAppNames = <String, String>{
   'facetime': 'FaceTime',
 };
 const modernSceneNames = <String, String>{
-  'chat': 'Chat otomatis',
+  'chat': 'Percakapan',
   'narasi': 'Narasi',
-  'choice': 'Pilihan balasan',
-  'photo': 'Tampilkan foto',
-  'send_photo': 'Tunggu foto pembaca',
-  'note_unlock': 'Buka catatan dengan kata pembuka',
-  'call': 'Panggilan masuk',
-  'post_on_x': 'Posting di X',
+  'choice': 'Pilihan bercabang',
+  'photo': 'Foto',
+  'send_photo': 'Kirim foto',
+  'note_unlock': 'Buka catatan terkunci',
+  'call': 'Panggilan suara',
+  'post_on_x': 'Tulis post X',
   'write_note': 'Tulis catatan',
-  'open_instagram': 'Buka Instagram',
+  'open_instagram': 'Instagram',
   'mail': 'Email',
-  'ending': 'Penutup',
+  'ending': 'Akhir cerita',
   'blackout': 'Layar padam',
-  'facetime': 'Video call',
+  'facetime': 'Panggilan video',
   'bank': 'Catatan transaksi fiksi',
-  'youtube': 'Video YouTube',
-  'shopee': 'Status paket',
+  'youtube': 'Video',
+  'shopee': 'Paket fiktif',
 };
+
+String _sceneChipSummary(Map<String, dynamic> scene) {
+  final type = '${scene['type'] ?? 'chat'}';
+  switch (type) {
+    case 'chat':
+      final msgs = scene['messages'] is List ? scene['messages'] as List : const [];
+      return msgs.isEmpty ? 'kosong' : '${msgs.length} pesan';
+    case 'choice':
+      final choices = scene['choices'] is List ? scene['choices'] as List : const [];
+      return '${choices.length} pilihan';
+    case 'narasi':
+      final text = '${scene['text'] ?? ''}'.trim();
+      if (text.isEmpty) return 'narasi';
+      return text.length > 18 ? '${text.substring(0, 18)}...' : text;
+    case 'note_unlock':
+      return 'terkunci PIN';
+    case 'ending':
+      return 'penutup';
+    case 'blackout':
+      return 'padam';
+    case 'call':
+      return 'telepon';
+    case 'facetime':
+      return 'video call';
+    case 'photo':
+    case 'send_photo':
+      return 'foto';
+    case 'post_on_x':
+      return 'post X';
+    case 'write_note':
+      return 'catatan';
+    case 'open_instagram':
+      return 'Instagram';
+    case 'mail':
+      return 'email';
+    case 'youtube':
+      return 'video';
+    case 'shopee':
+      return 'paket';
+    case 'bank':
+      return 'transaksi';
+    default:
+      return modernSceneNames[type] ?? '';
+  }
+}
 const _labels = <String, String>{
   'id': 'ID tetap',
   'title': 'Judul',
@@ -657,6 +702,7 @@ class ModernContentEditor extends StatelessWidget {
         padding: const EdgeInsets.only(bottom: 12),
         child: DropdownButtonFormField<String>(
           key: ValueKey('$name.$value'),
+          isExpanded: true,
           initialValue: choices.contains(value)
               ? value as String
               : choices.first,
@@ -674,6 +720,8 @@ class ModernContentEditor extends StatelessWidget {
                         : v == 'them'
                         ? 'Kontak adegan'
                         : v,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               )
@@ -884,7 +932,10 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
     final items = scenes;
     return Column(
       children: [
-        Row(
+        Wrap(
+          spacing: 4,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             IconButton(
               tooltip: 'Perkecil peta',
@@ -1017,13 +1068,39 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
         Row(
           children: [
             Expanded(
-              child: SegmentedButton<bool>(
-                segments: const [
-                  ButtonSegment(value: false, label: Text('Adegan')),
-                  ButtonSegment(value: true, label: Text('Peta alur')),
-                ],
-                selected: {mapView},
-                onSelectionChanged: (v) => setState(() => mapView = v.first),
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final seg = SegmentedButton<bool>(
+                    segments: const [
+                      ButtonSegment(
+                        value: false,
+                        label: Text(
+                          'Adegan',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      ButtonSegment(
+                        value: true,
+                        label: Text(
+                          'Peta alur',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    selected: {mapView},
+                    onSelectionChanged: (v) => setState(() => mapView = v.first),
+                  );
+                  if (constraints.maxWidth < 320 ||
+                      MediaQuery.textScalerOf(context).scale(14) > 20) {
+                    return SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: seg,
+                    );
+                  }
+                  return seg;
+                },
               ),
             ),
             IconButton(
@@ -1046,10 +1123,18 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
         if (!mapView) ...[
           Wrap(
             spacing: 8,
+            runSpacing: 6,
             children: [
               for (var i = 0; i < list.length; i++)
                 ChoiceChip(
-                  label: Text('${i + 1}. ${list[i]['title'] ?? 'Adegan'}'),
+                  label: Text(
+                    () {
+                      final title = '${list[i]['title'] ?? ''}'.trim();
+                      final base = '${i + 1}. ${title.isEmpty ? 'Adegan' : title}';
+                      final summary = _sceneChipSummary(list[i]);
+                      return summary.isEmpty ? base : '$base · $summary';
+                    }(),
+                  ),
                   selected: selected == i,
                   onSelected: (_) => setState(() => selected = i),
                 ),
@@ -1113,16 +1198,27 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
           onChanged: (v) => patchScene(index, {'title': v}),
         ),
         DropdownButtonFormField<String>(
+          isExpanded: true,
           initialValue: modernSceneNames.containsKey(type) ? type : null,
           decoration: const InputDecoration(labelText: 'Jenis adegan'),
           items: modernSceneNames.entries
-              .map((e) => DropdownMenuItem(value: e.key, child: Text(e.value)))
+              .map(
+                (e) => DropdownMenuItem(
+                  value: e.key,
+                  child: Text(
+                    e.value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              )
               .toList(),
           onChanged: (v) => patchScene(index, {'type': v}),
         ),
         const SizedBox(height: 12),
         DropdownButtonFormField<String>(
           key: ValueKey('contact.${scene['contact']}'),
+          isExpanded: true,
           initialValue: widget.cast.any((c) => c['id'] == scene['contact'])
               ? scene['contact']
               : null,
@@ -1131,7 +1227,11 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
               .map(
                 (c) => DropdownMenuItem<String>(
                   value: '${c['id']}',
-                  child: Text('${c['name'] ?? c['id']}'),
+                  child: Text(
+                    '${c['name'] ?? c['id']}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ),
               )
               .toList(),
@@ -1254,7 +1354,9 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
             icon: const Icon(Icons.playlist_add),
             label: const Text('Sisipkan adegan setelah ini'),
           ),
-        Row(
+        Wrap(
+          spacing: 4,
+          runSpacing: 4,
           children: [
             TextButton.icon(
               onPressed: () {
