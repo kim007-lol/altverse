@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../core/constants/api_constants.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/safe_https_url.dart';
 
@@ -21,11 +22,12 @@ class RegistrationConsent extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          'Persetujuan wajib',
+          s.tr('Required consent', 'Persetujuan wajib'),
           style: TextStyle(
             color: tokens.textPrimary,
             fontWeight: FontWeight.w600,
@@ -45,7 +47,10 @@ class RegistrationConsent extends StatelessWidget {
             width: 1.5,
           ),
           title: Text(
-            'Saya berusia minimal 13 tahun dan menyetujui syarat layanan serta EULA Altverse.',
+            s.tr(
+              'I am at least 13 years old and agree to the AltVerse Terms of Service and EULA.',
+              'Saya berusia minimal 13 tahun dan menyetujui syarat layanan serta EULA Altverse.',
+            ),
             style: TextStyle(color: tokens.textPrimary),
           ),
         ),
@@ -54,8 +59,14 @@ class RegistrationConsent extends StatelessWidget {
           child: Text(
             errorText ??
                 (value
-                    ? 'Persetujuan sudah dicentang untuk pendaftaran ini.'
-                    : 'Wajib dicentang untuk membuat akun, termasuk dengan Google.'),
+                    ? s.tr(
+                        'Consent confirmed for this registration.',
+                        'Persetujuan sudah dicentang untuk pendaftaran ini.',
+                      )
+                    : s.tr(
+                        'Required to create an account, including with Google.',
+                        'Wajib dicentang untuk membuat akun, termasuk dengan Google.',
+                      )),
             style: TextStyle(
               fontSize: 12,
               color: errorText == null
@@ -70,7 +81,7 @@ class RegistrationConsent extends StatelessWidget {
             TextButton(
               onPressed: () =>
                   safeLaunchHttpsUrl('${ApiConstants.webAppUrl}/terms'),
-              child: const Text('Syarat layanan'),
+              child: Text(s.consentTermsLink),
             ),
             TextButton(
               onPressed: () =>
