@@ -4,9 +4,11 @@ import '../../../core/services/api_service.dart';
 import '../../../core/services/image_service.dart';
 import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import '../../../core/utils/user_message.dart';
+import '../studio/classic_fase3_ecosystem_logic.dart';
 import '../widgets/series_genre_selector.dart';
 import 'episode_management_screen.dart';
 
@@ -20,10 +22,14 @@ class CreateSeriesScreen extends StatefulWidget {
 
 class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   final _titleCtrl = TextEditingController();
+  final _penNameCtrl = TextEditingController();
   final _synopsisCtrl = TextEditingController();
   final _sourceCtrl = TextEditingController();
   Set<int> _selectedGenreIds = {};
   List<SeriesGenreOption> _genres = const [];
+  List<Map<String, dynamic>> _universes = const [];
+  int? _selectedUniverseId;
+  bool _loadingUniverses = true;
   String _selectedAgeRating = 'all';
   String _selectedAuType = 'classic';
   File? _coverFile;
@@ -36,6 +42,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   @override
   void dispose() {
     _titleCtrl.dispose();
+    _penNameCtrl.dispose();
     _synopsisCtrl.dispose();
     _sourceCtrl.dispose();
     super.dispose();
@@ -45,6 +52,30 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   void initState() {
     super.initState();
     _loadGenres();
+    _loadUniverses();
+  }
+
+  Future<void> _loadUniverses() async {
+    try {
+      final res = await ApiService.listUniverses();
+      if (!mounted) return;
+      if (res.success && res.payload is Map) {
+        final raw = (res.payload as Map)['universes'];
+        setState(() {
+          _universes = raw is List
+              ? raw
+                    .whereType<Map>()
+                    .map((e) => Map<String, dynamic>.from(e))
+                    .toList()
+              : const [];
+          _loadingUniverses = false;
+        });
+      } else {
+        setState(() => _loadingUniverses = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _loadingUniverses = false);
+    }
   }
 
   Future<void> _loadGenres() async {
@@ -66,15 +97,20 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
       } else {
         setState(() {
           _loadingGenres = false;
-          _errorMessage = 'Kategori belum dapat dimuat. Coba lagi.';
+          _errorMessage = AppStrings.current.tr(
+            'Unable to load categories. Please try again.',
+            'Kategori belum dapat dimuat. Coba lagi.',
+          );
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _loadingGenres = false;
-          _errorMessage =
-              'Kategori belum dapat dimuat. Periksa koneksi lalu coba lagi.';
+          _errorMessage = AppStrings.current.tr(
+            'Unable to load categories. Check your connection and try again.',
+            'Kategori belum dapat dimuat. Periksa koneksi lalu coba lagi.',
+          );
         });
       }
     }
@@ -86,10 +122,12 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
 
     final limits = UploadLimits.current;
     if (!limits.canSend(false, file.lengthSync())) {
+      final maxLabel = ImageService.formatFileSize(limits.ingestImageBytes);
       setState(
-        () => _errorMessage =
-            'Cover terlalu besar (maks ${ImageService.formatFileSize(limits.ingestImageBytes)}). '
-            'Pilih file lain atau ekspor ulang dengan resolusi lebih kecil.',
+        () => _errorMessage = AppStrings.current.tr(
+          'Cover is too large (max $maxLabel). Choose another file or export at a lower resolution.',
+          'Cover terlalu besar (maks $maxLabel). Pilih file lain atau ekspor ulang dengan resolusi lebih kecil.',
+        ),
       );
       return;
     }
@@ -102,23 +140,51 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   }
 
   Future<void> _submit() async {
+    final s = AppStrings.current;
     if (_titleCtrl.text.trim().isEmpty) {
-      setState(() => _errorMessage = 'Judul Series wajib diisi');
+      setState(
+        () => _errorMessage = s.tr(
+          'Series title is required',
+          'Judul Series wajib diisi',
+        ),
+      );
       return;
     }
     if (_loadingGenres || _genres.isEmpty) {
       setState(
-        () => _errorMessage =
-            'Daftar kategori belum siap. Muat ulang sebelum membuat series.',
+        () => _errorMessage = s.tr(
+          'Category list is not ready yet. Reload before creating a series.',
+          'Daftar kategori belum siap. Muat ulang sebelum membuat series.',
+        ),
       );
       return;
     }
     if (_selectedGenreIds.isEmpty) {
-      setState(() => _errorMessage = 'Pilih minimal satu kategori.');
+      setState(
+        () => _errorMessage = s.tr(
+          'Select at least one category.',
+          'Pilih minimal satu kategori.',
+        ),
+      );
+      return;
+    }
+    final penCheck = validatePenName(_penNameCtrl.text);
+    if (!penCheck.isValid) {
+      setState(
+        () => _errorMessage = s.tr(
+          penCheck.errorEn ?? 'Pen name is too long.',
+          penCheck.errorId ?? 'Nama pena terlalu panjang.',
+        ),
+      );
       return;
     }
     if (_synopsisCtrl.text.trim().isEmpty) {
-      setState(() => _errorMessage = 'Sinopsis wajib diisi');
+      setState(
+        () => _errorMessage = s.tr(
+          'Synopsis is required',
+          'Sinopsis wajib diisi',
+        ),
+      );
       return;
     }
 
@@ -141,8 +207,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
             .trim();
         if (coverUrl.isEmpty) {
           setState(
-            () => _errorMessage =
-                'Cover belum berhasil disimpan. Coba unggah lagi.',
+            () => _errorMessage = s.tr(
+              'Cover could not be saved. Please upload again.',
+              'Cover belum berhasil disimpan. Coba unggah lagi.',
+            ),
           );
           return;
         }
@@ -160,6 +228,8 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
         'cover_url': coverUrl,
         'age_rating': _selectedAgeRating,
         'au_type': _selectedAuType,
+        if (_selectedUniverseId != null) 'universe_id': _selectedUniverseId,
+        if (penCheck.normalized.isNotEmpty) 'pen_name': penCheck.normalized,
       };
       if (_sourceCtrl.text.trim().isNotEmpty) {
         payload['source_url'] = _sourceCtrl.text.trim();
@@ -172,28 +242,44 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
       final body = response.payload;
 
       if (response.success) {
-        final seriesId = body['id'];
+        final seriesId = (body is Map ? (body['id'] as num?)?.toInt() : null);
         final seriesTitle = _titleCtrl.text.trim();
 
-        setState(() => _isUploading = true);
-
         if (mounted) {
+          setState(() => _isUploading = false);
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Series berhasil dibuat! Lanjut tambah episode'),
+            SnackBar(
+              content: Text(
+                s.tr(
+                  'Series created! Continue by adding an episode',
+                  'Series berhasil dibuat! Lanjut tambah episode',
+                ),
+              ),
               backgroundColor: Colors.green,
             ),
           );
 
           if (seriesId != null) {
-            Navigator.of(context).pushReplacement(
-              MaterialPageRoute(
-                builder: (_) => EpisodeManagementScreen(
-                  seriesId: seriesId,
-                  seriesTitle: seriesTitle,
+            if (widget.onBack != null) {
+              widget.onBack!();
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (_) => EpisodeManagementScreen(
+                    seriesId: seriesId,
+                    seriesTitle: seriesTitle,
+                  ),
                 ),
-              ),
-            );
+              );
+            } else {
+              Navigator.of(context).pushReplacement(
+                MaterialPageRoute(
+                  builder: (_) => EpisodeManagementScreen(
+                    seriesId: seriesId,
+                    seriesTitle: seriesTitle,
+                  ),
+                ),
+              );
+            }
           } else {
             if (widget.onBack != null) {
               widget.onBack!();
@@ -211,14 +297,14 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                   serverMessage.isNotEmpty &&
                   serverMessage != 'Success')
               ? serverMessage
-              : 'Gagal membuat Series. Coba lagi ya.';
+              : s.tr(
+                  'Failed to create series. Please try again.',
+                  'Gagal membuat Series. Coba lagi ya.',
+                );
         });
       }
     } catch (e) {
-      setState(
-        () => _errorMessage =
-            'Error: tidak dapat terhubung ke server. Periksa koneksi internet.',
-      );
+      setState(() => _errorMessage = s.networkOfflineMessage);
     } finally {
       if (mounted) setState(() => _isUploading = false);
     }
@@ -227,6 +313,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -254,8 +341,11 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                   const SizedBox(width: 12),
                   Expanded(
                     child: PopSectionTitle(
-                      title: 'Buat Series',
-                      subtitle: 'Bagikan ceritamu kepada ribuan pembaca AU',
+                      title: s.createSeriesTitle,
+                      subtitle: s.tr(
+                        'Share your story with thousands of AU readers',
+                        'Bagikan ceritamu kepada ribuan pembaca AU',
+                      ),
                     ),
                   ),
                 ],
@@ -343,7 +433,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                                 ),
                                 const SizedBox(height: 10),
                                 Text(
-                                  'Upload Cover',
+                                  s.tr('Upload Cover', 'Unggah Cover'),
                                   style: TextStyle(
                                     fontFamily: tokens.displayFamily,
                                     fontSize: 13,
@@ -353,7 +443,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  'Auto-compressed',
+                                  s.tr('Auto-compressed', 'Kompres otomatis'),
                                   style: TextStyle(
                                     fontSize: 10,
                                     color: tokens.textSecondary,
@@ -419,9 +509,9 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                                         color: Colors.black87,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
-                                      child: const Text(
-                                        'Ubah cover',
-                                        style: TextStyle(
+                                      child: Text(
+                                        s.tr('Change cover', 'Ubah cover'),
+                                        style: const TextStyle(
                                           color: Colors.white,
                                           fontSize: 10,
                                           fontWeight: FontWeight.w700,
@@ -439,7 +529,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               const SizedBox(height: 24),
 
               // ─── Format Gate (AU Classic vs AU Modern) ───
-              _label('Pilih Format Cerita AU *', tokens),
+              _label('${s.seriesFormatLabel} *', tokens),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -447,7 +537,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                     child: _formatOptionCard(
                       keyName: 'classic',
                       title: 'AU Classic',
-                      subtitle: 'Thread X, Chat WA, Narasi & Upload Gambar',
+                      subtitle: s.tr(
+                        'X threads, WA chat, narration & image uploads',
+                        'Thread X, Chat WA, Narasi & Upload Gambar',
+                      ),
                       icon: Icons.forum_outlined,
                       tokens: tokens,
                     ),
@@ -457,7 +550,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                     child: _formatOptionCard(
                       keyName: 'modern',
                       title: 'AU Modern',
-                      subtitle: 'Simulasi HP Interaktif (Lockscreen, IG, Call)',
+                      subtitle: s.tr(
+                        'Interactive Phone Sim (Lockscreen, IG, Call)',
+                        'Simulasi HP Interaktif (Lockscreen, IG, Call)',
+                      ),
                       icon: Icons.smartphone_rounded,
                       tokens: tokens,
                     ),
@@ -467,17 +563,131 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               const SizedBox(height: 20),
 
               // ─── Title ───
-              _label('Judul Series *', tokens),
+              _label('${s.seriesTitleLabel} *', tokens),
               const SizedBox(height: 8),
               _inputField(
                 controller: _titleCtrl,
-                hint: 'Judul cerita series kamu',
+                hint: s.tr('Your series story title', 'Judul cerita series kamu'),
                 tokens: tokens,
               ),
               const SizedBox(height: 20),
 
+              // ─── Pen Name (Optional) ───
+              _label(
+                s.tr(
+                  'Pen Name (${s.optionalLabel})',
+                  'Nama Pena (${s.optionalLabel})',
+                ),
+                tokens,
+              ),
+              const SizedBox(height: 8),
+              PopPanel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
+                borderRadius: tokens.inputRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: TextFormField(
+                  controller: _penNameCtrl,
+                  maxLength: kSeriesPenNameMaxLength,
+                  style: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontSize: 13,
+                    color: tokens.textPrimary,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: s.tr(
+                      'Alias shown on this series (max 120 chars)',
+                      'Nama pena khusus seri ini (maks 120 karakter)',
+                    ),
+                    hintStyle: TextStyle(
+                      fontFamily: tokens.fontFamily,
+                      color: tokens.textSecondary,
+                      fontSize: 12.5,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    counterText: '',
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 20),
+
+              // ─── Universe (Optional) ───
+              _label(
+                s.tr(
+                  'Story Universe (${s.optionalLabel})',
+                  'Universe Dunia Cerita (${s.optionalLabel})',
+                ),
+                tokens,
+              ),
+              const SizedBox(height: 8),
+              PopPanel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 4,
+                ),
+                borderRadius: tokens.inputRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: _loadingUniverses
+                    ? Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        child: Text(
+                          s.tr(
+                            'Loading universes...',
+                            'Memuat daftar Universe...',
+                          ),
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
+                      )
+                    : DropdownButtonHideUnderline(
+                        child: DropdownButton<int?>(
+                          isExpanded: true,
+                          value: _universes.any(
+                            (u) =>
+                                (u['id'] as num?)?.toInt() ==
+                                _selectedUniverseId,
+                          )
+                              ? _selectedUniverseId
+                              : null,
+                          dropdownColor: tokens.surface,
+                          style: TextStyle(
+                            fontFamily: tokens.fontFamily,
+                            fontSize: 13,
+                            color: tokens.textPrimary,
+                          ),
+                          items: [
+                            DropdownMenuItem<int?>(
+                              value: null,
+                              child: Text(
+                                s.tr('No Universe', 'Tanpa Universe'),
+                              ),
+                            ),
+                            for (final u in _universes)
+                              DropdownMenuItem<int?>(
+                                value: (u['id'] as num?)?.toInt(),
+                                child: Text(
+                                  (u['name'] ?? 'Universe').toString(),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                          ],
+                          onChanged: (v) =>
+                              setState(() => _selectedUniverseId = v),
+                        ),
+                      ),
+              ),
+              const SizedBox(height: 20),
+
               // ─── Genre ───
-              _label('Kategori *', tokens),
+              _label(s.tr('Categories *', 'Kategori *'), tokens),
               const SizedBox(height: 8),
               if (_loadingGenres)
                 const Center(
@@ -502,25 +712,32 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                   child: TextButton.icon(
                     onPressed: _isUploading ? null : _loadGenres,
                     icon: const Icon(Icons.refresh_rounded, size: 18),
-                    label: const Text('Coba muat ulang kategori'),
+                    label: Text(
+                      s.tr('Reload categories', 'Coba muat ulang kategori'),
+                    ),
                   ),
                 ),
               if (_selectedGenreIds.isNotEmpty) ...[
                 const SizedBox(height: 4),
                 Text(
-                  '${_selectedGenreIds.length} kategori dipilih',
+                  s.tr(
+                    '${_selectedGenreIds.length} categories selected',
+                    '${_selectedGenreIds.length} kategori dipilih',
+                  ),
                   style: TextStyle(color: tokens.textSecondary, fontSize: 11),
                 ),
               ],
               const SizedBox(height: 20),
 
               // ─── Age Rating ───
-              _label('Age Rating *', tokens),
+              _label(s.tr('Age Rating *', 'Batas Usia *'), tokens),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 children: _ageRatings.map((rating) {
                   final selected = _selectedAgeRating == rating;
+                  final ratingLabel =
+                      rating == 'all' ? s.seriesFilterAll : rating;
                   return GestureDetector(
                     onTap: () {
                       setState(() => _selectedAgeRating = rating);
@@ -550,7 +767,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                             : null,
                       ),
                       child: Text(
-                        rating,
+                        ratingLabel,
                         style: TextStyle(
                           fontFamily: tokens.fontFamily,
                           fontSize: 12,
@@ -567,7 +784,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               const SizedBox(height: 20),
 
               // ─── Synopsis ───
-              _label('Sinopsis *', tokens),
+              _label('${s.seriesSynopsisLabel} *', tokens),
               const SizedBox(height: 8),
               PopPanel(
                 padding: const EdgeInsets.symmetric(
@@ -586,7 +803,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                     color: tokens.textPrimary,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Tulis sinopsis cerita yang memikat pembaca...',
+                    hintText: s.tr(
+                      'Write a captivating synopsis for your readers...',
+                      'Tulis sinopsis cerita yang memikat pembaca...',
+                    ),
                     hintStyle: TextStyle(
                       fontFamily: tokens.fontFamily,
                       color: tokens.textSecondary,
@@ -600,7 +820,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               ),
               const SizedBox(height: 20),
 
-              // ─── Optional Source URL (Wattpad / Referensi) ───
+              // ─── Optional Source URL (Wattpad / Reference) ───
               PopPanel(
                 padding: const EdgeInsets.all(14),
                 borderRadius: tokens.cardRadius,
@@ -628,7 +848,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                         const SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Link Wattpad / Referensi Cerita (Opsional)',
+                            s.tr(
+                              'Wattpad / Story Reference Link (${s.optionalLabel})',
+                              'Link Wattpad / Referensi Cerita (${s.optionalLabel})',
+                            ),
                             style: TextStyle(
                               fontFamily: tokens.displayFamily,
                               fontWeight: FontWeight.w700,
@@ -641,7 +864,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                     ),
                     const SizedBox(height: 8),
                     Text(
-                      'Jika diisi, pembaca akan melihat penanda & tombol khusus di halaman series untuk membuka karya Wattpad / cerita referensimu.',
+                      s.tr(
+                        'If provided, readers will see a special badge & button on the series page to open your Wattpad or reference story.',
+                        'Jika diisi, pembaca akan melihat penanda & tombol khusus di halaman series untuk membuka karya Wattpad / cerita referensimu.',
+                      ),
                       style: TextStyle(
                         fontFamily: tokens.fontFamily,
                         fontSize: 11.5,
@@ -650,7 +876,13 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                       ),
                     ),
                     const SizedBox(height: 10),
-                    _label('URL Karya Wattpad / Sumber', tokens),
+                    _label(
+                      s.tr(
+                        'Wattpad / Source Story URL',
+                        'URL Karya Wattpad / Sumber',
+                      ),
+                      tokens,
+                    ),
                     const SizedBox(height: 6),
                     _inputField(
                       controller: _sourceCtrl,
@@ -664,7 +896,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
 
               // ─── Submit Button ───
               PopButton(
-                label: 'Buat Series',
+                label: s.createSeriesTitle,
                 icon: Icons.create_rounded,
                 isPrimary: true,
                 isLoading: _isUploading,
