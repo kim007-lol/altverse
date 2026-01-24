@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/utils/money_rules.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/loading_screen.dart';
@@ -33,7 +34,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
   List<dynamic> _allSeries = [];
   bool _isAuthorPro = MoneyRules.current.isAuthorPro;
   int _proDaysLeft = MoneyRules.current.authorProDaysLeft;
-  String _proExpiryLabel = MoneyRules.current.formattedProExpiry;
+  DateTime? _proExpiryDate = MoneyRules.current.authorProUntil;
 
   @override
   void initState() {
@@ -70,12 +71,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
       if (rawUntil != null && rawUntil.isNotEmpty) {
         final dt = DateTime.tryParse(rawUntil);
         if (dt != null) {
-          final d = dt.toLocal();
-          const months = [
-            'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-            'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-          ];
-          _proExpiryLabel = '${d.day} ${months[d.month - 1]} ${d.year}';
+          _proExpiryDate = dt.toLocal();
         }
       }
     }
@@ -105,7 +101,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
         setState(() {
           _isAuthorPro = MoneyRules.current.isAuthorPro;
           _proDaysLeft = MoneyRules.current.authorProDaysLeft;
-          _proExpiryLabel = MoneyRules.current.formattedProExpiry;
+          _proExpiryDate = MoneyRules.current.authorProUntil;
         });
       }
     });
@@ -133,8 +129,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
         });
       } else if (_stats == null) {
         setState(() {
-          _errorMessage =
-              'Gagal memuat data dari server (${dashResponse.statusCode})';
+          _errorMessage = AppStrings.current.tr(
+            'Failed to load data from server (${dashResponse.statusCode})',
+            'Gagal memuat data dari server (${dashResponse.statusCode})',
+          );
           _isLoading = false;
         });
       } else {
@@ -144,8 +142,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
       if (!mounted) return;
       if (_stats == null) {
         setState(() {
-          _errorMessage =
-              'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+          _errorMessage = AppStrings.current.networkOfflineMessage;
           _isLoading = false;
         });
       } else {
@@ -171,6 +168,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
   Widget build(BuildContext context) {
     super.build(context);
     final theme = Theme.of(context);
+    final s = context.strings;
+    final proExpiryLabel = _proExpiryDate != null
+        ? s.formatDate(_proExpiryDate!)
+        : MoneyRules.current.formattedProExpiry;
 
     if (_isLoading) {
       return LoadingScreen(
@@ -205,7 +206,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                     fetchDashboardData();
                   },
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Coba Lagi'),
+                  label: Text(s.retry),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: theme.primaryColor,
                     foregroundColor: theme.colorScheme.onPrimary,
@@ -248,7 +249,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                                 runSpacing: 4,
                                 children: [
                                   Text(
-                                    'Hi, Author',
+                                    s.tr('Hi, Author', 'Halo, Author'),
                                     style: TextStyle(
                                       fontFamily: tokens.displayFamily,
                                       fontSize: 24,
@@ -259,14 +260,26 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                                   ),
                                   Tooltip(
                                     message: _isAuthorPro
-                                        ? 'Author Pro Aktif (Sisa $_proDaysLeft Hari, s/d $_proExpiryLabel). Ketuk untuk detail.'
-                                        : 'Akun Free dikenakan potongan 20% saat tarik dana. Ketuk untuk upgrade ke Author Pro (0% potongan).',
+                                        ? s.tr(
+                                            'Author Pro Active ($_proDaysLeft days left, until $proExpiryLabel). Tap for details.',
+                                            'Author Pro Aktif (Sisa $_proDaysLeft Hari, s/d $proExpiryLabel). Ketuk untuk detail.',
+                                          )
+                                        : s.tr(
+                                            'Free accounts have a 20% withdrawal fee. Tap to upgrade to Author Pro (0% fee).',
+                                            'Akun Free dikenakan potongan 20% saat tarik dana. Ketuk untuk upgrade ke Author Pro (0% potongan).',
+                                          ),
                                     child: GestureDetector(
                                       onTap: _openAuthorProScreen,
                                       child: PopTag(
                                         label: _isAuthorPro
-                                            ? 'AUTHOR PRO • $_proDaysLeft HARI'
-                                            : 'FREE AUTHOR • UPGRADE PRO',
+                                            ? s.tr(
+                                                'AUTHOR PRO • $_proDaysLeft DAYS',
+                                                'AUTHOR PRO • $_proDaysLeft HARI',
+                                              )
+                                            : s.tr(
+                                                'FREE AUTHOR • UPGRADE PRO',
+                                                'FREE AUTHOR • UPGRADE PRO',
+                                              ),
                                         icon: _isAuthorPro
                                             ? Icons.workspace_premium_rounded
                                             : Icons.arrow_upward_rounded,
@@ -288,7 +301,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                               ),
                               const SizedBox(height: 2),
                               Text(
-                                'Continue building your story today.',
+                                s.tr(
+                                  'Continue building your story today.',
+                                  'Lanjutkan membangun ceritamu hari ini.',
+                                ),
                                 style: TextStyle(
                                   fontFamily: AppTheme.bodyFontFamily,
                                   fontSize: 13,
@@ -304,6 +320,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                       shadowOffset: const Offset(2, 2),
                       color: tokens.surface,
                       child: IconButton(
+                        tooltip: s.authorNotificationsTitle,
                         onPressed: () {
                           Navigator.push(
                             context,
@@ -337,7 +354,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                 Row(
                   children: [
                     _StatCard(
-                      title: 'Total Views',
+                      title: s.authorTotalViews,
                       value: _formatNumber(_stats!['total_views']),
                       icon: Icons.visibility_rounded,
                       color: tokens.accent,
@@ -345,7 +362,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                     ),
                     const SizedBox(width: 12),
                     _StatCard(
-                      title: 'Followers',
+                      title: s.followersTitle,
                       value: _formatNumber(_stats!['followers']),
                       icon: Icons.people_rounded,
                       color: tokens.accentSecondary,
@@ -357,7 +374,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                 Row(
                   children: [
                     _StatCard(
-                      title: 'Total Series',
+                      title: s.tr('Total Series', 'Total Series'),
                       value: _stats!['total_series'].toString(),
                       icon: Icons.auto_stories_rounded,
                       color: tokens.accentSecondary,
@@ -365,7 +382,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                     ),
                     const SizedBox(width: 12),
                     _StatCard(
-                      title: 'Episodes',
+                      title: s.seriesEpisodesTitle,
                       value: _stats!['total_episodes'].toString(),
                       icon: Icons.layers_rounded,
                       color: tokens.accent,
@@ -405,7 +422,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Text(
-                                  'Pendapatan Koin',
+                                  s.authorTotalEarnings,
                                   style: TextStyle(
                                     fontFamily: AppTheme.bodyFontFamily,
                                     color: tokens.textSecondary,
@@ -414,7 +431,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  '$coins Coins',
+                                  '$coins ${s.tr('Coins', 'Koin')}',
                                   style: TextStyle(
                                     fontFamily: tokens.displayFamily,
                                     color: tokens.textPrimary,
@@ -434,7 +451,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                             ),
                           ),
                           PopButton(
-                            text: 'Tarik',
+                            text: s.tr('Withdraw', 'Tarik'),
                             icon: Icons.account_balance_wallet_rounded,
                             isFullWidth: false,
                             height: 38,
@@ -455,17 +472,18 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                 // ─── Draft Reminder Section ───
                 if (_drafts.isNotEmpty) ...[
                   PopSectionTitle(
-                    title: 'Drafts (${_drafts.length})',
+                    title: '${s.seriesFilterDraft} (${_drafts.length})',
                     icon: Icons.edit_note_rounded,
                   ),
                   const SizedBox(height: 6),
                   ..._drafts.take(3).map(
-                        (s) => _QuickSeriesCard(
-                          title: s['title'] ?? 'No Title',
-                          subtitle: '${s['episodes_count'] ?? 0} episodes · Draft',
-                          coverUrl: s['cover_url'],
+                        (series) => _QuickSeriesCard(
+                          title: series['title'] ?? s.tr('Untitled', 'Tanpa Judul'),
+                          subtitle:
+                              '${s.episodeCountLabel((series['episodes_count'] as num?)?.toInt() ?? 0)} · ${s.tr('Draft', 'Draf')}',
+                          coverUrl: series['cover_url'],
                           tokens: tokens,
-                          onTap: () => _openSeriesDetail(s),
+                          onTap: () => _openSeriesDetail(series),
                         ),
                       ),
                   const SizedBox(height: 16),
@@ -474,25 +492,29 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                 // ─── Scheduled Section ───
                 if (_scheduled.isNotEmpty) ...[
                   PopSectionTitle(
-                    title: 'Scheduled (${_scheduled.length})',
+                    title: s.tr(
+                      'Scheduled (${_scheduled.length})',
+                      'Terjadwal (${_scheduled.length})',
+                    ),
                     icon: Icons.schedule_rounded,
                   ),
                   const SizedBox(height: 6),
                   ..._scheduled.take(2).map(
-                        (s) => _QuickSeriesCard(
-                          title: s['title'] ?? 'No Title',
-                          subtitle: '${s['episodes_count'] ?? 0} episodes · Scheduled',
-                          coverUrl: s['cover_url'],
+                        (series) => _QuickSeriesCard(
+                          title: series['title'] ?? s.tr('Untitled', 'Tanpa Judul'),
+                          subtitle:
+                              '${s.episodeCountLabel((series['episodes_count'] as num?)?.toInt() ?? 0)} · ${s.tr('Scheduled', 'Terjadwal')}',
+                          coverUrl: series['cover_url'],
                           tokens: tokens,
-                          onTap: () => _openSeriesDetail(s),
+                          onTap: () => _openSeriesDetail(series),
                         ),
                       ),
                   const SizedBox(height: 16),
                 ],
 
                 // ─── Performance Snapshot ───
-                const PopSectionTitle(
-                  title: 'Performance Snapshot',
+                PopSectionTitle(
+                  title: s.tr('Performance Snapshot', 'Ringkasan Performa'),
                   icon: Icons.trending_up_rounded,
                 ),
                 const SizedBox(height: 6),
@@ -510,7 +532,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Total ${_allSeries.length} series · ${_stats!['total_episodes']} episodes',
+                              s.tr(
+                                'Total ${_allSeries.length} series · ${_stats!['total_episodes']} episodes',
+                                'Total ${_allSeries.length} series · ${_stats!['total_episodes']} episode',
+                              ),
                               style: TextStyle(
                                 fontFamily: AppTheme.bodyFontFamily,
                                 fontSize: 13,
@@ -527,7 +552,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              '${_formatNumber(_stats!['total_views'])} views total',
+                              s.tr(
+                                '${_formatNumber(_stats!['total_views'])} total views',
+                                '${_formatNumber(_stats!['total_views'])} total tayangan',
+                              ),
                               style: TextStyle(
                                 fontFamily: AppTheme.bodyFontFamily,
                                 fontSize: 13,
@@ -542,7 +570,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                         Container(height: tokens.borderWidth, color: tokens.border),
                         const SizedBox(height: 12),
                         Text(
-                          'TOP SERIES',
+                          s.tr('TOP SERIES', 'SERIES TERATAS'),
                           style: TextStyle(
                             fontFamily: tokens.displayFamily,
                             fontSize: 11,
@@ -553,13 +581,13 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                         ),
                         const SizedBox(height: 8),
                         ..._topSeries().map(
-                          (s) => Padding(
+                          (series) => Padding(
                             padding: const EdgeInsets.only(bottom: 6),
                             child: Row(
                               children: [
                                 Expanded(
                                   child: Text(
-                                    s['title'] ?? '',
+                                    series['title'] ?? '',
                                     style: TextStyle(
                                       fontFamily: tokens.displayFamily,
                                       fontSize: 13,
@@ -571,7 +599,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                                   ),
                                 ),
                                 PopTag(
-                                  label: '${_formatNumber(s['total_views'] ?? 0)} VIEWS',
+                                  label: s.tr(
+                                    '${_formatNumber(series['total_views'] ?? 0)} VIEWS',
+                                    '${_formatNumber(series['total_views'] ?? 0)} TAYANGAN',
+                                  ),
                                   icon: Icons.visibility_rounded,
                                   backgroundColor: tokens.surface,
                                   textColor: tokens.textSecondary,
@@ -595,7 +626,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
               left: 16,
               right: 16,
               bottom: 12,
-              child: _buildFloatingAuthorProCard(tokens),
+              child: _buildFloatingAuthorProCard(tokens, s, proExpiryLabel),
             ),
           ],
         ),
@@ -611,10 +642,20 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
     fetchDashboardData();
   }
 
-  Widget _buildFloatingAuthorProCard(AppThemeTokens tokens) {
+  Widget _buildFloatingAuthorProCard(
+    AppThemeTokens tokens,
+    AppStrings s,
+    String proExpiryLabel,
+  ) {
     final tooltipText = _isAuthorPro
-        ? 'Status Author Pro aktif s/d $_proExpiryLabel (Sisa $_proDaysLeft Hari). Potongan penarikan 0% & seluruh fitur Pro terbuka.'
-        : 'Upgrade ke Author Pro mulai Rp 29.000/bln untuk menikmati potongan penarikan 0%, Studio AU Modern tanpa batas, dan analitik penuh.';
+        ? s.tr(
+            'Author Pro active until $proExpiryLabel ($_proDaysLeft days left). 0% withdrawal fee & all Pro features unlocked.',
+            'Status Author Pro aktif s/d $proExpiryLabel (Sisa $_proDaysLeft Hari). Potongan penarikan 0% & seluruh fitur Pro terbuka.',
+          )
+        : s.tr(
+            'Upgrade to Author Pro starting from Rp 29,000/mo for 0% withdrawal fee, unlimited AU Modern Studio, and full analytics.',
+            'Upgrade ke Author Pro mulai Rp 29.000/bln untuk menikmati potongan penarikan 0%, Studio AU Modern tanpa batas, dan analitik penuh.',
+          );
 
     return Tooltip(
       message: tooltipText,
@@ -649,8 +690,11 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                 children: [
                   Text(
                     _isAuthorPro
-                        ? 'Author Pro Aktif • Sisa $_proDaysLeft Hari'
-                        : 'Upgrade ke Author Pro',
+                        ? s.tr(
+                            'Author Pro Active • $_proDaysLeft Days Left',
+                            'Author Pro Aktif • Sisa $_proDaysLeft Hari',
+                          )
+                        : s.authorProUpgradeAction,
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 13,
@@ -663,8 +707,14 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
                   const SizedBox(height: 2),
                   Text(
                     _isAuthorPro
-                        ? 'Aktif s/d $_proExpiryLabel • Potongan tarik dana 0%'
-                        : 'Potongan tarik dana 0% & Studio AU tanpa batas',
+                        ? s.tr(
+                            '${s.authorProActiveUntil} $proExpiryLabel • 0% withdrawal fee',
+                            '${s.authorProActiveUntil} $proExpiryLabel • Potongan tarik dana 0%',
+                          )
+                        : s.tr(
+                            '0% withdrawal fee & unlimited AU Studio',
+                            'Potongan tarik dana 0% & Studio AU tanpa batas',
+                          ),
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 11,
@@ -678,7 +728,9 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
             ),
             const SizedBox(width: 8),
             PopButton(
-              text: _isAuthorPro ? 'Durasi Pro' : 'Upgrade Pro',
+              text: _isAuthorPro
+                  ? s.tr('Pro Status', 'Durasi Pro')
+                  : s.tr('Upgrade Pro', 'Upgrade Pro'),
               isFullWidth: false,
               height: 34,
               padding: const EdgeInsets.symmetric(horizontal: 12),
