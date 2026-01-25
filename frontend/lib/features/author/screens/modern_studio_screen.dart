@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import 'author_pro_screen.dart';
@@ -15,13 +16,15 @@ import '../widgets/episode_music_picker.dart';
 import '../modern/modern_document.dart';
 import '../modern/modern_editors.dart';
 import '../modern/modern_errors.dart';
+import '../studio/classic_fase3_ecosystem_logic.dart';
 import '../widgets/ai_story_partner_sheet.dart';
+import '../widgets/unified_cast_import_sheet.dart';
 
 const List<String> kModernStudioSteps = [
   'Detail cerita',
   'Karakter',
   'Tulis cerita',
-  'Coba sebagai pembaca',
+  'Coba baca',
   'Terbitkan',
 ];
 
@@ -100,9 +103,10 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
   Timer? _autosave;
   int _revision = 0,
       _publishedRevision = 0,
+      _savedSceneCount = 0,
       _generation = 0,
       _previewGeneration = 0;
-  bool _loading = true, _saving = false, _dirty = false;
+  bool _loading = true, _saving = false, _dirty = false, _saveFailed = false;
   bool _serverLoaded = false;
   String _status = 'Memuat draf...', _detail = 'Cerita', _write = 'Adegan';
   Map<String, dynamic>? _recovery;
@@ -165,6 +169,8 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
         if (generation == _generation) {
           _serverLoaded = true;
           _doc = ModernDocument(modernMap(data['document']));
+          _savedSceneCount = _doc.scenes.length;
+          _saveFailed = false;
           _revision = (data['revision'] as num?)?.toInt() ?? 0;
           _publishedRevision =
               (data['published_revision'] as num?)?.toInt() ?? 0;
@@ -255,6 +261,8 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
         if (data['document'] is! Map) return false;
         setState(() {
           _doc = ModernDocument(modernMap(data['document']));
+          _savedSceneCount = _doc.scenes.length;
+          _saveFailed = false;
           _serverLoaded = true;
           _revision = (data['revision'] as num?)?.toInt() ?? _revision;
           _publishedRevision =
@@ -302,7 +310,10 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       );
       if (!mounted) return false;
       if (!response.success) {
-        setState(() => _status = modernAuthorError(response));
+        setState(() {
+          _saveFailed = true;
+          _status = modernAuthorError(response);
+        });
         if (!localSaved && _store != null) {
           _notify(
             'Salinan di perangkat belum tersimpan. Biarkan Studio terbuka dan coba simpan lagi.',
@@ -313,6 +324,7 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       final data = modernMap(response.payload);
       setState(() {
         _serverLoaded = true;
+        _saveFailed = false;
         _revision = (data['revision'] as num?)?.toInt() ?? _revision + 1;
         _publishedRevision =
             (data['published_revision'] as num?)?.toInt() ?? _publishedRevision;
@@ -321,6 +333,11 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
           if (data['document'] is Map) {
             _doc = ModernDocument(modernMap(data['document']));
           }
+          _savedSceneCount = _doc.scenes.length;
+        } else {
+          _savedSceneCount = data['document'] is Map
+              ? ModernDocument(modernMap(data['document'])).scenes.length
+              : snapshot.scenes.length;
         }
         _status = _dirty
             ? 'Ada perubahan baru yang belum disinkronkan'
@@ -342,11 +359,12 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       return true;
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _status = localSaved
+        setState(() {
+          _saveFailed = true;
+          _status = localSaved
               ? 'Sinkronisasi gagal. Salinan draf ada di perangkat. Coba lagi.'
-              : 'Draf belum tersimpan. Periksa koneksi dan coba lagi.',
-        );
+              : 'Draf belum tersimpan. Periksa koneksi dan coba lagi.';
+        });
       }
       return false;
     } finally {
@@ -355,19 +373,26 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
   }
 
   Future<void> _publish() async {
+    if (_saving) return;
     final issues = _doc.validate(forPublish: true);
     if (issues.isNotEmpty) {
       setState(() => _status = 'Sebelum terbit: ${issues.first}');
       _tabs.animateTo(4);
       _notify(
-        'Masih ada bagian cerita yang perlu dilengkapi. Tekan Perbaiki untuk melanjutkan.',
+        AppStrings.current.tr(
+          'Some story parts still need attention. Tap Fix to continue.',
+          'Masih ada bagian cerita yang perlu dilengkapi. Tekan Perbaiki untuk melanjutkan.',
+        ),
       );
       return;
     }
     if (!await _save() || !mounted || !_sameAccount) return;
     if (_dirty || _doc.validate(forPublish: true).isNotEmpty) {
       _notify(
-        'Ada perubahan saat menyimpan. Simpan perubahan terbaru sebelum menerbitkan.',
+        AppStrings.current.tr(
+          'Changes were made while saving. Save the latest draft before publishing.',
+          'Ada perubahan saat menyimpan. Simpan perubahan terbaru sebelum menerbitkan.',
+        ),
       );
       return;
     }
@@ -376,18 +401,34 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       final res = await _api.publish(widget.episodeId, _revision);
       if (!mounted) return;
       if (res.success) {
+        ApiService.invalidateCacheFor(
+          ApiEndpoints.authorEpisodes(widget.seriesId),
+        );
         setState(() {
           _publishedRevision = _revision;
-          _status = 'Versi $_revision diterbitkan';
+          _status = AppStrings.current.tr(
+            'Version $_revision published',
+            'Versi $_revision diterbitkan',
+          );
         });
-        _notify('Episode berhasil diterbitkan.');
+        _notify(
+          AppStrings.current.tr(
+            'Episode published successfully.',
+            'Episode berhasil diterbitkan.',
+          ),
+        );
       } else {
         final message = modernAuthorError(res, action: 'menerbitkan episode');
         setState(() => _status = message);
         _notify(message);
       }
     } catch (_) {
-      _notify('Penerbitan gagal. Draf tetap tersimpan.');
+      _notify(
+        AppStrings.current.tr(
+          'Publish failed. Your draft is still safely saved.',
+          'Penerbitan gagal. Draf tetap tersimpan.',
+        ),
+      );
     } finally {
       if (mounted) setState(() => _saving = false);
     }
@@ -450,10 +491,16 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       final id = (payload['episode_id'] as num?)?.toInt();
       if (id == null || id <= 0) {
         _notify(
-          'Draf dibuat tetapi identitas episode belum diterima. Muat ulang daftar episode.',
+          AppStrings.current.tr(
+            'Draft created, but episode ID was missing. Refresh the episode list.',
+            'Draf dibuat tetapi identitas episode belum diterima. Muat ulang daftar episode.',
+          ),
         );
         return;
       }
+      ApiService.invalidateCacheFor(
+        ApiEndpoints.authorEpisodes(widget.seriesId),
+      );
       final studio = modernMap(payload['studio']);
       final doc = modernMap(studio['document']);
       await Navigator.pushReplacement(
@@ -504,19 +551,36 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
     return AppBar(
       leadingWidth: compact ? 48 : null,
       titleSpacing: compact ? 8 : null,
-      title: Text(
-        widget.episodeTitle,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-      ),
+      title: compact
+          ? Text(
+              widget.episodeTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            )
+          : Row(
+              children: [
+                const IosRealAppIcon(appKey: 'messages', size: 24),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    widget.episodeTitle,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
       actions: [
         IconButton(
-          tooltip: 'Teman Diskusi AI',
+          tooltip: AppStrings.current.tr('AI Story Partner', 'Teman AI'),
           onPressed: _loading || _saving ? null : _openAi,
           icon: const Icon(Icons.psychology_outlined),
         ),
         IconButton(
-          tooltip: 'Try as Reader',
+          tooltip: AppStrings.current.tr(
+            'Test read',
+            'Coba baca',
+          ),
           onPressed: () => _tabs.animateTo(3),
           icon: const Icon(Icons.play_circle_outline),
         ),
@@ -526,11 +590,16 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
             onPressed: _saving ? null : _save,
             icon: const Icon(Icons.save_outlined),
           )
-        else
+        else ...[
           TextButton(
             onPressed: _saving ? null : _save,
             child: Text(_saving ? 'Menyimpan...' : 'Simpan draf'),
           ),
+          TextButton(
+            onPressed: () => _tabs.animateTo(4),
+            child: Text(_publishedRevision > 0 ? 'Perbarui' : 'Terbitkan'),
+          ),
+        ],
       ],
       bottom: TabBar(
         controller: _tabs,
@@ -560,7 +629,35 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
     final compact =
         MediaQuery.sizeOf(context).width < 400 ||
         MediaQuery.textScalerOf(context).scale(14) > 20;
-    final revisions = Text('Draf $_revision • Terbit $_publishedRevision');
+    final publishTag = _publishedRevision > 0
+        ? 'Terbit (rev $_publishedRevision)'
+        : 'Draf belum terbit';
+    final sceneDeltaNote =
+        _serverLoaded &&
+            _saveFailed &&
+            _dirty &&
+            _savedSceneCount != _doc.scenes.length
+        ? 'Di editor: ${_doc.scenes.length} adegan (lokal belum tersimpan) • Tersimpan di server: $_savedSceneCount adegan.'
+        : null;
+    final revisions = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text('Draf $_revision • $publishTag'),
+        if (sceneDeltaNote != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: Text(
+              sceneDeltaNote,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: Theme.of(context).colorScheme.error,
+              ),
+            ),
+          ),
+      ],
+    );
     return Material(
       color: Theme.of(context).colorScheme.surfaceContainerLow,
       child: keyboardOpen
@@ -642,15 +739,15 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
             ],
           ),
         Expanded(
-          child: TabBarView(
-            controller: _tabs,
-            children: [
-              _details(),
-              _characters(),
-              _writer(),
-              _preview(),
-              _publishing(),
-            ],
+          child: AnimatedBuilder(
+            animation: _tabs,
+            builder: (context, _) => switch (_tabs.index) {
+              0 => _details(),
+              1 => _characters(),
+              2 => _writer(),
+              3 => _preview(),
+              _ => _publishing(),
+            },
           ),
         ),
       ],
@@ -907,11 +1004,65 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
     );
   }
 
+  Future<void> _openUnifiedCastImport() async {
+    final s = context.strings;
+    final currentCast = _doc.cast;
+    final saveableCast = currentCast
+        .map(
+          (c) => <String, dynamic>{
+            'char_key': (c['id'] ?? '').toString().trim(),
+            'display_name': (c['name'] ?? 'Karakter').toString().trim(),
+            'avatar_url': (c['avatar'] ?? '').toString().trim(),
+            'role_tag': (c['role'] ?? 'person').toString().trim(),
+            'is_protagonist': c['role'] == 'owner',
+          },
+        )
+        .where((c) => (c['char_key'] as String).isNotEmpty)
+        .toList();
+
+    final result = await UnifiedCastImportSheet.show(
+      context,
+      seriesId: widget.seriesId,
+      targetMode: 'modern',
+      isObsidianDark: false,
+      existingModernCharacters: currentCast,
+      currentCastToSave: saveableCast,
+    );
+    if (result == null || !mounted) return;
+    final merged = mergeModernCharactersNonDestructive(
+      _doc.cast,
+      result.characters,
+    );
+    _setCast(merged);
+    _notify(
+      s.tr(
+        '${result.importedCount} character(s) added, ${result.skippedCount} existing skipped.',
+        '${result.importedCount} tokoh ditambahkan, ${result.skippedCount} sudah ada dilewati.',
+      ),
+    );
+  }
+
   Widget _characters() {
+    final s = context.strings;
     final cast = _doc.cast;
     return _page([
       const Text(
         'ID karakter tetap dipakai oleh adegan, kontak, dan grup. Nama dapat diubah tanpa memutus alur.',
+      ),
+      const SizedBox(height: 12),
+      OutlinedButton.icon(
+        key: const Key('modern_import_unified_cast_btn'),
+        style: OutlinedButton.styleFrom(
+          minimumSize: const Size(double.infinity, 48),
+        ),
+        onPressed: _openUnifiedCastImport,
+        icon: const Icon(Icons.group_add_rounded, size: 18),
+        label: Text(
+          s.tr(
+            'Import Cast from Universe / Series',
+            'Ambil Tokoh dari Universe / Seri Lain',
+          ),
+        ),
       ),
       const SizedBox(height: 12),
       for (var i = 0; i < cast.length; i++)
@@ -931,6 +1082,7 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
           ),
         ),
       FilledButton.icon(
+        style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
         onPressed: () => _setCast([
           ...cast,
           {
@@ -983,13 +1135,25 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
   }
 
   Widget _writer() => _page([
-    SegmentedButton<String>(
-      segments: const [
-        ButtonSegment(value: 'Adegan', label: Text('Adegan')),
-        ButtonSegment(value: 'Aplikasi', label: Text('Aplikasi HP')),
-      ],
-      selected: {_write},
-      onSelectionChanged: (v) => setState(() => _write = v.first),
+    LayoutBuilder(
+      builder: (context, constraints) {
+        final seg = SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'Adegan', label: Text('Adegan')),
+            ButtonSegment(value: 'Aplikasi', label: Text('Aplikasi HP')),
+          ],
+          selected: {_write},
+          onSelectionChanged: (v) => setState(() => _write = v.first),
+        );
+        if (constraints.maxWidth < 360 ||
+            MediaQuery.textScalerOf(context).scale(14) > 20) {
+          return SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: seg,
+          );
+        }
+        return seg;
+      },
     ),
     const SizedBox(height: 16),
     if (_write == 'Adegan') ...[
@@ -1022,9 +1186,32 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
         'Isi aplikasi adalah arsip yang bisa dijelajahi pembaca. Dialog kejadian utama ditulis di Adegan.',
       ),
       const SizedBox(height: 12),
+      SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          children: [
+            for (final key in const [
+              'whatsapp',
+              'instagram',
+              'x',
+              'messages',
+              'notes',
+              'photos',
+              'mail',
+              'music',
+              'phone',
+            ]) ...[
+              IosRealAppIcon(appKey: key, size: 30),
+              const SizedBox(width: 8),
+            ],
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
       for (final app in modernAppNames.entries)
         ExpansionTile(
-          key: PageStorageKey('app_${app.key}'),
+          key: ValueKey('app_${app.key}'),
+          leading: IosRealAppIcon(appKey: app.key, size: 30),
           title: Text(app.value),
           children: [
             ModernContentEditor(
@@ -1043,9 +1230,21 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
   Widget _publishing() {
     final errors = _doc.issues(forPublish: true);
     return _page([
-      Text(
-        'Draf dan versi terbit',
-        style: Theme.of(context).textTheme.headlineSmall,
+      Row(
+        children: [
+          const IosRealAppIcon(appKey: 'messages', size: 28),
+          const SizedBox(width: 8),
+          const IosRealAppIcon(appKey: 'notes', size: 28),
+          const SizedBox(width: 8),
+          const IosRealAppIcon(appKey: 'instagram', size: 28),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              'Draf dan versi terbit',
+              style: Theme.of(context).textTheme.headlineSmall,
+            ),
+          ),
+        ],
       ),
       const SizedBox(height: 12),
       const Text(
@@ -1053,14 +1252,14 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       ),
       const SizedBox(height: 12),
       Text(
-        '${_doc.scenes.length} adegan • ${_doc.cast.length} karakter • ${_doc.apps.length} aplikasi',
+        '${_publishedRevision > 0 ? 'Status: Terbit (rev $_publishedRevision)' : 'Status: Draf (belum terbit)'} • ${_doc.scenes.length} adegan • ${_doc.cast.length} karakter • ${_doc.apps.length} aplikasi',
       ),
       for (final error in errors) _issueTile(error),
       const SizedBox(height: 16),
       OutlinedButton.icon(
         onPressed: () => _tabs.animateTo(3),
         icon: const Icon(Icons.play_circle_outline),
-        label: const Text('Coba sebagai pembaca'),
+        label: const Text('Coba baca'),
       ),
       const SizedBox(height: 12),
       FilledButton.icon(
