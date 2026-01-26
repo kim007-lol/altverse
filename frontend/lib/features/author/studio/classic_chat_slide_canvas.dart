@@ -2,7 +2,9 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'classic_autosplit.dart';
 import 'classic_canvas_chrome.dart';
+import 'classic_emoji_text.dart';
 import 'classic_fase6_logic.dart';
 import 'classic_panel_tokens.dart';
 import 'classic_studio_logic.dart';
@@ -16,8 +18,10 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     this.theme = 'light',
     this.aspectRatio = '4:5',
     this.watermarkText,
+    this.defaultWaWallpaperUrl,
     this.slideNumber,
     this.onMessageSelect,
+    this.emojiStyle = 'native',
   });
 
   final ValueChanged<int>? onMessageSelect;
@@ -25,7 +29,9 @@ class ClassicChatSlideCanvas extends StatelessWidget {
   final String theme;
   final String aspectRatio;
   final String? watermarkText;
+  final String? defaultWaWallpaperUrl;
   final int? slideNumber;
+  final String emojiStyle;
   final List<ClassicCastMember> cast;
   final Map<String, dynamic> docJson;
 
@@ -52,7 +58,12 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     final isIg = skin == 'ig_dm';
     final isDiscord = skin == 'discord';
     final isKakao = skin == 'kakao';
+    final isBumble = skin == 'bumble_chat';
+    final isXDm = skin == 'x_dm';
     final isSmsMode = isGlass && docJson['messageArea'] == 'sms';
+    final resolvedEmojiStyle = normalizeClassicEmojiStyle(
+      docJson['emojiStyle'] ?? emojiStyle,
+    );
     final rawChannel = (docJson['channelName'] ?? '').toString().trim();
     final discordHeader = rawChannel.isNotEmpty
         ? (rawChannel.startsWith('#') ? rawChannel : '#$rawChannel')
@@ -90,11 +101,95 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     final wm = ClassicPanelTokens.clampWatermarkText(
       docJson['watermarkText']?.toString() ?? watermarkText,
     );
+    final hideWatermark = docJson['showWatermark'] == false;
+    final rawHeaderStyle = (docJson['headerStyle'] ?? '').toString();
+    final useGlassHeader = rawHeaderStyle == 'glass' ||
+        (rawHeaderStyle.isEmpty && skin == 'imessage_glass');
+    final fontScale = clampClassicFontScale(docJson['fontScale'] as num?);
+    final wallpaperPreset = (docJson['wallpaperPreset'] ??
+            ((docJson['wallpaperUrl'] ?? '').toString().isNotEmpty
+                ? 'custom'
+                : isWhatsApp
+                ? 'default_wa'
+                : ''))
+        .toString();
+    final wallpaperUrl = (docJson['wallpaperUrl'] ?? '').toString().trim();
+    final resolvedDefaultWaWallpaperUrl =
+        ClassicFase6Logic.resolveDisplayMediaUrl(defaultWaWallpaperUrl);
+    final customMeHex = ClassicAutoSplit.sanitizeHexColor(
+      docJson['meBubbleColor']?.toString(),
+    );
+    final customMeBg = customMeHex != null
+        ? _parseColor(customMeHex, palette.meBubble)
+        : null;
+    final customMeFg = customMeHex != null
+        ? (ClassicAutoSplit.isLightHex(customMeHex)
+              ? const Color(0xFF111827)
+              : Colors.white)
+        : null;
+
+    BoxDecoration buildCanvasDecoration() {
+      if (wallpaperPreset == 'custom' && wallpaperUrl.isNotEmpty) {
+        return BoxDecoration(
+          color: palette.bg,
+          image: DecorationImage(
+            image: NetworkImage(
+              ClassicFase6Logic.resolveDisplayMediaUrl(wallpaperUrl),
+            ),
+            fit: BoxFit.cover,
+            onError: (_, _) {},
+          ),
+        );
+      }
+      if (wallpaperPreset == 'default_wa') {
+        if (isWhatsApp && resolvedDefaultWaWallpaperUrl.isNotEmpty) {
+          return BoxDecoration(
+            color: dark ? const Color(0xFF0B141A) : const Color(0xFFEFEAE2),
+            image: DecorationImage(
+              image: NetworkImage(resolvedDefaultWaWallpaperUrl),
+              fit: BoxFit.cover,
+              onError: (_, _) {},
+            ),
+          );
+        }
+        return BoxDecoration(
+          color: dark ? const Color(0xFF0B141A) : const Color(0xFFEFEAE2),
+        );
+      }
+      if (wallpaperPreset == 'solid') {
+        return BoxDecoration(
+          color: dark ? const Color(0xFF0F172A) : Colors.white,
+        );
+      }
+      if (wallpaperPreset == 'gradient') {
+        return BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? const [Color(0xFF0F172A), Color(0xFF1E293B), Color(0xFF172554)]
+                : const [Color(0xFFF8FAFC), Color(0xFFEFF6FF), Color(0xFFFDF2F8)],
+          ),
+        );
+      }
+      if (wallpaperPreset == 'sunset') {
+        return BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: dark
+                ? const [Color(0xFF1F1221), Color(0xFF3A1C32), Color(0xFF431D1E)]
+                : const [Color(0xFFFFF7ED), Color(0xFFFFEDD5), Color(0xFFFCE7F3)],
+          ),
+        );
+      }
+      return BoxDecoration(color: palette.bg);
+    }
 
     return Container(
       width: spec.logicalWidth.toDouble(),
       height: spec.logicalHeight.toDouble(),
-      color: palette.bg,
+      decoration: buildCanvasDecoration(),
       child: DefaultTextStyle.merge(
         style: TextStyle(
           fontFamily: ClassicPanelTokens.fontFamily,
@@ -121,15 +216,19 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                   vertical: 10,
                 ),
                 decoration: BoxDecoration(
-                  color: palette.headerBg,
+                  color: useGlassHeader
+                      ? (dark
+                            ? const Color(0xD0202C33)
+                            : const Color(0xE8FFFFFF))
+                      : palette.headerBg,
                   borderRadius: BorderRadius.circular(
-                    skin == 'imessage_glass' ? 22 : 16,
+                    useGlassHeader ? 24 : 16,
                   ),
-                  border: skin == 'imessage_glass'
+                  border: useGlassHeader
                       ? Border.all(
                           color: dark
-                              ? Colors.white.withValues(alpha: 0.1)
-                              : Colors.black.withValues(alpha: 0.06),
+                              ? Colors.white.withValues(alpha: 0.12)
+                              : Colors.black.withValues(alpha: 0.08),
                         )
                       : null,
                 ),
@@ -150,28 +249,66 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            headerName,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w600,
-                              color: isLine || isTelegram
-                                  ? Colors.white
-                                  : palette.otherText,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
+                          Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  headerName,
+                                  style: TextStyle(
+                                    fontSize: 16 * fontScale,
+                                    fontWeight: FontWeight.w600,
+                                    color: isLine || isTelegram
+                                        ? Colors.white
+                                        : palette.otherText,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              if (isXDm && primary.verifiedTier != 'none') ...[
+                                const SizedBox(width: 4),
+                                ClassicVerifiedBadge(
+                                  tier: primary.verifiedTier,
+                                  size: 13,
+                                ),
+                              ],
+                              if (isBumble) ...[
+                                const SizedBox(width: 6),
+                                Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 1.5,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFFC629),
+                                    borderRadius: BorderRadius.circular(999),
+                                  ),
+                                  child: const Text(
+                                    'Bumble',
+                                    style: TextStyle(
+                                      color: Color(0xFF1A1A1A),
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
                           ),
                           Text(
                             isGroup
                                 ? '${ClassicStudioLogic.groupMemberCount(docJson)} anggota'
                                 : isSmsMode
                                 ? 'Text Message · SMS'
+                                : isXDm
+                                ? '@${primary.handle.isEmpty ? primary.charKey : primary.handle}'
+                                : isBumble
+                                ? 'Matched · 24h'
                                 : (isTelegram
                                       ? 'last seen just now'
                                       : 'online'),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12 * fontScale,
                               color: isLine || isTelegram
                                   ? Colors.white.withValues(alpha: 0.8)
                                   : isSmsMode
@@ -183,7 +320,9 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                       ),
                     ),
                     Icon(
-                      Icons.videocam_outlined,
+                      isXDm
+                          ? Icons.info_outline_rounded
+                          : Icons.videocam_outlined,
                       size: 20,
                       color: isGlass
                           ? const Color(0xFF007AFF)
@@ -273,8 +412,14 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                                 isIg: isIg,
                                 isDiscord: isDiscord,
                                 isKakao: isKakao,
+                                isBumble: isBumble,
+                                isXDm: isXDm,
                                 isSmsMode: isSmsMode,
                                 primary: primary,
+                                customMeBg: customMeBg,
+                                customMeFg: customMeFg,
+                                fontScale: fontScale,
+                                resolvedEmojiStyle: resolvedEmojiStyle,
                               ),
                             ),
                         ],
@@ -309,6 +454,10 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                           ? 'Text Message'
                           : isWhatsApp
                           ? 'Ketik pesan...'
+                          : isBumble
+                          ? 'Tulis pesan pembuka...'
+                          : isXDm
+                          ? 'Start a new message'
                           : isDiscord
                           ? 'Kirim ke #${(docJson['groupName'] ?? 'general-chat').toString().replaceFirst('#', '')}'
                           : 'iMessage',
@@ -320,61 +469,40 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                       alignment: Alignment.center,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: isSmsMode
-                            ? const Color(0xFF34C759)
-                            : isWhatsApp
-                            ? const Color(0xFF00A884)
-                            : isLine
-                            ? const Color(0xFF06C755)
-                            : isIg
-                            ? const Color(0xFF7C3AED)
-                            : const Color(0xFF007AFF),
+                        color: customMeBg ??
+                            (isSmsMode
+                                ? const Color(0xFF34C759)
+                                : isWhatsApp
+                                ? const Color(0xFF00A884)
+                                : isBumble
+                                ? const Color(0xFFFFC629)
+                                : isXDm
+                                ? const Color(0xFF1D9BF0)
+                                : isLine
+                                ? const Color(0xFF06C755)
+                                : isIg
+                                ? const Color(0xFF7C3AED)
+                                : const Color(0xFF007AFF)),
                       ),
-                      child: const Text(
+                      child: Text(
                         '↑',
                         style: TextStyle(
                           fontSize: 10.5,
                           fontWeight: FontWeight.w800,
-                          color: Colors.white,
+                          color: isBumble && customMeBg == null
+                              ? const Color(0xFF1A1A1A)
+                              : Colors.white,
                         ),
                       ),
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 6),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    wm,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: palette.subText,
-                    ),
-                  ),
-                  if (slideNumber != null)
-                    Text(
-                      '$slideNumber',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: palette.subText,
-                      ),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 6),
-              Center(
-                child: Container(
-                  width: 112,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: palette.otherText.withValues(alpha: 0.2),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
+              ClassicSlideWatermarkBar(
+                watermarkText: wm,
+                textColor: palette.subText,
+                slideNumber: slideNumber,
+                hideWatermark: hideWatermark,
               ),
             ],
           ),
@@ -399,8 +527,14 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     required bool isIg,
     required bool isDiscord,
     required bool isKakao,
+    required bool isBumble,
+    required bool isXDm,
     required bool isSmsMode,
     required ClassicCastMember primary,
+    Color? customMeBg,
+    Color? customMeFg,
+    double fontScale = 1.0,
+    String resolvedEmojiStyle = 'native',
   }) {
     if (msg.kind == 'separator') {
       return Center(
@@ -413,10 +547,11 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                 : Colors.black.withValues(alpha: 0.08),
             borderRadius: BorderRadius.circular(999),
           ),
-          child: Text(
+          child: ClassicEmojiText(
             msg.text,
+            emojiStyle: resolvedEmojiStyle,
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 11 * fontScale,
               fontWeight: FontWeight.w600,
               color: palette.subText,
             ),
@@ -436,7 +571,10 @@ class ClassicChatSlideCanvas extends StatelessWidget {
           ),
           child: Text(
             msg.text,
-            style: TextStyle(fontSize: 11.5, color: palette.otherText),
+            style: TextStyle(
+              fontSize: 11.5 * fontScale,
+              color: palette.otherText,
+            ),
           ),
         ),
       );
@@ -448,9 +586,11 @@ class ClassicChatSlideCanvas extends StatelessWidget {
       overrides: overrides,
     );
     Color bubbleColor = msg.isMe
-        ? (isSmsMode ? const Color(0xFF34C759) : palette.meBubble)
+        ? (customMeBg ?? (isSmsMode ? const Color(0xFF34C759) : palette.meBubble))
         : palette.otherBubble;
-    Color textColor = msg.isMe ? palette.meText : palette.otherText;
+    Color textColor = msg.isMe
+        ? (customMeFg ?? palette.meText)
+        : palette.otherText;
     if (msg.bubbleColor == 'blue') {
       bubbleColor = const Color(0xFF007AFF);
       textColor = Colors.white;
@@ -478,7 +618,13 @@ class ClassicChatSlideCanvas extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
           if (!msg.isMe &&
-              (isGroup || isIg || isMessenger || isDiscord || isKakao))
+              (isGroup ||
+                  isIg ||
+                  isMessenger ||
+                  isDiscord ||
+                  isKakao ||
+                  isBumble ||
+                  isXDm))
             shape.isLastInBurst
                 ? Padding(
                     padding: const EdgeInsets.only(right: 6),
@@ -524,7 +670,7 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                         Text(
                           senderChar.displayName,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 11.5 * fontScale,
                             fontWeight: FontWeight.w600,
                             color: _parseColor(
                               senderChar.roleColor,
@@ -565,7 +711,12 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                 Stack(
                   clipBehavior: Clip.none,
                   children: [
-                    if (shape.showTail && !isIg && !isMessenger && !isDiscord)
+                    if (shape.showTail &&
+                        !isIg &&
+                        !isMessenger &&
+                        !isDiscord &&
+                        !isBumble &&
+                        !isXDm)
                       Positioned(
                         bottom: 0,
                         right: msg.isMe ? -6 : null,
@@ -591,6 +742,16 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
+                          if (msg.storyReply != null &&
+                              (isWhatsApp || isIg || isGlass || isBumble || isXDm))
+                            _buildStoryReplyCard(
+                              storyReply: msg.storyReply!,
+                              textColor: textColor,
+                              dark: dark,
+                              isWhatsApp: isWhatsApp,
+                              fontScale: fontScale,
+                              resolvedEmojiStyle: resolvedEmojiStyle,
+                            ),
                           if (msg.replyToText.isNotEmpty)
                             Container(
                               margin: const EdgeInsets.only(bottom: 6),
@@ -602,12 +763,13 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                                 color: Colors.black.withValues(alpha: 0.08),
                                 borderRadius: BorderRadius.circular(8),
                               ),
-                              child: Text(
+                              child: ClassicEmojiText(
                                 '${msg.replyToSender}: ${msg.replyToText}',
+                                emojiStyle: resolvedEmojiStyle,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 12 * fontScale,
                                   color: textColor.withValues(alpha: 0.8),
                                 ),
                               ),
@@ -649,7 +811,7 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                                       ? 'Voice · ${msg.voiceDuration}'
                                       : 'Voice · 0:14',
                                   style: TextStyle(
-                                    fontSize: 14,
+                                    fontSize: 14 * fontScale,
                                     color: textColor,
                                   ),
                                 ),
@@ -658,13 +820,17 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                           else if (msg.kind == 'typing')
                             Text(
                               '• • •',
-                              style: TextStyle(fontSize: 15, color: textColor),
+                              style: TextStyle(
+                                fontSize: 15 * fontScale,
+                                color: textColor,
+                              ),
                             )
                           else
-                            Text(
+                            ClassicEmojiText(
                               msg.text,
+                              emojiStyle: resolvedEmojiStyle,
                               style: TextStyle(
-                                fontSize: 15.5,
+                                fontSize: 15.5 * fontScale,
                                 height: 1.35,
                                 fontStyle: msg.kind == 'unsent'
                                     ? FontStyle.italic
@@ -681,7 +847,7 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                                   Text(
                                     msg.time,
                                     style: TextStyle(
-                                      fontSize: 10.5,
+                                      fontSize: 10.5 * fontScale,
                                       color: textColor.withValues(alpha: 0.7),
                                     ),
                                   ),
@@ -721,8 +887,9 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                               color: Colors.black.withValues(alpha: 0.1),
                             ),
                           ),
-                          child: Text(
+                          child: ClassicEmojiText(
                             msg.reaction,
+                            emojiStyle: resolvedEmojiStyle,
                             style: const TextStyle(fontSize: 11),
                           ),
                         ),
@@ -741,6 +908,129 @@ class ClassicChatSlideCanvas extends StatelessWidget {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  Widget _buildStoryReplyCard({
+    required Map<String, dynamic> storyReply,
+    required Color textColor,
+    required bool dark,
+    required bool isWhatsApp,
+    required double fontScale,
+    required String resolvedEmojiStyle,
+  }) {
+    final platform = (storyReply['platform'] ?? 'ig_story').toString();
+    final isWaStatus = platform == 'wa_status';
+    final authorName = (storyReply['authorName'] ?? '').toString().trim();
+    final caption = (storyReply['caption'] ?? '').toString().trim();
+    final imageUrl = ClassicFase6Logic.resolveDisplayMediaUrl(
+      storyReply['imageUrl'],
+    );
+    final preset = resolveClassicStoryBgPreset(storyReply['bgPreset']);
+    final gradientColors = preset.colors.map(Color.new).toList();
+
+    final label = isWaStatus
+        ? (authorName.isNotEmpty ? 'Status · $authorName' : 'Status')
+        : (authorName.isNotEmpty
+              ? 'Membalas story $authorName'
+              : 'Membalas story');
+
+    final accentColor = isWaStatus || isWhatsApp
+        ? const Color(0xFF00A884)
+        : const Color(0xFFEC4899);
+
+    return Container(
+      key: const Key('classic_story_reply_card'),
+      margin: const EdgeInsets.only(bottom: 7),
+      padding: const EdgeInsets.all(7),
+      decoration: BoxDecoration(
+        color: dark
+            ? Colors.black.withValues(alpha: 0.24)
+            : Colors.black.withValues(alpha: 0.06),
+        borderRadius: BorderRadius.circular(10),
+        border: Border(
+          left: BorderSide(color: accentColor, width: 3),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Compact 9:16 thumbnail / gradient quote preview
+          Container(
+            width: 34,
+            height: 60,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(6),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: gradientColors,
+              ),
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: imageUrl.isNotEmpty
+                ? Image.network(
+                    imageUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => _miniStoryCaption(caption),
+                  )
+                : _miniStoryCaption(caption),
+          ),
+          const SizedBox(width: 8),
+          Flexible(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11 * fontScale,
+                    fontWeight: FontWeight.w700,
+                    color: accentColor,
+                  ),
+                ),
+                if (caption.isNotEmpty) ...[
+                  const SizedBox(height: 2),
+                  ClassicEmojiText(
+                    caption,
+                    emojiStyle: resolvedEmojiStyle,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5 * fontScale,
+                      color: textColor.withValues(alpha: 0.82),
+                      height: 1.25,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _miniStoryCaption(String caption) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(3),
+        child: Text(
+          caption.isEmpty ? 'Story' : caption,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: const TextStyle(
+            color: Colors.white,
+            fontSize: 6.5,
+            fontWeight: FontWeight.w600,
+            height: 1.15,
+          ),
+        ),
       ),
     );
   }
