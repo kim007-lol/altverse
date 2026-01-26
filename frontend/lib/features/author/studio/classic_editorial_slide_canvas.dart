@@ -125,8 +125,10 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
     final statusBar = (docJson['statusBar'] as Map?)?.cast<String, dynamic>() ??
         ClassicStudioLogic.statusBarPresets['malam_2115']!;
 
+    final fontScale = clampClassicFontScale(docJson['fontScale'] as num?);
     final fontStyle = (nar['fontStyle'] ?? 'sans').toString();
-    final fontSizePx = (nar['fontSizePx'] as num?)?.toDouble() ?? 17.0;
+    final fontSizePx =
+        ((nar['fontSizePx'] as num?)?.toDouble() ?? 17.0) * fontScale;
     final alignKey = (nar['textAlign'] ?? 'center').toString();
     final textAlign = alignKey == 'left'
         ? TextAlign.left
@@ -236,7 +238,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                               sceneHeader.toUpperCase(),
                               textAlign: textAlign,
                               style: TextStyle(
-                                fontSize: 11,
+                                fontSize: 11 * fontScale,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: 2.2,
                                 color: pal.accent,
@@ -250,7 +252,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                               title,
                               textAlign: textAlign,
                               style: TextStyle(
-                                fontSize: 22,
+                                fontSize: 22 * fontScale,
                                 fontWeight: FontWeight.w700,
                                 height: 1.25,
                                 color: pal.text,
@@ -325,6 +327,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                   watermarkText: rawWatermark,
                   textColor: pal.text,
                   slideNumber: slideNumber,
+                  hideWatermark: docJson['showWatermark'] == false,
                 ),
               ),
             ],
@@ -335,6 +338,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
   }
 
   Widget _buildLockscreen(String rawWatermark) {
+    final fontScale = clampClassicFontScale(docJson['fontScale'] as num?);
     final lock = ClassicStudioLogic.extractLockscreenDoc(docJson);
     final statusBar = (docJson['statusBar'] as Map?)?.cast<String, dynamic>() ??
         ClassicStudioLogic.statusBarPresets['malam_2115']!;
@@ -518,7 +522,8 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                     physics: const NeverScrollableScrollPhysics(),
                     child: Column(
                       children: [
-                        for (final n in notifs) _buildNotifCard(n, overrides),
+                        for (final n in notifs)
+                          _buildNotifCard(n, overrides, fontScale: fontScale),
                       ],
                     ),
                   ),
@@ -548,6 +553,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                   watermarkText: rawWatermark,
                   textColor: Colors.white,
                   slideNumber: slideNumber,
+                  hideWatermark: docJson['showWatermark'] == false,
                 ),
               ],
             ),
@@ -559,8 +565,9 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
 
   Widget _buildNotifCard(
     Map<String, dynamic> n,
-    Map<String, String> overrides,
-  ) {
+    Map<String, String> overrides, {
+    double fontScale = 1.0,
+  }) {
     final sender = ClassicStudioLogic.resolveParticipant(
       cast,
       (n['senderId'] ?? 'c_lead').toString(),
@@ -610,8 +617,8 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                         sender.displayName,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          fontSize: 12,
+                        style: TextStyle(
+                          fontSize: 12 * fontScale,
                           fontWeight: FontWeight.w700,
                           color: Colors.white,
                         ),
@@ -651,8 +658,8 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                   (n['text'] ?? '').toString(),
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
+                  style: TextStyle(
+                    fontSize: 12.5 * fontScale,
                     height: 1.32,
                     color: Colors.white,
                   ),
@@ -666,6 +673,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
   }
 
   Widget _buildCall(String rawWatermark) {
+    final fontScale = clampClassicFontScale(docJson['fontScale'] as num?);
     final callSkin = ClassicStudioLogic.normalizeCallSkin(skin);
     final call = ClassicStudioLogic.extractCallDoc(docJson);
     final statusBar = (docJson['statusBar'] as Map?)?.cast<String, dynamic>() ??
@@ -829,8 +837,8 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                         const SizedBox(height: 14),
                         Text(
                           primary.displayName,
-                          style: const TextStyle(
-                            fontSize: 25,
+                          style: TextStyle(
+                            fontSize: 25 * fontScale,
                             fontWeight: FontWeight.w700,
                             color: Colors.white,
                           ),
@@ -838,10 +846,10 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                         const SizedBox(height: 4),
                         Text(
                           '${call['callStatus']} · ${call['callDuration']}',
-                          style: const TextStyle(
-                            fontSize: 14,
+                          style: TextStyle(
+                            fontSize: 14 * fontScale,
                             fontWeight: FontWeight.w600,
-                            color: Color(0xFF34D399),
+                            color: const Color(0xFF34D399),
                           ),
                         ),
                         if ((call['caption'] ?? '').toString().isNotEmpty)
@@ -858,8 +866,8 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
                             child: Text(
                               '"${call['caption']}"',
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                fontSize: 13.5,
+                              style: TextStyle(
+                                fontSize: 13.5 * fontScale,
                                 fontStyle: FontStyle.italic,
                                 color: Colors.white,
                               ),
@@ -901,6 +909,7 @@ class ClassicEditorialSlideCanvas extends StatelessWidget {
               watermarkText: rawWatermark,
               textColor: Colors.white,
               slideNumber: slideNumber,
+              hideWatermark: docJson['showWatermark'] == false,
             ),
           ],
         ),
