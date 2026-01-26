@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'classic_emoji_text.dart';
 import 'classic_fase6_logic.dart';
 import 'classic_panel_tokens.dart';
 import 'classic_studio_logic.dart';
@@ -250,6 +251,7 @@ class ClassicRichSocialText extends StatelessWidget {
     this.fontSize = 15,
     this.lineHeight = 1.38,
     this.prefixBold = '',
+    this.emojiStyle = 'native',
   });
 
   final String text;
@@ -258,32 +260,53 @@ class ClassicRichSocialText extends StatelessWidget {
   final double fontSize;
   final double lineHeight;
   final String prefixBold;
+  final String emojiStyle;
 
   @override
   Widget build(BuildContext context) {
     final tokens = ClassicStudioLogic.parseSocialTextTokens(text);
+    final baseStyle = TextStyle(
+      fontFamily: ClassicPanelTokens.fontFamily,
+      fontSize: fontSize,
+      height: lineHeight,
+      color: baseColor,
+    );
+    final normEmoji = normalizeClassicEmojiStyle(emojiStyle);
+    final spans = <InlineSpan>[
+      if (prefixBold.isNotEmpty)
+        TextSpan(
+          text: '$prefixBold ',
+          style: const TextStyle(fontWeight: FontWeight.w700),
+        ),
+    ];
+    for (final tok in tokens) {
+      final tokenStyle = tok.highlight
+          ? baseStyle.copyWith(color: accentColor, fontWeight: FontWeight.w500)
+          : baseStyle;
+      if (normEmoji == 'ios') {
+        spans.addAll(
+          buildClassicEmojiSpans(
+            tok.text,
+            emojiStyle: normEmoji,
+            style: tokenStyle,
+            fallbackFontSize: fontSize,
+          ),
+        );
+      } else {
+        spans.add(
+          TextSpan(
+            text: tok.text,
+            style: tok.highlight
+                ? TextStyle(color: accentColor, fontWeight: FontWeight.w500)
+                : null,
+          ),
+        );
+      }
+    }
     return Text.rich(
       TextSpan(
-        style: TextStyle(
-          fontFamily: ClassicPanelTokens.fontFamily,
-          fontSize: fontSize,
-          height: lineHeight,
-          color: baseColor,
-        ),
-        children: [
-          if (prefixBold.isNotEmpty)
-            TextSpan(
-              text: '$prefixBold ',
-              style: const TextStyle(fontWeight: FontWeight.w700),
-            ),
-          for (final tok in tokens)
-            TextSpan(
-              text: tok.text,
-              style: tok.highlight
-                  ? TextStyle(color: accentColor, fontWeight: FontWeight.w500)
-                  : null,
-            ),
-        ],
+        style: baseStyle,
+        children: spans,
       ),
     );
   }
@@ -295,14 +318,31 @@ class ClassicSlideWatermarkBar extends StatelessWidget {
     required this.watermarkText,
     required this.textColor,
     this.slideNumber,
+    this.hideWatermark = false,
   });
 
   final String watermarkText;
   final Color textColor;
   final int? slideNumber;
+  final bool hideWatermark;
 
   @override
   Widget build(BuildContext context) {
+    if (hideWatermark) {
+      return Padding(
+        padding: const EdgeInsets.only(top: 6),
+        child: Center(
+          child: Container(
+            width: 112,
+            height: 4,
+            decoration: BoxDecoration(
+              color: textColor.withValues(alpha: 0.18),
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+        ),
+      );
+    }
     final clamped = ClassicPanelTokens.clampWatermarkText(watermarkText);
     final displayWatermark = clamped == ClassicPanelTokens.defaultWatermark
         ? ClassicPanelTokens.defaultWatermark
