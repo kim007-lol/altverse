@@ -1,5 +1,8 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import 'classic_autosplit.dart';
 import 'classic_studio_logic.dart';
 
 class ClassicFase3EditorPanel extends StatefulWidget {
@@ -9,12 +12,21 @@ class ClassicFase3EditorPanel extends StatefulWidget {
     required this.panel,
     required this.cast,
     required this.onPatchDoc,
+    this.autoSplitEnabled = true,
+    this.onAutoSplitNarration,
+    this.pendingCursorOffset,
+    this.onClearPendingCursor,
   });
 
   final String panelUid;
   final Map<String, dynamic> panel;
   final List<ClassicCastMember> cast;
   final void Function(Map<String, dynamic> patch) onPatchDoc;
+  final bool autoSplitEnabled;
+  final void Function(List<String> pages, int cursorPageIdx, int cursorOffset)?
+      onAutoSplitNarration;
+  final int? pendingCursorOffset;
+  final VoidCallback? onClearPendingCursor;
 
   @override
   State<ClassicFase3EditorPanel> createState() => _ClassicFase3EditorPanelState();
@@ -41,6 +53,7 @@ class _ClassicFase3EditorPanelState extends State<ClassicFase3EditorPanel> {
 
   String _notifApp = 'imessage';
   String _notifSenderKey = 'c_lead';
+  Timer? _narrationSplitTimer;
 
   Map<String, dynamic> get _doc =>
       (widget.panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? const {};
@@ -78,6 +91,15 @@ class _ClassicFase3EditorPanelState extends State<ClassicFase3EditorPanel> {
         oldWidget.panel['skin'] != widget.panel['skin']) {
       _syncControllers();
     }
+    final pending = widget.pendingCursorOffset;
+    if (pending != null && _mode == 'narration') {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final pos = pending.clamp(0, _bodyCtrl.text.length);
+        _bodyCtrl.selection = TextSelection.collapsed(offset: pos);
+        widget.onClearPendingCursor?.call();
+      });
+    }
   }
 
   void _syncControllers() {
@@ -110,6 +132,7 @@ class _ClassicFase3EditorPanelState extends State<ClassicFase3EditorPanel> {
 
   @override
   void dispose() {
+    _narrationSplitTimer?.cancel();
     _sceneHeaderCtrl.dispose();
     _titleCtrl.dispose();
     _bodyCtrl.dispose();
@@ -170,12 +193,39 @@ class _ClassicFase3EditorPanelState extends State<ClassicFase3EditorPanel> {
         const SizedBox(height: 8),
         TextField(
           controller: _bodyCtrl,
-          maxLines: 4,
+          maxLines: 6,
           decoration: const InputDecoration(
-            labelText: 'Isi Narasi / Catatan',
+            labelText: 'Isi Narasi / Catatan (auto-split bila panjang)',
             border: OutlineInputBorder(),
           ),
-          onChanged: (v) => widget.onPatchDoc({'paragraphs': v}),
+          onChanged: (v) {
+            widget.onPatchDoc({'paragraphs': v});
+            _narrationSplitTimer?.cancel();
+            if (widget.autoSplitEnabled && widget.onAutoSplitNarration != null) {
+              final cursor = _bodyCtrl.selection.baseOffset >= 0
+                  ? _bodyCtrl.selection.baseOffset
+                  : v.length;
+              _narrationSplitTimer = Timer(
+                const Duration(milliseconds: 1500),
+                () {
+                  if (!mounted) return;
+                  final res = ClassicAutoSplit.autoSplitNarrationText(
+                    v,
+                    aspectRatio:
+                        (widget.panel['aspect_ratio'] ?? '4:5').toString(),
+                    cursorOffset: cursor,
+                  );
+                  if (res.pages.length > 1) {
+                    widget.onAutoSplitNarration!(
+                      res.pages,
+                      res.cursorPageIndex,
+                      res.cursorOffsetInPage,
+                    );
+                  }
+                },
+              );
+            }
+          },
         ),
         const SizedBox(height: 8),
         Wrap(
