@@ -56,7 +56,7 @@ class _ClassicFase6EditorPanelState extends State<ClassicFase6EditorPanel> {
         labelText: label,
         labelStyle: const TextStyle(color: Colors.white70, fontSize: 12),
         enabledBorder: const OutlineInputBorder(borderSide: BorderSide(color: Colors.white24)),
-        focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: Color(0xFF818CF8))),
+        focusedBorder: const OutlineInputBorder(borderSide: BorderSide(color: Color(0xFFF59E0B))),
         isDense: true,
       );
 
@@ -71,37 +71,101 @@ class _ClassicFase6EditorPanelState extends State<ClassicFase6EditorPanel> {
     );
   }
 
+  void _switchUnifiedStorySkin(String targetSkin) {
+    if (targetSkin == _skin) return;
+    final current = ClassicFase6Logic.extractStoryDoc(_doc);
+    widget.onPatchDoc({
+      'characterKey': current['characterKey'],
+      'displayName': current['displayName'],
+      'authorName': current['displayName'],
+      'avatarUrl': current['avatarUrl'],
+      'caption': current['caption'],
+      'text': current['caption'],
+      'timeAgo': current['timeAgo'],
+      'timeText': current['timeAgo'],
+      'mediaUrl': current['mediaUrl'],
+      'bgPreset': current['bgPreset'],
+    });
+    widget.onChangeSkin(targetSkin);
+  }
+
   @override
   Widget build(BuildContext context) {
     final skins = ClassicFase6Logic.skinOptionsForMode(_mode);
+    final isUnifiedStory =
+        _mode == 'story' && (_skin == 'ig_story' || _skin == 'wa_status');
 
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFF151822),
+        color: const Color(0xFF141720),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: Colors.white12),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          DropdownButtonFormField<String>(
-            initialValue: _skin,
-            dropdownColor: const Color(0xFF1C202B),
-            style: const TextStyle(color: Colors.white, fontSize: 13),
-            decoration: _dec('Skin Mode $_mode'),
-            items: skins
-                .map((s) => DropdownMenuItem(value: s['id'], child: Text(s['label'] ?? s['id']!)))
-                .toList(),
-            onChanged: (v) {
-              if (v != null) widget.onChangeSkin(v);
-            },
-          ),
+          if (isUnifiedStory) ...[
+            SizedBox(
+              height: 48,
+              child: SegmentedButton<String>(
+                key: const Key('classic_story_platform_toggle'),
+                style: ButtonStyle(
+                  backgroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.selected)) {
+                      return const Color(0x33F59E0B);
+                    }
+                    return const Color(0xFF1A1E2A);
+                  }),
+                  foregroundColor: WidgetStateProperty.resolveWith((states) {
+                    if (states.contains(WidgetState.selected)) {
+                      return const Color(0xFFFCD34D);
+                    }
+                    return Colors.white70;
+                  }),
+                  side: WidgetStateProperty.resolveWith((states) {
+                    return BorderSide(
+                      color: states.contains(WidgetState.selected)
+                          ? const Color(0xFFF59E0B)
+                          : Colors.white12,
+                    );
+                  }),
+                ),
+                segments: const [
+                  ButtonSegment(
+                    value: 'ig_story',
+                    label: Text('Story Instagram'),
+                  ),
+                  ButtonSegment(
+                    value: 'wa_status',
+                    label: Text('Status WhatsApp'),
+                  ),
+                ],
+                selected: {_skin},
+                onSelectionChanged: (sel) {
+                  if (sel.isNotEmpty) _switchUnifiedStorySkin(sel.first);
+                },
+              ),
+            ),
+            const SizedBox(height: 10),
+          ] else
+            DropdownButtonFormField<String>(
+              initialValue: _skin,
+              dropdownColor: const Color(0xFF1A1E2A),
+              style: const TextStyle(color: Colors.white, fontSize: 13),
+              decoration: _dec('Skin Mode $_mode'),
+              items: skins
+                  .map((s) => DropdownMenuItem(value: s['id'], child: Text(s['label'] ?? s['id']!)))
+                  .toList(),
+              onChanged: (v) {
+                if (v != null) widget.onChangeSkin(v);
+              },
+            ),
           if (widget.cast.isNotEmpty &&
               (_mode == 'profile' || _mode == 'story' || _mode == 'live' || _mode == 'story_notes')) ...[
             const SizedBox(height: 10),
             DropdownButtonFormField<String>(
-              dropdownColor: const Color(0xFF1C202B),
+              dropdownColor: const Color(0xFF1A1E2A),
               style: const TextStyle(color: Colors.white, fontSize: 13),
               decoration: _dec('Isi dari Cast Seri'),
               items: widget.cast
@@ -120,6 +184,7 @@ class _ClassicFase6EditorPanelState extends State<ClassicFase6EditorPanel> {
                   widget.onPatchDoc({
                     'characterKey': found.charKey,
                     'displayName': found.displayName,
+                    'authorName': found.displayName,
                     'handle': h,
                     'avatarUrl': a,
                     'verifiedTier': found.verifiedTier,
@@ -165,23 +230,121 @@ class _ClassicFase6EditorPanelState extends State<ClassicFase6EditorPanel> {
 
   List<Widget> _storyFields() {
     final d = ClassicFase6Logic.extractStoryDoc(_doc);
+    final selectedBg = d['bgPreset'].toString();
+    final hasMedia = d['mediaUrl'].toString().isNotEmpty;
+    final isWaStatus = _skin == 'wa_status';
     return [
-      _field('Nama Akun', d['displayName'].toString(), (v) => widget.onPatchDoc({'displayName': v})),
+      _field(
+        'Nama Akun',
+        d['displayName'].toString(),
+        (v) => widget.onPatchDoc({'displayName': v, 'authorName': v}),
+      ),
       const SizedBox(height: 8),
-      _field('Caption Story', d['caption'].toString(), (v) => widget.onPatchDoc({'caption': v}), maxLines: 2),
+      _field(
+        isWaStatus ? 'Waktu Status (cth Today, 23:12)' : 'Waktu (cth 14m)',
+        d['timeAgo'].toString(),
+        (v) => widget.onPatchDoc({'timeAgo': v, 'timeText': v}),
+      ),
       const SizedBox(height: 8),
-      _field('Judul Lagu', d['musicTitle'].toString(), (v) => widget.onPatchDoc({'musicTitle': v})),
-      const SizedBox(height: 8),
+      _field(
+        isWaStatus ? 'Teks Status' : 'Caption Story',
+        d['caption'].toString(),
+        (v) => widget.onPatchDoc({'caption': v, 'text': v}),
+        maxLines: 3,
+      ),
+      if (!isWaStatus && _skin != 'bereal_dual' && _skin != 'story_views') ...[
+        const SizedBox(height: 8),
+        _field('Judul Lagu', d['musicTitle'].toString(), (v) => widget.onPatchDoc({'musicTitle': v})),
+      ],
+      if (_skin == 'ig_story' || _skin == 'wa_status') ...[
+        const SizedBox(height: 10),
+        const Text(
+          'Latar Gradien',
+          style: TextStyle(
+            color: Colors.white70,
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final preset in classicStoryBgPresets)
+              InkWell(
+                key: Key('story_bg_preset_${preset.id}'),
+                borderRadius: BorderRadius.circular(12),
+                onTap: () => widget.onPatchDoc({'bgPreset': preset.id}),
+                child: Container(
+                  constraints: const BoxConstraints(minHeight: 48),
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFF1A1E2A),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: selectedBg == preset.id
+                          ? const Color(0xFFF59E0B)
+                          : Colors.white12,
+                      width: selectedBg == preset.id ? 1.5 : 1,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 18,
+                        height: 18,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: LinearGradient(
+                            colors: preset.colors.map(Color.new).toList(),
+                          ),
+                          border: Border.all(color: Colors.white30),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        preset.labelId,
+                        style: TextStyle(
+                          color: selectedBg == preset.id
+                              ? const Color(0xFFFCD34D)
+                              : Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ],
+      const SizedBox(height: 10),
       Wrap(
         spacing: 8,
+        runSpacing: 8,
         children: [
           OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
             onPressed: _uploading ? null : () => _uploadField('mediaUrl'),
             icon: const Icon(Icons.upload_file_rounded, size: 16),
             label: Text(_uploading ? 'Mengunggah...' : 'Foto Utama'),
           ),
+          if (hasMedia)
+            TextButton.icon(
+              style: TextButton.styleFrom(
+                foregroundColor: const Color(0xFFF87171),
+                minimumSize: const Size(0, 48),
+              ),
+              onPressed: () => widget.onPatchDoc({'mediaUrl': ''}),
+              icon: const Icon(Icons.delete_outline, size: 16),
+              label: const Text('Hapus Foto'),
+            ),
           if (_skin == 'bereal_dual')
             OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 48)),
               onPressed: _uploading ? null : () => _uploadField('frontCameraUrl'),
               icon: const Icon(Icons.camera_front_outlined, size: 16),
               label: const Text('Selfie PiP'),
