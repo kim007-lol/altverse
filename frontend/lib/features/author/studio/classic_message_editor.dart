@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:au_reader/core/services/image_service.dart';
 import '../modern/modern_editors.dart';
+import 'classic_fase6_logic.dart';
 import 'classic_studio_logic.dart';
 
 Future<Map<String, dynamic>?> showClassicRichMessageEditor(
@@ -36,6 +38,8 @@ class _ClassicRichMessageEditor extends StatefulWidget {
 
 class _ClassicRichMessageEditorState extends State<_ClassicRichMessageEditor> {
   late Map<String, dynamic> draft;
+  bool _uploadingStoryImage = false;
+
   @override
   void initState() {
     super.initState();
@@ -44,6 +48,32 @@ class _ClassicRichMessageEditorState extends State<_ClassicRichMessageEditor> {
 
   void patch(Map<String, dynamic> value) =>
       setState(() => draft = {...draft, ...value});
+
+  void _patchStoryReply(Map<String, dynamic> updates) {
+    final current = (draft['storyReply'] as Map?)?.cast<String, dynamic>() ??
+        <String, dynamic>{
+          'platform': 'ig_story',
+          'authorName': widget.cast.isNotEmpty
+              ? widget.cast.first.displayName
+              : 'Sena',
+          'caption': 'Hujan belum berhenti.',
+          'imageUrl': '',
+          'bgPreset': 'senja',
+        };
+    patch({'storyReply': {...current, ...updates}});
+  }
+
+  Future<void> _pickStoryReplyImage() async {
+    setState(() => _uploadingStoryImage = true);
+    try {
+      final url = await ImageService.pickAndUploadToR2();
+      if (url != null && url.isNotEmpty && mounted) {
+        _patchStoryReply({'imageUrl': ClassicFase6Logic.sanitizeMediaUrl(url)});
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingStoryImage = false);
+    }
+  }
   @override
   Widget build(BuildContext context) {
     final senders = {
@@ -236,6 +266,8 @@ class _ClassicRichMessageEditorState extends State<_ClassicRichMessageEditor> {
                         });
                       },
                     ),
+                    const SizedBox(height: 10),
+                    _buildStoryReplySection(),
                     const SizedBox(height: 12),
                     ModernField(
                       label: 'Reaksi',
@@ -303,6 +335,166 @@ class _ClassicRichMessageEditorState extends State<_ClassicRichMessageEditor> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildStoryReplySection() {
+    final storyReply = (draft['storyReply'] as Map?)?.cast<String, dynamic>();
+    final enabled = storyReply != null;
+    final platform = (storyReply?['platform'] ?? 'ig_story').toString() ==
+            'wa_status'
+        ? 'wa_status'
+        : 'ig_story';
+    final bgPreset = resolveClassicStoryBgPreset(storyReply?['bgPreset']).id;
+    final imageUrl = (storyReply?['imageUrl'] ?? '').toString();
+
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF1A1E2A),
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: enabled ? const Color(0xFFF59E0B) : Colors.white12,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SwitchListTile.adaptive(
+            key: const Key('classic_msg_story_reply_switch'),
+            contentPadding: EdgeInsets.zero,
+            title: const Text(
+              'Balas Story / Status',
+              style: TextStyle(fontWeight: FontWeight.w600, fontSize: 13.5),
+            ),
+            subtitle: const Text(
+              'Sematkan kartu pratinjau Story IG atau Status WA di dalam bubble chat',
+              style: TextStyle(fontSize: 11.5),
+            ),
+            value: enabled,
+            onChanged: (v) {
+              if (!v) {
+                setState(() {
+                  final next = ClassicStudioLogic.cloneMap(draft);
+                  next.remove('storyReply');
+                  draft = next;
+                });
+              } else {
+                _patchStoryReply({
+                  'platform': 'ig_story',
+                  'authorName': widget.cast.isNotEmpty
+                      ? widget.cast.first.displayName
+                      : 'Sena',
+                  'caption': 'Hujan belum berhenti.',
+                  'bgPreset': 'senja',
+                });
+              }
+            },
+          ),
+          if (enabled) ...[
+            const SizedBox(height: 6),
+            SizedBox(
+              height: 48,
+              child: SegmentedButton<String>(
+                key: const Key('classic_msg_story_platform_toggle'),
+                segments: const [
+                  ButtonSegment(value: 'ig_story', label: Text('Story IG')),
+                  ButtonSegment(value: 'wa_status', label: Text('Status WA')),
+                ],
+                selected: {platform},
+                onSelectionChanged: (sel) {
+                  if (sel.isNotEmpty) {
+                    _patchStoryReply({'platform': sel.first});
+                  }
+                },
+              ),
+            ),
+            if (widget.cast.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  for (final c in widget.cast)
+                    ActionChip(
+                      label: Text(c.displayName),
+                      onPressed: () =>
+                          _patchStoryReply({'authorName': c.displayName}),
+                    ),
+                ],
+              ),
+            ],
+            const SizedBox(height: 8),
+            ModernField(
+              label: 'Nama pemilik Story / Status',
+              value: storyReply['authorName'] ?? '',
+              onChanged: (v) => _patchStoryReply({'authorName': v}),
+            ),
+            ModernField(
+              label: 'Caption / teks Story',
+              value: storyReply['caption'] ?? '',
+              lines: 2,
+              onChanged: (v) => _patchStoryReply({'caption': v}),
+            ),
+            const SizedBox(height: 6),
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final preset in classicStoryBgPresets)
+                  ChoiceChip(
+                    avatar: Container(
+                      width: 14,
+                      height: 14,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          colors: preset.colors.map(Color.new).toList(),
+                        ),
+                      ),
+                    ),
+                    label: Text(preset.labelId),
+                    selected: bgPreset == preset.id,
+                    onSelected: (_) =>
+                        _patchStoryReply({'bgPreset': preset.id}),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 48),
+                  ),
+                  onPressed:
+                      _uploadingStoryImage ? null : _pickStoryReplyImage,
+                  icon: const Icon(Icons.add_photo_alternate_outlined, size: 16),
+                  label: Text(
+                    _uploadingStoryImage
+                        ? 'Mengunggah...'
+                        : (imageUrl.isNotEmpty
+                              ? 'Ganti Foto Story'
+                              : 'Foto Story (Opsional)'),
+                  ),
+                ),
+                if (imageUrl.isNotEmpty)
+                  TextButton.icon(
+                    style: TextButton.styleFrom(
+                      foregroundColor: const Color(0xFFF87171),
+                      minimumSize: const Size(0, 48),
+                    ),
+                    onPressed: () => _patchStoryReply({'imageUrl': ''}),
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('Hapus Foto'),
+                  ),
+              ],
+            ),
+          ],
+        ],
       ),
     );
   }
