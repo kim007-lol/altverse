@@ -311,6 +311,46 @@ class ClassicPanelTokens {
                 otherText: Color(0xFFDBDEE1),
                 subText: Color(0xFF949BA4),
               );
+      case 'bumble_chat':
+        return dark
+            ? const ClassicChatPalette(
+                bg: Color(0xFF121212),
+                headerBg: Color(0xFF1A1A1A),
+                meBubble: Color(0xFFFFC629),
+                meText: Color(0xFF1A1A1A),
+                otherBubble: Color(0xFF262626),
+                otherText: Color(0xFFF3F4F6),
+                subText: Color(0xFF9CA3AF),
+              )
+            : const ClassicChatPalette(
+                bg: Color(0xFFFFFFFF),
+                headerBg: Color(0xFFFFFFFF),
+                meBubble: Color(0xFFFFC629),
+                meText: Color(0xFF1A1A1A),
+                otherBubble: Color(0xFFF3F4F6),
+                otherText: Color(0xFF111827),
+                subText: Color(0xFF6B7280),
+              );
+      case 'x_dm':
+        return dark
+            ? const ClassicChatPalette(
+                bg: Color(0xFF000000),
+                headerBg: Color(0xFF000000),
+                meBubble: Color(0xFF1D9BF0),
+                meText: Color(0xFFFFFFFF),
+                otherBubble: Color(0xFF2F3336),
+                otherText: Color(0xFFE7E9EA),
+                subText: Color(0xFF71767B),
+              )
+            : const ClassicChatPalette(
+                bg: Color(0xFFFFFFFF),
+                headerBg: Color(0xFFFFFFFF),
+                meBubble: Color(0xFF1D9BF0),
+                meText: Color(0xFFFFFFFF),
+                otherBubble: Color(0xFFEFF3F4),
+                otherText: Color(0xFF0F1419),
+                subText: Color(0xFF536471),
+              );
       default:
         return dark
             ? const ClassicChatPalette(
