@@ -3,10 +3,57 @@ import 'dart:math';
 
 import 'classic_panel_tokens.dart';
 
+export 'classic_export_helpers.dart';
+
+const double classicFontScaleMin = 0.80;
+const double classicFontScaleMax = 1.35;
+const double classicFontScaleStep = 0.05;
+const double classicFontScaleDefault = 1.0;
+
+double clampClassicFontScale(num? value) {
+  if (value == null) return classicFontScaleDefault;
+  final d = value.toDouble();
+  if (!d.isFinite) return classicFontScaleDefault;
+  final clamped = d.clamp(classicFontScaleMin, classicFontScaleMax).toDouble();
+  return (clamped * 100).round() / 100.0;
+}
+
+double stepClassicFontScale(num? current, int deltaSteps) {
+  final base = clampClassicFontScale(current);
+  return clampClassicFontScale(base + deltaSteps * classicFontScaleStep);
+}
+
+class ClassicPovSyncResult {
+  const ClassicPovSyncResult({
+    required this.panels,
+    required this.changedPanelUids,
+    required this.changedCount,
+  });
+
+  final List<Map<String, dynamic>> panels;
+  final List<String> changedPanelUids;
+  final int changedCount;
+}
+
+ClassicPovSyncResult syncAllChatPanelsToPov({
+  required List<Map<String, dynamic>> panels,
+  required List<ClassicCastMember> cast,
+  required String povCharKey,
+  String? primaryPartnerKey,
+  String? previousPovCharKey,
+}) => ClassicStudioLogic.syncAllChatPanelsToPov(
+  panels: panels,
+  cast: cast,
+  povCharKey: povCharKey,
+  primaryPartnerKey: primaryPartnerKey,
+  previousPovCharKey: previousPovCharKey,
+);
+
 class ClassicCastMember {
   const ClassicCastMember({
     required this.charKey,
     required this.displayName,
+    this.fullName = '',
     this.handle = '',
     this.avatarUrl = '',
     this.avatarColor = '#6366F1',
@@ -14,10 +61,14 @@ class ClassicCastMember {
     this.roleColor = '#38BDF8',
     this.roleTag = '',
     this.isProtagonist = false,
+    this.gender = 'unspecified',
+    this.defaultTheme = 'auto',
+    this.contactAliases = const {},
   });
 
   final String charKey;
   final String displayName;
+  final String fullName;
   final String handle;
   final String avatarUrl;
   final String avatarColor;
@@ -25,14 +76,38 @@ class ClassicCastMember {
   final String roleColor;
   final String roleTag;
   final bool isProtagonist;
+  final String gender;
+  final String defaultTheme;
+  final Map<String, String> contactAliases;
 
   factory ClassicCastMember.fromJson(Map<String, dynamic> json) {
     final name = (json['display_name'] ?? json['name'] ?? 'Karakter')
         .toString();
     final key = (json['char_key'] ?? json['id'] ?? name).toString();
+    final rawAliases = json['contact_aliases'] ?? json['contactAliases'];
+    final aliases = <String, String>{};
+    if (rawAliases is Map) {
+      for (final entry in rawAliases.entries) {
+        final ck = entry.key.toString().trim();
+        final cv = (entry.value ?? '').toString().trim();
+        if (ck.isNotEmpty && cv.isNotEmpty) aliases[ck] = cv;
+      }
+    }
+    final rawGender = (json['gender'] ?? 'unspecified').toString().toLowerCase();
+    final safeGender = rawGender == 'female' || rawGender == 'male'
+        ? rawGender
+        : 'unspecified';
+    final rawTheme = (json['default_theme'] ?? json['defaultTheme'] ?? 'auto')
+        .toString()
+        .toLowerCase();
+    final safeTheme = rawTheme == 'light' || rawTheme == 'dark'
+        ? rawTheme
+        : 'auto';
+
     return ClassicCastMember(
       charKey: key,
       displayName: name,
+      fullName: (json['full_name'] ?? json['fullName'] ?? '').toString(),
       handle: (json['handle'] ?? name).toString().replaceFirst(
         RegExp(r'^@'),
         '',
@@ -47,26 +122,58 @@ class ClassicCastMember {
       roleTag: (json['role_tag'] ?? json['roleTag'] ?? '').toString(),
       isProtagonist:
           json['is_protagonist'] == true || json['isProtagonist'] == true,
+      gender: safeGender,
+      defaultTheme: safeTheme,
+      contactAliases: aliases,
     );
   }
 
   ClassicCastMember copyWith({
     String? displayName,
+    String? fullName,
     String? handle,
     String? avatarUrl,
+    String? avatarColor,
+    String? verifiedTier,
+    String? roleColor,
+    String? roleTag,
+    bool? isProtagonist,
+    String? gender,
+    String? defaultTheme,
+    Map<String, String>? contactAliases,
   }) {
     return ClassicCastMember(
       charKey: charKey,
       displayName: displayName ?? this.displayName,
+      fullName: fullName ?? this.fullName,
       handle: handle ?? this.handle,
       avatarUrl: avatarUrl ?? this.avatarUrl,
-      avatarColor: avatarColor,
-      verifiedTier: verifiedTier,
-      roleColor: roleColor,
-      roleTag: roleTag,
-      isProtagonist: isProtagonist,
+      avatarColor: avatarColor ?? this.avatarColor,
+      verifiedTier: verifiedTier ?? this.verifiedTier,
+      roleColor: roleColor ?? this.roleColor,
+      roleTag: roleTag ?? this.roleTag,
+      isProtagonist: isProtagonist ?? this.isProtagonist,
+      gender: gender ?? this.gender,
+      defaultTheme: defaultTheme ?? this.defaultTheme,
+      contactAliases: contactAliases ?? this.contactAliases,
     );
   }
+
+  Map<String, dynamic> toStorageJson() => {
+    'char_key': charKey,
+    'display_name': displayName,
+    'full_name': fullName,
+    'handle': handle,
+    'avatar_url': avatarUrl,
+    'avatar_color': avatarColor,
+    'verified_tier': verifiedTier,
+    'role_color': roleColor,
+    'role_tag': roleTag,
+    'is_protagonist': isProtagonist,
+    'gender': gender,
+    'default_theme': defaultTheme,
+    'contact_aliases': contactAliases,
+  };
 }
 
 class ClassicChatMessage {
@@ -86,6 +193,7 @@ class ClassicChatMessage {
     this.replyToSender = '',
     this.replyToText = '',
     this.reaction = '',
+    this.storyReply,
   });
 
   final String id;
@@ -103,6 +211,7 @@ class ClassicChatMessage {
   final String replyToSender;
   final String replyToText;
   final String reaction;
+  final Map<String, dynamic>? storyReply;
 
   factory ClassicChatMessage.fromMap(Map<String, dynamic> map) {
     final rawPhotos = map['photos'];
@@ -131,6 +240,7 @@ class ClassicChatMessage {
       replyToSender: (map['replyToSender'] ?? '').toString(),
       replyToText: (map['replyToText'] ?? '').toString(),
       reaction: (map['reaction'] ?? '').toString(),
+      storyReply: ClassicStudioLogic.sanitizeStoryReply(map['storyReply']),
     );
   }
 
@@ -150,6 +260,7 @@ class ClassicChatMessage {
     if (replyToSender.isNotEmpty) 'replyToSender': replyToSender,
     if (replyToText.isNotEmpty) 'replyToText': replyToText,
     if (reaction.isNotEmpty) 'reaction': reaction,
+    if (storyReply != null) 'storyReply': storyReply,
   };
 }
 
@@ -655,8 +766,41 @@ class ClassicStudioLogic {
     }).toList();
   }
 
+  static Map<String, dynamic>? sanitizeStoryReply(dynamic raw) {
+    if (raw is! Map) return null;
+    final m = raw.cast<String, dynamic>();
+    final rawPlatform = (m['platform'] ?? 'ig_story')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final platform = rawPlatform == 'wa_status' ? 'wa_status' : 'ig_story';
+    final authorName = (m['authorName'] ?? '').toString().trim();
+    final caption = (m['caption'] ?? '').toString().trim();
+    final imageUrl = _sanitizeImagePathOrUrl(
+      (m['imageUrl'] ?? m['storyReplyImageUrl'] ?? '').toString(),
+    );
+    final rawBg = (m['bgPreset'] ?? 'senja').toString().trim().toLowerCase();
+    const validPresets = {'senja', 'fajar', 'malam', 'laut', 'mawar', 'abu'};
+    final bgPreset = validPresets.contains(rawBg) ? rawBg : 'senja';
+    if (authorName.isEmpty && caption.isEmpty && imageUrl.isEmpty) {
+      return null;
+    }
+    return <String, dynamic>{
+      'platform': platform,
+      'authorName': authorName.length > 48
+          ? authorName.substring(0, 48)
+          : authorName,
+      'caption': caption.length > 200 ? caption.substring(0, 200) : caption,
+      if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+      'bgPreset': bgPreset,
+    };
+  }
+
+  static const int maxXHomeFeedPosts = 6;
+
   static const List<Map<String, String>> postSkins = [
     {'id': 'twitter', 'label': 'X / Twitter'},
+    {'id': 'x_home', 'label': 'Beranda X (Multi-Post)'},
     {'id': 'threads_post', 'label': 'Threads'},
     {'id': 'instagram', 'label': 'Instagram Feed'},
     {'id': 'facebook', 'label': 'Facebook Wall'},
@@ -671,6 +815,8 @@ class ClassicStudioLogic {
       case 'twitter_x':
       case 'x':
         return 'twitter';
+      case 'x_home':
+        return 'x_home';
       case 'threads_post':
       case 'threads':
         return 'threads_post';
@@ -739,6 +885,17 @@ class ClassicStudioLogic {
   }) {
     final safeSkin = normalizePostSkin(skin);
     final contactId = cast.isNotEmpty ? cast.first.charKey : 'c_lead';
+    final second = cast.length > 1 ? cast[1] : (cast.isNotEmpty ? cast.first : null);
+    final first = cast.isNotEmpty ? cast.first : null;
+    final p1Name = first?.displayName ?? 'Kai Pratama';
+    final p1Handle = first != null && first.handle.isNotEmpty
+        ? first.handle.replaceFirst(RegExp(r'^@'), '')
+        : 'kaipratama';
+    final p2Name = second?.displayName ?? 'Sena Kirana';
+    final p2Handle = second != null && second.handle.isNotEmpty
+        ? second.handle.replaceFirst(RegExp(r'^@'), '')
+        : 'senakirana';
+
     return {
       'client_uid': makeUid('post'),
       'sort_order': 1,
@@ -758,6 +915,56 @@ class ClassicStudioLogic {
         'musicTitle': safeSkin == 'tiktok_post'
             ? 'Original Sound - Cast OST'
             : '',
+        if (safeSkin == 'x_home') ...{
+          'tab': 'for_you',
+          'feedPosts': [
+            {
+              'id': makeUid('xfp'),
+              'authorId': first?.charKey ?? 'c_lead',
+              'authorName': p1Name,
+              'authorHandle': p1Handle,
+              'avatarUrl': first?.avatarUrl ?? '',
+              'verifiedTier': first?.verifiedTier ?? 'blue',
+              'time': '12m',
+              'text': 'Jam 11 malam masih di kantor dan lift lantai 14 mati lagi. #JakartaMalam',
+              'imageUrl': '',
+              'replies': '18',
+              'reposts': '42',
+              'likes': '310',
+              'views': '4.2K',
+            },
+            {
+              'id': makeUid('xfp'),
+              'authorId': second?.charKey ?? 'c_second',
+              'authorName': p2Name,
+              'authorHandle': p2Handle,
+              'avatarUrl': second?.avatarUrl ?? '',
+              'verifiedTier': second?.verifiedTier ?? 'none',
+              'time': '38m',
+              'text': 'Kadang orang yang paling tenang justru lagi nutupin sesuatu.',
+              'imageUrl': '',
+              'replies': '9',
+              'reposts': '64',
+              'likes': '528',
+              'views': '6.8K',
+            },
+            {
+              'id': makeUid('xfp'),
+              'authorId': '',
+              'authorName': 'Info Jakarta Selatan',
+              'authorHandle': 'jakselupdate',
+              'avatarUrl': '',
+              'verifiedTier': 'gold',
+              'time': '1h',
+              'text': 'Hujan deras terpantau di kawasan Sudirman hingga Senopati malam ini.',
+              'imageUrl': '',
+              'replies': '24',
+              'reposts': '112',
+              'likes': '1.4K',
+              'views': '28K',
+            },
+          ],
+        },
         'metrics': {
           'likes': 12400,
           'reposts': 3200,
@@ -1441,5 +1648,189 @@ class ClassicStudioLogic {
     final moved = list.removeAt(fromIdx);
     list.insert(toIdx, moved);
     return {...cloneMap(docJson), 'messages': list};
+  }
+
+  static double clampFontScale(num? value) => clampClassicFontScale(value);
+
+  static ClassicPovSyncResult syncAllChatPanelsToPov({
+    required List<Map<String, dynamic>> panels,
+    required List<ClassicCastMember> cast,
+    required String povCharKey,
+    String? primaryPartnerKey,
+    String? previousPovCharKey,
+  }) {
+    final targetPov = povCharKey.trim();
+    ClassicCastMember? povChar;
+    for (final c in cast) {
+      if (c.charKey == targetPov) {
+        povChar = c;
+        break;
+      }
+    }
+    if (povChar == null) {
+      return ClassicPovSyncResult(
+        panels: panels.map(cloneMap).toList(),
+        changedPanelUids: const [],
+        changedCount: 0,
+      );
+    }
+
+    final cleanPartner = (primaryPartnerKey ?? '').trim();
+    final effectivePartnerOverride =
+        cleanPartner.isNotEmpty && cleanPartner != targetPov
+        ? cleanPartner
+        : '';
+    final prevPov = (previousPovCharKey ?? '').trim();
+
+    // Prefer explicit viewer->target aliases stored on povChar; fall back to
+    // target->viewer aliases stored across cast members when povChar has none.
+    final resolvedAliases = <String, String>{};
+    for (final entry in povChar.contactAliases.entries) {
+      final ck = entry.key.trim();
+      final cv = entry.value.trim();
+      if (ck.isNotEmpty && cv.isNotEmpty && ck != targetPov) {
+        resolvedAliases[ck] = cv;
+      }
+    }
+    if (resolvedAliases.isEmpty) {
+      for (final member in cast) {
+        if (member.charKey == targetPov) continue;
+        final alias = (member.contactAliases[targetPov] ?? '').trim();
+        if (alias.isNotEmpty) {
+          resolvedAliases[member.charKey] = alias;
+        }
+      }
+    }
+
+    final castByKey = {for (final c in cast) c.charKey: c};
+    final updatedPanels = <Map<String, dynamic>>[];
+    final changedUids = <String>[];
+
+    for (var i = 0; i < panels.length; i++) {
+      final original = panels[i];
+      final panel = cloneMap(original);
+      final mode = (panel['mode'] ?? 'chat').toString().trim().toLowerCase();
+      if (mode != 'chat') {
+        updatedPanels.add(panel);
+        continue;
+      }
+
+      final doc = cloneMap(
+        (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? const {},
+      );
+      var changed = false;
+
+      // 1. Update isMe for every message with senderId.
+      final rawMsgs = (doc['messages'] as List?) ?? const [];
+      final nextMsgs = <Map<String, dynamic>>[];
+      String? firstOtherSenderId;
+      for (final raw in rawMsgs) {
+        if (raw is! Map) continue;
+        final msg = cloneMap(raw.cast<String, dynamic>());
+        final kind = (msg['kind'] ?? 'text').toString();
+        final senderId = (msg['senderId'] ?? msg['sender_id'] ?? '')
+            .toString()
+            .trim();
+        if (kind != 'separator' &&
+            kind != 'call_pill' &&
+            senderId.isNotEmpty) {
+          final nextIsMe = senderId == targetPov;
+          final curIsMe = msg['isMe'] == true || msg['is_me'] == true;
+          if (curIsMe != nextIsMe || !msg.containsKey('isMe')) {
+            msg['isMe'] = nextIsMe;
+            if (msg.containsKey('is_me')) msg['is_me'] = nextIsMe;
+            changed = true;
+          }
+          if (!nextIsMe &&
+              firstOtherSenderId == null &&
+              senderId != 'me' &&
+              senderId != 'system') {
+            firstOtherSenderId = senderId;
+          }
+        }
+        nextMsgs.add(msg);
+      }
+      if (rawMsgs.isNotEmpty) {
+        doc['messages'] = nextMsgs;
+      }
+
+      // 2. Apply POV contact aliases to participantNameOverrides.
+      if (resolvedAliases.isNotEmpty) {
+        final rawOverrides =
+            (doc['participantNameOverrides'] as Map?) ?? const {};
+        final existingOverrides = <String, String>{
+          for (final e in rawOverrides.entries)
+            e.key.toString(): e.value.toString(),
+        };
+        final mergedOverrides = <String, String>{
+          ...existingOverrides,
+          ...resolvedAliases,
+        };
+        if (jsonEncode(mergedOverrides) != jsonEncode(existingOverrides)) {
+          doc['participantNameOverrides'] = mergedOverrides;
+          changed = true;
+        }
+      }
+
+      // 3. Update 1:1 chat partner contact info; preserve group chats untouched.
+      final isGroup = doc['isGroup'] == true;
+      if (!isGroup) {
+        final currentContactId = (doc['contactId'] ?? '').toString().trim();
+        String targetContact = currentContactId;
+        if (effectivePartnerOverride.isNotEmpty) {
+          targetContact = effectivePartnerOverride;
+        } else if (currentContactId.isEmpty || currentContactId == targetPov) {
+          if (prevPov.isNotEmpty && prevPov != targetPov) {
+            targetContact = prevPov;
+          } else if (firstOtherSenderId != null &&
+              firstOtherSenderId != targetPov) {
+            targetContact = firstOtherSenderId;
+          } else {
+            for (final c in cast) {
+              if (c.charKey != targetPov) {
+                targetContact = c.charKey;
+                break;
+              }
+            }
+          }
+        }
+        if (targetContact.isNotEmpty && targetContact != currentContactId) {
+          doc['contactId'] = targetContact;
+          final partner = castByKey[targetContact];
+          if (partner != null && doc.containsKey('contactName')) {
+            doc['contactName'] =
+                resolvedAliases[targetContact] ?? partner.displayName;
+          }
+          changed = true;
+        }
+      }
+
+      // 4. Update theme when POV character specifies light or dark.
+      if (povChar.defaultTheme == 'light' || povChar.defaultTheme == 'dark') {
+        final curPanelTheme = (panel['theme'] ?? 'light').toString();
+        final curDocTheme = (doc['theme'] ?? curPanelTheme).toString();
+        if (curPanelTheme != povChar.defaultTheme ||
+            curDocTheme != povChar.defaultTheme) {
+          panel['theme'] = povChar.defaultTheme;
+          doc['theme'] = povChar.defaultTheme;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        panel['doc_json'] = doc;
+        panel['needs_rerender'] = true;
+        final uid = (panel['panel_uid'] ?? panel['client_uid'] ?? 'idx_$i')
+            .toString();
+        changedUids.add(uid);
+      }
+      updatedPanels.add(panel);
+    }
+
+    return ClassicPovSyncResult(
+      panels: updatedPanels,
+      changedPanelUids: changedUids,
+      changedCount: changedUids.length,
+    );
   }
 }
