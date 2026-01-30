@@ -1,24 +1,33 @@
 import 'package:flutter/material.dart';
+import 'package:au_reader/core/l10n/app_strings.dart';
 import 'package:au_reader/features/author/studio/classic_slide_canvas.dart';
 import 'package:au_reader/features/author/studio/classic_studio_logic.dart';
 import 'package:au_reader/features/author/studio/classic_fase5_reader_logic.dart';
 
-/// Modal / embedded QC Reread Carousel preview showing authors the exact
-/// reader swipe experience before publishing.
+/// Modal / embedded Reader Preview (Test Read) showing authors the exact
+/// reader swipe experience before publishing, with jump-to-edit actions.
 class ClassicQcCarouselPreviewSheet extends StatefulWidget {
   final String title;
   final String aspectRatio;
   final String watermarkText;
+  final String? defaultWaWallpaperUrl;
+  final String emojiStyle;
   final List<Map<String, dynamic>> panels;
   final List<ClassicCastMember> cast;
+  final void Function(int slideIndex)? onEditSlide;
+  final void Function(int slideIndex)? onInsertAfter;
 
   const ClassicQcCarouselPreviewSheet({
     super.key,
     required this.title,
     required this.aspectRatio,
     this.watermarkText = 'Altverse · Cerita Fiksi',
+    this.defaultWaWallpaperUrl,
+    this.emojiStyle = 'native',
     required this.panels,
     required this.cast,
+    this.onEditSlide,
+    this.onInsertAfter,
   });
 
   @override
@@ -43,14 +52,27 @@ class _ClassicQcCarouselPreviewSheetState
     super.dispose();
   }
 
+  void _jumpTo(int target) {
+    final safe = clampCarouselIndex(target, widget.panels.length);
+    _pageController.animateToPage(
+      safe,
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOut,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     final total = widget.panels.length;
     if (total == 0) {
-      return const Center(
+      return Center(
         child: Text(
-          'Belum ada slide untuk dipratinjau.',
-          style: TextStyle(color: Colors.white70),
+          s.tr(
+            'No slides to preview yet.',
+            'Belum ada slide untuk dipratinjau.',
+          ),
+          style: const TextStyle(color: Colors.white70),
         ),
       );
     }
@@ -76,9 +98,15 @@ class _ClassicQcCarouselPreviewSheetState
                         fontSize: 14,
                       ),
                     ),
-                    const Text(
-                      'Pratinjau Carousel Pembaca',
-                      style: TextStyle(color: Colors.white60, fontSize: 11),
+                    Text(
+                      s.tr(
+                        'Reader Preview (Test Read)',
+                        'Pratinjau Pembaca (Coba Baca)',
+                      ),
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 11,
+                      ),
                     ),
                   ],
                 ),
@@ -103,7 +131,7 @@ class _ClassicQcCarouselPreviewSheetState
               IconButton(
                 onPressed: () => Navigator.maybePop(context),
                 icon: const Icon(Icons.close_rounded, color: Colors.white),
-                tooltip: 'Tutup Pratinjau',
+                tooltip: s.tr('Close Preview', 'Tutup Pratinjau'),
               ),
             ],
           ),
@@ -130,6 +158,8 @@ class _ClassicQcCarouselPreviewSheetState
                     theme: theme,
                     aspectRatio: (p['aspect_ratio'] ?? widget.aspectRatio).toString(),
                     watermarkText: widget.watermarkText,
+                    defaultWaWallpaperUrl: widget.defaultWaWallpaperUrl,
+                    emojiStyle: widget.emojiStyle,
                     slideNumber: idx + 1,
                     cast: widget.cast,
                     docJson: doc,
@@ -139,45 +169,71 @@ class _ClassicQcCarouselPreviewSheetState
             },
           ),
         ),
+        if (widget.onEditSlide != null || widget.onInsertAfter != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+            child: Wrap(
+              alignment: WrapAlignment.center,
+              spacing: 8,
+              runSpacing: 6,
+              children: [
+                if (widget.onEditSlide != null)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.maybePop(context);
+                      widget.onEditSlide!(_index);
+                    },
+                    icon: const Icon(Icons.edit_outlined, size: 16),
+                    label: Text(
+                      s.tr('Edit this slide', 'Edit slide ini'),
+                    ),
+                  ),
+                if (widget.onInsertAfter != null)
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      Navigator.maybePop(context);
+                      widget.onInsertAfter!(_index);
+                    },
+                    icon: const Icon(Icons.add_circle_outline, size: 16),
+                    label: Text(
+                      s.tr('Insert slide after', 'Sisip slide setelah ini'),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               OutlinedButton.icon(
-                onPressed: _index > 0
-                    ? () => _pageController.previousPage(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut,
-                        )
-                    : null,
+                onPressed: _index > 0 ? () => _jumpTo(_index - 1) : null,
                 icon: const Icon(Icons.chevron_left_rounded, size: 18),
-                label: const Text('Prev'),
+                label: Text(s.tr('Previous', 'Sebelumnya')),
               ),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: List.generate(
                   total > 10 ? 10 : total,
-                  (i) => Container(
-                    width: i == _index ? 14 : 6,
-                    height: 6,
-                    margin: const EdgeInsets.symmetric(horizontal: 2),
-                    decoration: BoxDecoration(
-                      color: i == _index ? Colors.indigoAccent : Colors.white24,
-                      borderRadius: BorderRadius.circular(3),
+                  (i) => GestureDetector(
+                    onTap: () => _jumpTo(i),
+                    child: Container(
+                      width: i == _index ? 14 : 6,
+                      height: 6,
+                      margin: const EdgeInsets.symmetric(horizontal: 2),
+                      decoration: BoxDecoration(
+                        color: i == _index ? const Color(0xFFF59E0B) : Colors.white24,
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
                 ),
               ),
               OutlinedButton.icon(
-                onPressed: _index < total - 1
-                    ? () => _pageController.nextPage(
-                          duration: const Duration(milliseconds: 220),
-                          curve: Curves.easeOut,
-                        )
-                    : null,
+                onPressed: _index < total - 1 ? () => _jumpTo(_index + 1) : null,
                 icon: const Icon(Icons.chevron_right_rounded, size: 18),
-                label: const Text('Next'),
+                label: Text(s.tr('Next', 'Berikutnya')),
               ),
             ],
           ),
