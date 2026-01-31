@@ -13,6 +13,7 @@ class ClassicStudioTheme extends StatelessWidget {
     data: AppTheme.buildTheme(
       preset: AppThemePreset.midnightInk,
       brightness: Brightness.dark,
+      accent: const Color(0xFFF59E0B),
     ),
     child: child,
   );
