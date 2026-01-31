@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../ai/ai_studio_client.dart';
 import '../ai/ai_studio_models.dart';
 import '../screens/author_pro_screen.dart';
@@ -116,11 +117,15 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
   int? _recapSource;
   String? _account;
   String _error = '', _notice = '', _mode = 'append', _anchor = '';
+  String _goal = 'ideas';
+  final _expandedPreviews = <String>{};
+  bool _draftOnly = false;
   bool _loading = true, _busy = false, _uploading = false, _expired = false;
   bool _memoryDirty = false, _blueprintDirty = false, _usable = false;
   bool _recapDirty = false;
   bool _uncertainRequest = false;
   String? _pendingAction;
+  String? _submittedBrief;
   Map<String, dynamic>? _pendingBody;
   final _attachments = <String>[];
   final _attachmentExpirations = <String, DateTime>{};
@@ -132,10 +137,14 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       (_job != null && !_job!.terminal);
   bool get _current => !_expired && (_account == _currentAccount());
   bool get _canvasCurrent => widget.isCanvasCurrent?.call() ?? true;
+  bool get _hasInlineTarget => widget.inlineTargetId?.trim().isNotEmpty == true;
   bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
   bool get _isModern => aiMap(_state?.json['series'])['au_type'] == 'modern';
+  bool get _isExternalSource =>
+      aiMap(_state?.json['episode'])['modern_source_type'] == 'external_link';
   bool get _canGenerate =>
       !widget.sourceOnly &&
+      !_isExternalSource &&
       _usable &&
       _current &&
       !_working &&
@@ -143,6 +152,25 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
   bool get _canDigest =>
       _usable && _current && !_working && _state?.canDigest == true;
   bool get _canContinue => _canGenerate && _state?.needsRecap != true;
+  String _t(String en, String id) => context.strings.tr(en, id);
+  bool get _english => !context.localeCode.startsWith('id');
+  int get _elapsedJobSeconds => _pollStarted == null
+      ? 0
+      : DateTime.now().difference(_pollStarted!).inSeconds.clamp(0, 9999);
+  String _failure(ApiResponse response) =>
+      aiFailureMessage(response, english: _english);
+  Map<String, String> get _sceneNames {
+    final anchors = aiList(_state?.canvas['anchors']);
+    return {
+      for (var i = 0; i < anchors.length; i++)
+        if ('${aiMap(anchors[i])['id'] ?? ''}'.isNotEmpty)
+          '${aiMap(anchors[i])['id']}':
+              '${aiMap(anchors[i])['title'] ?? ''}'.trim().isEmpty
+              ? _t('Saved scene ${i + 1}', 'Adegan tersimpan ${i + 1}')
+              : '${aiMap(anchors[i])['title']}',
+    };
+  }
+
   String _currentAccount() {
     if (widget.accountId != null) return widget.accountId!;
     try {
@@ -156,6 +184,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
   void initState() {
     super.initState();
     _api = widget.api ?? LiveAiStudioApi();
+    _goal = _hasInlineTarget ? 'polish' : 'ideas';
     _tabs = TabController(
       length: widget.sourceOnly ? 2 : 3,
       initialIndex: widget.sourceOnly
@@ -193,6 +222,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       _loading = _busy = _uploading = false;
       _state = null;
       _job = null;
+      _submittedBrief = null;
       _memory = {};
       _blueprint = {};
       _digest = {};
@@ -290,7 +320,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           ? await _api.memory(widget.seriesId)
           : await _api.state(widget.episodeId!);
       if (!mounted || epoch != _epoch || !_current) return;
-      if (!response.success) throw StateError(aiFailureMessage(response));
+      if (!response.success) throw StateError(_failure(response));
       setState(() {
         if (widget.episodeId == null) {
           final data = aiMap(response.payload);
@@ -385,7 +415,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       final result = await action();
       if (!mounted || !_current) return;
       if (!result.success) {
-        setState(() => _error = aiFailureMessage(result));
+        setState(() => _error = _failure(result));
         return;
       }
       if (reload) await _load(resume: false);
@@ -420,6 +450,18 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       setState(
         () => _error =
             'Lengkapi atau konfirmasi ringkasan sumber cerita terlebih dahulu agar alurnya tetap nyambung.',
+      );
+      return;
+    }
+    if (action == 'prepare' && _state!.maxNewUnits == 0) {
+      setState(
+        () => _error = _failure(
+          ApiResponse(
+            success: false,
+            message: '',
+            data: {'code': 'canvas_limit_reached'},
+          ),
+        ),
       );
       return;
     }
@@ -477,7 +519,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       final response = await _api.start(widget.episodeId!, action, body);
       if (!mounted || !_current) return;
       if (!response.success) {
-        final message = aiFailureMessage(response);
+        final message = _failure(response);
         if (aiMap(response.payload)['code'] == 'attachment_expired') {
           _attachments.clear();
           _attachmentExpirations.clear();
@@ -518,7 +560,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       setState(() {
         _clearPendingRequest();
         _job = job;
-        _message.clear();
+        _submittedBrief = (body['message'] ?? body['instruction']) as String?;
       });
       _watchJob(job.id);
     } catch (_) {
@@ -553,7 +595,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       final response = await _api.job(widget.episodeId!, id);
       if (!mounted || !_current || epoch != _pollEpoch) return;
       if (!response.success) {
-        setState(() => _error = aiFailureMessage(response));
+        setState(() => _error = _failure(response));
         if ([401, 403, 404, 409].contains(response.statusCode)) {
           _job = null;
           await _jobStore?.clear();
@@ -563,6 +605,12 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         final job = AiStudioJob.fromJson(aiMap(response.payload)['job']);
         setState(() => _job = job);
         if (job.terminal) {
+          if (job.succeeded &&
+              _submittedBrief != null &&
+              _message.text.trim() == _submittedBrief) {
+            _message.clear();
+          }
+          _submittedBrief = null;
           await _jobStore?.clear();
           if (!mounted || !_current || epoch != _pollEpoch) return;
           if (job.succeeded && job.result.containsKey('source_hash')) {
@@ -573,7 +621,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           }
           final error = job.succeeded
               ? ''
-              : aiFailureMessage(
+              : _failure(
                   ApiResponse(
                     success: false,
                     message: '${job.json['message'] ?? ''}',
@@ -617,7 +665,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     final response = await _api.cancel(widget.episodeId!, job.id);
     if (!mounted || !_current) return;
     if (!response.success) {
-      setState(() => _error = aiFailureMessage(response));
+      setState(() => _error = _failure(response));
       return;
     }
     _pollEpoch++;
@@ -681,8 +729,10 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
   Future<void> _apply({bool undo = false}) async {
     if (!undo && _blueprintDirty && !_proposalInline) {
       setState(
-        () => _error =
-            'Blueprint berubah. Simpan dan setujui, lalu siapkan proposal baru sebelum menerapkan.',
+        () => _error = _t(
+          'The episode plan changed. Save and approve it, then create a new draft before applying.',
+          'Rencana episode berubah. Simpan dan setujui, lalu buat draf baru sebelum menerapkan.',
+        ),
       );
       return;
     }
@@ -699,7 +749,8 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     final state = _state!;
     final confirmed = await showDialog<bool>(
       context: context,
-      builder: (context) => AlertDialog(
+      useRootNavigator: true,
+      builder: (dialogContext) => AlertDialog(
         title: Text(undo ? 'Batalkan hasil AI terakhir?' : 'Terapkan ke draf?'),
         content: Text(
           undo
@@ -708,11 +759,13 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ),
         actions: [
           TextButton(
-            onPressed: () => Navigator.pop(context, false),
+            onPressed: () =>
+                Navigator.of(dialogContext, rootNavigator: true).pop(false),
             child: const Text('Kembali'),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(context, true),
+            onPressed: () =>
+                Navigator.of(dialogContext, rootNavigator: true).pop(true),
             child: Text(undo ? 'Batalkan hasil' : 'Terapkan draf'),
           ),
         ],
@@ -826,7 +879,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           if (aiMap(response.payload)['code'] == 'attachment_expired') {
             _uploadRequests.clear();
           }
-          setState(() => _error = aiFailureMessage(response));
+          setState(() => _error = _failure(response));
           break;
         }
         final attachment = aiMap(aiMap(response.payload)['attachment']);
@@ -863,14 +916,21 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ListTile(
           dense: _keyboardOpen,
           title: Text(
-            widget.sourceOnly ? 'Ringkasan & ingatan AI' : 'Teman Diskusi AI',
+            widget.episodeId == null
+                ? _t('Series memory', 'Ingatan seri')
+                : widget.sourceOnly
+                ? _t('AI source recap & memory', 'Ringkasan & ingatan AI')
+                : _t('AI Story Partner', 'Teman AI'),
           ),
           subtitle: _keyboardOpen
               ? null
               : Text(
                   widget.sourceOnly
                       ? 'Pelajari sumber, periksa, lalu simpan ringkasannya'
-                      : 'Diskusikan, tinjau blueprint, lalu terapkan ke draf',
+                      : _t(
+                          'Choose a goal, review the episode plan, then apply a draft',
+                          'Pilih tujuan, tinjau rencana episode, lalu terapkan draf',
+                        ),
                 ),
           trailing: IconButton(
             tooltip: 'Tutup panel AI',
@@ -881,9 +941,14 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         TabBar(
           controller: _tabs,
           tabs: [
-            Tab(text: widget.sourceOnly ? 'Ringkasan' : 'Diskusi'),
-            if (!widget.sourceOnly) const Tab(text: 'Blueprint'),
-            const Tab(text: 'Ingatan'),
+            Tab(
+              text: widget.sourceOnly
+                  ? _t('Recap', 'Ringkasan')
+                  : _t('Discuss', 'Diskusi'),
+            ),
+            if (!widget.sourceOnly)
+              Tab(text: _t('Episode plan', 'Rencana episode')),
+            Tab(text: _t('Memory', 'Ingatan')),
           ],
         ),
         if (_loading) const LinearProgressIndicator(),
@@ -894,15 +959,22 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: Row(
               children: [
-                const Expanded(child: Text('AI sedang memproses...')),
+                Expanded(
+                  child: Text(
+                    _t(
+                      'AI is processing (${_elapsedJobSeconds}s)...',
+                      'AI sedang memproses ($_elapsedJobSeconds dtk)...',
+                    ),
+                  ),
+                ),
                 IconButton(
-                  tooltip: 'Periksa status',
+                  tooltip: _t('Check status', 'Periksa status'),
                   onPressed: () => _watchJob(_job!.id),
                   icon: const Icon(Icons.refresh),
                 ),
                 TextButton(
                   onPressed: _cancelJob,
-                  child: const Text('Batalkan'),
+                  child: Text(_t('Cancel', 'Batalkan')),
                 ),
               ],
             ),
@@ -914,16 +986,19 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
               crossAxisAlignment: WrapCrossAlignment.center,
               spacing: 8,
               children: [
-                const Text(
-                  'Pekerjaan AI berjalan. Aman ditutup dan dibuka lagi.',
+                Text(
+                  _t(
+                    'AI is working (${_elapsedJobSeconds}s, usually 15-60s). Safe to close and reopen.',
+                    'AI sedang menyiapkan hasil ($_elapsedJobSeconds detik, biasanya 15-60 detik). Aman ditutup dan dibuka lagi.',
+                  ),
                 ),
                 TextButton(
                   onPressed: () => _watchJob(_job!.id),
-                  child: const Text('Periksa status'),
+                  child: Text(_t('Check status', 'Periksa status')),
                 ),
                 TextButton(
                   onPressed: _cancelJob,
-                  child: const Text('Batalkan pekerjaan'),
+                  child: Text(_t('Cancel request', 'Batalkan pekerjaan')),
                 ),
               ],
             ),
@@ -949,7 +1024,16 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         : Theme.of(context).colorScheme.surfaceContainerHigh,
     child: Row(
       children: [
-        Expanded(child: Text(text)),
+        Expanded(
+          child: Text(
+            text,
+            style: TextStyle(
+              color: error
+                  ? Theme.of(context).colorScheme.onErrorContainer
+                  : Theme.of(context).colorScheme.onSurface,
+            ),
+          ),
+        ),
         if (!_working && !_expired)
           IconButton(
             tooltip: 'Muat ulang konteks AI',
@@ -1001,12 +1085,199 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     ),
     onChanged: changed,
   );
+
+  void _prefillPrompt(String text) {
+    final before = _message.text.trimRight();
+    final next = before.isEmpty ? text : '$before\n\n$text';
+    setState(() {
+      _message.value = TextEditingValue(
+        text: next,
+        selection: TextSelection.collapsed(offset: next.length),
+      );
+    });
+  }
+
+  void _submitGoal([String? goal]) {
+    final chosen = goal ?? _goal;
+    final request = aiGoalRequest(
+      chosen,
+      _message.text,
+      targetId: widget.inlineTargetId,
+    );
+    if (request == null) {
+      setState(
+        () => _error = chosen == 'polish' && !_hasInlineTarget
+            ? _t(
+                'Select a slide or scene in Studio first.',
+                'Pilih slide atau adegan di Studio terlebih dahulu.',
+              )
+            : _t(
+                'Write what you want to happen, or use the example first.',
+                'Tulis arah cerita yang kamu inginkan, atau pakai contoh dahulu.',
+              ),
+      );
+      return;
+    }
+    unawaited(_start(request.action, request.body));
+  }
+
+  Widget _goals() {
+    final titles = {
+      'ideas': _t('Find ideas', 'Cari ide'),
+      'continue': _t('Continue the story', 'Lanjutkan cerita'),
+      'plan': _t('Plan an episode', 'Susun rencana episode'),
+      'polish': _t('Polish selected part', 'Rapikan bagian terpilih'),
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          _t('What would you like help with?', 'Mau dibantu apa?'),
+          style: Theme.of(context).textTheme.titleMedium,
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final goal in aiStoryGoals)
+              ChoiceChip(
+                key: ValueKey('ai-goal-$goal'),
+                label: Text(titles[goal]!),
+                selected: _goal == goal,
+                onSelected:
+                    _working ||
+                        !_current ||
+                        (goal == 'polish' && !_hasInlineTarget)
+                    ? null
+                    : (_) => setState(() => _goal = goal),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Text(
+          _goal == 'polish'
+              ? _t(
+                  'Only the selected slide or scene will be proposed for revision. You will review it before applying.',
+                  'Usulan perbaikan hanya untuk slide atau adegan terpilih. Kamu tetap meninjau sebelum menerapkan.',
+                )
+              : _t(
+                  'Describe your idea in your own words. Choosing a goal or example does not use AI quota.',
+                  'Ceritakan idemu dengan bahasamu sendiri. Memilih tujuan atau contoh tidak memakai kuota AI.',
+                ),
+        ),
+        if (!_hasInlineTarget)
+          Text(
+            _t(
+              'To polish one part, select it in Studio and open its AI action.',
+              'Untuk merapikan satu bagian, pilih bagiannya di Studio lalu buka bantuan AI.',
+            ),
+          ),
+        const SizedBox(height: 8),
+        Text(aiGoalStarter(_goal, english: _english)),
+        TextButton.icon(
+          key: const ValueKey('ai-starter-use'),
+          onPressed: _working || !_current
+              ? null
+              : () => _prefillPrompt(aiGoalStarter(_goal, english: _english)),
+          icon: const Icon(Icons.edit_note),
+          label: Text(_t('Use this example', 'Pakai contoh ini')),
+        ),
+      ],
+    );
+  }
+
+  Widget _draftPreview(AiStudioState state) {
+    final sections = aiDraftPreviewSections(
+      state.proposal['content'],
+      characterNames: state.characterNames,
+      sceneNames: _sceneNames,
+      english: _english,
+    );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (sections.isEmpty)
+          Text(
+            _t(
+              'There is no readable story content in this preview. Ask for a revised draft before applying.',
+              'Belum ada isi cerita yang bisa dibaca dalam pratinjau ini. Minta revisi draf sebelum menerapkan.',
+            ),
+          ),
+        for (var i = 0; i < sections.length; i++)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Builder(
+                builder: (context) {
+                  final section = sections[i];
+                  final identity = '${state.proposal['id']}:$i';
+                  final expanded = _expandedPreviews.contains(identity);
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        section.title,
+                        style: Theme.of(context).textTheme.titleSmall,
+                      ),
+                      Text(
+                        section.kind,
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                      const SizedBox(height: 8),
+                      for (final line
+                          in expanded ? section.lines : section.lines.take(8))
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 6),
+                          child: Text(line),
+                        ),
+                      if (section.lines.length > 8) ...[
+                        Text(
+                          expanded
+                              ? _t(
+                                  'All ${section.lines.length} lines are shown.',
+                                  'Semua ${section.lines.length} baris ditampilkan.',
+                                )
+                              : _t(
+                                  'Showing 8 of ${section.lines.length} lines.',
+                                  'Menampilkan 8 dari ${section.lines.length} baris.',
+                                ),
+                        ),
+                        TextButton(
+                          key: ValueKey('ai-preview-expand-$i'),
+                          onPressed: () => setState(() {
+                            if (expanded) {
+                              _expandedPreviews.remove(identity);
+                            } else {
+                              _expandedPreviews.add(identity);
+                            }
+                          }),
+                          child: Text(
+                            expanded
+                                ? _t('Show less', 'Ringkas tampilan')
+                                : _t('Read all lines', 'Baca semua baris'),
+                          ),
+                        ),
+                      ],
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+
   Widget _discussion() {
     final state = _state;
     if (widget.episodeId == null) {
       return _page([
-        const Text(
-          'Buka Teman Diskusi AI dari episode untuk menyusun kelanjutannya. Ingatan seri dapat diedit di tab Ingatan.',
+        Text(
+          _t(
+            'Open AI Story Partner from an episode to plan what happens next. Series memory can be edited in the Memory tab.',
+            'Buka Teman AI dari episode untuk menyusun kelanjutannya. Ingatan seri dapat diedit di tab Ingatan.',
+          ),
         ),
       ]);
     }
@@ -1016,7 +1287,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         OutlinedButton(onPressed: _load, child: const Text('Coba muat lagi')),
       ]);
     }
-    if (widget.sourceOnly) {
+    if (widget.sourceOnly || _isExternalSource) {
       return _page([
         const Text(
           'Pelajari sumber dan konfirmasikan ringkasannya agar ingatan seri tetap nyambung.',
@@ -1043,13 +1314,33 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     return _page([
       if (!state.canGenerate)
         Text(
-          '${state.capabilities['reason'] ?? ''}'.trim().isEmpty
-              ? 'Layanan AI belum dikonfigurasi atau sedang tidak tersedia. Ingatan seri dan ringkasan manual tetap dapat digunakan.'
-              : '${state.capabilities['reason']}',
+          _failure(
+            ApiResponse(
+              success: false,
+              message: '',
+              data: {
+                'code': state.capabilities['enabled'] != true
+                    ? 'feature_disabled'
+                    : state.capabilities['configured'] != true
+                    ? 'provider_unconfigured'
+                    : 'provider_unavailable',
+              },
+            ),
+          ),
         ),
       Text(
-        'Sisa hari ini: diskusi ${state.remaining('chat')} • penerapan ${state.remaining('apply')} • digest ${state.remaining('digest')}',
+        _t(
+          'Remaining today: discussion & plans ${state.remaining('chat')} • draft creation ${state.remaining('apply')} • source reading ${state.remaining('digest')}',
+          'Sisa hari ini: diskusi & rencana ${state.remaining('chat')} • pembuatan draf ${state.remaining('apply')} • baca sumber ${state.remaining('digest')}',
+        ),
       ),
+      Text(
+        _t(
+          'Creating or polishing a draft uses the draft budget. Final Apply does not request another AI generation.',
+          'Membuat atau merapikan draf memakai jatah pembuatan draf. Terapkan akhir tidak meminta generasi AI baru.',
+        ),
+      ),
+      if (!state.needsRecap) _goals(),
       TextButton(
         onPressed: () => Navigator.push(
           context,
@@ -1060,19 +1351,28 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       if ('${state.context['greeting'] ?? ''}'.isNotEmpty)
         Text('${state.context['greeting']}'),
       if ('${state.context['previous_summary'] ?? ''}'.isNotEmpty)
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              'Sambungan episode sebelumnya\n${state.context['previous_summary']}\n${state.previousTail}',
-            ),
+        ExpansionTile(
+          title: Text(
+            state.needsRecap
+                ? _t(
+                    'Review previous story context',
+                    'Periksa konteks cerita sebelumnya',
+                  )
+                : _t('Story context is ready', 'Konteks cerita sudah siap'),
           ),
+          childrenPadding: const EdgeInsets.all(12),
+          children: [
+            Text('${state.context['previous_summary']}\n${state.previousTail}'),
+          ],
         ),
       for (final warning in aiList(state.context['warnings']))
         Text('Perlu diperiksa: $warning'),
       if (state.needsRecap)
-        const Text(
-          'Lengkapi atau konfirmasi ringkasan sumber cerita sebelum menyusun blueprint atau melanjutkan kanvas. Diskusi tetap dapat digunakan.',
+        Text(
+          _t(
+            'Review and confirm the story recap before planning or continuing this episode. Discussion is still available.',
+            'Lengkapi atau konfirmasi ringkasan sumber sebelum menyusun rencana episode atau membuat kelanjutan. Diskusi tetap dapat digunakan.',
+          ),
         ),
       for (final warning in aiList(
         aiMap(result['context_coverage'])['warnings'],
@@ -1086,22 +1386,32 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ),
         children: [_bridge()],
       ),
+      if (state.needsRecap) _goals(),
       for (final message in aiList(state.session['messages']))
         Card(
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Text(
-              '${aiMap(message)['role'] == 'user' ? 'Anda' : 'AI'}\n${aiMap(message)['content'] ?? ''}',
+              '${aiMap(message)['role'] == 'user' ? 'Anda' : 'AI'}\n${'${aiMap(message)['content'] ?? ''}'.replaceAll('**', '')}',
             ),
           ),
         ),
       if ('${result['reply_text'] ?? ''}'.isNotEmpty &&
           aiList(state.session['messages']).isEmpty)
-        Text('${result['reply_text']}'),
+        Text('${result['reply_text']}'.replaceAll('**', '')),
       if (aiList(result['clarifying_questions']).isNotEmpty) ...[
         const Text('Yang perlu Anda konfirmasi sebelum cerita dilanjutkan:'),
-        for (final question in aiList(result['clarifying_questions']))
+        for (final question in aiList(result['clarifying_questions'])) ...[
           SelectableText('• $question'),
+          TextButton(
+            onPressed: _working || !_current
+                ? null
+                : () => _prefillPrompt(
+                    '$question\n${_t('My answer:', 'Jawabanku:')} ',
+                  ),
+            child: Text(_t('Answer this question', 'Jawab pertanyaan ini')),
+          ),
+        ],
       ],
       Wrap(
         spacing: 8,
@@ -1110,11 +1420,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           for (final chip in aiList(result['quick_chips']))
             ActionChip(
               label: Text('$chip'),
-              onPressed: _canGenerate
-                  ? () {
-                      _message.text = '$chip';
-                    }
-                  : null,
+              onPressed: _canGenerate ? () => _prefillPrompt('$chip') : null,
             ),
         ],
       ),
@@ -1124,9 +1430,15 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         maxLength: state.maxPromptChars,
         enabled: !_working && _current,
         decoration: InputDecoration(
-          labelText: widget.inlineTargetId == null
-              ? 'Ide, pertanyaan, atau arah cerita'
-              : 'Instruksi untuk bagian terpilih',
+          labelText: _goal == 'polish'
+              ? _t(
+                  'Instructions for the selected part',
+                  'Instruksi untuk bagian terpilih',
+                )
+              : _t(
+                  'Your idea, question, or story direction',
+                  'Ide, pertanyaan, atau arah cerita',
+                ),
           border: const OutlineInputBorder(),
         ),
       ),
@@ -1135,46 +1447,43 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         runSpacing: 8,
         children: [
           FilledButton.icon(
-            onPressed:
-                (widget.inlineTargetId == null ? _canGenerate : _canContinue)
-                ? () {
-                    if (_message.text.trim().isEmpty) return;
-                    unawaited(
-                      _start(
-                        widget.inlineTargetId == null
-                            ? 'chat'
-                            : 'inline-assist',
-                        widget.inlineTargetId == null
-                            ? {'message': _message.text.trim()}
-                            : {
-                                'instruction': _message.text.trim(),
-                                'target_id': widget.inlineTargetId,
-                                'insert_mode': 'append',
-                              },
-                      ),
-                    );
-                  }
+            key: const ValueKey('ai-goal-submit'),
+            onPressed: (_goal == 'ideas' ? _canGenerate : _canContinue)
+                ? _submitGoal
                 : null,
             icon: const Icon(Icons.send),
             label: Text(
-              widget.inlineTargetId == null
-                  ? 'Kirim diskusi'
-                  : 'Poles bagian terpilih',
+              _goal == 'polish'
+                  ? _t('Polish selected part', 'Poles bagian terpilih')
+                  : _goal == 'ideas'
+                  ? _t('Send discussion', 'Kirim diskusi')
+                  : _t('Create episode plan', 'Buat rencana episode'),
             ),
           ),
           OutlinedButton(
-            onPressed: _canContinue
-                ? () => _start('chat', {
-                    'message': _message.text.trim().isEmpty
-                        ? 'Susun blueprint dari diskusi dan konteks yang sudah dikonfirmasi.'
-                        : _message.text.trim(),
-                    'intent': 'blueprint',
-                  })
-                : null,
-            child: const Text('Susun blueprint'),
+            onPressed: _canContinue ? () => _submitGoal('plan') : null,
+            child: Text(_t('Plan from this brief', 'Susun rencana')),
           ),
         ],
       ),
+      if (state.proposal.isNotEmpty)
+        OutlinedButton.icon(
+          onPressed: () => setState(() {
+            _draftOnly = true;
+            _tabs.animateTo(1);
+          }),
+          icon: const Icon(Icons.menu_book_outlined),
+          label: Text(_t('Read draft', 'Baca draf')),
+        )
+      else if (aiList(_blueprint['beats']).isNotEmpty)
+        OutlinedButton.icon(
+          onPressed: () => setState(() {
+            _draftOnly = false;
+            _tabs.animateTo(1);
+          }),
+          icon: const Icon(Icons.checklist),
+          label: Text(_t('Review episode plan', 'Tinjau rencana episode')),
+        ),
       if (aiMap(result['memory_proposal']).isNotEmpty) ...[
         const Text(
           'AI mengusulkan pembaruan ingatan. Periksa dan salin hanya fakta yang Anda setujui ke tab Ingatan; catatan paten tidak diubah otomatis.',
@@ -1343,21 +1652,65 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                 : null,
             child: const Text('Saya sudah periksa, simpan ringkasan'),
           ),
-          if (hash.isEmpty)
-            const Text(
-              'Hash sumber belum tersedia. Muat ulang konteks sebelum menyimpan ringkasan.',
+          if (hash.isEmpty) ...[
+            Text(
+              _t(
+                'The story source has not loaded yet. Reload it before saving the recap.',
+                'Sumber cerita belum dimuat. Muat ulang sebelum menyimpan ringkasan.',
+              ),
             ),
+            TextButton(
+              onPressed: _working || !_current ? null : _load,
+              child: Text(_t('Reload source', 'Muat ulang sumber')),
+            ),
+          ],
         ],
       ),
     );
   }
 
   Widget _blueprintTab() {
+    if (_isExternalSource) {
+      return _page([
+        Text(
+          _t(
+            'This episode uses an external source. Review its recap, then create a Native Modern episode to continue with AI.',
+            'Episode ini memakai sumber tautan. Tinjau ringkasannya, lalu buat episode Native Modern untuk melanjutkan cerita dengan AI.',
+          ),
+        ),
+      ]);
+    }
     if (widget.episodeId == null) {
-      return _page([const Text('Pilih episode untuk mengedit blueprint.')]);
+      return _page([
+        Text(
+          _t(
+            'Choose an episode to plan its story.',
+            'Pilih episode untuk menyusun rencana ceritanya.',
+          ),
+        ),
+      ]);
     }
     final state = _state;
+    if (_draftOnly && state?.proposal.isNotEmpty == true) {
+      return _page([
+        TextButton.icon(
+          onPressed: () => setState(() => _draftOnly = false),
+          icon: const Icon(Icons.arrow_back),
+          label: Text(_t('Back to episode plan', 'Kembali ke rencana episode')),
+        ),
+        ..._proposalReview(state!),
+        if (aiMap(state.session['last_apply'])['can_undo'] == true)
+          _undoAction(),
+      ]);
+    }
     final beats = aiList(_blueprint['beats']);
+    final characterKeys =
+        beats
+            .expand((beat) => aiList(aiMap(beat)['character_keys']))
+            .map((key) => '$key')
+            .toSet()
+            .toList()
+          ..sort();
     final anchors = _isModern ? aiList(state?.canvas['anchors']) : <dynamic>[];
     final choices = <DropdownMenuItem<String>>[
       const DropdownMenuItem(value: '', child: Text('Pilih titik sambung')),
@@ -1366,7 +1719,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           DropdownMenuItem(
             value: '${Uri.encodeComponent('${aiMap(raw)['id']}')}|next',
             child: Text(
-              '${aiMap(raw)['title'] ?? aiMap(raw)['id']} → berikutnya',
+              '${_sceneNames['${aiMap(raw)['id']}'] ?? _t('Saved scene', 'Adegan tersimpan')} → ${_t('next', 'berikutnya')}',
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -1375,18 +1728,21 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
             value:
                 '${Uri.encodeComponent('${aiMap(raw)['id']}')}|choice:${aiMap(rawChoice)['index']}',
             child: Text(
-              '${aiMap(raw)['title'] ?? aiMap(raw)['id']} → ${aiMap(rawChoice)['label']}',
+              '${_sceneNames['${aiMap(raw)['id']}'] ?? _t('Saved scene', 'Adegan tersimpan')} → ${aiMap(rawChoice)['label'] ?? _t('Choice ${aiInt(aiMap(rawChoice)['index']) + 1}', 'Pilihan ${aiInt(aiMap(rawChoice)['index']) + 1}')}',
               overflow: TextOverflow.ellipsis,
             ),
           ),
       ],
     ];
     return _page([
-      const Text(
-        'Tinjau urutan dalam bahasa cerita. Setiap perubahan membatalkan persetujuan blueprint sebelumnya.',
+      Text(
+        _t(
+          'Review the story in order. Editing the plan requires your approval again before another draft can be made.',
+          'Tinjau urutan ceritanya. Perubahan rencana memerlukan persetujuanmu lagi sebelum draf berikutnya dibuat.',
+        ),
       ),
       _field(
-        'Judul blueprint',
+        _t('Episode plan title', 'Judul rencana episode'),
         '${_blueprint['title'] ?? ''}',
         (v) => setState(() {
           _blueprint = {..._blueprint, 'title': v, 'approved': false};
@@ -1395,7 +1751,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         maxLength: 120,
       ),
       _field(
-        'Ringkasan arah episode',
+        _t('Episode direction', 'Ringkasan arah episode'),
         '${_blueprint['summary'] ?? ''}',
         (v) => setState(() {
           _blueprint = {..._blueprint, 'summary': v, 'approved': false};
@@ -1410,9 +1766,11 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
               children: [
                 Row(
                   children: [
-                    Expanded(child: Text('Bagian ${i + 1}')),
+                    Expanded(
+                      child: Text(_t('Part ${i + 1}', 'Bagian ${i + 1}')),
+                    ),
                     IconButton(
-                      tooltip: 'Naikkan beat',
+                      tooltip: _t('Move story part up', 'Naikkan bagian'),
                       onPressed: _working || i == 0
                           ? null
                           : () => setState(() {
@@ -1422,7 +1780,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                       icon: const Icon(Icons.arrow_upward),
                     ),
                     IconButton(
-                      tooltip: 'Turunkan beat',
+                      tooltip: _t('Move story part down', 'Turunkan bagian'),
                       onPressed: _working || i == beats.length - 1
                           ? null
                           : () => setState(() {
@@ -1432,7 +1790,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                       icon: const Icon(Icons.arrow_downward),
                     ),
                     IconButton(
-                      tooltip: 'Hapus beat',
+                      tooltip: _t('Remove story part', 'Hapus bagian'),
                       onPressed: _working
                           ? null
                           : () => setState(() {
@@ -1450,7 +1808,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                   ],
                 ),
                 _field(
-                  'Judul bagian ${i + 1}',
+                  _t('Part ${i + 1} title', 'Judul bagian ${i + 1}'),
                   '${aiMap(beats[i])['title'] ?? ''}',
                   (v) => setState(() {
                     _blueprint = aiUpdateBeat(_blueprint, i, {'title': v});
@@ -1461,7 +1819,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                 ),
                 const SizedBox(height: 8),
                 _field(
-                  'Isi bagian ${i + 1}',
+                  _t('What happens in part ${i + 1}', 'Isi bagian ${i + 1}'),
                   '${aiMap(beats[i])['description'] ?? ''}',
                   (v) => setState(() {
                     _blueprint = aiUpdateBeat(_blueprint, i, {
@@ -1471,11 +1829,12 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                   }),
                   fieldKey: '${aiMap(beats[i])['id']}:description',
                 ),
-                if ('${aiMap(beats[i])['type'] ?? ''}'.isNotEmpty)
-                  Text('Bentuk bagian: ${aiMap(beats[i])['type']}'),
                 if (aiList(aiMap(beats[i])['character_keys']).isNotEmpty)
                   Text(
-                    'Karakter: ${aiList(aiMap(beats[i])['character_keys']).join(', ')}',
+                    '${_t('Characters', 'Tokoh')}: ${aiList(aiMap(beats[i])['character_keys']).map((key) => aiResolveCharacterLabel('$key', state?.characterNames ?? const {}, english: _english, fallback: (unresolved) {
+                      final idx = characterKeys.indexOf(unresolved);
+                      return _t('Saved character ${idx >= 0 ? idx + 1 : 1}', 'Tokoh tersimpan ${idx >= 0 ? idx + 1 : 1}');
+                    })).join(', ')}',
                   ),
               ],
             ),
@@ -1505,33 +1864,42 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                     };
                     _blueprintDirty = true;
                   }),
-            child: const Text('Tambah bagian'),
+            child: Text(_t('Add story part', 'Tambah bagian')),
           ),
           OutlinedButton(
             onPressed: !_working && _usable
                 ? () => _saveBlueprint(false)
                 : null,
-            child: const Text('Simpan blueprint'),
+            child: Text(_t('Save episode plan', 'Simpan rencana episode')),
           ),
           FilledButton(
             onPressed: !_working && _usable && beats.isNotEmpty
                 ? () => _saveBlueprint(true)
                 : null,
-            child: const Text('Setujui blueprint'),
+            child: Text(_t('Approve episode plan', 'Setujui rencana episode')),
           ),
         ],
       ),
       Text(
         _blueprint['approved'] == true && !_blueprintDirty
-            ? 'Blueprint ini sudah disetujui.'
-            : 'Blueprint belum disetujui atau memiliki perubahan.',
+            ? _t(
+                'You have approved this episode plan.',
+                'Rencana episode ini sudah disetujui.',
+              )
+            : _t(
+                'Review and approve this plan before creating a draft.',
+                'Tinjau dan setujui rencana episode sebelum membuat draf.',
+              ),
       ),
       SegmentedButton<String>(
         segments: [
-          const ButtonSegment(value: 'append', label: Text('Tambahkan')),
+          ButtonSegment(
+            value: 'append',
+            label: Text(_t('Add after story', 'Tambahkan')),
+          ),
           ButtonSegment(
             value: 'replace_empty',
-            label: const Text('Isi draf kosong'),
+            label: Text(_t('Fill empty draft', 'Isi draf kosong')),
             enabled: state?.canvas['is_empty'] == true,
           ),
         ],
@@ -1551,7 +1919,12 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
               ? _anchor
               : '',
           isExpanded: true,
-          decoration: const InputDecoration(labelText: 'Titik sambung Modern'),
+          decoration: InputDecoration(
+            labelText: _t(
+              'Continue after this part',
+              'Lanjutkan setelah bagian ini',
+            ),
+          ),
           items: choices,
           onChanged: _working ? null : (v) => setState(() => _anchor = v ?? ''),
         ),
@@ -1559,74 +1932,105 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         onPressed:
             _canContinue &&
                 state?.canApply == true &&
+                state!.maxNewUnits > 0 &&
                 (_mode != 'replace_empty' ||
-                    state?.canvas['is_empty'] == true) &&
+                    state.canvas['is_empty'] == true) &&
                 _blueprint['approved'] == true &&
                 !_blueprintDirty &&
                 (anchors.isEmpty || _mode != 'append' || _anchor.isNotEmpty)
             ? () => _start('prepare', _insert)
             : null,
         icon: const Icon(Icons.auto_awesome),
-        label: const Text('Siapkan proposal kanvas'),
+        label: Text(_t('Create draft from plan', 'Buat draf dari rencana')),
       ),
+      if (state?.maxNewUnits == 0)
+        Text(
+          _t(
+            'More parts cannot be added because of scene or plan limits. Check your scene count and Author Free/Pro features, or polish an existing part.',
+            'Belum bisa menambah bagian karena batas adegan atau fitur paket akun. Periksa jumlah adegan dan fitur Author Free/Pro, atau poles bagian yang sudah ada.',
+          ),
+        ),
       if (state?.needsRecap == true)
         TextButton(
           onPressed: () => _tabs.animateTo(0),
           child: const Text('Lengkapi ringkasan sumber'),
         ),
-      if (state?.proposal.isNotEmpty == true) ...[
-        Text(
-          '${state!.proposal['summary'] ?? 'Proposal kanvas siap diperiksa'}',
-          style: Theme.of(context).textTheme.titleMedium,
-        ),
-        for (final line in aiPreviewLines(state.proposal['content']))
-          Text(line),
-        if (_proposalInline)
-          const Text(
-            'Usulan ini mengganti satu bagian cerita yang dipilih saat permintaan dibuat. Mode penambahan di atas hanya digunakan untuk menyiapkan usulan kanvas baru.',
-          ),
-        const Text(
-          'Hasil ini belum mengubah kanvas. Tombol berikut menyimpan perubahan sebagai draf, bukan menerbitkannya.',
-        ),
-        FilledButton(
-          onPressed:
-              !_working &&
-                  _usable &&
-                  _current &&
-                  (!_blueprintDirty || _proposalInline) &&
-                  state.canApply &&
-                  state.session['stage'] != 'applied' &&
-                  _preparedTargetMatches &&
-                  _canvasCurrent
-              ? _apply
-              : null,
-          child: const Text('Tinjau dan terapkan ke draf'),
-        ),
-        if (state.session['stage'] == 'applied')
-          const Text(
-            'Proposal ini sudah diterapkan. Buat proposal baru untuk perubahan berikutnya.',
-          ),
-        if (!_preparedTargetMatches)
-          Text(
-            _proposalInline
-                ? 'Usulan ini dibuat untuk bagian lain. Buka bagian semula atau siapkan usulan baru untuk bagian yang sedang dipilih.'
-                : 'Titik sambung atau mode berubah. Siapkan proposal baru untuk pilihan ini.',
-          ),
-        if (_blueprintDirty && !_proposalInline)
-          const Text(
-            'Blueprint berubah. Simpan dan setujui, lalu siapkan proposal baru sebelum menerapkan.',
-          ),
-      ],
+      if (state?.proposal.isNotEmpty == true) ..._proposalReview(state!),
       if (aiMap(state?.session['last_apply'])['can_undo'] == true)
-        OutlinedButton.icon(
-          onPressed: !_working && _current && _canvasCurrent
-              ? () => _apply(undo: true)
-              : null,
-          icon: const Icon(Icons.undo),
-          label: const Text('Batalkan penerapan AI terakhir'),
-        ),
+        _undoAction(),
     ]);
   }
+
+  List<Widget> _proposalReview(AiStudioState state) => [
+    Text(
+      '${state.proposal['summary'] ?? _t('Draft ready to review', 'Draf siap diperiksa')}',
+      style: Theme.of(context).textTheme.titleMedium,
+    ),
+    _draftPreview(state),
+    if (_proposalInline)
+      Text(
+        _t(
+          'This suggestion revises only the story part selected when you requested it.',
+          'Usulan ini hanya memperbaiki bagian cerita yang dipilih saat permintaan dibuat.',
+        ),
+      ),
+    Text(
+      _t(
+        'Your story has not changed yet. Apply saves a draft and does not publish the episode.',
+        'Ceritamu belum diubah. Terapkan menyimpan draf dan tidak menerbitkan episode.',
+      ),
+    ),
+    FilledButton(
+      onPressed:
+          !_working &&
+              _usable &&
+              _current &&
+              (!_blueprintDirty || _proposalInline) &&
+              state.canApply &&
+              state.session['stage'] != 'applied' &&
+              _preparedTargetMatches &&
+              _canvasCurrent
+          ? _apply
+          : null,
+      child: Text(
+        _t('Review and apply to draft', 'Tinjau dan terapkan ke draf'),
+      ),
+    ),
+    if (state.session['stage'] == 'applied')
+      Text(
+        _t(
+          'This draft has already been applied. Create a new suggestion for the next change.',
+          'Draf ini sudah diterapkan. Buat usulan baru untuk perubahan berikutnya.',
+        ),
+      ),
+    if (!_preparedTargetMatches)
+      Text(
+        _proposalInline
+            ? _t(
+                'This suggestion belongs to another selected part. Reopen that part or request a new suggestion.',
+                'Usulan ini dibuat untuk bagian lain. Buka bagian semula atau siapkan usulan baru untuk bagian yang sedang dipilih.',
+              )
+            : _t(
+                'The insertion place or mode changed. Create a new draft for this choice.',
+                'Titik sambung atau mode berubah. Siapkan proposal baru untuk pilihan ini.',
+              ),
+      ),
+    if (_blueprintDirty && !_proposalInline)
+      Text(
+        _t(
+          'The episode plan changed. Save and approve it, then create a new draft before applying.',
+          'Rencana episode berubah. Simpan dan setujui, lalu buat draf baru sebelum menerapkan.',
+        ),
+      ),
+  ];
+
+  Widget _undoAction() => OutlinedButton.icon(
+    onPressed: !_working && _current && _canvasCurrent
+        ? () => _apply(undo: true)
+        : null,
+    icon: const Icon(Icons.undo),
+    label: Text(_t('Undo last AI draft', 'Batalkan penerapan AI terakhir')),
+  );
 
   Widget _memoryTab() => _page([
     const Text(
