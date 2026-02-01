@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 
@@ -23,6 +24,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
 
   Future<void> _fetchStatus() async {
     if (mounted) setState(() { _isLoading = true; _error = null; });
+    final s = AppStrings.current;
     try {
       final res = await ApiService.get(ApiEndpoints.dailyStatus, forceRefresh: true);
       final json = res.payload;
@@ -33,10 +35,22 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
           });
         }
       } else if (mounted) {
-        setState(() => _error = 'Status hadiah harian belum dapat dimuat. Coba lagi.');
+        setState(
+          () => _error = s.tr(
+            'Unable to load daily reward status. Please try again.',
+            'Status hadiah harian belum dapat dimuat. Coba lagi.',
+          ),
+        );
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Status hadiah harian belum dapat dimuat. Coba lagi.');
+      if (mounted) {
+        setState(
+          () => _error = s.tr(
+            'Unable to load daily reward status. Please try again.',
+            'Status hadiah harian belum dapat dimuat. Coba lagi.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -45,6 +59,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
   Future<void> _claimReward() async {
     if (_isClaiming || _isLoading || _error != null || _data.isEmpty) return;
     setState(() => _isClaiming = true);
+    final s = AppStrings.current;
     try {
       final res = await ApiService.post(ApiEndpoints.dailyReward, body: {});
       if (res.success) {
@@ -54,7 +69,10 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
             SnackBar(
               content: Text(
                 json['coins_earned'] > 0
-                    ? '+${json['coins_earned']} Coins & +${json['xp_earned']} XP (Streak: ${json['streak']})'
+                    ? s.tr(
+                        '+${json['coins_earned']} Coins & +${json['xp_earned']} XP (Streak: ${json['streak']})',
+                        '+${json['coins_earned']} Koin & +${json['xp_earned']} XP (Streak: ${json['streak']})',
+                      )
                     : '+${json['xp_earned']} XP (Streak: ${json['streak']})',
               ),
               backgroundColor: Colors.green,
@@ -67,7 +85,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(json['message'] ?? 'Gagal klaim'),
+              content: Text(json['message'] ?? s.tr('Failed to claim reward', 'Gagal klaim')),
               backgroundColor: Colors.orange,
             ),
           );
@@ -80,6 +98,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
     final level = _data['level'] ?? 1;
     final exp = _data['exp_points'] ?? 0;
     final coins = _data['coins'] ?? 0;
@@ -95,8 +114,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Daily Rewards',),
+        title: Text(s.dailyRewardTitle),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
       ),
@@ -108,7 +126,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(_error!, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
-                FilledButton.icon(onPressed: _fetchStatus, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+                FilledButton.icon(onPressed: _fetchStatus, icon: const Icon(Icons.refresh), label: Text(s.retry)),
               ]),
             ))
           : RefreshIndicator(
@@ -166,7 +184,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
                                 ),
                                 const SizedBox(height: 4),
                                 Text(
-                                  '$exp / $xpForNext XP • $coins Coins',
+                                  s.tr('$exp / $xpForNext XP • $coins Coins', '$exp / $xpForNext XP • $coins Koin'),
                                   style: const TextStyle(
                                     color: Colors.white70,
                                     fontSize: 12,
@@ -194,9 +212,9 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        const Text(
-                          'Daily Check-in',
-                          style: TextStyle(
+                        Text(
+                          s.dailyRewardTitle,
+                          style: const TextStyle(
                             fontWeight: FontWeight.bold,
                             fontSize: 16,
                           ),
@@ -235,10 +253,13 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
                     const SizedBox(height: 4),
                     Text(
                       claimedToday
-                          ? 'Sudah diklaim hari ini! Kembali besok.'
+                          ? s.tr('Already claimed today! Come back tomorrow.', 'Sudah diklaim hari ini! Kembali besok.')
                           : isCoinDrop
-                          ? 'Klaim lusa untuk +$nextRewardCoins Coins & +$nextRewardXp XP!'
-                          : 'Klaim sekarang untuk +$nextRewardXp XP!',
+                          ? s.tr(
+                              'Claim today for +$nextRewardCoins Coins & +$nextRewardXp XP!',
+                              'Klaim hari ini untuk +$nextRewardCoins Koin & +$nextRewardXp XP!',
+                            )
+                          : s.tr('Claim now for +$nextRewardXp XP!', 'Klaim sekarang untuk +$nextRewardXp XP!'),
                       style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                     ),
                     const SizedBox(height: 16),
@@ -321,12 +342,15 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
                         ),
                         child: Text(
                           claimedToday
-                              ? 'Sudah Diklaim'
+                              ? s.dailyRewardClaimedToday
                               : (_isClaiming
-                                    ? 'Claiming...'
+                                    ? s.tr('Claiming...', 'Mengklaim...')
                                     : isCoinDrop
-                                    ? 'Klaim +$nextRewardCoins Coins & +$nextRewardXp XP'
-                                    : 'Klaim +$nextRewardXp XP'),
+                                    ? s.tr(
+                                        'Claim +$nextRewardCoins Coins & +$nextRewardXp XP',
+                                        'Klaim +$nextRewardCoins Koin & +$nextRewardXp XP',
+                                      )
+                                    : s.tr('Claim +$nextRewardXp XP', 'Klaim +$nextRewardXp XP')),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),
