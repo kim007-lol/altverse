@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
@@ -50,6 +51,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
   Future<void> _togglePin(int userBadgeId, bool currentlyPinned) async {
     if (_isPinning) return;
     setState(() => _isPinning = true);
+    final s = AppStrings.current;
 
     try {
       final res = await ApiService.post(
@@ -63,7 +65,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
         final body = res.data;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(body['message'] ?? 'Berhasil mengubah pin'),
+            content: Text(body['message'] ?? s.tr('Pin status updated', 'Berhasil mengubah pin')),
             backgroundColor: Colors.green,
           ),
         );
@@ -72,7 +74,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
         final body = res.data;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(body['message'] ?? 'Gagal mengubah pin'),
+            content: Text(body['message'] ?? s.tr('Failed to update pin', 'Gagal mengubah pin')),
             backgroundColor: Colors.red,
           ),
         );
@@ -80,8 +82,8 @@ class _BadgesScreenState extends State<BadgesScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Terjadi kesalahan jaringan'),
+          SnackBar(
+            content: Text(s.networkOfflineMessage),
             backgroundColor: Colors.red,
           ),
         );
@@ -99,6 +101,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
       ),
       builder: (context) {
         final isDark = Theme.of(context).brightness == Brightness.dark;
+        final s = context.strings;
         return Padding(
           padding: const EdgeInsets.all(24.0),
           child: Column(
@@ -113,15 +116,18 @@ class _BadgesScreenState extends State<BadgesScreen> {
                     size: 28,
                   ),
                   const SizedBox(width: 12),
-                  const Text(
-                    'Cara Kerja Badges',
-                    style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  Text(
+                    s.tr('How Badges Work', 'Cara Kerja Badges'),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                 ],
               ),
               const SizedBox(height: 16),
               Text(
-                'Terdapat dua jenis Badges yang akan tampil di sebelah namamu:',
+                s.tr(
+                  'There are two types of badges that appear next to your name:',
+                  'Terdapat dua jenis Badges yang akan tampil di sebelah namamu:',
+                ),
                 style: TextStyle(
                   fontSize: 16,
                   height: 1.5,
@@ -130,7 +136,10 @@ class _BadgesScreenState extends State<BadgesScreen> {
               ),
               const SizedBox(height: 12),
               Text(
-                '1. Lifetime Supporter Badge (Auto-Pinned) \nBadge eksklusif ini otomatis di-pin berdasarkan total dukungan seumur hidupmu.',
+                s.tr(
+                  '1. Lifetime Supporter Badge (Auto-Pinned)\nThis exclusive badge is pinned automatically based on your lifetime support total.',
+                  '1. Lifetime Supporter Badge (Auto-Pinned)\nBadge eksklusif ini otomatis di-pin berdasarkan total dukungan seumur hidupmu.',
+                ),
                 style: TextStyle(
                   fontSize: 14,
                   height: 1.5,
@@ -139,7 +148,10 @@ class _BadgesScreenState extends State<BadgesScreen> {
               ),
               const SizedBox(height: 8),
               Text(
-                '2. Custom Badge \nKamu bisa memilih 1 badge ekstra dari seluruh koleksi yang telah kamu dapatkan untuk ditampilkan.',
+                s.tr(
+                  '2. Custom Badge\nYou can pick 1 extra badge from your earned collection to display.',
+                  '2. Custom Badge\nKamu bisa memilih 1 badge ekstra dari seluruh koleksi yang telah kamu dapatkan untuk ditampilkan.',
+                ),
                 style: TextStyle(
                   fontSize: 14,
                   height: 1.5,
@@ -151,7 +163,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
                 width: double.infinity,
                 child: FilledButton(
                   onPressed: () => Navigator.pop(context),
-                  child: const Text('Mengerti'),
+                  child: Text(s.tr('Got it', 'Mengerti')),
                 ),
               ),
             ],
@@ -163,24 +175,26 @@ class _BadgesScreenState extends State<BadgesScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
+
     if (_isLoading) {
       return const LoadingScreen();
     }
 
     if (_hasError) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Badges')),
+        appBar: AppBar(title: Text(s.badgesTitle)),
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               const Icon(Icons.error_outline, size: 48, color: Colors.grey),
               const SizedBox(height: 16),
-              const Text('Gagal memuat badges'),
+              Text(s.tr('Failed to load badges', 'Gagal memuat badges')),
               const SizedBox(height: 16),
               ElevatedButton(
                 onPressed: _fetchBadges,
-                child: const Text('Coba Lagi'),
+                child: Text(s.retry),
               ),
             ],
           ),
@@ -190,12 +204,12 @@ class _BadgesScreenState extends State<BadgesScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Koleksi Badges'),
+        title: Text(s.badgeCollectionTitle),
         actions: [
           IconButton(
             icon: const Icon(Icons.help_outline),
             onPressed: _showHowBadgesWork,
-            tooltip: 'Cara Kerja Badges',
+            tooltip: s.tr('How Badges Work', 'Cara Kerja Badges'),
           ),
         ],
       ),
@@ -207,14 +221,17 @@ class _BadgesScreenState extends State<BadgesScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text(
-                'Badge Dimiliki',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+              Text(
+                s.tr('Earned Badges', 'Badge Dimiliki'),
+                style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
               ),
               const SizedBox(height: 8),
-              const Text(
-                'Pilih maks 1 custom badge untuk ditampilkan bersama Lifetime Badge kamu.',
-                style: TextStyle(fontSize: 13, color: Colors.grey),
+              Text(
+                s.tr(
+                  'Choose up to 1 custom badge to display alongside your Lifetime Badge.',
+                  'Pilih maks 1 custom badge untuk ditampilkan bersama Lifetime Badge kamu.',
+                ),
+                style: const TextStyle(fontSize: 13, color: Colors.grey),
               ),
               const SizedBox(height: 16),
               if (_earnedBadges.isEmpty)
@@ -234,7 +251,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Belum ada badge',
+                        s.tr('No badges yet', 'Belum ada badge'),
                         style: TextStyle(color: Colors.grey[500]),
                       ),
                     ],
@@ -256,10 +273,8 @@ class _BadgesScreenState extends State<BadgesScreen> {
                     final badge = ub['badge'] ?? ub;
                     final visual = badgeVisualFor(badge);
                     final isPinned = ub['is_pinned'] == true;
-                    // Auto-pinned highest lifetime badge shouldn't have unpin button if condition_type == 'spend'.
-                    // Wait, the backend limits pinning to 1 *custom* badge. So we can just allow toggling any badge that has a pin.
-                    // But if it's auto-pinned, toggling it might show an error.
-                    final isAutoPinned = badge['condition_type'] == 'spend';
+                    final tier = (ub['tier'] ?? badge['tier'])?.toString();
+                    final tColor = badgeTierColor(tier);
 
                     return Card(
                       elevation: isPinned ? 4 : 0,
@@ -319,56 +334,60 @@ class _BadgesScreenState extends State<BadgesScreen> {
                               overflow: TextOverflow.ellipsis,
                             ),
                             const Spacer(),
-                            if (!isAutoPinned)
-                              SizedBox(
-                                width: double.infinity,
-                                height: 32,
-                                child: OutlinedButton(
-                                  onPressed: _isPinning
-                                      ? null
-                                      : () => _togglePin(
-                                            (ub['id'] ?? badge['id']) as int,
-                                            isPinned,
-                                          ),
-                                  style: OutlinedButton.styleFrom(
-                                    padding: EdgeInsets.zero,
-                                    side: BorderSide(
-                                      color: isPinned
-                                          ? Colors.red
-                                          : Theme.of(context).primaryColor,
-                                    ),
-                                  ),
-                                  child: Text(
-                                    isPinned ? 'Lepas' : 'Pin',
-                                    style: TextStyle(
-                                      fontSize: 12,
-                                      color: isPinned
-                                          ? Colors.red
-                                          : Theme.of(context).primaryColor,
-                                    ),
-                                  ),
-                                ),
-                              )
-                            else
+                            if (tier != null && tier.isNotEmpty) ...[
                               Container(
-                                width: double.infinity,
-                                alignment: Alignment.center,
                                 padding: const EdgeInsets.symmetric(
-                                  vertical: 4,
+                                  horizontal: 8,
+                                  vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: Colors.amber.withAlpha(30),
+                                  color: tColor.withAlpha(28),
                                   borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: tColor.withAlpha(110),
+                                    width: 0.8,
+                                  ),
                                 ),
-                                child: const Text(
-                                  'Auto-Pinned',
+                                child: Text(
+                                  tier.toUpperCase(),
                                   style: TextStyle(
-                                    fontSize: 10,
-                                    color: Colors.amber,
-                                    fontWeight: FontWeight.bold,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800,
+                                    color: tColor,
                                   ),
                                 ),
                               ),
+                              const SizedBox(height: 6),
+                            ],
+                            SizedBox(
+                              width: double.infinity,
+                              height: 32,
+                              child: OutlinedButton(
+                                onPressed: _isPinning
+                                    ? null
+                                    : () => _togglePin(
+                                          (ub['id'] ?? badge['id']) as int,
+                                          isPinned,
+                                        ),
+                                style: OutlinedButton.styleFrom(
+                                  padding: EdgeInsets.zero,
+                                  side: BorderSide(
+                                    color: isPinned
+                                        ? Colors.red
+                                        : Theme.of(context).primaryColor,
+                                  ),
+                                ),
+                                child: Text(
+                                  isPinned ? s.tr('Unpin', 'Lepas') : s.tr('Pin', 'Pin'),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: isPinned
+                                        ? Colors.red
+                                        : Theme.of(context).primaryColor,
+                                  ),
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
