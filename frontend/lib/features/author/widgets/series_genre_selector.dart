@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 
 class SeriesGenreOption {
@@ -34,9 +35,13 @@ class SeriesGenreSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     if (genres.isEmpty) {
       return Text(
-        'Kategori belum dapat dimuat. Periksa koneksi lalu coba lagi.',
+        s.tr(
+          'Categories could not be loaded. Check your connection and try again.',
+          'Kategori belum dapat dimuat. Periksa koneksi lalu coba lagi.',
+        ),
         style: TextStyle(color: tokens.textSecondary, fontSize: 12),
       );
     }
