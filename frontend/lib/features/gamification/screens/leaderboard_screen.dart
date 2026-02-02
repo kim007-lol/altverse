@@ -2,6 +2,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import '../../../core/widgets/user_nameplate.dart';
@@ -10,7 +11,9 @@ import '../../reader/screens/reader_profile_screen.dart';
 import '../../reader/screens/author_profile_screen.dart';
 
 class LeaderboardScreen extends StatefulWidget {
-  const LeaderboardScreen({super.key});
+  final int initialTab;
+
+  const LeaderboardScreen({super.key, this.initialTab = 0});
 
   @override
   State<LeaderboardScreen> createState() => _LeaderboardScreenState();
@@ -36,10 +39,14 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 3, vsync: this);
+    final safeInitial = widget.initialTab.clamp(0, 2);
+    _tabController = TabController(length: 3, vsync: this, initialIndex: safeInitial);
     _tabController.addListener(_onSubTabChanged);
     _seedFromCache();
     _fetchTab(0);
+    if (safeInitial != 0) {
+      _fetchTab(safeInitial);
+    }
   }
 
   @override
@@ -169,6 +176,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   Widget build(BuildContext context) {
     super.build(context);
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -176,9 +184,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         child: Column(
           children: [
             // ─── Header ───
-            _buildHeader(tokens),
+            _buildHeader(tokens, s),
             // ─── My Rank Card ───
-            if (!_isLoading[0]) _buildMyRankCard(tokens),
+            if (!_isLoading[0]) _buildMyRankCard(tokens, s),
             // ─── Comic Pill Tabs ───
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -213,10 +221,10 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                     fontWeight: FontWeight.w600,
                     fontSize: 12,
                   ),
-                  tabs: const [
-                    Tab(text: 'Top XP'),
-                    Tab(text: 'Top Supporter'),
-                    Tab(text: 'Top Author'),
+                  tabs: [
+                    Tab(text: s.tr('Top XP', 'Top XP')),
+                    Tab(text: s.tr('Top Supporters', 'Top Supporter')),
+                    Tab(text: s.leaderboardTopAuthors),
                   ],
                 ),
               ),
@@ -226,9 +234,19 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  _buildTabContent(0, _topXp, 'xp', tokens),
-                  _buildTabContent(1, _topSupporters, 'supporter', tokens),
-                  _buildTabContent(2, _topAuthors, 'author', tokens),
+                  _buildTabContent(
+                    0,
+                    _topXp.where((item) {
+                      final u = item is Map ? (item['user'] ?? item) : const {};
+                      final role = (u is Map ? u['role'] : '')?.toString().toLowerCase() ?? '';
+                      return role != 'author' && role != 'admin';
+                    }).toList(),
+                    'xp',
+                    tokens,
+                    s,
+                  ),
+                  _buildTabContent(1, _topSupporters, 'supporter', tokens, s),
+                  _buildTabContent(2, _topAuthors.take(10).toList(), 'author', tokens, s),
                 ],
               ),
             ),
@@ -243,33 +261,57 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     List<dynamic> items,
     String type,
     AppThemeTokens tokens,
+    AppStrings s,
   ) {
     if (_isLoading[tabIndex]) {
       return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
     if (_hasError[tabIndex]) {
       return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-        const Text('Peringkat belum dapat dimuat.'),
+        Text(s.tr('Unable to load rankings.', 'Peringkat belum dapat dimuat.')),
         const SizedBox(height: 12),
         ElevatedButton(
           onPressed: () => _fetchTab(tabIndex),
-          child: const Text('Coba Lagi'),
+          child: Text(s.retry),
         ),
       ]));
     }
-    return _buildRankList(items, type, tokens);
+    return _buildRankList(items, type, tokens, s);
   }
 
-  Widget _buildHeader(AppThemeTokens tokens) {
-    final daysLeft = _season != null
-        ? DateTime.parse(_season!['end_date']).difference(DateTime.now()).inDays
-        : 0;
+  Widget _buildHeader(AppThemeTokens tokens, AppStrings s) {
+    final rawDays = _overview['days_remaining'];
+    final int daysLeft = rawDays is num
+        ? rawDays.toInt().clamp(0, 9999)
+        : (_season != null && _season!['end_date'] != null
+            ? (DateTime.tryParse(_season!['end_date'].toString())
+                        ?.difference(DateTime.now())
+                        .inDays ??
+                    0)
+                .clamp(0, 9999)
+            : 0);
 
     return PopPageHeader(
-      title: 'Leaderboard',
+      title: s.leaderboardTitle,
       subtitle: _season != null
-                  ? '${_season!['name']} • $daysLeft hari lagi'
-                  : 'Peringkat pembaca & author teratas',
+          ? s.tr('${_season!['name']} • $daysLeft days left', '${_season!['name']} • $daysLeft hari lagi')
+          : s.tr('Top readers & creators ranking', 'Peringkat pembaca & author teratas'),
+      leading: Navigator.canPop(context)
+          ? PopPanel(
+              borderRadius: 18,
+              padding: EdgeInsets.zero,
+              shadowOffset: const Offset(2, 2),
+              color: tokens.surface,
+              child: IconButton(
+                onPressed: () => Navigator.maybePop(context),
+                icon: const Icon(Icons.arrow_back_rounded, size: 18),
+                tooltip: s.back,
+                padding: EdgeInsets.zero,
+                constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                color: tokens.textPrimary,
+              ),
+            )
+          : null,
       trailing: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -306,12 +348,13 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     );
   }
 
-  Widget _buildMyRankCard(AppThemeTokens tokens) {
+  Widget _buildMyRankCard(AppThemeTokens tokens, AppStrings s) {
     final mySeasonXp = _overview['my_season_xp'];
     final mySeasonSpending = _overview['my_season_spending'];
     final mySeasonEarning = _overview['my_season_earning'];
     final myXp = _overview['my_xp'];
-    final myLevel = _overview['my_level'] ?? 0;
+    final myLevel = _overview['my_level'] ?? 1;
+    final myRank = _asInt(_overview['my_rank']);
     final nextLevelXp = _overview['next_level_xp'] ?? 100;
     final totalXp = myXp?['total_xp'] ?? 0;
     final seasonXp = mySeasonXp?['xp'] ?? 0;
@@ -338,6 +381,15 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                     label: (supporterLevel['name'] ?? '').toString().toUpperCase(),
                     isAccent: true,
                     fontSize: 10,
+                  ),
+                  const SizedBox(width: 8),
+                ],
+                if (myRank != null && myRank > 0) ...[
+                  PopTag(
+                    label: '#$myRank',
+                    isAccent: true,
+                    fontSize: 10.5,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   ),
                   const SizedBox(width: 8),
                 ],
@@ -408,7 +460,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 const SizedBox(width: 8),
                 _buildStatChip(
                   icon: Icons.monetization_on_outlined,
-                  label: '$seasonSpent spent',
+                  label: s.tr('$seasonSpent spent', '$seasonSpent dipakai'),
                   color: Colors.green[700]!,
                   tokens: tokens,
                 ),
@@ -416,7 +468,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   const SizedBox(width: 8),
                   _buildStatChip(
                     icon: Icons.savings_outlined,
-                    label: '$seasonEarned earned',
+                    label: s.tr('$seasonEarned earned', '$seasonEarned didapat'),
                     color: Colors.blue[700]!,
                     tokens: tokens,
                   ),
@@ -467,6 +519,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     List<dynamic> items,
     String type,
     AppThemeTokens tokens,
+    AppStrings s,
   ) {
     if (items.isEmpty) {
       return Center(
@@ -480,7 +533,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             ),
             const SizedBox(height: 8),
             Text(
-              'Belum ada data',
+              s.tr('No data yet', 'Belum ada data'),
               style: TextStyle(
                 fontFamily: tokens.displayFamily,
                 color: tokens.textSecondary,
@@ -501,7 +554,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         itemCount: items.length,
         itemBuilder: (context, index) {
           final item = items[index];
-          return _buildRankTile(item, index + 1, type, tokens);
+          return _buildRankTile(item, index + 1, type, tokens, s);
         },
       ),
     );
@@ -512,16 +565,17 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
     int rank,
     String type,
     AppThemeTokens tokens,
+    AppStrings s,
   ) {
     final userData = item['user'] ?? item['author'] ?? item;
 
     final String name;
     final String? avatar;
     if (type == 'author') {
-      name = userData['pen_name'] ?? userData['name'] ?? 'Author';
+      name = userData['pen_name'] ?? userData['name'] ?? s.tr('Creator', 'Author');
       avatar = userData['author_avatar_url'] ?? userData['avatar_url'];
     } else {
-      name = userData['name'] ?? 'User';
+      name = userData['name'] ?? s.tr('User', 'Pengguna');
       avatar = userData['avatar_url'];
     }
 
@@ -534,11 +588,17 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       statIcon = Icons.bolt_rounded;
       statColor = Colors.amber[800]!;
     } else if (type == 'supporter') {
-      statValue = '${_formatNumber(item['total_spent'] ?? 0)} Coins';
+      statValue = s.tr(
+        '${_formatNumber(item['total_spent'] ?? 0)} Coins',
+        '${_formatNumber(item['total_spent'] ?? 0)} Koin',
+      );
       statIcon = Icons.monetization_on_outlined;
       statColor = Colors.green[700]!;
     } else {
-      statValue = '${_formatNumber(item['total_earned'] ?? 0)} Coins';
+      statValue = s.tr(
+        '${_formatNumber(item['total_earned'] ?? 0)} Coins',
+        '${_formatNumber(item['total_earned'] ?? 0)} Koin',
+      );
       statIcon = Icons.savings_outlined;
       statColor = Colors.blue[700]!;
     }
@@ -627,9 +687,49 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                   UserNameplateWidget(
                     name: name,
                     username: userData['username']?.toString(),
-                    nameplateId: userData['nameplate_id']?.toString(),
-                    specialBadge: userData['special_badge']?.toString(),
-                    authorTier: authorTier?.toString(),
+                    nameplateId: type == 'supporter'
+                        ? (rank <= 3
+                            ? 'royal_gem'
+                            : rank <= 10
+                                ? 'top_ten'
+                                : 'default')
+                        : (rank == 1
+                            ? 'gold_champion'
+                            : rank == 2
+                                ? 'silver_podium'
+                                : rank == 3
+                                    ? 'bronze_podium'
+                                    : rank <= 10
+                                        ? 'top_ten'
+                                        : 'default'),
+                    specialBadge: type == 'xp'
+                        ? (rank == 1
+                            ? 'season_champion'
+                            : rank == 2
+                                ? 'season_runner_up'
+                                : rank == 3
+                                    ? 'season_bronze'
+                                    : rank <= 10
+                                        ? 'top_10'
+                                        : null)
+                        : type == 'supporter'
+                            ? (rank == 1
+                                ? 'emperor_supporter'
+                                : rank <= 3
+                                    ? 'royal_supporter'
+                                    : rank <= 10
+                                        ? 'top_supporter'
+                                        : null)
+                            : (rank == 1
+                                ? 'author_of_season'
+                                : rank == 2
+                                    ? 'elite_author'
+                                    : rank == 3
+                                        ? 'podium_author'
+                                        : rank <= 10
+                                            ? 'top_10_author'
+                                            : null),
+                    authorTier: type == 'author' ? authorTier?.toString() : null,
                     isAuthorPro: userData['is_author_pro'] == true,
                     role: type == 'author' ? 'author' : userData['role']?.toString(),
                     rank: rank,
@@ -725,6 +825,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
       builder: (ctx) {
+        final s = ctx.strings;
         return DraggableScrollableSheet(
           initialChildSize: 0.75,
           minChildSize: 0.45,
@@ -741,7 +842,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Katalog Hadiah Turnamen Musim',
+                        s.tr('Season Tournament Rewards Catalog', 'Katalog Hadiah Turnamen Musim'),
                         style: TextStyle(
                           fontFamily: tokens.displayFamily,
                           fontSize: 16,
@@ -754,44 +855,81 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                 ),
                 const SizedBox(height: 6),
                 Text(
-                  'Hadiah turnamen 90 hari resmi Altverse. Koin dibagikan secara otomatis pada akhir musim.',
+                  s.tr(
+                    'Official 90-day AltVerse season tournament rewards. Coins are distributed automatically at season end.',
+                    'Hadiah turnamen 90 hari resmi Altverse. Koin dibagikan secara otomatis pada akhir musim.',
+                  ),
                   style: TextStyle(fontSize: 11, color: tokens.textSecondary),
                 ),
                 const SizedBox(height: 16),
                 _buildRewardCategoryCard(
-                  title: 'Top Reader XP',
+                  title: s.tr('Top Reader XP', 'Top Reader XP'),
                   icon: Icons.monetization_on_outlined,
                   color: Colors.amber[700]!,
                   tokens: tokens,
                   items: [
-                    'Peringkat #1: 100 Koin + Champion Badge + Apex Gold Nameplate',
-                    'Peringkat #2: 60 Koin + Podium Perak Badge + Silver Sheen Nameplate',
-                    'Peringkat #3: 40 Koin + Podium Perunggu Badge + Bronze Sheen Nameplate',
-                    'Peringkat #4 - #10: 20 Koin + Top 10 Global Badge + Top 10 Slate Nameplate',
+                    s.tr(
+                      'Rank #1: 100 Coins + Champion Badge + Apex Gold Nameplate',
+                      'Peringkat #1: 100 Koin + Champion Badge + Apex Gold Nameplate',
+                    ),
+                    s.tr(
+                      'Rank #2: 60 Coins + Silver Podium Badge + Silver Sheen Nameplate',
+                      'Peringkat #2: 60 Koin + Podium Perak Badge + Silver Sheen Nameplate',
+                    ),
+                    s.tr(
+                      'Rank #3: 40 Coins + Bronze Podium Badge + Bronze Sheen Nameplate',
+                      'Peringkat #3: 40 Koin + Podium Perunggu Badge + Bronze Sheen Nameplate',
+                    ),
+                    s.tr(
+                      'Rank #4 - #10: 20 Coins + Top 10 Global Badge + Top 10 Slate Nameplate',
+                      'Peringkat #4 - #10: 20 Koin + Top 10 Global Badge + Top 10 Slate Nameplate',
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 _buildRewardCategoryCard(
-                  title: 'Top Author (Kreator AU)',
+                  title: s.tr('Top 10 Creators (AU Authors)', 'Top 10 Author (Kreator AU)'),
                   icon: Icons.verified_outlined,
                   color: Colors.pink[400]!,
                   tokens: tokens,
                   items: [
-                    'Peringkat #1: 60 Hari Author Pro + Featured Banner Beranda + Author of Season Badge',
-                    'Peringkat #2 - #3: 30 Hari Author Pro + Rekomendasi Unggulan + Elite Author Badge',
-                    'Peringkat #4 - #10: 14 Hari Author Pro + Top Author Badge',
+                    s.tr(
+                      'Rank #1: 30 Days Author Pro + Home Featured Banner + Author of Season Badge',
+                      'Peringkat #1: 30 Hari Author Pro + Featured Banner Beranda + Author of Season Badge',
+                    ),
+                    s.tr(
+                      'Rank #2: 14 Days Author Pro + Featured Recommendation + Elite Author Badge',
+                      'Peringkat #2: 14 Hari Author Pro + Rekomendasi Unggulan + Elite Author Badge',
+                    ),
+                    s.tr(
+                      'Rank #3: 7 Days Author Pro + Podium Author Badge',
+                      'Peringkat #3: 7 Hari Author Pro + Podium Author Badge',
+                    ),
+                    s.tr(
+                      'Rank #4 - #10: Top 10 Author Badge',
+                      'Peringkat #4 - #10: Badge Top 10 Author',
+                    ),
                   ],
                 ),
                 const SizedBox(height: 12),
                 _buildRewardCategoryCard(
-                  title: 'Top Supporter (Sultan Donatur)',
+                  title: s.tr('Top Supporters (Top Donors)', 'Top Supporter (Sultan Donatur)'),
                   icon: Icons.diamond_outlined,
                   color: Colors.teal[400]!,
                   tokens: tokens,
                   items: [
-                    'Peringkat #1: Emperor Supporter Badge + Imperial Violet Nameplate + Spotlight AU',
-                    'Peringkat #2 - #3: Royal Supporter Badge + Royal Diamond Nameplate',
-                    'Peringkat #4 - #10: Top Supporter Badge',
+                    s.tr(
+                      'Rank #1: Emperor Supporter Badge + Imperial Violet Nameplate + AU Spotlight',
+                      'Peringkat #1: Emperor Supporter Badge + Imperial Violet Nameplate + Spotlight AU',
+                    ),
+                    s.tr(
+                      'Rank #2 - #3: Royal Supporter Badge + Royal Diamond Nameplate',
+                      'Peringkat #2 - #3: Royal Supporter Badge + Royal Diamond Nameplate',
+                    ),
+                    s.tr(
+                      'Rank #4 - #10: Top Supporter Badge',
+                      'Peringkat #4 - #10: Top Supporter Badge',
+                    ),
                   ],
                 ),
               ],
