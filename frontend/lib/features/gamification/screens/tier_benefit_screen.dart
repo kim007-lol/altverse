@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
@@ -23,6 +24,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
 
   Future<void> _fetch() async {
     if (mounted) setState(() { _isLoading = true; _error = null; });
+    final s = AppStrings.current;
     try {
       final res = await ApiService.get(ApiEndpoints.tierProgress, forceRefresh: true);
       final payload = res.payload;
@@ -33,10 +35,22 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
           });
         }
       } else if (mounted) {
-        setState(() => _error = 'Manfaat tier belum dapat dimuat. Coba lagi.');
+        setState(
+          () => _error = s.tr(
+            'Unable to load tier benefits. Please try again.',
+            'Manfaat tier belum dapat dimuat. Coba lagi.',
+          ),
+        );
       }
     } catch (_) {
-      if (mounted) setState(() => _error = 'Manfaat tier belum dapat dimuat. Coba lagi.');
+      if (mounted) {
+        setState(
+          () => _error = s.tr(
+            'Unable to load tier benefits. Please try again.',
+            'Manfaat tier belum dapat dimuat. Coba lagi.',
+          ),
+        );
+      }
     } finally {
       if (mounted) setState(() => _isLoading = false);
     }
@@ -45,6 +59,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
     final currentTier = _data['current_tier'] ?? 'bronze';
     final currentBenefits = List<String>.from(_data['current_benefits'] ?? []);
     final allBenefits = (_data['all_benefits'] as Map<String, dynamic>?) ?? {};
@@ -52,8 +67,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Tiers & Benefits',),
+        title: Text(s.tierBenefitTitle),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
       ),
@@ -65,7 +79,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
               child: Column(mainAxisSize: MainAxisSize.min, children: [
                 Text(_error!, textAlign: TextAlign.center),
                 const SizedBox(height: 12),
-                FilledButton.icon(onPressed: _fetch, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+                FilledButton.icon(onPressed: _fetch, icon: const Icon(Icons.refresh), label: Text(s.retry)),
               ]),
             ))
           : RefreshIndicator(
@@ -77,13 +91,13 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     // ─── Current Tier Card ───
-                    _buildCurrentTierCard(currentTier, currentBenefits, theme),
+                    _buildCurrentTierCard(currentTier, currentBenefits, theme, s),
                     const SizedBox(height: 24),
 
                     // ─── All Tiers ───
-                    const Text(
-                      'All Tiers',
-                      style: TextStyle(
+                    Text(
+                      s.tr('All Tiers', 'Semua Tier'),
+                      style: const TextStyle(
                         fontWeight: FontWeight.bold,
                         fontSize: 16,
                       ),
@@ -94,6 +108,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                       allBenefits,
                       progress,
                       theme,
+                      s,
                     ),
                   ],
                 ),
@@ -106,6 +121,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
     String tier,
     List<String> benefits,
     ThemeData theme,
+    AppStrings s,
   ) {
     final visual = tierVisual(tier);
     final name = _capitalize(tier);
@@ -131,12 +147,12 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Current Tier',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    Text(
+                      s.tr('Current Tier', 'Tier Saat Ini'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     Text(
-                      '$name Tier',
+                      s.tr('$name Tier', 'Tier $name'),
                       style: const TextStyle(
                         fontSize: 22,
                         fontWeight: FontWeight.bold,
@@ -149,9 +165,9 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
           ),
           if (benefits.isNotEmpty) ...[
             const SizedBox(height: 14),
-            const Text(
-              'Active Benefits',
-              style: TextStyle(
+            Text(
+              s.tr('Active Benefits', 'Manfaat Aktif'),
+              style: const TextStyle(
                 fontWeight: FontWeight.w600,
                 fontSize: 13,
                 color: Colors.grey,
@@ -162,7 +178,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
               spacing: 8,
               runSpacing: 6,
               children: benefits.map((b) {
-                final label = _benefitLabel(b);
+                final label = _benefitLabel(b, s);
                 return Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 10,
@@ -195,7 +211,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
           ] else ...[
             const SizedBox(height: 10),
             Text(
-              'Upgrade untuk membuka benefit!',
+              s.tr('Upgrade to unlock benefits!', 'Upgrade untuk membuka benefit!'),
               style: TextStyle(fontSize: 12, color: Colors.grey[500]),
             ),
           ],
@@ -209,6 +225,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
     Map<String, dynamic> allBenefits,
     Map<String, dynamic> progress,
     ThemeData theme,
+    AppStrings s,
   ) {
     final tierOrder = ['bronze', 'silver', 'gold', 'diamond', 'popular'];
     final currentIdx = tierOrder.indexOf(currentTier);
@@ -259,14 +276,14 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                       color: Colors.green.withAlpha(20),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.check_circle, size: 12, color: Colors.green),
-                        SizedBox(width: 4),
+                        const Icon(Icons.check_circle, size: 12, color: Colors.green),
+                        const SizedBox(width: 4),
                         Text(
-                          'Unlocked',
-                          style: TextStyle(
+                          s.tr('Unlocked', 'Terbuka'),
+                          style: const TextStyle(
                             fontSize: 10,
                             color: Colors.green,
                             fontWeight: FontWeight.w600,
@@ -287,7 +304,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                       Icon(Icons.check, size: 14, color: Colors.green[400]),
                       const SizedBox(width: 6),
                       Text(
-                        _benefitLabel(b),
+                        _benefitLabel(b, s),
                         style: TextStyle(fontSize: 12, color: Colors.grey[700]),
                       ),
                     ],
@@ -302,6 +319,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
               ..._buildReqProgress(
                 tierProgress['requirements'] as Map<String, dynamic>? ?? {},
                 theme,
+                s,
               ),
             ],
           ],
@@ -313,6 +331,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
   List<Widget> _buildReqProgress(
     Map<String, dynamic> requirements,
     ThemeData theme,
+    AppStrings s,
   ) {
     return requirements.entries.map((entry) {
       final key = entry.key;
@@ -321,7 +340,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
       final current = data['current'];
       final met = data['met'] == true;
 
-      final label = _reqLabel(key);
+      final label = _reqLabel(key, s);
 
       if (required is bool) {
         return Padding(
@@ -400,33 +419,39 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
   String _capitalize(String s) =>
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
-  String _benefitLabel(String b) => switch (b) {
-    'can_customize_banner' => 'Custom Banner',
-    'can_tip' => 'Tipping',
-    'is_verified' => 'Verified',
-    _ => b,
+  String _benefitLabel(String b, AppStrings s) => switch (b) {
+    'banner_customization' ||
+    'can_customize_banner' => s.tr('Custom Profile Banner', 'Banner Profil Kustom'),
+    'tipping' || 'can_tip' => s.tr('Reader Coin Tips', 'Terima Tip Koin'),
+    'priority_search' => s.tr('Priority Search Boost', 'Prioritas Pencarian'),
+    'verified_badge' ||
+    'is_verified' => s.tr('Verified Creator Badge', 'Lencana Terverifikasi'),
+    _ => b.replaceAll('_', ' '),
   };
 
   IconData _benefitIcon(String b) => switch (b) {
-    'can_customize_banner' => Icons.palette_outlined,
-    'can_tip' => Icons.paid_outlined,
-    'is_verified' => Icons.verified_outlined,
+    'banner_customization' || 'can_customize_banner' => Icons.palette_outlined,
+    'tipping' || 'can_tip' => Icons.paid_outlined,
+    'priority_search' => Icons.trending_up_rounded,
+    'verified_badge' || 'is_verified' => Icons.verified_outlined,
     _ => Icons.check_circle_outline,
   };
 
-  String _reqLabel(String key) => switch (key) {
-    'followers' => 'Followers',
-    'published_episodes' => 'Published Episodes',
-    'total_views' => 'Total Views',
-    'has_archived_series' => 'Completed Series',
-    _ => key,
+  String _reqLabel(String key, AppStrings s) => switch (key) {
+    'followers' => s.followersTitle,
+    'episodes' ||
+    'published_episodes' => s.tr('Published Episodes', 'Episode Terbit'),
+    'total_views' => s.authorTotalViews,
+    'completed_series' ||
+    'has_archived_series' => s.tr('Completed Series', 'Series Tamat'),
+    _ => key.replaceAll('_', ' '),
   };
 
   IconData _reqIcon(String key) => switch (key) {
     'followers' => Icons.group_outlined,
-    'published_episodes' => Icons.menu_book_outlined,
+    'episodes' || 'published_episodes' => Icons.menu_book_outlined,
     'total_views' => Icons.visibility_outlined,
-    'has_archived_series' => Icons.library_books_outlined,
+    'completed_series' || 'has_archived_series' => Icons.library_books_outlined,
     _ => Icons.rule_outlined,
   };
 
