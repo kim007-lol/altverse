@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import 'theme_color_screen.dart';
@@ -14,12 +15,13 @@ class DesignThemeScreen extends StatelessWidget {
     final auth = context.watch<AuthProvider>();
     final tokens = AppTheme.tokensOf(context);
     final theme = Theme.of(context);
+    final s = context.strings;
     final current = auth.designPreset;
 
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: AppBar(
-        title: const Text('Tema Tampilan'),
+        title: Text(s.settingsDesignTheme),
         backgroundColor: tokens.background,
         surfaceTintColor: Colors.transparent,
       ),
@@ -27,7 +29,10 @@ class DesignThemeScreen extends StatelessWidget {
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 32),
         children: [
           Text(
-            'Pilih suasana ruang baca. Semua tema tetap mendukung mode terang & gelap.',
+            s.tr(
+              'Choose your reading room atmosphere. All themes support both light and dark modes.',
+              'Pilih suasana ruang baca. Semua tema tetap mendukung mode terang & gelap.',
+            ),
             style: TextStyle(fontSize: 13, height: 1.5, color: tokens.textSecondary),
           ),
           const SizedBox(height: 16),
@@ -38,10 +43,14 @@ class DesignThemeScreen extends StatelessWidget {
               onTap: () async {
                 await context.read<AuthProvider>().applyDesignPreset(preset);
                 if (!context.mounted) return;
+                final msg = AppStrings.current.tr(
+                  '${preset.label} theme applied',
+                  'Tema ${preset.label} diterapkan',
+                );
                 ScaffoldMessenger.of(context)
                   ..hideCurrentSnackBar()
                   ..showSnackBar(
-                    SnackBar(content: Text('Tema ${preset.label} diterapkan')),
+                    SnackBar(content: Text(msg)),
                   );
               },
             ),
@@ -49,7 +58,7 @@ class DesignThemeScreen extends StatelessWidget {
           ],
           const SizedBox(height: 4),
           Text(
-            'MODE',
+            s.tr('MODE', 'MODE'),
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -61,7 +70,7 @@ class DesignThemeScreen extends StatelessWidget {
           _ModeSelector(auth: auth),
           const SizedBox(height: 22),
           Text(
-            'AKSEN',
+            s.tr('ACCENT', 'AKSEN'),
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w700,
@@ -79,7 +88,10 @@ class DesignThemeScreen extends StatelessWidget {
               const SizedBox(width: 8),
               Expanded(
                 child: Text(
-                  'Tema disimpan di perangkat ini. Warna aksen dapat diubah terpisah tanpa mengganti tema.',
+                  s.tr(
+                    'Theme settings are saved on this device. Accent color can be customized separately without changing the theme.',
+                    'Tema disimpan di perangkat ini. Warna aksen dapat diubah terpisah tanpa mengganti tema.',
+                  ),
                   style: TextStyle(fontSize: 12, height: 1.45, color: tokens.textSecondary),
                 ),
               ),
@@ -87,7 +99,10 @@ class DesignThemeScreen extends StatelessWidget {
           ),
           const SizedBox(height: 8),
           Text(
-            'Tema aktif: ${current.label} • ${auth.isDarkMode ? 'Gelap' : 'Terang'} • ${AppTheme.colorToHex(auth.primaryColor)}',
+            s.tr(
+              'Active theme: ${current.label} • ${auth.isDarkMode ? 'Dark' : 'Light'} • ${AppTheme.colorToHex(auth.primaryColor)}',
+              'Tema aktif: ${current.label} • ${auth.isDarkMode ? 'Gelap' : 'Terang'} • ${AppTheme.colorToHex(auth.primaryColor)}',
+            ),
             style: theme.textTheme.bodySmall?.copyWith(color: tokens.textSecondary),
           ),
         ],
@@ -109,12 +124,34 @@ class _ThemePreviewCard extends StatelessWidget {
         AppThemePreset.popPanel => 'Bricolage · Plus Jakarta Sans',
       };
 
+  static String _presetTagline(AppThemePreset preset, AppStrings s) => switch (preset) {
+        AppThemePreset.inkPaper => s.tr('Classic & literary', preset.tagline),
+        AppThemePreset.midnightInk => s.tr('Warm dark & cinematic', preset.tagline),
+        AppThemePreset.popPanel => s.tr('Warm, bold & editorial', preset.tagline),
+      };
+
+  static String _presetDescription(AppThemePreset preset, AppStrings s) => switch (preset) {
+        AppThemePreset.inkPaper => s.tr(
+            'Warm cream book paper, terracotta accents, serif headings. Feels like reading a printed novel.',
+            preset.description,
+          ),
+        AppThemePreset.midnightInk => s.tr(
+            'Deep espresso charcoal without purple tint, keeping full focus on stories and artwork.',
+            preset.description,
+          ),
+        AppThemePreset.popPanel => s.tr(
+            'Linen Cream (#FAF0E6), Warm Bisque (#FFF0DB), and Latte (#D9B99B) palette with crisp Neo-Brutalist lines.',
+            preset.description,
+          ),
+      };
+
   final AppThemePreset preset;
   final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     final t = AppTheme.tokensFor(
       preset: preset,
       brightness: preset.nativeBrightness,
@@ -186,7 +223,7 @@ class _ThemePreviewCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      preset.tagline,
+                      _presetTagline(preset, s),
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w700,
@@ -196,7 +233,7 @@ class _ThemePreviewCard extends StatelessWidget {
                     ),
                     const SizedBox(height: 6),
                     Text(
-                      preset.description,
+                      _presetDescription(preset, s),
                       style: TextStyle(
                         fontSize: 11.5,
                         height: 1.4,
@@ -248,7 +285,7 @@ class _ThemePreviewCard extends StatelessWidget {
                               borderRadius: BorderRadius.circular(999),
                             ),
                             child: Text(
-                              'Aktif',
+                              s.tr('Active', 'Aktif'),
                               style: TextStyle(
                                 fontSize: 9,
                                 fontWeight: FontWeight.w800,
@@ -422,11 +459,12 @@ class _ModeSelector extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     return Row(
       children: [
         Expanded(
           child: _ModeOption(
-            label: 'Terang',
+            label: s.tr('Light', 'Terang'),
             icon: Icons.light_mode_rounded,
             selected: !auth.isDarkMode,
             tokens: tokens,
@@ -438,7 +476,7 @@ class _ModeSelector extends StatelessWidget {
         const SizedBox(width: 10),
         Expanded(
           child: _ModeOption(
-            label: 'Gelap',
+            label: s.tr('Dark', 'Gelap'),
             icon: Icons.dark_mode_rounded,
             selected: auth.isDarkMode,
             tokens: tokens,
@@ -514,6 +552,7 @@ class _AccentTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     return Material(
       color: Colors.transparent,
       child: InkWell(
@@ -546,7 +585,7 @@ class _AccentTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Warna Aksen',
+                      s.settingsThemeColor,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -555,7 +594,10 @@ class _AccentTile extends StatelessWidget {
                     ),
                     const SizedBox(height: 2),
                     Text(
-                      '${AppTheme.colorToHex(auth.primaryColor)} • kustom',
+                      s.tr(
+                        '${AppTheme.colorToHex(auth.primaryColor)} • custom',
+                        '${AppTheme.colorToHex(auth.primaryColor)} • kustom',
+                      ),
                       style: TextStyle(fontSize: 12, color: tokens.textSecondary),
                     ),
                   ],
