@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../../core/services/api_service.dart';
 import '../../../../core/constants/api_endpoints.dart';
 
@@ -73,46 +74,55 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
   Future<void> _deleteComment(int id, int index) async {
     final confirm = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('Hapus Komentar?'),
-        content: const Text('Tidakan ini tidak dapat dibatalkan.'),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
-            child: const Text('Hapus'),
-          ),
-        ],
-      ),
+      builder: (ctx) {
+        final s = ctx.strings;
+        return AlertDialog(
+          title: Text(s.tr('Delete Comment?', 'Hapus Komentar?')),
+          content: Text(s.tr('This action cannot be undone.', 'Tindakan ini tidak dapat dibatalkan.')),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, true),
+              style: FilledButton.styleFrom(backgroundColor: Colors.red.shade600),
+              child: Text(s.delete),
+            ),
+          ],
+        );
+      },
     );
 
     if (confirm != true) return;
 
+    final s = AppStrings.current;
     try {
       await ApiService.delete(ApiEndpoints.deleteComment(id));
       if (!mounted) return;
       setState(() {
         _comments.removeAt(index);
       });
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Komentar dihapus')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.tr('Comment deleted', 'Komentar dihapus'))),
+      );
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal menghapus komentar')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(s.tr('Failed to delete comment', 'Gagal menghapus komentar'))),
+      );
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Komentar Saya'), centerTitle: false),
-      body: _buildBody(theme),
+      appBar: AppBar(title: Text(s.myCommentsTitle), centerTitle: false),
+      body: _buildBody(theme, s),
     );
   }
 
-  Widget _buildBody(ThemeData theme) {
+  Widget _buildBody(ThemeData theme, AppStrings s) {
     if (_isLoading) {
       return const Center(child: CircularProgressIndicator());
     }
@@ -124,8 +134,8 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
           children: [
             const Icon(Icons.error_outline, size: 48, color: Colors.grey),
             const SizedBox(height: 16),
-            const Text('Gagal memuat komentar'),
-            TextButton(onPressed: () => _fetchComments(), child: const Text('Coba Lagi')),
+            Text(s.tr('Failed to load comments', 'Gagal memuat komentar')),
+            TextButton(onPressed: () => _fetchComments(), child: Text(s.retry)),
           ],
         ),
       );
@@ -138,7 +148,7 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
           children: [
             Icon(Icons.chat_bubble_outline, size: 64, color: Colors.grey[300]),
             const SizedBox(height: 16),
-            Text('Belum ada komentar', style: TextStyle(color: Colors.grey[500], fontSize: 16)),
+            Text(s.tr('No comments yet', 'Belum ada komentar'), style: TextStyle(color: Colors.grey[500], fontSize: 16)),
           ],
         ),
       );
@@ -159,7 +169,7 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
                   padding: const EdgeInsets.all(16),
                   child: TextButton(
                     onPressed: () => _fetchComments(loadMore: true),
-                    child: const Text('Muat Lebih Banyak'),
+                    child: Text(s.tr('Load More', 'Muat Lebih Banyak')),
                   ),
                 ),
               );
@@ -181,11 +191,12 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
               ? '$seriesTitle${epNum != null ? ' - Ep. $epNum' : ''}${epTitle.isNotEmpty ? ' ($epTitle)' : ''}'
               : (epTitle.isNotEmpty
                   ? epTitle
-                  : (epNum != null ? 'Episode $epNum' : 'Komentar Episode'));
+                  : (epNum != null ? 'Episode $epNum' : s.tr('Episode Comment', 'Komentar Episode')));
 
           final dt = DateTime.tryParse((comment['created_at'] ?? '').toString());
-          final timeStr = dt != null
-              ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+          final localDt = dt?.toLocal();
+          final timeStr = localDt != null
+              ? '${s.formatDate(localDt)} ${localDt.hour.toString().padLeft(2, '0')}:${localDt.minute.toString().padLeft(2, '0')}'
               : '';
 
           return Container(
