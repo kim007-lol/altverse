@@ -11,10 +11,10 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/tracking_service.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/debouncer.dart';
 import '../widgets/comment_drawer.dart';
-import '../widgets/classic_panel_comments_sheet.dart';
 import '../widgets/modern_phone_player.dart';
 import '../../author/modern/modern_document.dart' show modernCast;
 import '../widgets/modern_reader_mode.dart';
@@ -22,6 +22,7 @@ import '../widgets/modern_external_webview.dart';
 import '../widgets/music_player_widget.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../author/studio/classic_fase5_reader_logic.dart';
+import '../../shared/widgets/guest_auth_prompt.dart';
 import '../../shared/widgets/report_dialog.dart';
 import '../../../core/widgets/loading_screen.dart';
 import 'wallet_screen.dart';
@@ -79,12 +80,15 @@ class _ReadingScreenState extends State<ReadingScreen>
 
   bool _isEpisodeLiked = false;
   int _episodeLikeCount = 0;
+  int _episodeViewsCount = 0;
+  int _episodeCommentsCount = 0;
+  bool _isVerticalReadMode = false;
 
   final DateTime _sessionStartedAt = DateTime.now();
   final Set<int> _viewedSlideIndices = <int>{0};
   bool _qualifiedSent = false;
   Timer? _qualifiedDwellTimer;
-  final Map<String, bool> _panelBookmarked = <String, bool>{};
+  List<Map<String, dynamic>> _allEpisodes = [];
   Map<String, dynamic>? _prevEpisode;
   Map<String, dynamic>? _nextEpisode;
 
@@ -124,7 +128,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     _classicScrollController.addListener(_onClassicScroll);
     _fetchEpisodePages();
     _loadEpisodeNeighbours();
-    _preloadSeriesPanelBookmarks();
+    _loadReadModePreference();
     _qualifiedDwellTimer = Timer(const Duration(milliseconds: 5200), () {
       if (mounted) {
         _checkQualifiedCarouselRead(_currentPage);
@@ -132,31 +136,25 @@ class _ReadingScreenState extends State<ReadingScreen>
     });
   }
 
-  Future<void> _preloadSeriesPanelBookmarks() async {
-    if (!_loggedIn) return;
+  Future<void> _loadReadModePreference() async {
     try {
-      final res = await ApiService.get(
-        ApiEndpoints.readerBookmarksPanels(
-          seriesId: widget.seriesId,
-          limit: 50,
-        ),
-      );
-      if (!mounted || !res.success || res.data is! Map) return;
-      final list = res.data['bookmarks'];
-      if (list is! List) return;
-      final next = <String, bool>{};
-      for (final item in list) {
-        if (item is Map) {
-          final uid = (item['panel_uid'] ?? '').toString().trim();
-          if (uid.isNotEmpty) {
-            next[uid] = true;
-          }
-        }
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString('altverse_classic_read_mode');
+      if (mounted && saved == 'vertical') {
+        setState(() => _isVerticalReadMode = true);
       }
-      if (next.isEmpty) return;
-      setState(() {
-        _panelBookmarked.addAll(next);
-      });
+    } catch (_) {}
+  }
+
+  Future<void> _toggleReadMode() async {
+    final nextVertical = !_isVerticalReadMode;
+    setState(() => _isVerticalReadMode = nextVertical);
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        'altverse_classic_read_mode',
+        nextVertical ? 'vertical' : 'horizontal',
+      );
     } catch (_) {}
   }
 
@@ -174,98 +172,321 @@ class _ReadingScreenState extends State<ReadingScreen>
           .map((m) => Map<String, dynamic>.from(m))
           .toList();
       final idx = eps.indexWhere((e) => e['id'] == widget.episodeId);
-      if (idx < 0 || !mounted) return;
+      if (!mounted) return;
       setState(() {
-        _prevEpisode = idx > 0 ? eps[idx - 1] : null;
-        _nextEpisode = idx < eps.length - 1 ? eps[idx + 1] : null;
+        _allEpisodes = eps;
+        if (idx >= 0) {
+          _prevEpisode = idx > 0 ? eps[idx - 1] : null;
+          _nextEpisode = idx < eps.length - 1 ? eps[idx + 1] : null;
+        }
       });
     } catch (_) {}
   }
 
-  String _activePanelUidAt(int index) {
-    if (index < 0 || index >= _pages.length) return '';
-    final item = _pages[index];
-    if (item is Map) {
-      return (item['panel_uid'] ?? '').toString().trim();
-    }
-    return '';
-  }
-
-  Future<void> _togglePanelBookmark() async {
-    final uid = _activePanelUidAt(_currentPage);
-    if (uid.isEmpty || _isLocked) return;
-    if (!_loggedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Masuk untuk menyimpan slide ini.')),
-      );
-      return;
-    }
-    final prev = _panelBookmarked[uid] ?? false;
-    setState(() => _panelBookmarked[uid] = !prev);
-    final res = prev
-        ? await ApiService.delete(ApiEndpoints.readerPanelBookmark(uid))
-        : await ApiService.post(
-            ApiEndpoints.readerPanelBookmark(uid),
-            body: {},
-          );
-    if (!mounted) return;
-    if (!res.success) {
-      setState(() => _panelBookmarked[uid] = prev);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            res.message.isNotEmpty
-                ? res.message
-                : 'Gagal memperbarui bookmark slide.',
-          ),
-        ),
-      );
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(prev ? 'Bookmark slide dihapus.' : 'Slide disimpan!'),
-        ),
-      );
-    }
-  }
-
-  void _openPanelComments(AppThemeTokens t) {
-    final uid = _activePanelUidAt(_currentPage);
-    if (uid.isEmpty || _isLocked) return;
-    final userId = context.read<AuthProvider>().user?['id'];
-    final currentUserId = userId is int
-        ? userId
-        : int.tryParse(userId?.toString() ?? '');
-    showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => ClassicPanelCommentsSheet(
-        panelUid: uid,
-        slideNumber: _currentPage + 1,
-        currentUserId: currentUserId,
-        tokens: t,
-      ),
-    );
-  }
-
-  Future<void> _shareActiveSlide() async {
-    final uid = _activePanelUidAt(_currentPage);
+  Future<void> _shareEpisode() async {
     final link = ApiConstants.episodeShareUrl(
       _seriesSlug,
       _episode?['episode_number'],
       fallbackSeriesId: widget.seriesId,
       fallbackEpisodeId: widget.episodeId,
-      panelUid: uid,
     );
     await Clipboard.setData(ClipboardData(text: link));
     if (!mounted) return;
+    final s = AppStrings.current;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(
-          _modernSourceType == 'external_link'
-              ? 'Tautan episode Altverse disalin.'
-              : 'Tautan slide disalin ke clipboard!',
+          s.tr('Episode link copied!', 'Tautan episode disalin!'),
+        ),
+      ),
+    );
+  }
+
+  Future<void> _confirmNextEpisode() async {
+    final next = _nextEpisode;
+    if (next == null) return;
+    final s = AppStrings.current;
+    final t = AppTheme.tokensOf(context);
+    final epNum = next['episode_number'] ?? next['id'];
+    final epTitle = (next['title'] ?? '').toString().trim();
+    final coinPrice = (next['coin_price'] as num?)?.toInt() ?? 0;
+    final isLockedNext =
+        coinPrice > 0 && next['is_unlocked'] != true && !_isOwnEpisode;
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: t.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(t.cardRadius + 4),
+          side: BorderSide(color: t.border, width: t.borderWidth),
+        ),
+        title: Text(
+          s.tr('Jump to the next episode?', 'Lanjut ke episode berikutnya?'),
+          style: TextStyle(
+            fontFamily: t.displayFontFamily,
+            fontSize: 17,
+            fontWeight: t.displayWeight,
+            color: t.textPrimary,
+          ),
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: t.surfaceAlt,
+                borderRadius: BorderRadius.circular(t.controlRadius),
+                border: Border.all(color: t.border, width: t.borderWidth),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text(
+                        'Episode #$epNum',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w800,
+                          color: t.textPrimary,
+                        ),
+                      ),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 8,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: isLockedNext
+                              ? Colors.amber.withValues(alpha: 0.16)
+                              : Colors.green.withValues(alpha: 0.16),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          isLockedNext
+                              ? '$coinPrice ${s.tr('Coins', 'Koin')}'
+                              : s.tr('Free', 'Gratis'),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: isLockedNext
+                                ? Colors.amber.shade700
+                                : Colors.green.shade700,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (epTitle.isNotEmpty) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      epTitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: t.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              s.tr(
+                'You can jump directly to the next episode without returning to the series page.',
+                'Kamu bisa langsung lanjut ke episode berikutnya tanpa perlu kembali ke halaman detail seri.',
+              ),
+              style: TextStyle(fontSize: 12, color: t.textSecondary),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'list'),
+            child: Text(s.tr('Episode List', 'Daftar Episode')),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: Text(s.tr('Stay Here', 'Tetap di Sini')),
+          ),
+          ElevatedButton(
+            onPressed: () => Navigator.pop(ctx, 'next'),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: t.accent,
+              foregroundColor: AppTheme.onColor(t.accent),
+              elevation: 0,
+            ),
+            child: Text(s.tr('Next Episode', 'Lanjut Episode')),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted) return;
+    if (action == 'next') {
+      _openNeighbour(next);
+    } else if (action == 'list') {
+      _showEpisodeSwitcher(context);
+    }
+  }
+
+  Future<void> _showEpisodeSwitcher(BuildContext context) async {
+    if (_allEpisodes.isEmpty) return;
+    final s = context.strings;
+    final t = AppTheme.tokensOf(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: t.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => DraggableScrollableSheet(
+        initialChildSize: 0.65,
+        minChildSize: 0.4,
+        maxChildSize: 0.9,
+        expand: false,
+        builder: (_, scrollCtrl) => Column(
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 40,
+              height: 4,
+              decoration: BoxDecoration(
+                color: t.border,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
+              child: Row(
+                children: [
+                  Icon(Icons.list_rounded, color: t.accent, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      '${s.tr('Episodes', 'Daftar Episode')} (${_allEpisodes.length})',
+                      style: TextStyle(
+                        fontFamily: t.displayFontFamily,
+                        fontSize: 16,
+                        fontWeight: t.displayWeight,
+                        color: t.textPrimary,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    icon: Icon(Icons.close_rounded, color: t.textSecondary),
+                    onPressed: () => Navigator.pop(sheetCtx),
+                  ),
+                ],
+              ),
+            ),
+            Divider(height: 1, color: t.border),
+            Expanded(
+              child: ListView.separated(
+                controller: scrollCtrl,
+                padding: const EdgeInsets.all(12),
+                itemCount: _allEpisodes.length,
+                separatorBuilder: (_, _) => const SizedBox(height: 8),
+                itemBuilder: (_, idx) {
+                  final ep = _allEpisodes[idx];
+                  final epId = ep['id'] as int?;
+                  final isCurrent = epId == widget.episodeId;
+                  final epNum = ep['episode_number'] ?? idx + 1;
+                  final title = (ep['title'] ?? '').toString().trim();
+                  final coinPrice = (ep['coin_price'] as num?)?.toInt() ?? 0;
+                  final isLockedItem =
+                      coinPrice > 0 && ep['is_unlocked'] != true && !_isOwnEpisode;
+                  return Material(
+                    color: isCurrent ? t.accent : t.surfaceAlt,
+                    borderRadius: BorderRadius.circular(12),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        Navigator.pop(sheetCtx);
+                        if (!isCurrent) {
+                          _openNeighbour(ep);
+                        }
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    'Ep. $epNum${title.isNotEmpty ? ' · $title' : ''}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w800,
+                                      color: isCurrent
+                                          ? AppTheme.onColor(t.accent)
+                                          : t.textPrimary,
+                                    ),
+                                  ),
+                                  if (isCurrent)
+                                    Text(
+                                      s.tr('Currently reading', 'Sedang dibaca'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: AppTheme.onColor(t.accent)
+                                            .withValues(alpha: 0.85),
+                                      ),
+                                    )
+                                  else if (ep['is_last_read'] == true)
+                                    Text(
+                                      s.tr('Last read', 'Terakhir dibaca'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w700,
+                                        color: t.accent,
+                                      ),
+                                    )
+                                  else if (ep['is_read'] == true)
+                                    Text(
+                                      s.tr('Read', 'Sudah dibaca'),
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        color: Colors.green.shade700,
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            if (isLockedItem) ...[
+                              const SizedBox(width: 8),
+                              Icon(
+                                Icons.lock_rounded,
+                                size: 15,
+                                color: isCurrent
+                                    ? AppTheme.onColor(t.accent)
+                                    : Colors.amber.shade700,
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ],
         ),
       ),
     );
@@ -442,21 +663,25 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _promptRestartClassic() async {
+    final s = context.strings;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Ulangi dari Awal?'),
-        content: const Text(
-          'Mulai ulang bacaan episode ini dari bagian paling atas / halaman pertama?',
+        title: Text(s.tr('Restart from Beginning?', 'Ulangi dari Awal?')),
+        content: Text(
+          s.tr(
+            'Restart reading this episode from the very top / first page?',
+            'Mulai ulang bacaan episode ini dari bagian paling atas / halaman pertama?',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('Ulangi'),
+            child: Text(s.tr('Restart', 'Ulangi')),
           ),
         ],
       ),
@@ -548,19 +773,25 @@ class _ReadingScreenState extends State<ReadingScreen>
         final data = res.payload;
         final rating = data['age_rating']?.toString();
         if (!_ageConfirmed && (rating == '17+' || rating == '18+')) {
+          final s = AppStrings.current;
           final accepted = await showDialog<bool>(
             context: context,
             builder: (ctx) => AlertDialog(
-              title: Text('Bacaan usia $rating'),
-              content: const Text('Lanjutkan hanya jika usiamu memenuhi batas usia cerita ini.'),
+              title: Text(s.tr('Age-restricted ($rating)', 'Bacaan usia $rating')),
+              content: Text(
+                s.tr(
+                  'Continue only if you meet the age requirement for this story.',
+                  'Lanjutkan hanya jika usiamu memenuhi batas usia cerita ini.',
+                ),
+              ),
               actions: [
                 TextButton(
                   onPressed: () => Navigator.pop(ctx, false),
-                  child: const Text('Kembali'),
+                  child: Text(s.back),
                 ),
                 FilledButton(
                   onPressed: () => Navigator.pop(ctx, true),
-                  child: Text('Saya berusia $rating'),
+                  child: Text(s.tr('I am $rating', 'Saya berusia $rating')),
                 ),
               ],
             ),
@@ -569,7 +800,10 @@ class _ReadingScreenState extends State<ReadingScreen>
           if (accepted != true) {
             setState(() {
               _isLoading = false;
-              _readError = 'Konfirmasi usia diperlukan untuk membaca episode ini.';
+              _readError = s.tr(
+                'Age confirmation is required to read this episode.',
+                'Konfirmasi usia diperlukan untuk membaca episode ini.',
+              );
             });
             return;
           }
@@ -617,7 +851,16 @@ class _ReadingScreenState extends State<ReadingScreen>
                       data['au_script'] ??
                       _episode?['au_script'];
             _isEpisodeLiked = data['is_liked'] ?? false;
-            _episodeLikeCount = data['like_count'] ?? 0;
+            _episodeLikeCount = (data['like_count'] as num?)?.toInt() ?? 0;
+            _episodeViewsCount =
+                (data['views_count'] as num?)?.toInt() ??
+                (data['total_views'] as num?)?.toInt() ??
+                (_episode?['total_views'] as num?)?.toInt() ??
+                0;
+            _episodeCommentsCount =
+                (data['comments_count'] as num?)?.toInt() ??
+                (_episode?['comments_count'] as num?)?.toInt() ??
+                0;
             if (_modernPasscodeRequired) {
               _pages = [];
             } else if (_isLocked) {
@@ -654,7 +897,7 @@ class _ReadingScreenState extends State<ReadingScreen>
           if (_modernSourceType != 'external_link') {
             await _restoreLocalClassicState();
           }
-          if (_modernSourceType == 'external_link' && !_isLocked && _loggedIn) {
+          if (!_isLocked && _loggedIn) {
             unawaited(_loadExternalBookmark());
           }
           if (!_isLocked &&
@@ -670,7 +913,10 @@ class _ReadingScreenState extends State<ReadingScreen>
         setState(() {
           _isLoading = false;
           _readError = res.message.isEmpty
-              ? 'Episode belum dapat dimuat. Coba lagi.'
+              ? AppStrings.current.tr(
+                  'Unable to load episode. Please try again.',
+                  'Episode belum dapat dimuat. Coba lagi.',
+                )
               : res.message;
         });
       }
@@ -678,8 +924,10 @@ class _ReadingScreenState extends State<ReadingScreen>
       if (mounted && generation == _readGeneration) {
         setState(() {
           _isLoading = false;
-          _readError =
-              'Episode belum dapat dimuat. Periksa koneksi dan coba lagi.';
+          _readError = AppStrings.current.tr(
+            'Unable to load episode. Check your connection and try again.',
+            'Episode belum dapat dimuat. Periksa koneksi dan coba lagi.',
+          );
         });
       }
     }
@@ -708,10 +956,11 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _toggleExternalBookmark() async {
-    if (!_loggedIn) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Masuk dulu untuk menyimpan seri.')),
-      );
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'save this series',
+      actionId: 'menyimpan seri ini',
+    )) {
       return;
     }
     await _externalBookmarkGuard.run(() async {
@@ -761,28 +1010,32 @@ class _ReadingScreenState extends State<ReadingScreen>
     );
   }
 
-  Widget _episodeMusicControl() => _showMusicPlayer
-      ? Padding(
-          padding: const EdgeInsets.symmetric(vertical: 4),
-          child: MusicPlayerWidget(
-            musicTitle: '${_episode?['music_title'] ?? 'Musik latar'}',
-            controller: _music,
-            onClose: () {
-              _music.pause();
-              setState(() => _showMusicPlayer = false);
-            },
-          ),
-        )
-      : Align(
-          alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: () {
-              setState(() => _showMusicPlayer = true);
-            },
-            icon: const Icon(Icons.music_note_outlined),
-            label: const Text('Kontrol musik'),
-          ),
-        );
+  Widget _episodeMusicControl() {
+    final s = context.strings;
+    return _showMusicPlayer
+        ? Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: MusicPlayerWidget(
+              musicTitle:
+                  '${_episode?['music_title'] ?? s.tr('Background music', 'Musik latar')}',
+              controller: _music,
+              onClose: () {
+                _music.pause();
+                setState(() => _showMusicPlayer = false);
+              },
+            ),
+          )
+        : Align(
+            alignment: Alignment.centerRight,
+            child: TextButton.icon(
+              onPressed: () {
+                setState(() => _showMusicPlayer = true);
+              },
+              icon: const Icon(Icons.music_note_outlined),
+              label: Text(s.tr('Music controls', 'Kontrol musik')),
+            ),
+          );
+  }
 
   Future<void> _saveProgress(int pageIndex) async {
     if (_isLocked || _pages.isEmpty) return;
@@ -867,17 +1120,50 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _showEpisodeMenu(BuildContext context) async {
+    final s = context.strings;
     await showModalBottomSheet<void>(
       context: context,
       builder: (sheetContext) => SafeArea(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_allEpisodes.isNotEmpty)
+              ListTile(
+                leading: const Icon(Icons.list_rounded),
+                title: Text(s.tr('Episode List', 'Daftar Episode')),
+                onTap: () {
+                  Navigator.pop(sheetContext);
+                  _showEpisodeSwitcher(context);
+                },
+              ),
             ListTile(
-              leading: const Icon(Icons.flag_rounded),
-              title: const Text('Laporkan Episode'),
+              leading: Icon(
+                _isVerticalReadMode
+                    ? Icons.view_carousel_rounded
+                    : Icons.view_day_rounded,
+              ),
+              title: Text(
+                _isVerticalReadMode
+                    ? s.tr('Switch to Swipe Mode', 'Ubah ke Mode Geser')
+                    : s.tr('Switch to Vertical Scroll', 'Ubah ke Gulir Vertikal'),
+              ),
               onTap: () {
                 Navigator.pop(sheetContext);
+                _toggleReadMode();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.flag_rounded),
+              title: Text(s.tr('Report Episode', 'Laporkan Episode')),
+              onTap: () {
+                Navigator.pop(sheetContext);
+                if (!requireAuthForAction(
+                  context,
+                  actionEn: 'report content',
+                  actionId: 'melaporkan konten',
+                )) {
+                  return;
+                }
                 ReportDialog.show(
                   context,
                   targetType: 'episode',
@@ -893,24 +1179,32 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _confirmUnlockEpisode(int coinsRequired) async {
+    final s = context.strings;
     final userCoins =
         (context.read<AuthProvider>().user?['coins'] as num?)?.toInt() ?? 0;
     final hasEnough = userCoins >= coinsRequired;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text(hasEnough ? 'Buka Episode Berbayar?' : 'Saldo Koin Kurang'),
+        title: Text(
+          hasEnough
+              ? s.tr('Unlock Paid Episode?', 'Buka Episode Berbayar?')
+              : s.tr('Insufficient Coins', 'Saldo Koin Kurang'),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text('Harga episode: $coinsRequired Koin'),
+            Text(s.tr('Episode price: $coinsRequired Coins', 'Harga episode: $coinsRequired Koin')),
             const SizedBox(height: 4),
-            Text('Saldo koinmu: $userCoins Koin'),
+            Text(s.tr('Your coin balance: $userCoins Coins', 'Saldo koinmu: $userCoins Koin')),
             if (!hasEnough) ...[
               const SizedBox(height: 8),
               Text(
-                'Kamu masih kurang ${coinsRequired - userCoins} Koin untuk membuka episode ini.',
+                s.tr(
+                  'You still need ${coinsRequired - userCoins} more Coins to unlock this episode.',
+                  'Kamu masih kurang ${coinsRequired - userCoins} Koin untuk membuka episode ini.',
+                ),
                 style: const TextStyle(
                   color: Colors.red,
                   fontWeight: FontWeight.w600,
@@ -919,7 +1213,10 @@ class _ReadingScreenState extends State<ReadingScreen>
             ] else ...[
               const SizedBox(height: 8),
               Text(
-                'Sisa saldo setelah buka: ${userCoins - coinsRequired} Koin',
+                s.tr(
+                  'Remaining balance after unlock: ${userCoins - coinsRequired} Coins',
+                  'Sisa saldo setelah buka: ${userCoins - coinsRequired} Koin',
+                ),
               ),
             ],
           ],
@@ -927,7 +1224,7 @@ class _ReadingScreenState extends State<ReadingScreen>
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
           if (!hasEnough)
             FilledButton(
@@ -938,12 +1235,14 @@ class _ReadingScreenState extends State<ReadingScreen>
                   MaterialPageRoute(builder: (_) => const WalletScreen()),
                 );
               },
-              child: const Text('Top-Up Koin'),
+              child: Text(s.tr('Top Up Coins', 'Top-Up Koin')),
             )
           else
             FilledButton(
               onPressed: () => Navigator.pop(ctx, true),
-              child: Text('Buka ($coinsRequired Koin)'),
+              child: Text(
+                s.tr('Unlock ($coinsRequired Coins)', 'Buka ($coinsRequired Koin)'),
+              ),
             ),
         ],
       ),
@@ -954,6 +1253,13 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _unlockEpisode() async {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'unlock this episode',
+      actionId: 'membuka episode ini',
+    )) {
+      return;
+    }
     if (_isUnlocking) return;
     setState(() => _isUnlocking = true);
     try {
@@ -983,8 +1289,13 @@ class _ReadingScreenState extends State<ReadingScreen>
         } catch (e) {
           if (mounted) {
             ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                content: Text('Gagal membuka episode. Coba lagi.'),
+              SnackBar(
+                content: Text(
+                  AppStrings.current.tr(
+                    'Failed to unlock episode. Please try again.',
+                    'Gagal membuka episode. Coba lagi.',
+                  ),
+                ),
               ),
             );
           }
@@ -996,6 +1307,13 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _toggleEpisodeLike() async {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'like this episode',
+      actionId: 'menyukai episode ini',
+    )) {
+      return;
+    }
     _likeGuard.run(() async {
       final wasLiked = _isEpisodeLiked;
       setState(() {
@@ -1035,66 +1353,195 @@ class _ReadingScreenState extends State<ReadingScreen>
     });
   }
 
-  Widget _modernPlayer(AuthProvider auth) => Column(
-    children: [
-      if (_musicUrl.isNotEmpty) _episodeMusicControl(),
-      Expanded(
-        child: ModernPhonePlayer(
-          key: ValueKey(
-            '${auth.user?['id'] ?? 'guest'}:${widget.seriesId}:${widget.episodeId}',
+  Widget _modernPlayer(AuthProvider auth) {
+    final s = context.strings;
+    final t = AppTheme.tokensOf(context);
+    return Column(
+      children: [
+        if (_musicUrl.isNotEmpty) _episodeMusicControl(),
+        Expanded(
+          child: ModernPhonePlayer(
+            key: ValueKey(
+              '${auth.user?['id'] ?? 'guest'}:${widget.seriesId}:${widget.episodeId}',
+            ),
+            seriesId: widget.seriesId,
+            episodeId: widget.episodeId,
+            episodeTitle: _episode?['title']?.toString(),
+            phoneConfig: _phoneConfig,
+            auScript: parseJsonMap(_auScript),
+            characters: _characters,
+            fullScreen: true,
+            modernPasscodeRequired:
+                _modernPasscodeRequired && !_legacyPasscodeRequired,
+            legacyPasscodeRequired: _legacyPasscodeRequired,
+            onReaderDocumentLoaded: (document) {
+              setState(() {
+                _phoneConfig = parseJsonMap(document['phone']);
+                _auScript = parseJsonMap(document['script']);
+                _characters = _legacyPasscodeRequired
+                    ? parseJsonList(document['characters'])
+                    : modernCast(_phoneConfig['characters']);
+              });
+              TrackingService.trackView(
+                seriesId: widget.seriesId,
+                episodeId: widget.episodeId,
+              );
+            },
+            onBack: _requestExit,
+            onReport: auth.isLoggedIn && !_isOwnEpisode
+                ? () => ReportDialog.show(
+                    context,
+                    targetType: 'episode',
+                    targetId: widget.episodeId,
+                  )
+                : null,
           ),
-          seriesId: widget.seriesId,
-          episodeId: widget.episodeId,
-          episodeTitle: _episode?['title']?.toString(),
-          phoneConfig: _phoneConfig,
-          auScript: parseJsonMap(_auScript),
-          characters: _characters,
-          fullScreen: true,
-          modernPasscodeRequired: _modernPasscodeRequired && !_legacyPasscodeRequired,
-          legacyPasscodeRequired: _legacyPasscodeRequired,
-          onReaderDocumentLoaded: (document) => setState(() {
-            _phoneConfig = parseJsonMap(document['phone']);
-            _auScript = parseJsonMap(document['script']);
-            _characters = _legacyPasscodeRequired
-                ? parseJsonList(document['characters'])
-                : modernCast(_phoneConfig['characters']);
-          }),
-          onBack: _requestExit,
-          onReport: auth.isLoggedIn && !_isOwnEpisode
-              ? () => ReportDialog.show(context, targetType: 'episode', targetId: widget.episodeId)
-              : null,
         ),
-      ),
-    ],
-  );
+        // Non-overlapping Compact Episode Engagement & Navigation Bar for AU Modern
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            color: const Color(0xFF141316),
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.12)),
+            ),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                Icons.visibility_outlined,
+                size: 14,
+                color: Colors.white.withValues(alpha: 0.65),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '$_episodeViewsCount',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: Colors.white.withValues(alpha: 0.78),
+                ),
+              ),
+              const SizedBox(width: 8),
+              _ModernDockChip(
+                icon: _isEpisodeLiked
+                    ? Icons.favorite_rounded
+                    : Icons.favorite_border_rounded,
+                label: '$_episodeLikeCount',
+                active: _isEpisodeLiked,
+                activeColor: Colors.pinkAccent,
+                onTap: _toggleEpisodeLike,
+              ),
+              const SizedBox(width: 6),
+              _ModernDockChip(
+                icon: Icons.mode_comment_outlined,
+                label: '$_episodeCommentsCount',
+                onTap: () => CommentDrawer.show(context, widget.episodeId),
+              ),
+              const Spacer(),
+              _ModernDockIconButton(
+                icon: _externalBookmarked
+                    ? Icons.bookmark_rounded
+                    : Icons.bookmark_border_rounded,
+                active: _externalBookmarked,
+                activeColor: Colors.amberAccent,
+                tooltip: s.tr('Save story', 'Simpan cerita'),
+                onTap: _toggleExternalBookmark,
+              ),
+              const SizedBox(width: 4),
+              _ModernDockIconButton(
+                icon: Icons.ios_share_rounded,
+                tooltip: s.tr('Share episode', 'Bagikan episode'),
+                onTap: _shareEpisode,
+              ),
+              if (_allEpisodes.isNotEmpty) ...[
+                const SizedBox(width: 4),
+                _ModernDockIconButton(
+                  icon: Icons.list_rounded,
+                  tooltip: s.tr('Episode list', 'Daftar episode'),
+                  onTap: () => _showEpisodeSwitcher(context),
+                ),
+              ],
+              if (_nextEpisode != null) ...[
+                const SizedBox(width: 6),
+                Material(
+                  color: t.accent,
+                  borderRadius: BorderRadius.circular(10),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(10),
+                    onTap: _confirmNextEpisode,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 7,
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            s.tr('Next', 'Lanjut'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w800,
+                              color: AppTheme.onColor(t.accent),
+                            ),
+                          ),
+                          const SizedBox(width: 2),
+                          Icon(
+                            Icons.arrow_forward_rounded,
+                            size: 14,
+                            color: AppTheme.onColor(t.accent),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
 
   Widget _externalPlayer() => ModernExternalWebView(
     key: ValueKey('external:${widget.seriesId}:${widget.episodeId}'),
     url: _externalUrl,
     title: '${_episode?['title'] ?? 'AU Modern'}',
     onBack: _requestExit,
-    onReport: () => ReportDialog.show(
-      context,
-      targetType: 'episode',
-      targetId: widget.episodeId,
-    ),
+    onReport: () {
+      if (!requireAuthForAction(
+        context,
+        actionEn: 'report content',
+        actionId: 'melaporkan konten',
+      )) {
+        return;
+      }
+      ReportDialog.show(
+        context,
+        targetType: 'episode',
+        targetId: widget.episodeId,
+      );
+    },
     onLike: _toggleEpisodeLike,
     liked: _isEpisodeLiked,
     likeCount: _episodeLikeCount,
     onComments: () => CommentDrawer.show(context, widget.episodeId),
     onBookmark: _toggleExternalBookmark,
     bookmarked: _externalBookmarked,
-    onShare: _shareActiveSlide,
+    onShare: _shareEpisode,
     onPrevious: _prevEpisode == null
         ? null
         : () => _openNeighbour(_prevEpisode!),
-    onNext: _nextEpisode == null ? null : () => _openNeighbour(_nextEpisode!),
+    onNext: _nextEpisode == null ? null : _confirmNextEpisode,
     onQualifiedRead: _qualifyExternalRead,
     musicControl: _musicUrl.isEmpty ? null : _episodeMusicControl(),
   );
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     if (_isLoading) {
       final t = AppTheme.tokensOf(context);
       return LoadingScreen(
@@ -1108,7 +1555,7 @@ class _ReadingScreenState extends State<ReadingScreen>
       return Scaffold(
         backgroundColor: t.readerBackground,
         appBar: AppBar(
-          title: const Text('Episode belum tersedia'),
+          title: Text(s.tr('Episode unavailable', 'Episode belum tersedia')),
           backgroundColor: t.readerBackground,
         ),
         body: Center(
@@ -1118,7 +1565,9 @@ class _ReadingScreenState extends State<ReadingScreen>
               mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  _readError.isEmpty ? 'Gagal memuat episode' : _readError,
+                  _readError.isEmpty
+                      ? s.tr('Failed to load episode', 'Gagal memuat episode')
+                      : _readError,
                   textAlign: TextAlign.center,
                   style: TextStyle(color: t.textPrimary),
                 ),
@@ -1126,7 +1575,7 @@ class _ReadingScreenState extends State<ReadingScreen>
                 OutlinedButton.icon(
                   onPressed: _fetchEpisodePages,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Coba lagi'),
+                  label: Text(s.retry),
                 ),
               ],
             ),
@@ -1199,6 +1648,73 @@ class _ReadingScreenState extends State<ReadingScreen>
                             tokens: t,
                             footer: _buildEndPage(t),
                           )
+                        else if (_isVerticalReadMode)
+                          NotificationListener<ScrollNotification>(
+                            onNotification: (notification) {
+                              if (notification is ScrollUpdateNotification &&
+                                  _pages.isNotEmpty &&
+                                  notification.metrics.maxScrollExtent > 0) {
+                                final ratio =
+                                    (notification.metrics.pixels /
+                                            notification.metrics.maxScrollExtent)
+                                        .clamp(0.0, 1.0);
+                                final estimatedIdx = (ratio * _pages.length)
+                                    .floor()
+                                    .clamp(0, _pages.length);
+                                if (estimatedIdx != _currentPage) {
+                                  _onPageChanged(estimatedIdx);
+                                }
+                              }
+                              return false;
+                            },
+                            child: ListView.builder(
+                              padding: const EdgeInsets.only(top: 64, bottom: 130),
+                              itemCount: _pages.length + 1,
+                              itemBuilder: (context, i) {
+                                if (i == _pages.length) {
+                                  if (_isLocked) return _buildPaywallPage(t);
+                                  return _buildEndPage(t);
+                                }
+                                final url = _pageUrlAt(i);
+                                return Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(12),
+                                    child: url.isEmpty
+                                        ? const SizedBox(
+                                            height: 220,
+                                            child: Center(
+                                              child: Icon(
+                                                Icons.broken_image,
+                                                size: 48,
+                                                color: Colors.grey,
+                                              ),
+                                            ),
+                                          )
+                                        : CachedNetworkImage(
+                                            imageUrl: url,
+                                            memCacheWidth: _pageDecodeWidth,
+                                            fit: BoxFit.fitWidth,
+                                            width: double.infinity,
+                                            placeholder: (context, url) =>
+                                                const SizedBox(
+                                                  height: 280,
+                                                  child: Center(
+                                                    child:
+                                                        CircularProgressIndicator(
+                                                          strokeWidth: 2,
+                                                        ),
+                                                  ),
+                                                ),
+                                          ),
+                                  ),
+                                );
+                              },
+                            ),
+                          )
                         else
                           PageView.builder(
                             controller: _pageController,
@@ -1231,7 +1747,12 @@ class _ReadingScreenState extends State<ReadingScreen>
                                 musicController: _music,
                                 musicTitle:
                                     _episode!['music_title'] ??
-                                    'Background Music',
+                                    s.tr('Background Music', 'Musik Latar'),
+                                isVerticalMode: _isVerticalReadMode,
+                                onToggleReadMode: _toggleReadMode,
+                                onEpisodes: _allEpisodes.isNotEmpty
+                                    ? () => _showEpisodeSwitcher(context)
+                                    : null,
                                 onBack: _requestExit,
                                 onRestart: _promptRestartClassic,
                                 onMore: () => _showEpisodeMenu(context),
@@ -1251,30 +1772,26 @@ class _ReadingScreenState extends State<ReadingScreen>
                               valueListenable: _pageIndex,
                               builder: (context, page, _) {
                                 final metrics = _pageMetrics(page, total);
-                                final activeUid = _activePanelUidAt(page);
                                 return _BottomChrome(
                                   tokens: t,
                                   pageLabel: metrics.label,
                                   percent: metrics.percent,
                                   progressValue: metrics.progressValue,
+                                  viewsCount: _episodeViewsCount,
                                   liked: _isEpisodeLiked,
                                   likeCount: _episodeLikeCount,
+                                  commentsCount: _episodeCommentsCount,
+                                  bookmarked: _externalBookmarked,
                                   hasMusic: hasMusic,
                                   musicActive: _showMusicPlayer,
                                   isDarkReader: isDarkReader,
-                                  hasPanelUid: activeUid.isNotEmpty,
-                                  panelBookmarked:
-                                      _panelBookmarked[activeUid] ?? false,
-                                  onPanelBookmark: _togglePanelBookmark,
-                                  onPanelComments: () => _openPanelComments(t),
-                                  onPanelShare: _pages.isNotEmpty
-                                      ? _shareActiveSlide
-                                      : null,
                                   onLike: _toggleEpisodeLike,
                                   onComments: () => CommentDrawer.show(
                                     context,
                                     widget.episodeId,
                                   ),
+                                  onBookmark: _toggleExternalBookmark,
+                                  onShare: _shareEpisode,
                                   onMusic: () => setState(
                                     () => _showMusicPlayer = !_showMusicPlayer,
                                   ),
@@ -1295,7 +1812,7 @@ class _ReadingScreenState extends State<ReadingScreen>
                                 ),
                                 shape: const CircleBorder(),
                                 child: IconButton(
-                                  tooltip: 'Kembali',
+                                  tooltip: s.back,
                                   icon: Icon(
                                     Icons.arrow_back_rounded,
                                     color: t.chromeForeground,
@@ -1322,22 +1839,28 @@ class _ReadingScreenState extends State<ReadingScreen>
     return const [];
   }
 
-  String _pageLabel(int page, int total) => total == 0
-      ? 'AU Classic'
-      : (page >= total ? 'Selesai' : '${page + 1}/$total');
+  String _pageLabel(int page, int total) {
+    final s = AppStrings.current;
+    return total == 0
+        ? 'AU Classic'
+        : (page >= total ? s.tr('Finished', 'Selesai') : '${page + 1}/$total');
+  }
 
   ({String label, double progressValue, int percent}) _pageMetrics(
     int page,
     int total,
   ) {
+    final s = AppStrings.current;
     final atEnd = page >= total;
     final progressValue = total == 0 ? 1.0 : (atEnd ? 1.0 : (page + 1) / total);
     return (
       label: total == 0
-          ? 'Mode Baca AU Classic'
+          ? s.tr('AU Classic Reading Mode', 'Mode Baca AU Classic')
           : (atEnd
-                ? (_isLocked ? 'Pratinjau selesai' : 'Episode selesai')
-                : 'Halaman ${page + 1} dari $total'),
+                ? (_isLocked
+                      ? s.tr('Preview finished', 'Pratinjau selesai')
+                      : s.tr('Episode finished', 'Episode selesai'))
+                : s.tr('Page ${page + 1} of $total', 'Halaman ${page + 1} dari $total')),
       progressValue: progressValue,
       percent: (progressValue * 100).round(),
     );
@@ -1346,6 +1869,7 @@ class _ReadingScreenState extends State<ReadingScreen>
   Widget _buildImagePage(int index) {
     final url = _pageUrlAt(index);
     final decodeWidth = _pageDecodeWidth;
+    final s = context.strings;
 
     return InteractiveViewer(
       minScale: 1.0,
@@ -1361,14 +1885,14 @@ class _ReadingScreenState extends State<ReadingScreen>
                 placeholder: (context, url) => const Center(
                   child: CircularProgressIndicator(strokeWidth: 2),
                 ),
-                errorWidget: (context, url, error) => const Column(
+                errorWidget: (context, url, error) => Column(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Icon(Icons.error, color: Colors.red, size: 48),
-                    SizedBox(height: 8),
+                    const Icon(Icons.error, color: Colors.red, size: 48),
+                    const SizedBox(height: 8),
                     Text(
-                      'Gagal memuat halaman',
-                      style: TextStyle(color: Colors.grey),
+                      s.tr('Failed to load page', 'Gagal memuat halaman'),
+                      style: const TextStyle(color: Colors.grey),
                     ),
                   ],
                 ),
@@ -1378,6 +1902,7 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Widget _buildPaywallPage(AppThemeTokens t) {
+    final s = context.strings;
     final coinsRequired = _episode!['coin_price'] ?? 0;
     final onAccent = AppTheme.onColor(t.accent);
 
@@ -1428,8 +1953,8 @@ class _ReadingScreenState extends State<ReadingScreen>
             ),
             child: Text(
               _auType == 'modern'
-                  ? 'AU Modern | Simulasi HP'
-                  : 'AU Classic | Cerita visual',
+                  ? s.tr('AU Modern | Phone Sim', 'AU Modern | Simulasi HP')
+                  : s.tr('AU Classic | Visual Story', 'AU Classic | Cerita visual'),
               style: TextStyle(
                 color: t.textSecondary,
                 fontSize: 11,
@@ -1439,7 +1964,9 @@ class _ReadingScreenState extends State<ReadingScreen>
           ),
           const SizedBox(height: 18),
           Text(
-            _isOwnEpisode ? 'Episode Premium Kamu' : 'Episode Terkunci',
+            _isOwnEpisode
+                ? s.tr('Your Premium Episode', 'Episode Premium Kamu')
+                : s.tr('Locked Episode', 'Episode Terkunci'),
             textAlign: TextAlign.center,
             style: TextStyle(
               fontFamily: t.displayFontFamily,
@@ -1452,8 +1979,14 @@ class _ReadingScreenState extends State<ReadingScreen>
           const SizedBox(height: 8),
           Text(
             _isOwnEpisode
-                ? 'Ini episode premium milikmu (harga $coinsRequired Koin). Kamu tidak bisa membeli episode sendiri : gunakan akun Reader lain untuk mengujinya.'
-                : 'Buka episode ini untuk melanjutkan membaca. Kamu akan tetap memilikinya selamanya.',
+                ? s.tr(
+                    'This is your own premium episode ($coinsRequired Coins). You cannot purchase your own episode: use another Reader account to test it.',
+                    'Ini episode premium milikmu (harga $coinsRequired Koin). Kamu tidak bisa membeli episode sendiri : gunakan akun Reader lain untuk mengujinya.',
+                  )
+                : s.tr(
+                    'Unlock this episode to continue reading. You will keep access to it forever.',
+                    'Buka episode ini untuk melanjutkan membaca. Kamu akan tetap memilikinya selamanya.',
+                  ),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 13, height: 1.5, color: t.textSecondary),
           ),
@@ -1479,7 +2012,7 @@ class _ReadingScreenState extends State<ReadingScreen>
                   ),
                   const SizedBox(width: 6),
                   Text(
-                    '$coinsRequired Koin',
+                    s.tr('$coinsRequired Coins', '$coinsRequired Koin'),
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w700,
@@ -1526,7 +2059,12 @@ class _ReadingScreenState extends State<ReadingScreen>
                       ),
                     )
                   : Text(
-                      _isOwnEpisode ? 'Kembali' : 'Buka • $coinsRequired Koin',
+                      _isOwnEpisode
+                          ? s.back
+                          : s.tr(
+                              'Unlock • $coinsRequired Coins',
+                              'Buka • $coinsRequired Koin',
+                            ),
                       style: const TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w700,
@@ -1547,6 +2085,7 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Widget _buildEndPage(AppThemeTokens t) {
+    final s = context.strings;
     final onAccent = AppTheme.onColor(t.accent);
     return Center(
       child: SingleChildScrollView(
@@ -1582,7 +2121,7 @@ class _ReadingScreenState extends State<ReadingScreen>
               ),
               const SizedBox(height: 18),
               Text(
-                'Episode Selesai',
+                s.tr('Episode Complete', 'Episode Selesai'),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontFamily: t.displayFontFamily,
@@ -1594,7 +2133,10 @@ class _ReadingScreenState extends State<ReadingScreen>
               ),
               const SizedBox(height: 8),
               Text(
-                'Kamu sudah tamat episode ini. Teruskan ke episode berikutnya atau kembali ke daftar seri.',
+                s.tr(
+                  'You have finished this episode. Continue to the next episode or return to the series page.',
+                  'Kamu sudah tamat episode ini. Teruskan ke episode berikutnya atau kembali ke daftar seri.',
+                ),
                 textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 13,
@@ -1615,7 +2157,9 @@ class _ReadingScreenState extends State<ReadingScreen>
                         size: 18,
                         color: _isEpisodeLiked ? t.accent : t.textSecondary,
                       ),
-                      label: Text('$_episodeLikeCount suka'),
+                      label: Text(
+                        s.tr('$_episodeLikeCount likes', '$_episodeLikeCount suka'),
+                      ),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: t.textPrimary,
                         side: BorderSide(color: t.border, width: t.borderWidth),
@@ -1636,7 +2180,7 @@ class _ReadingScreenState extends State<ReadingScreen>
                         size: 18,
                         color: t.textSecondary,
                       ),
-                      label: const Text('Komentar'),
+                      label: Text(s.tr('Comments', 'Komentar')),
                       style: OutlinedButton.styleFrom(
                         foregroundColor: t.textPrimary,
                         side: BorderSide(color: t.border, width: t.borderWidth),
@@ -1671,7 +2215,7 @@ class _ReadingScreenState extends State<ReadingScreen>
                             Icons.chevron_left_rounded,
                             size: 18,
                           ),
-                          label: const Text('Prev Part'),
+                          label: Text(s.tr('Prev Part', 'Part Sebelumnya')),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: t.textPrimary,
                             side: BorderSide(
@@ -1689,28 +2233,15 @@ class _ReadingScreenState extends State<ReadingScreen>
                       ),
                     if (_prevEpisode != null && _nextEpisode != null)
                       const SizedBox(width: 10),
-                    if (_nextEpisode != null &&
-                        !(_nextEpisode!['is_premium'] == true &&
-                            _nextEpisode!['is_unlocked'] != true &&
-                            !_isOwnEpisode))
+                    if (_nextEpisode != null)
                       Expanded(
                         child: ElevatedButton.icon(
-                          onPressed: () {
-                            Navigator.pushReplacement(
-                              context,
-                              MaterialPageRoute(
-                                builder: (_) => ReadingScreen(
-                                  seriesId: widget.seriesId,
-                                  episodeId: _nextEpisode!['id'] as int,
-                                ),
-                              ),
-                            );
-                          },
+                          onPressed: _confirmNextEpisode,
                           icon: const Icon(
                             Icons.chevron_right_rounded,
                             size: 18,
                           ),
-                          label: const Text('Next Part'),
+                          label: Text(s.tr('Next Episode', 'Episode Berikutnya')),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: t.surfaceAlt,
                             foregroundColor: t.textPrimary,
@@ -1745,9 +2276,9 @@ class _ReadingScreenState extends State<ReadingScreen>
                       borderRadius: BorderRadius.circular(t.controlRadius),
                     ),
                   ),
-                  child: const Text(
-                    'Kembali ke Seri',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                  child: Text(
+                    s.tr('Back to Series', 'Kembali ke Seri'),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                   ),
                 ),
               ),
@@ -1759,9 +2290,6 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 }
 
-// ═══════════════════════════════════════════════════
-// CHROME WIDGETS
-
 class _TopChrome extends StatelessWidget {
   const _TopChrome({
     required this.tokens,
@@ -1772,6 +2300,9 @@ class _TopChrome extends StatelessWidget {
     required this.showMusic,
     required this.musicController,
     required this.musicTitle,
+    required this.isVerticalMode,
+    required this.onToggleReadMode,
+    this.onEpisodes,
     required this.onBack,
     required this.onRestart,
     required this.onMore,
@@ -1786,6 +2317,9 @@ class _TopChrome extends StatelessWidget {
   final bool showMusic;
   final BackgroundMusicController musicController;
   final String musicTitle;
+  final bool isVerticalMode;
+  final VoidCallback onToggleReadMode;
+  final VoidCallback? onEpisodes;
   final VoidCallback onBack;
   final VoidCallback onRestart;
   final VoidCallback onMore;
@@ -1794,6 +2328,7 @@ class _TopChrome extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = tokens;
+    final s = context.strings;
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 26),
       decoration: BoxDecoration(
@@ -1827,7 +2362,7 @@ class _TopChrome extends StatelessWidget {
                     Row(
                       children: [
                         Text(
-                          locked ? 'PRATINJAU' : 'EPISODE',
+                          locked ? s.tr('PREVIEW', 'PRATINJAU') : 'EPISODE',
                           style: TextStyle(
                             fontSize: 9,
                             fontWeight: FontWeight.w800,
@@ -1879,6 +2414,22 @@ class _TopChrome extends StatelessWidget {
                     color: t.chromeForeground,
                   ),
                 ),
+              ),
+              const SizedBox(width: 6),
+              if (onEpisodes != null) ...[
+                _ChromeButton(
+                  tokens: t,
+                  icon: Icons.list_rounded,
+                  onTap: onEpisodes!,
+                ),
+                const SizedBox(width: 6),
+              ],
+              _ChromeButton(
+                tokens: t,
+                icon: isVerticalMode
+                    ? Icons.view_carousel_rounded
+                    : Icons.view_day_rounded,
+                onTap: onToggleReadMode,
               ),
               const SizedBox(width: 6),
               _ChromeButton(
@@ -1952,18 +2503,18 @@ class _BottomChrome extends StatelessWidget {
     required this.pageLabel,
     required this.percent,
     required this.progressValue,
+    required this.viewsCount,
     required this.liked,
     required this.likeCount,
+    required this.commentsCount,
+    required this.bookmarked,
     required this.hasMusic,
     required this.musicActive,
     required this.isDarkReader,
-    this.hasPanelUid = false,
-    this.panelBookmarked = false,
-    this.onPanelBookmark,
-    this.onPanelComments,
-    this.onPanelShare,
     required this.onLike,
     required this.onComments,
+    required this.onBookmark,
+    required this.onShare,
     required this.onMusic,
     required this.onBrightness,
   });
@@ -1972,24 +2523,25 @@ class _BottomChrome extends StatelessWidget {
   final String pageLabel;
   final int percent;
   final double progressValue;
+  final int viewsCount;
   final bool liked;
   final int likeCount;
+  final int commentsCount;
+  final bool bookmarked;
   final bool hasMusic;
   final bool musicActive;
   final bool isDarkReader;
-  final bool hasPanelUid;
-  final bool panelBookmarked;
-  final VoidCallback? onPanelBookmark;
-  final VoidCallback? onPanelComments;
-  final VoidCallback? onPanelShare;
   final VoidCallback onLike;
   final VoidCallback onComments;
+  final VoidCallback onBookmark;
+  final VoidCallback onShare;
   final VoidCallback onMusic;
   final VoidCallback onBrightness;
 
   @override
   Widget build(BuildContext context) {
     final t = tokens;
+    final s = context.strings;
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 42, 16, 12),
       decoration: BoxDecoration(
@@ -2021,6 +2573,21 @@ class _BottomChrome extends StatelessWidget {
                   ),
                 ),
               ),
+              Icon(
+                Icons.visibility_outlined,
+                size: 13,
+                color: t.chromeForeground.withValues(alpha: 0.72),
+              ),
+              const SizedBox(width: 4),
+              Text(
+                '$viewsCount',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: t.chromeForeground.withValues(alpha: 0.78),
+                ),
+              ),
+              const SizedBox(width: 10),
               Text(
                 '$percent%',
                 style: TextStyle(
@@ -2041,48 +2608,8 @@ class _BottomChrome extends StatelessWidget {
               valueColor: AlwaysStoppedAnimation<Color>(t.accent),
             ),
           ),
-          const SizedBox(height: 14),
-          if (hasPanelUid || onPanelShare != null) ...[
-            Row(
-              children: [
-                if (hasPanelUid && onPanelBookmark != null) ...[
-                  Expanded(
-                    child: _ReaderAction(
-                      tokens: t,
-                      icon: panelBookmarked
-                          ? Icons.bookmark_rounded
-                          : Icons.bookmark_border_rounded,
-                      label: panelBookmarked ? 'Tersimpan' : 'Simpan Slide',
-                      active: panelBookmarked,
-                      onTap: onPanelBookmark!,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                if (hasPanelUid && onPanelComments != null) ...[
-                  Expanded(
-                    child: _ReaderAction(
-                      tokens: t,
-                      icon: Icons.chat_bubble_outline_rounded,
-                      label: 'Komentar Slide',
-                      onTap: onPanelComments!,
-                    ),
-                  ),
-                  const SizedBox(width: 8),
-                ],
-                if (onPanelShare != null)
-                  Expanded(
-                    child: _ReaderAction(
-                      tokens: t,
-                      icon: Icons.ios_share_rounded,
-                      label: 'Share Slide',
-                      onTap: onPanelShare!,
-                    ),
-                  ),
-              ],
-            ),
-            const SizedBox(height: 8),
-          ],
+          const SizedBox(height: 12),
+          // Unified Episode Engagement Bar (NO per-slide buttons)
           Row(
             children: [
               Expanded(
@@ -2096,39 +2623,55 @@ class _BottomChrome extends StatelessWidget {
                   onTap: onLike,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: _ReaderAction(
                   tokens: t,
                   icon: Icons.mode_comment_outlined,
-                  label: 'Komentar',
+                  label: '$commentsCount',
                   onTap: onComments,
                 ),
               ),
-              if (hasMusic) ...[
-                const SizedBox(width: 8),
-                Expanded(
-                  child: _ReaderAction(
-                    tokens: t,
-                    icon: musicActive
-                        ? Icons.music_note_rounded
-                        : Icons.music_off_rounded,
-                    label: 'Musik',
-                    active: musicActive,
-                    onTap: onMusic,
-                  ),
-                ),
-              ],
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               Expanded(
                 child: _ReaderAction(
                   tokens: t,
-                  icon: isDarkReader
-                      ? Icons.light_mode_rounded
-                      : Icons.dark_mode_rounded,
-                  label: isDarkReader ? 'Terang' : 'Gelap',
-                  onTap: onBrightness,
+                  icon: bookmarked
+                      ? Icons.bookmark_rounded
+                      : Icons.bookmark_border_rounded,
+                  label: bookmarked
+                      ? s.tr('Saved', 'Tersimpan')
+                      : s.tr('Save', 'Simpan'),
+                  active: bookmarked,
+                  onTap: onBookmark,
                 ),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: _ReaderAction(
+                  tokens: t,
+                  icon: Icons.ios_share_rounded,
+                  label: s.tr('Share', 'Bagikan'),
+                  onTap: onShare,
+                ),
+              ),
+              if (hasMusic) ...[
+                const SizedBox(width: 6),
+                _ChromeButton(
+                  tokens: t,
+                  icon: musicActive
+                      ? Icons.music_note_rounded
+                      : Icons.music_off_rounded,
+                  onTap: onMusic,
+                ),
+              ],
+              const SizedBox(width: 6),
+              _ChromeButton(
+                tokens: t,
+                icon: isDarkReader
+                    ? Icons.light_mode_rounded
+                    : Icons.dark_mode_rounded,
+                onTap: onBrightness,
               ),
             ],
           ),
@@ -2189,18 +2732,107 @@ class _ReaderAction extends StatelessWidget {
               Icon(icon, size: 18, color: foreground),
               const SizedBox(width: 6),
               Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: FontWeight.w700,
-                    color: foreground,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: foreground,
+                    ),
                   ),
                 ),
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModernDockChip extends StatelessWidget {
+  const _ModernDockChip({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+    this.activeColor,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  final bool active;
+  final Color? activeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = active ? (activeColor ?? Colors.white) : Colors.white;
+    return Material(
+      color: active
+          ? (activeColor ?? Colors.white).withValues(alpha: 0.18)
+          : Colors.white.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(10),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(10),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, size: 15, color: fg),
+              const SizedBox(width: 4),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModernDockIconButton extends StatelessWidget {
+  const _ModernDockIconButton({
+    required this.icon,
+    required this.tooltip,
+    required this.onTap,
+    this.active = false,
+    this.activeColor,
+  });
+
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback onTap;
+  final bool active;
+  final Color? activeColor;
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = active ? (activeColor ?? Colors.white) : Colors.white;
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: active
+            ? (activeColor ?? Colors.white).withValues(alpha: 0.16)
+            : Colors.white.withValues(alpha: 0.08),
+        borderRadius: BorderRadius.circular(10),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(10),
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(7),
+            child: Icon(icon, size: 16, color: fg),
           ),
         ),
       ),
