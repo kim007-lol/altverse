@@ -10,12 +10,15 @@ import '../../../core/services/auth_provider.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/debouncer.dart';
+import '../../shared/widgets/guest_auth_prompt.dart';
 import '../../shared/widgets/report_dialog.dart';
+import '../widgets/add_to_folder_sheet.dart';
 import '../widgets/comment_drawer.dart';
 import '../../author/studio/classic_fase5_reader_logic.dart';
 import 'reading_screen.dart';
 import 'wallet_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import '../../../core/widgets/loading_screen.dart';
@@ -65,14 +68,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
   Future<void> _fetchMasterlist() async {
     try {
-      final res = await ApiService.get(
-        ApiEndpoints.readerSeriesMasterlist(widget.seriesId),
-      );
+      final res = await ApiService.get(ApiEndpoints.readerSeriesMasterlist(widget.seriesId));
       if (mounted && res.success && res.payload is Map) {
         setState(() {
-          _masterlist = parseClassicMasterlist(
-            Map<String, dynamic>.from(res.payload as Map),
-          );
+          _masterlist = parseClassicMasterlist(Map<String, dynamic>.from(res.payload as Map));
         });
       }
     } catch (_) {}
@@ -151,10 +150,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
         final data = res.data;
         final List items = data['data'] ?? [];
         final int lastPage = (data['meta'] as Map?)?['last_page'] ?? 1;
-        final mapped = items
-            .whereType<Map>()
-            .map((e) => Map<String, dynamic>.from(e))
-            .toList();
+        final mapped = items.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
         await _ensureUnlockFallbackFlags(mapped);
         if (!mounted) return;
         setState(() {
@@ -186,10 +182,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     if (_unlockedIdsFallback == null) {
       final fetched = <int>{};
       try {
-        final res = await ApiService.get(
-          ApiEndpoints.unlockedEpisodes,
-          queryParams: const {'per_page': '100'},
-        );
+        final res = await ApiService.get(ApiEndpoints.unlockedEpisodes, queryParams: const {'per_page': '100'});
         if (res.success && res.data is Map) {
           final rawList = (res.data as Map)['data'];
           if (rawList is List) {
@@ -221,6 +214,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   /// dan tidak bisa dibatalkan. Panggilan kedua tidak pernah mengirim request,
   /// sehingga tidak ada risiko "like kedua malah jadi unlike" seperti sebelumnya.
   Future<void> _toggleLike() async {
+    if (!requireAuthForAction(context, actionEn: 'like this series', actionId: 'menyukai seri ini')) {
+      return;
+    }
     if (_series == null) return;
     if (_isLiked) return; // sudah di-like: tombol terkunci
 
@@ -264,33 +260,49 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
   // ─── Toggle Bookmark ───
   Future<void> _toggleBookmark() async {
+    if (!requireAuthForAction(context, actionEn: 'save bookmarks', actionId: 'menyimpan bookmark')) {
+      return;
+    }
     if (_series == null) return;
     _bookmarkGuard.run(() async {
       final was = _isBookmarked;
       setState(() => _isBookmarked = !was);
       try {
+        final s = AppStrings.current;
         final res = await ApiService.post(ApiEndpoints.bookmarkToggle(widget.seriesId), body: {});
         if (res.success && mounted) {
           final data = res.payload;
           setState(() => _isBookmarked = data['bookmarked'] ?? !was);
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(_isBookmarked ? 'Bookmark ditambahkan' : 'Bookmark dihapus'),
+              content: Text(
+                _isBookmarked
+                    ? s.tr('Bookmark added', 'Bookmark ditambahkan')
+                    : s.tr('Bookmark removed', 'Bookmark dihapus'),
+              ),
               duration: const Duration(seconds: 1),
             ),
           );
         } else if (mounted) {
           setState(() => _isBookmarked = was);
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Gagal mengubah bookmark'), backgroundColor: Colors.red));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(s.tr('Failed to update bookmark', 'Gagal mengubah bookmark')),
+              backgroundColor: Colors.red,
+            ),
+          );
         }
       } catch (_) {
         if (mounted) {
           setState(() => _isBookmarked = was);
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Error: gagal mengubah bookmark'), backgroundColor: Colors.red));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppStrings.current.tr('Error: failed to update bookmark', 'Error: gagal mengubah bookmark'),
+              ),
+              backgroundColor: Colors.red,
+            ),
+          );
         }
       }
     });
@@ -298,30 +310,70 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
   // ─── Toggle Follow Author ───
   Future<void> _toggleFollow() async {
+    if (!requireAuthForAction(context, actionEn: 'follow creators', actionId: 'mengikuti kreator')) {
+      return;
+    }
     if (_series == null) return;
     _followGuard.run(() async {
       final authorId = _series!['author']?['id'];
       if (authorId == null) return;
       final was = _isFollowing;
-      setState(() => _isFollowing = !was);
+      final prevCount =
+          (_series!['followers_count'] as num?)?.toInt() ??
+          (_series!['author']?['followers_count'] as num?)?.toInt() ??
+          0;
+      final nextCount = !was ? prevCount + 1 : (prevCount > 0 ? prevCount - 1 : 0);
+      setState(() {
+        _isFollowing = !was;
+        _series!['followers_count'] = nextCount;
+        if (_series!['author'] is Map) {
+          (_series!['author'] as Map)['followers_count'] = nextCount;
+        }
+      });
       try {
         final res = await ApiService.post(ApiEndpoints.followToggle(authorId), body: {});
         if (res.success) {
           final data = res.payload;
           if (mounted) {
-            setState(() => _isFollowing = data['following'] ?? _isFollowing);
+            setState(() {
+              _isFollowing = data['following'] ?? _isFollowing;
+              _series!['is_following'] = _isFollowing;
+            });
           }
         } else {
-          if (mounted) setState(() => _isFollowing = was);
+          if (mounted) {
+            setState(() {
+              _isFollowing = was;
+              _series!['followers_count'] = prevCount;
+              if (_series!['author'] is Map) {
+                (_series!['author'] as Map)['followers_count'] = prevCount;
+              }
+            });
+          }
         }
       } catch (_) {
-        if (mounted) setState(() => _isFollowing = was);
+        if (mounted) {
+          setState(() {
+            _isFollowing = was;
+            _series!['followers_count'] = prevCount;
+            if (_series!['author'] is Map) {
+              (_series!['author'] as Map)['followers_count'] = prevCount;
+            }
+          });
+        }
       }
     });
   }
 
   // ─── Support / Donate ───
   void _showSupportDialog() {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'support creators with coins',
+      actionId: 'mendukung kreator dengan koin',
+    )) {
+      return;
+    }
     if (_series == null) return;
     final authorId = _series!['author']?['id'];
     final authorName = _series!['author']?['pen_name'] ?? _series!['author']?['name'] ?? 'Author';
@@ -329,6 +381,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
     final amountController = TextEditingController(text: '10');
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     final authCoins = (context.read<AuthProvider>().user?['coins'] as num?)?.toInt();
     final seriesCoins = (_series?['user_coins'] as num?)?.toInt();
     final userCoins = authCoins ?? seriesCoins ?? 0;
@@ -364,7 +417,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: Text(
-                          'Dukung $authorName',
+                          s.tr('Support $authorName', 'Dukung $authorName'),
                           style: TextStyle(
                             fontFamily: tokens.displayFamily,
                             fontSize: 17,
@@ -379,16 +432,15 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   ),
                   const SizedBox(height: 14),
                   Text(
-                    'Kirim coins sebagai apresiasi dan dukungan untuk author ini!',
-                    style: TextStyle(
-                      fontFamily: AppTheme.bodyFontFamily,
-                      fontSize: 13,
-                      color: tokens.textSecondary,
+                    s.tr(
+                      'Send coins as appreciation and support for this author!',
+                      'Kirim koin sebagai apresiasi dan dukungan untuk author ini!',
                     ),
+                    style: TextStyle(fontFamily: AppTheme.bodyFontFamily, fontSize: 13, color: tokens.textSecondary),
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'Saldo koinmu: $userCoins Koin',
+                    s.tr('Your coin balance: $userCoins Coins', 'Saldo koinmu: $userCoins Koin'),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 12,
@@ -409,11 +461,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                       color: tokens.textPrimary,
                     ),
                     decoration: InputDecoration(
-                      labelText: 'Jumlah Koin',
-                      labelStyle: TextStyle(
-                        fontFamily: AppTheme.bodyFontFamily,
-                        color: tokens.textSecondary,
-                      ),
+                      labelText: s.tr('Coin Amount', 'Jumlah Koin'),
+                      labelStyle: TextStyle(fontFamily: AppTheme.bodyFontFamily, color: tokens.textSecondary),
                       prefixIcon: Icon(Icons.monetization_on_rounded, color: tokens.accent),
                       filled: true,
                       fillColor: tokens.surfaceAlt,
@@ -435,7 +484,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                       return GestureDetector(
                         onTap: () => setDialogState(() => amountController.text = '$amt'),
                         child: PopTag(
-                          label: '$amt KOIN',
+                          label: s.tr('$amt COINS', '$amt KOIN'),
                           icon: Icons.monetization_on_rounded,
                           backgroundColor: tokens.surfaceAlt,
                           textColor: tokens.textPrimary,
@@ -448,7 +497,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   if (insufficient) ...[
                     const SizedBox(height: 10),
                     Text(
-                      'Saldo koin kurang ${parsedAmount - userCoins} Koin. Silakan top-up dahulu.',
+                      s.tr(
+                        'You need ${parsedAmount - userCoins} more Coins. Please top up first.',
+                        'Saldo koin kurang ${parsedAmount - userCoins} Koin. Silakan top-up dahulu.',
+                      ),
                       style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.w600),
                     ),
                   ],
@@ -457,7 +509,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                     children: [
                       Expanded(
                         child: PopButton(
-                          text: 'Batal',
+                          text: s.cancel,
                           backgroundColor: tokens.surfaceAlt,
                           foregroundColor: tokens.textPrimary,
                           height: 44,
@@ -467,17 +519,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                       const SizedBox(width: 10),
                       Expanded(
                         child: PopButton(
-                          text: insufficient ? 'Top-Up Koin' : 'Kirim',
+                          text: insufficient ? s.tr('Top Up Coins', 'Top-Up Koin') : s.tr('Send', 'Kirim'),
                           icon: insufficient ? Icons.add_card_rounded : Icons.send_rounded,
                           backgroundColor: tokens.accent,
                           height: 44,
                           onPressed: () async {
                             if (insufficient) {
                               Navigator.pop(ctx);
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(builder: (_) => const WalletScreen()),
-                              );
+                              Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
                               return;
                             }
                             final amount = int.tryParse(amountController.text) ?? 0;
@@ -499,14 +548,18 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   }
 
   Future<void> _sendTip(int authorId, int amount) async {
+    final s = AppStrings.current;
     try {
       final res = await ApiService.post(ApiEndpoints.tip, body: {'author_id': authorId, 'amount': amount});
       if (res.success && mounted) {
         await context.read<AuthProvider>().refreshProfile();
       }
       if (mounted) {
+        final rawSuccess = res.data is Map ? res.data['message']?.toString() : null;
         final msg = res.success
-            ? (res.data is Map ? res.data['message'] ?? 'Tip berhasil dikirim!' : 'Tip berhasil dikirim!')
+            ? (rawSuccess != null && rawSuccess.isNotEmpty
+                  ? AppStrings.translateServerMessage(rawSuccess, ApiService.languageCode)
+                  : s.tr('Tip sent successfully!', 'Tip berhasil dikirim!'))
             : res.message;
         ScaffoldMessenger.of(
           context,
@@ -514,9 +567,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Error mengirim tip'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.tr('Failed to send tip', 'Gagal mengirim tip')), backgroundColor: Colors.red),
+        );
       }
     }
   }
@@ -554,6 +607,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     final hasEnough = userCoins >= coinPrice;
     final episodeTitle = ep['title'] ?? 'Episode ${ep['episode_number']}';
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     showDialog(
       context: context,
@@ -582,7 +636,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
-                      'Buka Episode Premium',
+                      s.tr('Unlock Premium Episode', 'Buka Episode Premium'),
                       style: TextStyle(
                         fontFamily: tokens.displayFamily,
                         fontSize: 17,
@@ -613,7 +667,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                     ),
                     const SizedBox(height: 12),
                     PopTag(
-                      label: '$coinPrice KOIN',
+                      label: s.tr('$coinPrice COINS', '$coinPrice KOIN'),
                       icon: Icons.monetization_on_rounded,
                       backgroundColor: tokens.accentSecondary,
                       textColor: tokens.textPrimary,
@@ -630,7 +684,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   Icon(Icons.account_balance_wallet_rounded, size: 16, color: tokens.textSecondary),
                   const SizedBox(width: 6),
                   Text(
-                    'Saldo kamu: $userCoins Koin',
+                    s.tr('Your balance: $userCoins Coins', 'Saldo kamu: $userCoins Koin'),
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 13,
@@ -643,7 +697,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
               if (!hasEnough) ...[
                 const SizedBox(height: 8),
                 Text(
-                  'Koin tidak cukup! Silakan top-up terlebih dahulu.',
+                  s.tr('Insufficient coins! Please top up first.', 'Koin tidak cukup! Silakan top-up terlebih dahulu.'),
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
                     fontSize: 12,
@@ -658,7 +712,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                 children: [
                   Expanded(
                     child: PopButton(
-                      text: 'Batal',
+                      text: s.cancel,
                       backgroundColor: tokens.surfaceAlt,
                       foregroundColor: tokens.textPrimary,
                       height: 44,
@@ -668,7 +722,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   const SizedBox(width: 10),
                   Expanded(
                     child: PopButton(
-                      text: hasEnough ? 'Unlock & Baca' : 'Top-Up Koin',
+                      text: hasEnough ? s.tr('Unlock & Read', 'Buka & Baca') : s.tr('Top Up Coins', 'Top-Up Koin'),
                       icon: hasEnough ? Icons.lock_open_rounded : Icons.account_balance_wallet_rounded,
                       backgroundColor: tokens.accent,
                       foregroundColor: AppTheme.onColor(tokens.accent),
@@ -678,10 +732,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         if (hasEnough) {
                           _performUnlock(ep['id'], coinPrice);
                         } else {
-                          Navigator.push(
-                            context,
-                            MaterialPageRoute(builder: (_) => const WalletScreen()),
-                          );
+                          Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
                         }
                       },
                     ),
@@ -696,6 +747,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   }
 
   Future<void> _performUnlock(int episodeId, int coinPrice) async {
+    final s = AppStrings.current;
     // Show loading
     showDialog(
       context: context,
@@ -727,9 +779,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
           context.read<AuthProvider>().refreshProfile();
         }
 
+        final rawMsg = res.data is Map ? res.data['message']?.toString() : null;
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(res.data['message'] ?? 'Episode berhasil di-unlock!'),
+            content: Text(
+              rawMsg != null && rawMsg.isNotEmpty
+                  ? AppStrings.translateServerMessage(rawMsg, ApiService.languageCode)
+                  : s.tr('Episode unlocked!', 'Episode berhasil dibuka!'),
+            ),
             backgroundColor: Colors.green,
           ),
         );
@@ -747,22 +804,23 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     } catch (e) {
       if (mounted) {
         Navigator.pop(context); // close loading
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Gagal unlock episode. Coba lagi.'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(s.tr('Failed to unlock episode. Please try again.', 'Gagal membuka episode. Coba lagi.')),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     }
   }
 
   void _shareSeries() {
     if (_series == null) return;
+    final s = AppStrings.current;
     final title = (_series!['title'] ?? 'Series').toString();
-    final url = ApiConstants.seriesShareUrl(
-      _series!['slug'],
-      fallbackId: widget.seriesId,
-    );
+    final url = ApiConstants.seriesShareUrl(_series!['slug'], fallbackId: widget.seriesId);
     // ignore: deprecated_member_use
-    Share.share('Baca "$title" di AltVerse!\n$url', subject: title);
+    Share.share(s.tr('Read "$title" on AltVerse!\n$url', 'Baca "$title" di AltVerse!\n$url'), subject: title);
   }
 
   // ─── Helpers ───
@@ -774,57 +832,59 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   }
 
   /// Determines the label, badge, subtitle, icon, and color for a given source URL
-  ({
-    String badge,
-    String label,
-    String subtitle,
-    String cta,
-    IconData icon,
-    Color color,
-  }) _getSourceInfo(String url) {
+  ({String badge, String label, String subtitle, String cta, IconData icon, Color color}) _getSourceInfo(
+    String url,
+    AppStrings s,
+  ) {
     final lower = url.toLowerCase();
     if (lower.contains('wattpad')) {
       return (
-        badge: 'TERSEDIA DI WATTPAD',
-        label: 'Baca Karya Referensi di Wattpad',
-        subtitle: 'Series ini memiliki tautan resmi ke karya Wattpad kreator',
-        cta: 'Buka Wattpad',
+        badge: s.tr('AVAILABLE ON WATTPAD', 'TERSEDIA DI WATTPAD'),
+        label: s.tr('Read Reference Work on Wattpad', 'Baca Karya Referensi di Wattpad'),
+        subtitle: s.tr(
+          'This series includes an official link to the creator\'s Wattpad work',
+          'Series ini memiliki tautan resmi ke karya Wattpad kreator',
+        ),
+        cta: s.tr('Open Wattpad', 'Buka Wattpad'),
         icon: Icons.auto_stories_rounded,
         color: const Color(0xFFFF6122),
       );
     } else if (lower.contains('docs.google.com')) {
       return (
-        badge: 'DOKUMEN REFERENSI',
-        label: 'Buka Dokumen Cerita (Google Docs)',
-        subtitle: 'Tautan naskah / referensi cerita dari kreator',
-        cta: 'Buka Docs',
+        badge: s.tr('REFERENCE DOCUMENT', 'DOKUMEN REFERENSI'),
+        label: s.tr('Open Story Document (Google Docs)', 'Buka Dokumen Cerita (Google Docs)'),
+        subtitle: s.tr('Creator\'s script or story reference link', 'Tautan naskah / referensi cerita dari kreator'),
+        cta: s.tr('Open Docs', 'Buka Docs'),
         icon: Icons.description_outlined,
         color: const Color(0xFF4285F4),
       );
     } else if (lower.contains('twitter.com') || lower.contains('x.com')) {
       return (
-        badge: 'THREAD AU ASLI',
-        label: 'Lihat Thread AU di X / Twitter',
-        subtitle: 'Tautan utas cerita referensi dari kreator',
-        cta: 'Buka Thread',
+        badge: s.tr('ORIGINAL AU THREAD', 'THREAD AU ASLI'),
+        label: s.tr('View AU Thread on X / Twitter', 'Lihat Thread AU di X / Twitter'),
+        subtitle: s.tr('Creator\'s reference story thread link', 'Tautan utas cerita referensi dari kreator'),
+        cta: s.tr('Open Thread', 'Buka Thread'),
         icon: Icons.alternate_email_rounded,
         color: const Color(0xFF1DA1F2),
       );
     } else if (lower.contains('medium.com')) {
       return (
-        badge: 'ARTIKEL REFERENSI',
-        label: 'Baca di Medium',
-        subtitle: 'Tautan tulisan referensi dari kreator',
-        cta: 'Buka Medium',
+        badge: s.tr('REFERENCE ARTICLE', 'ARTIKEL REFERENSI'),
+        label: s.tr('Read on Medium', 'Baca di Medium'),
+        subtitle: s.tr('Creator\'s reference article link', 'Tautan tulisan referensi dari kreator'),
+        cta: s.tr('Open Medium', 'Buka Medium'),
         icon: Icons.article_outlined,
         color: const Color(0xFF00AB6C),
       );
     } else {
       return (
-        badge: 'LINK REFERENSI CERITA',
-        label: 'Buka Tautan Karya / Referensi',
-        subtitle: 'Kreator mencantumkan link referensi eksternal untuk series ini',
-        cta: 'Buka Link',
+        badge: s.tr('STORY REFERENCE LINK', 'LINK REFERENSI CERITA'),
+        label: s.tr('Open Reference Link', 'Buka Tautan Karya / Referensi'),
+        subtitle: s.tr(
+          'The creator included an external reference link for this series',
+          'Kreator mencantumkan link referensi eksternal untuk series ini',
+        ),
+        cta: s.tr('Open Link', 'Buka Link'),
         icon: Icons.link_rounded,
         color: const Color(0xFFD97706),
       );
@@ -834,21 +894,16 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   Future<void> _launchSourceUrl(String rawUrl) async {
     if (!await safeLaunchHttpsUrl(rawUrl) && mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tautan HTTPS tidak dapat dibuka.')),
+        SnackBar(
+          content: Text(AppStrings.current.tr('Unable to open HTTPS link.', 'Tautan HTTPS tidak dapat dibuka.')),
+        ),
       );
     }
   }
 
-  Widget _buildSourceLinkButton(
-    String url,
-    ThemeData theme,
-    AppThemeTokens tokens,
-  ) {
-    final info = _getSourceInfo(url);
-    final normalized =
-        url.startsWith('http://') || url.startsWith('https://')
-            ? url
-            : 'https://$url';
+  Widget _buildSourceLinkButton(String url, ThemeData theme, AppThemeTokens tokens, AppStrings s) {
+    final info = _getSourceInfo(url, s);
+    final normalized = url.startsWith('http://') || url.startsWith('https://') ? url : 'https://$url';
     final hostLabel = Uri.tryParse(normalized)?.host.replaceFirst('www.', '') ?? url;
 
     return GestureDetector(
@@ -880,14 +935,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   Row(
                     children: [
                       Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: info.color,
-                          borderRadius: BorderRadius.circular(6),
-                        ),
+                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                        decoration: BoxDecoration(color: info.color, borderRadius: BorderRadius.circular(6)),
                         child: Text(
                           info.badge,
                           style: TextStyle(
@@ -941,10 +990,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
             const SizedBox(width: 10),
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
-              decoration: BoxDecoration(
-                color: info.color,
-                borderRadius: BorderRadius.circular(10),
-              ),
+              decoration: BoxDecoration(color: info.color, borderRadius: BorderRadius.circular(10)),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
@@ -958,11 +1004,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                     ),
                   ),
                   const SizedBox(width: 4),
-                  const Icon(
-                    Icons.open_in_new_rounded,
-                    size: 14,
-                    color: Colors.white,
-                  ),
+                  const Icon(Icons.open_in_new_rounded, size: 14, color: Colors.white),
                 ],
               ),
             ),
@@ -974,19 +1016,20 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     if (_isLoading) {
       return const LoadingScreen();
     }
     if (_hasError || _series == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Error')),
+        appBar: AppBar(title: Text(s.tr('Error', 'Kesalahan'))),
         body: Center(
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(Icons.error_outline, size: 48, color: Colors.grey[400]),
               const SizedBox(height: 12),
-              const Text('Failed to load series'),
+              Text(s.tr('Failed to load series', 'Gagal memuat seri')),
               const SizedBox(height: 8),
               ElevatedButton(
                 onPressed: () {
@@ -996,7 +1039,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   });
                   _fetchSeries();
                 },
-                child: const Text('Retry'),
+                child: Text(s.retry),
               ),
             ],
           ),
@@ -1009,11 +1052,11 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     final String coverUrl = ApiService.getImageUrl(_series!['cover_url']);
     final episodes = _episodes;
     final author = _series!['author'] ?? {};
-    final authorName = author['pen_name'] ?? author['name'] ?? 'Author';
+    final authorName = author['pen_name'] ?? author['name'] ?? s.roleAuthorTitle;
     final authorAvatar = author['author_avatar_url'] != null
         ? ApiService.getImageUrl(author['author_avatar_url'])
         : null;
-    final synopsis = _series!['synopsis'] ?? 'No synopsis available.';
+    final synopsis = _series!['synopsis'] ?? s.tr('No synopsis available.', 'Sinopsis belum tersedia.');
     final genre = _series!['genre'] ?? '';
     final ageRating = _series!['age_rating'] ?? '';
     final String auType = (_series!['au_type'] ?? 'classic').toString().toLowerCase();
@@ -1049,7 +1092,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                 child: IconButton(
                   icon: Icon(Icons.arrow_back_rounded, color: tokens.textPrimary, size: 20),
                   onPressed: () => Navigator.maybePop(context),
-                  tooltip: 'Back',
+                  tooltip: s.back,
                 ),
               ),
             ),
@@ -1079,11 +1122,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                       gradient: LinearGradient(
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.black.withAlpha(80),
-                          Colors.transparent,
-                          Colors.black.withAlpha(210),
-                        ],
+                        colors: [Colors.black.withAlpha(80), Colors.transparent, Colors.black.withAlpha(210)],
                         stops: const [0.0, 0.45, 1.0],
                       ),
                     ),
@@ -1115,9 +1154,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             fontWeight: FontWeight.w800,
                             letterSpacing: -0.5,
                             color: Colors.white,
-                            shadows: const [
-                              Shadow(color: Colors.black, offset: Offset(1.5, 1.5), blurRadius: 0),
-                            ],
+                            shadows: const [Shadow(color: Colors.black, offset: Offset(1.5, 1.5), blurRadius: 0)],
                           ),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -1138,12 +1175,35 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   color: tokens.surface.withAlpha(230),
                   child: IconButton(
                     icon: Icon(
+                      Icons.create_new_folder_outlined,
+                      color: tokens.textPrimary,
+                      size: 20,
+                    ),
+                    onPressed: () => AddToFolderSheet.show(
+                      context,
+                      seriesId: widget.seriesId,
+                      title: _series?['title']?.toString() ?? s.tr('Untitled', 'Tanpa Judul'),
+                      coverUrl: _series?['cover_url']?.toString(),
+                    ),
+                    tooltip: s.tr('Save to Folder', 'Simpan ke Folder'),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(right: 6, top: 6, bottom: 6),
+                child: PopPanel(
+                  borderRadius: 20,
+                  padding: EdgeInsets.zero,
+                  shadowOffset: const Offset(2, 2),
+                  color: tokens.surface.withAlpha(230),
+                  child: IconButton(
+                    icon: Icon(
                       _isBookmarked ? Icons.bookmark_rounded : Icons.bookmark_border_rounded,
                       color: _isBookmarked ? tokens.accent : tokens.textPrimary,
                       size: 20,
                     ),
                     onPressed: _toggleBookmark,
-                    tooltip: 'Bookmark',
+                    tooltip: s.tr('Bookmark', 'Bookmark'),
                   ),
                 ),
               ),
@@ -1164,6 +1224,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                     onSelected: (val) {
                       if (val == 'share') _shareSeries();
                       if (val == 'report') {
+                        if (!requireAuthForAction(context, actionEn: 'report content', actionId: 'melaporkan konten')) {
+                          return;
+                        }
                         ReportDialog.show(context, targetType: 'series', targetId: widget.seriesId);
                       }
                     },
@@ -1175,7 +1238,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             Icon(Icons.share_rounded, size: 18, color: tokens.textPrimary),
                             const SizedBox(width: 10),
                             Text(
-                              'Share',
+                              s.share,
                               style: TextStyle(fontFamily: AppTheme.bodyFontFamily, color: tokens.textPrimary),
                             ),
                           ],
@@ -1188,7 +1251,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             Icon(Icons.flag_outlined, size: 18, color: tokens.accent),
                             const SizedBox(width: 10),
                             Text(
-                              'Report',
+                              s.tr('Report', 'Laporkan'),
                               style: TextStyle(fontFamily: AppTheme.bodyFontFamily, color: tokens.accent),
                             ),
                           ],
@@ -1216,7 +1279,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                     runSpacing: 6,
                     children: [
                       PopTag(
-                        label: isModern ? 'AU MODERN • SIMULASI HP' : 'AU KLASIK • CHAT & THREAD',
+                        label: isModern
+                            ? s.tr('AU MODERN • PHONE SIM', 'AU MODERN • SIMULASI HP')
+                            : s.tr('AU CLASSIC • CHAT & THREAD', 'AU CLASSIC • CHAT & THREAD'),
                         icon: isModern ? Icons.smartphone_rounded : Icons.forum_outlined,
                         backgroundColor: isModern ? tokens.accent : tokens.surfaceAlt,
                         textColor: isModern ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,
@@ -1224,7 +1289,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                       ),
                       if (genre.isNotEmpty)
-                        ...genre.split(',').map(
+                        ...genre
+                            .split(',')
+                            .map(
                               (g) => PopTag(
                                 label: g.trim().toUpperCase(),
                                 backgroundColor: tokens.surfaceAlt,
@@ -1245,7 +1312,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         Builder(
                           builder: (_) {
                             final rawSrc = (_series!['source_url'] ?? '').toString().trim();
-                            final srcInfo = _getSourceInfo(rawSrc);
+                            final srcInfo = _getSourceInfo(rawSrc, s);
                             return GestureDetector(
                               key: const Key('series-source-url-badge'),
                               onTap: () => _launchSourceUrl(rawSrc),
@@ -1255,10 +1322,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                                 backgroundColor: srcInfo.color,
                                 textColor: Colors.white,
                                 fontSize: 10,
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
-                                ),
+                                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                               ),
                             );
                           },
@@ -1314,7 +1378,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                                 ),
                               ),
                               Text(
-                                '$followersCount followers',
+                                s.tr('$followersCount followers', '$followersCount pengikut'),
                                 style: TextStyle(
                                   fontFamily: AppTheme.bodyFontFamily,
                                   fontSize: 11.5,
@@ -1327,7 +1391,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         // Follow Button (hanya untuk Reader, sembunyikan di seri sendiri atau mode Author)
                         if (!isOwnSeries && canFollowAsReader)
                           PopButton(
-                            text: _isFollowing ? 'Following' : 'Follow',
+                            text: _isFollowing ? s.tr('Following', 'Mengikuti') : s.tr('Follow', 'Ikuti'),
                             icon: _isFollowing ? Icons.check_rounded : Icons.person_add_alt_1_rounded,
                             isFullWidth: false,
                             height: 34,
@@ -1354,21 +1418,21 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         _StatChip(
                           icon: Icons.visibility_rounded,
                           value: _formatCount(_series!['total_views'] ?? 0),
-                          label: 'Views',
+                          label: s.tr('Views', 'Tayangan'),
                           tokens: tokens,
                         ),
                         Container(width: tokens.borderWidth, height: 28, color: tokens.border),
                         _StatChip(
                           icon: Icons.layers_rounded,
                           value: '${episodes.length}',
-                          label: 'Episodes',
+                          label: s.tr('Episodes', 'Episode'),
                           tokens: tokens,
                         ),
                         Container(width: tokens.borderWidth, height: 28, color: tokens.border),
                         _StatChip(
                           icon: Icons.favorite_rounded,
                           value: _formatCount(_series!['total_likes'] ?? 0),
-                          label: 'Likes',
+                          label: s.tr('Likes', 'Suka'),
                           tokens: tokens,
                         ),
                       ],
@@ -1386,7 +1450,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         child: _ActionButton(
                           icon: _isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
                           label: _isLiked
-                              ? '${_formatCount(_series!['total_likes'] ?? 0)} Disukai'
+                              ? s.tr(
+                                  '${_formatCount(_series!['total_likes'] ?? 0)} Liked',
+                                  '${_formatCount(_series!['total_likes'] ?? 0)} Disukai',
+                                )
                               : _formatCount(_series!['total_likes'] ?? 0),
                           color: _isLiked ? tokens.accent : tokens.textPrimary,
                           backgroundColor: _isLiked ? tokens.accent.withAlpha(20) : tokens.surface,
@@ -1401,7 +1468,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                         Expanded(
                           child: _ActionButton(
                             icon: Icons.volunteer_activism_rounded,
-                            label: 'Support',
+                            label: s.tr('Support', 'Dukung'),
                             color: tokens.textPrimary,
                             backgroundColor: tokens.accentSecondary.withAlpha(150),
                             tokens: tokens,
@@ -1414,7 +1481,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                       Expanded(
                         child: _ActionButton(
                           icon: Icons.share_rounded,
-                          label: 'Share',
+                          label: s.share,
                           color: tokens.textPrimary,
                           backgroundColor: tokens.surface,
                           tokens: tokens,
@@ -1425,21 +1492,62 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   ),
                   const SizedBox(height: 14),
 
-                  // ─── Start Reading Hero CTA Button ───
+                  // ─── Start / Continue Reading Hero CTA Button ───
                   if (episodes.isNotEmpty) ...[
-                    PopButton(
-                      text: isModern
-                          ? 'Buka Simulasi HP · Episode ${episodes.first['episode_number'] ?? 1}'
-                          : 'Mulai Membaca · Episode ${episodes.first['episode_number'] ?? 1}',
-                      icon: isModern ? Icons.smartphone_rounded : Icons.auto_stories_rounded,
-                      height: 48,
-                      backgroundColor: tokens.accent,
-                      onPressed: () {
-                        final firstEp = episodes.first;
-                        final bool isPremium = firstEp['is_premium'] == true;
-                        final bool isUnlocked = firstEp['is_unlocked'] == true;
-                        final bool isLocked = isPremium && !isUnlocked && !isOwnSeries;
-                        _onEpisodeTap(firstEp, isLocked, isOwnSeries, firstEp['coin_price'] ?? 0);
+                    Builder(
+                      builder: (_) {
+                        final rawLastRead = _series?['last_read_episode'];
+                        final Map<String, dynamic>? lastReadSummary = rawLastRead is Map
+                            ? Map<String, dynamic>.from(rawLastRead)
+                            : null;
+                        Map<String, dynamic>? lastReadEp;
+                        if (lastReadSummary != null) {
+                          final lrId = lastReadSummary['episode_id'];
+                          for (final item in episodes) {
+                            if (item['id'] == lrId) {
+                              lastReadEp = Map<String, dynamic>.from(item);
+                              break;
+                            }
+                          }
+                          lastReadEp ??= {
+                            'id': lrId,
+                            'episode_number': lastReadSummary['episode_number'],
+                            'title': lastReadSummary['title'],
+                            'is_premium': false,
+                            'is_unlocked': true,
+                            'coin_price': 0,
+                          };
+                        } else {
+                          for (final item in episodes) {
+                            if (item['is_last_read'] == true) {
+                              lastReadEp = Map<String, dynamic>.from(item);
+                              break;
+                            }
+                          }
+                        }
+                        final targetEp = lastReadEp ?? episodes.first;
+                        final targetEpNum = targetEp['episode_number'] ?? targetEp['id'] ?? 1;
+                        final isResume = lastReadEp != null;
+                        return PopButton(
+                          text: isResume
+                              ? s.tr('Continue Reading · Ep. $targetEpNum', 'Lanjut Baca · Ep. $targetEpNum')
+                              : isModern
+                              ? s.tr('Open Phone Sim · Episode $targetEpNum', 'Buka Simulasi HP · Episode $targetEpNum')
+                              : s.tr('Start Reading · Episode $targetEpNum', 'Mulai Membaca · Episode $targetEpNum'),
+                          icon: isResume
+                              ? Icons.play_arrow_rounded
+                              : isModern
+                              ? Icons.smartphone_rounded
+                              : Icons.auto_stories_rounded,
+                          height: 48,
+                          backgroundColor: tokens.accent,
+                          onPressed: () {
+                            final bool isPremium = targetEp['is_premium'] == true;
+                            final bool isUnlocked = targetEp['is_unlocked'] == true;
+                            final bool isLocked = isPremium && !isUnlocked && !isOwnSeries;
+                            _onEpisodeTap(targetEp, isLocked, isOwnSeries, targetEp['coin_price'] ?? 0);
+                          },
+                        );
                       },
                     ),
                     const SizedBox(height: 16),
@@ -1458,7 +1566,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                           const SizedBox(width: 10),
                           Expanded(
                             child: Text(
-                              'Panduan AU Modern: Di dalam episode, kamu akan memegang ponsel milik karakter. Ketuk lockscreen, pecahkan kode PIN dari petunjuk cerita, dan jelajahi Messages, Instagram, serta Notes rahasia.',
+                              s.tr(
+                                'AU Modern Guide: Inside the episode, you hold a character\'s phone. Tap the lockscreen, crack the PIN code from story clues, and explore Messages, Instagram, and secret Notes.',
+                                'Panduan AU Modern: Di dalam episode, kamu akan memegang ponsel milik karakter. Ketuk lockscreen, pecahkan kode PIN dari petunjuk cerita, dan jelajahi Messages, Instagram, serta Notes rahasia.',
+                              ),
                               style: TextStyle(
                                 fontFamily: AppTheme.bodyFontFamily,
                                 fontSize: 12,
@@ -1486,7 +1597,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             Icon(Icons.description_outlined, size: 18, color: tokens.accent),
                             const SizedBox(width: 8),
                             Text(
-                              'Sinopsis',
+                              s.tr('Synopsis', 'Sinopsis'),
                               style: TextStyle(
                                 fontFamily: tokens.displayFamily,
                                 fontSize: 15,
@@ -1517,7 +1628,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                                 Padding(
                                   padding: const EdgeInsets.only(top: 6),
                                   child: Text(
-                                    _synopsisExpanded ? 'Tutup sinopsis' : 'Baca selengkapnya...',
+                                    _synopsisExpanded
+                                        ? s.tr('Show less', 'Tutup sinopsis')
+                                        : s.tr('Read more...', 'Baca selengkapnya...'),
                                     style: TextStyle(
                                       fontFamily: tokens.displayFamily,
                                       color: tokens.accent,
@@ -1536,11 +1649,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
                   // ─── Source / Wattpad Link ───
                   if ((_series!['source_url'] ?? '').toString().trim().isNotEmpty)
-                    _buildSourceLinkButton(
-                      (_series!['source_url'] ?? '').toString().trim(),
-                      theme,
-                      tokens,
-                    ),
+                    _buildSourceLinkButton((_series!['source_url'] ?? '').toString().trim(), theme, tokens, s),
 
                   const SizedBox(height: 14),
 
@@ -1549,12 +1658,15 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                     children: [
                       Expanded(
                         child: PopSectionTitle(
-                          title: 'Daftar Episode (${_series!['episode_count'] ?? episodes.length})',
+                          title: s.tr(
+                            'Episodes (${_series!['episode_count'] ?? episodes.length})',
+                            'Daftar Episode (${_series!['episode_count'] ?? episodes.length})',
+                          ),
                           icon: Icons.format_list_bulleted_rounded,
                         ),
                       ),
                       ChoiceChip(
-                        label: const Text('Episode'),
+                        label: Text(s.tr('Episodes', 'Episode')),
                         selected: _episodeTabIndex == 0,
                         onSelected: (_) => setState(() => _episodeTabIndex = 0),
                       ),
@@ -1576,240 +1688,220 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
           // ═══════════════════════════════════════
           _episodeTabIndex == 1
               ? SliverToBoxAdapter(
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if ((_masterlist?.cast ?? []).isNotEmpty) ...[
-                      Text(
-                        'CAST KARAKTER',
-                        style: TextStyle(
-                          fontFamily: tokens.displayFamily,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          color: tokens.textSecondary,
-                          letterSpacing: 0.6,
-                        ),
-                      ),
-                      const SizedBox(height: 8),
-                      SizedBox(
-                        height: 86,
-                        child: ListView.separated(
-                          scrollDirection: Axis.horizontal,
-                          itemCount: _masterlist!.cast.length,
-                          separatorBuilder: (_, _) => const SizedBox(width: 10),
-                          itemBuilder: (_, idx) {
-                            final c = _masterlist!.cast[idx];
-                            final avatarUrl = c.avatarPath.isNotEmpty
-                                ? ApiService.getImageUrl(c.avatarPath)
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if ((_masterlist?.cast ?? []).isNotEmpty) ...[
+                          Text(
+                            s.tr('CHARACTER CAST', 'CAST KARAKTER'),
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.textSecondary,
+                              letterSpacing: 0.6,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          SizedBox(
+                            height: 86,
+                            child: ListView.separated(
+                              scrollDirection: Axis.horizontal,
+                              itemCount: _masterlist!.cast.length,
+                              separatorBuilder: (_, _) => const SizedBox(width: 10),
+                              itemBuilder: (_, idx) {
+                                final c = _masterlist!.cast[idx];
+                                final avatarUrl = c.avatarPath.isNotEmpty ? ApiService.getImageUrl(c.avatarPath) : '';
+                                return SizedBox(
+                                  width: 170,
+                                  child: PopPanel(
+                                    borderRadius: tokens.cardRadius,
+                                    padding: const EdgeInsets.all(10),
+                                    shadowOffset: const Offset(2, 2),
+                                    color: tokens.surfaceAlt,
+                                    child: Row(
+                                      children: [
+                                        CircleAvatar(
+                                          radius: 20,
+                                          backgroundColor: tokens.surface,
+                                          backgroundImage: avatarUrl.isNotEmpty
+                                              ? CachedNetworkImageProvider(avatarUrl)
+                                              : null,
+                                          child: avatarUrl.isEmpty
+                                              ? Icon(Icons.person_rounded, size: 18, color: tokens.textSecondary)
+                                              : null,
+                                        ),
+                                        const SizedBox(width: 8),
+                                        Expanded(
+                                          child: Column(
+                                            mainAxisAlignment: MainAxisAlignment.center,
+                                            crossAxisAlignment: CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                c.name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontWeight: FontWeight.w700,
+                                                  fontSize: 12.5,
+                                                  color: tokens.textPrimary,
+                                                ),
+                                              ),
+                                              if (c.handle.isNotEmpty)
+                                                Text(
+                                                  c.handle.startsWith('@') ? c.handle : '@${c.handle}',
+                                                  maxLines: 1,
+                                                  overflow: TextOverflow.ellipsis,
+                                                  style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                                                ),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                        ],
+                        if ((_masterlist?.parts ?? []).isEmpty)
+                          Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 24),
+                            child: Center(
+                              child: Text(
+                                s.tr(
+                                  'Masterlist is not available for this series yet.',
+                                  'Masterlist belum tersedia untuk seri ini.',
+                                ),
+                                style: TextStyle(color: tokens.textSecondary),
+                              ),
+                            ),
+                          )
+                        else
+                          ..._masterlist!.parts.map((part) {
+                            final thumbUrl = part.teaserImage.isNotEmpty
+                                ? ApiService.getImageUrl(part.teaserImage)
                                 : '';
-                            return SizedBox(
-                              width: 170,
+                            final matched = _episodes.cast<Map<String, dynamic>?>().firstWhere(
+                              (e) => e?['id'] == part.episodeId,
+                              orElse: () => null,
+                            );
+                            final bool isPartLocked =
+                                !isOwnSeries &&
+                                (matched != null
+                                    ? (matched['is_premium'] == true && matched['is_unlocked'] != true)
+                                    : (part.coinPrice > 0 && part.unlocked != true));
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 10),
                               child: PopPanel(
                                 borderRadius: tokens.cardRadius,
-                                padding: const EdgeInsets.all(10),
                                 shadowOffset: const Offset(2, 2),
                                 color: tokens.surfaceAlt,
+                                padding: const EdgeInsets.all(10),
+                                onTap: () {
+                                  if (isPartLocked) {
+                                    _onEpisodeTap(
+                                      matched ??
+                                          {
+                                            'id': part.episodeId,
+                                            'title': part.title,
+                                            'episode_number': part.episodeNumber,
+                                            'coin_price': part.coinPrice,
+                                            'is_premium': true,
+                                            'is_unlocked': false,
+                                          },
+                                      true,
+                                      isOwnSeries,
+                                      part.coinPrice,
+                                    );
+                                    return;
+                                  }
+                                  Navigator.push(
+                                    context,
+                                    MaterialPageRoute(
+                                      builder: (_) =>
+                                          ReadingScreen(seriesId: widget.seriesId, episodeId: part.episodeId),
+                                    ),
+                                  );
+                                },
                                 child: Row(
                                   children: [
-                                    CircleAvatar(
-                                      radius: 20,
-                                      backgroundColor: tokens.surface,
-                                      backgroundImage: avatarUrl.isNotEmpty
-                                          ? CachedNetworkImageProvider(avatarUrl)
-                                          : null,
-                                      child: avatarUrl.isEmpty
-                                          ? Icon(Icons.person_rounded,
-                                              size: 18, color: tokens.textSecondary)
-                                          : null,
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Container(
+                                        width: 52,
+                                        height: 62,
+                                        color: tokens.surface,
+                                        child: thumbUrl.isNotEmpty
+                                            ? CachedNetworkImage(imageUrl: thumbUrl, fit: BoxFit.cover)
+                                            : Center(
+                                                child: Text(
+                                                  '#${part.episodeNumber.toStringAsFixed(part.episodeNumber % 1 == 0 ? 0 : 1)}',
+                                                  style: TextStyle(
+                                                    fontWeight: FontWeight.w800,
+                                                    color: tokens.textPrimary,
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
                                     ),
-                                    const SizedBox(width: 8),
+                                    const SizedBox(width: 12),
                                     Expanded(
                                       child: Column(
-                                        mainAxisAlignment: MainAxisAlignment.center,
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
                                           Text(
-                                            c.name,
+                                            'Part ${part.episodeNumber.toStringAsFixed(part.episodeNumber % 1 == 0 ? 0 : 1)} · ${part.slideCount} Slide',
+                                            style: TextStyle(
+                                              fontSize: 11,
+                                              fontWeight: FontWeight.w700,
+                                              color: tokens.accent,
+                                            ),
+                                          ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            part.title,
                                             maxLines: 1,
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
+                                              fontFamily: tokens.displayFamily,
                                               fontWeight: FontWeight.w700,
-                                              fontSize: 12.5,
+                                              fontSize: 14,
                                               color: tokens.textPrimary,
                                             ),
                                           ),
-                                          if (c.handle.isNotEmpty)
-                                            Text(
-                                              c.handle.startsWith('@')
-                                                  ? c.handle
-                                                  : '@${c.handle}',
-                                              maxLines: 1,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 11,
-                                                color: tokens.textSecondary,
-                                              ),
-                                            ),
+                                          const SizedBox(height: 2),
+                                          Text(
+                                            part.coinPrice > 0
+                                                ? s.tr('${part.coinPrice} Coins', '${part.coinPrice} Koin')
+                                                : s.tr('Free', 'Gratis'),
+                                            style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                                          ),
                                         ],
                                       ),
+                                    ),
+                                    Icon(
+                                      isPartLocked
+                                          ? Icons.lock_outline_rounded
+                                          : (part.coinPrice > 0
+                                                ? Icons.lock_open_rounded
+                                                : Icons.chevron_right_rounded),
+                                      size: 20,
+                                      color: isPartLocked ? tokens.accent : tokens.textSecondary,
                                     ),
                                   ],
                                 ),
                               ),
                             );
-                          },
-                        ),
-                      ),
-                      const SizedBox(height: 16),
-                    ],
-                    if ((_masterlist?.parts ?? []).isEmpty)
-                      Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 24),
-                        child: Center(
-                          child: Text(
-                            'Masterlist belum tersedia untuk seri ini.',
-                            style: TextStyle(color: tokens.textSecondary),
-                          ),
-                        ),
-                      )
-                    else
-                      ..._masterlist!.parts.map((part) {
-                        final thumbUrl = part.teaserImage.isNotEmpty
-                            ? ApiService.getImageUrl(part.teaserImage)
-                            : '';
-                        final matched = _episodes
-                            .cast<Map<String, dynamic>?>()
-                            .firstWhere(
-                              (e) => e?['id'] == part.episodeId,
-                              orElse: () => null,
-                            );
-                        final bool isPartLocked = !isOwnSeries &&
-                            (matched != null
-                                ? (matched['is_premium'] == true &&
-                                    matched['is_unlocked'] != true)
-                                : (part.coinPrice > 0 && part.unlocked != true));
-                        return Padding(
-                          padding: const EdgeInsets.only(bottom: 10),
-                          child: PopPanel(
-                            borderRadius: tokens.cardRadius,
-                            shadowOffset: const Offset(2, 2),
-                            color: tokens.surfaceAlt,
-                            padding: const EdgeInsets.all(10),
-                            onTap: () {
-                              if (isPartLocked) {
-                                _onEpisodeTap(
-                                  matched ??
-                                      {
-                                        'id': part.episodeId,
-                                        'title': part.title,
-                                        'episode_number': part.episodeNumber,
-                                        'coin_price': part.coinPrice,
-                                        'is_premium': true,
-                                        'is_unlocked': false,
-                                      },
-                                  true,
-                                  isOwnSeries,
-                                  part.coinPrice,
-                                );
-                                return;
-                              }
-                              Navigator.push(
-                                context,
-                                MaterialPageRoute(
-                                  builder: (_) => ReadingScreen(
-                                    seriesId: widget.seriesId,
-                                    episodeId: part.episodeId,
-                                    initialPanelUid: part.firstPanelUid.isNotEmpty
-                                        ? part.firstPanelUid
-                                        : null,
-                                  ),
-                                ),
-                              );
-                            },
-                            child: Row(
-                              children: [
-                                ClipRRect(
-                                  borderRadius: BorderRadius.circular(8),
-                                  child: Container(
-                                    width: 52,
-                                    height: 62,
-                                    color: tokens.surface,
-                                    child: thumbUrl.isNotEmpty
-                                        ? CachedNetworkImage(
-                                            imageUrl: thumbUrl,
-                                            fit: BoxFit.cover,
-                                          )
-                                        : Center(
-                                            child: Text(
-                                              '#${part.episodeNumber.toStringAsFixed(part.episodeNumber % 1 == 0 ? 0 : 1)}',
-                                              style: TextStyle(
-                                                fontWeight: FontWeight.w800,
-                                                color: tokens.textPrimary,
-                                              ),
-                                            ),
-                                          ),
-                                  ),
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment: CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        'Part ${part.episodeNumber.toStringAsFixed(part.episodeNumber % 1 == 0 ? 0 : 1)} · ${part.slideCount} Slide',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w700,
-                                          color: tokens.accent,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        part.title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontFamily: tokens.displayFamily,
-                                          fontWeight: FontWeight.w700,
-                                          fontSize: 14,
-                                          color: tokens.textPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 2),
-                                      Text(
-                                        part.coinPrice > 0
-                                            ? '${part.coinPrice} Koin'
-                                            : 'Gratis',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: tokens.textSecondary,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                                Icon(
-                                  isPartLocked
-                                      ? Icons.lock_outline_rounded
-                                      : (part.coinPrice > 0
-                                          ? Icons.lock_open_rounded
-                                          : Icons.chevron_right_rounded),
-                                  size: 20,
-                                  color: isPartLocked
-                                      ? tokens.accent
-                                      : tokens.textSecondary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        );
-                      }),
-                  ],
-                ),
-              ),
-            )
+                          }),
+                      ],
+                    ),
+                  ),
+                )
               : episodes.isEmpty
               ? SliverToBoxAdapter(
                   child: Center(
@@ -1820,7 +1912,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                           Icon(Icons.inbox_outlined, size: 48, color: tokens.textSecondary),
                           const SizedBox(height: 12),
                           Text(
-                            'Belum ada episode',
+                            s.tr('No episodes yet', 'Belum ada episode'),
                             style: TextStyle(
                               fontFamily: AppTheme.bodyFontFamily,
                               color: tokens.textSecondary,
@@ -1856,7 +1948,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             decoration: BoxDecoration(
                               color: isLocked ? tokens.accentSecondary : tokens.surfaceAlt,
                               borderRadius: BorderRadius.circular(tokens.controlRadius),
-                              border: Border.all(color: tokens.border, width: tokens.borderWidth),
+                              border: Border.all(
+                                color: ep['is_last_read'] == true ? tokens.accent : tokens.border,
+                                width: tokens.borderWidth,
+                              ),
                             ),
                             child: Center(
                               child: isLocked
@@ -1866,14 +1961,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                                       style: TextStyle(
                                         fontFamily: tokens.displayFamily,
                                         fontWeight: FontWeight.w800,
-                                        color: tokens.textPrimary,
+                                        color: ep['is_last_read'] == true ? tokens.accent : tokens.textPrimary,
                                         fontSize: 13,
                                       ),
                                     ),
                             ),
                           ),
                           const SizedBox(width: 12),
-                          // Title & Date
+                          // Title, Read Marker & Date
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
@@ -1884,27 +1979,69 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                                     fontFamily: tokens.displayFamily,
                                     fontWeight: FontWeight.w700,
                                     fontSize: 14,
-                                    color: tokens.textPrimary,
+                                    color: (ep['is_read'] == true && ep['is_last_read'] != true)
+                                        ? tokens.textSecondary
+                                        : tokens.textPrimary,
                                   ),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                 ),
-                                if (ep['created_at'] != null)
-                                  Text(
-                                    _formatDate(ep['created_at']),
-                                    style: TextStyle(
-                                      fontFamily: AppTheme.bodyFontFamily,
-                                      fontSize: 11,
-                                      color: tokens.textSecondary,
-                                    ),
-                                  ),
+                                const SizedBox(height: 2),
+                                Wrap(
+                                  spacing: 6,
+                                  runSpacing: 4,
+                                  crossAxisAlignment: WrapCrossAlignment.center,
+                                  children: [
+                                    if (ep['is_last_read'] == true)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: tokens.accent,
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          s.tr('Last Read', 'Terakhir Dibaca'),
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: AppTheme.onColor(tokens.accent),
+                                          ),
+                                        ),
+                                      )
+                                    else if (ep['is_read'] == true)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: Colors.green.withValues(alpha: 0.14),
+                                          borderRadius: BorderRadius.circular(5),
+                                        ),
+                                        child: Text(
+                                          s.tr('Read', 'Sudah Dibaca'),
+                                          style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.green.shade700,
+                                          ),
+                                        ),
+                                      ),
+                                    if (ep['created_at'] != null)
+                                      Text(
+                                        _formatDate(ep['created_at']),
+                                        style: TextStyle(
+                                          fontFamily: AppTheme.bodyFontFamily,
+                                          fontSize: 11,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
                               ],
                             ),
                           ),
                           // Coin price badge for locked episodes
                           if (isLocked) ...[
                             PopTag(
-                              label: '$coinPrice KOIN',
+                              label: s.tr('$coinPrice COINS', '$coinPrice KOIN'),
                               icon: Icons.monetization_on_rounded,
                               backgroundColor: tokens.accentSecondary,
                               textColor: tokens.textPrimary,
@@ -1934,10 +2071,19 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                               children: [
                                 IconButton(
                                   icon: Icon(Icons.mode_comment_outlined, size: 18, color: tokens.textSecondary),
-                                  onPressed: () => CommentDrawer.show(context, ep['id']),
+                                  onPressed: () async {
+                                    await CommentDrawer.show(context, ep['id']);
+                                    if (!mounted) return;
+                                    setState(() {
+                                      _episodes.clear();
+                                      _episodePage = 1;
+                                      _hasMoreEpisodes = true;
+                                    });
+                                    await _loadEpisodes();
+                                  },
                                   padding: EdgeInsets.zero,
                                   constraints: const BoxConstraints(),
-                                  tooltip: 'Comments',
+                                  tooltip: s.tr('Comments', 'Komentar'),
                                 ),
                                 if ((ep['comments_count'] ?? 0) > 0) ...[
                                   const SizedBox(width: 2),
@@ -1975,7 +2121,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   child: _isLoadingEpisodes
                       ? const SizedBox(width: 24, height: 24, child: CircularProgressIndicator(strokeWidth: 2))
                       : PopButton(
-                          text: 'Muat episode lainnya',
+                          text: s.tr('Load more episodes', 'Muat episode lainnya'),
                           icon: Icons.expand_more_rounded,
                           isFullWidth: false,
                           height: 40,
@@ -1996,8 +2142,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   String _formatDate(String dateStr) {
     try {
       final date = DateTime.parse(dateStr);
-      final months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-      return '${date.day} ${months[date.month - 1]} ${date.year}';
+      return AppStrings.current.formatDate(date);
     } catch (_) {
       return '';
     }
@@ -2062,12 +2207,7 @@ class _StatChip extends StatelessWidget {
   final String label;
   final AppThemeTokens tokens;
 
-  const _StatChip({
-    required this.icon,
-    required this.value,
-    required this.label,
-    required this.tokens,
-  });
+  const _StatChip({required this.icon, required this.value, required this.label, required this.tokens});
 
   @override
   Widget build(BuildContext context) {
@@ -2087,11 +2227,7 @@ class _StatChip extends StatelessWidget {
         const SizedBox(height: 2),
         Text(
           label,
-          style: TextStyle(
-            fontFamily: AppTheme.bodyFontFamily,
-            color: tokens.textSecondary,
-            fontSize: 11,
-          ),
+          style: TextStyle(fontFamily: AppTheme.bodyFontFamily, color: tokens.textSecondary, fontSize: 11),
         ),
       ],
     );
