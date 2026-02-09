@@ -86,12 +86,32 @@ class _ModernCanonicalPhonePlayerState
   bool _showArchive = false;
   final AudioPlayer _audio = AudioPlayer();
   Map<String, dynamic> get device => modernMap(_phone['device']);
-  List<Map<String, dynamic>> get cast => modernCast(
-    widget.characters.isEmpty ? _phone['characters'] : widget.characters,
-  );
+  List<Map<String, dynamic>> get cast {
+    final fromPhone = modernCast(_phone['characters']);
+    final fromWidget = modernCast(widget.characters);
+    if (fromPhone.isEmpty) return fromWidget;
+    if (fromWidget.isEmpty) return fromPhone;
+    final seen = <String>{
+      for (final c in fromPhone) '${c['id'] ?? c['name'] ?? ''}',
+    };
+    return [
+      ...fromPhone,
+      for (final c in fromWidget)
+        if (!seen.contains('${c['id'] ?? c['name'] ?? ''}')) c,
+    ];
+  }
+
   String get owner {
     final value = '${device['owner'] ?? _phone['phone_owner'] ?? ''}';
-    return _name(value).isEmpty ? 'Pemilik HP' : _name(value);
+    final resolved = _name(value);
+    if (resolved.isEmpty || resolved.startsWith('cast_')) {
+      final ownerCast =
+          cast.where((c) => c['role'] == 'owner').firstOrNull ??
+          cast.firstOrNull;
+      final fallback = '${ownerCast?['name'] ?? ''}'.trim();
+      return fallback.isNotEmpty ? fallback : 'Pemilik HP';
+    }
+    return resolved;
   }
 
   String _name(dynamic id) {
@@ -145,7 +165,8 @@ class _ModernCanonicalPhonePlayerState
     _sentMail.clear();
     _actionScene = '';
     _callConnected = false;
-    _runtime = ModernStoryRuntime(document.script);
+    final ownerId = '${modernMap(modernMap(_phone['characters'])['owner'])['id'] ?? ''}';
+    _runtime = ModernStoryRuntime(document.script, ownerId: ownerId);
     _revision =
         (widget.script['revision'] as num?)?.toInt() ??
         (widget.phone['revision'] as num?)?.toInt() ??
@@ -267,9 +288,17 @@ class _ModernCanonicalPhonePlayerState
 
   Future<void> _persist() async {
     if (widget.isTestRig || _needsDocument || !_progressRestored) return;
+    final allScenes = _runtime.scenes;
+    final totalScenes = allScenes.isEmpty ? 1 : allScenes.length;
+    final currentIdx = allScenes.indexWhere((s) => s['id'] == _runtime.sceneId);
+    final progressPercent = _runtime.finished
+        ? 100.0
+        : (((currentIdx >= 0 ? currentIdx : 0) + 1) / totalScenes * 100.0)
+              .clamp(5.0, 99.0);
     final state = {
       'mode': 'modern',
       'revision': _revision,
+      'progress_percent': progressPercent,
       'flow_state': {
         ..._runtime.snapshot(),
         'apps': {
@@ -291,11 +320,11 @@ class _ModernCanonicalPhonePlayerState
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(storageKey, jsonEncode(state));
-      if (_account != 'guest') {
+      if (_account != 'guest' && (widget.episodeId ?? 0) > 0) {
         await ApiService.put(
           ApiEndpoints.modernProgressById(
             widget.seriesId,
-            widget.episodeId ?? 0,
+            widget.episodeId!,
           ),
           body: state,
         );
@@ -344,7 +373,11 @@ class _ModernCanonicalPhonePlayerState
           _readerDocument = readerDocument;
           _phone = modernCopy(readerDocument['phone']);
           _apps = modernCopy(_phone['apps']);
-          _runtime = ModernStoryRuntime(modernMap(readerDocument['script']));
+          final ownerId = '${modernMap(modernMap(_phone['characters'])['owner'])['id'] ?? ''}';
+          _runtime = ModernStoryRuntime(
+            modernMap(readerDocument['script']),
+            ownerId: ownerId,
+          );
           _revision =
               (modernMap(readerDocument['script'])['revision'] as num?)
                   ?.toInt() ??
@@ -1341,8 +1374,12 @@ class _ModernCanonicalPhonePlayerState
   );
 
   Widget _passcode() {
-    final compact = MediaQuery.sizeOf(context).height < 720;
-    return ListView(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact =
+            constraints.maxHeight < 640 ||
+            MediaQuery.sizeOf(context).height < 720;
+        return ListView(
       padding: EdgeInsets.all(compact ? 12 : 24),
       children: [
         SizedBox(height: compact ? 0 : 30),
@@ -1447,6 +1484,8 @@ class _ModernCanonicalPhonePlayerState
           child: const Text('Batal'),
         ),
       ],
+    );
+      },
     );
   }
 
@@ -1958,7 +1997,7 @@ class _ModernCanonicalPhonePlayerState
         }[app] ??
         const Color(0xFF007AFF);
     final me =
-        message['sender'] == 'me' ||
+        _runtime.isOwnerSender(message['sender']) ||
         message['side'] == 'right' ||
         message['is_me'] == true;
     return Align(
