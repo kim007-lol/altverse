@@ -1,6 +1,8 @@
+import '../../shared/widgets/guest_auth_prompt.dart';
 import '../../shared/widgets/report_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../author/studio/classic_fase5_reader_logic.dart';
@@ -64,6 +66,13 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
   }
 
   Future<void> _submit() async {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'comment on slides',
+      actionId: 'berkomentar di slide',
+    )) {
+      return;
+    }
     final cleaned = sanitizePanelCommentInput(_controller.text);
     if (cleaned.isEmpty || _sending) return;
     setState(() => _sending = true);
@@ -84,9 +93,14 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res.message.isNotEmpty
-              ? res.message
-              : 'Gagal mengirim komentar slide.'),
+          content: Text(
+            res.message.isNotEmpty
+                ? res.message
+                : context.strings.tr(
+                    'Failed to post slide comment.',
+                    'Gagal mengirim komentar slide.',
+                  ),
+          ),
         ),
       );
     }
@@ -107,6 +121,7 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
   @override
   Widget build(BuildContext context) {
     final t = widget.tokens;
+    final s = context.strings;
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     return SafeArea(
       child: Padding(
@@ -131,7 +146,10 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
-                        'Komentar Slide #${widget.slideNumber}',
+                        s.tr(
+                          'Slide #${widget.slideNumber} Comments',
+                          'Komentar Slide #${widget.slideNumber}',
+                        ),
                         style: TextStyle(
                           fontWeight: FontWeight.w800,
                           fontSize: 15,
@@ -153,7 +171,10 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                     : _comments.isEmpty
                         ? Center(
                             child: Text(
-                              'Belum ada komentar pada slide ini.',
+                              s.tr(
+                                'No comments on this slide yet.',
+                                'Belum ada komentar pada slide ini.',
+                              ),
                               style: TextStyle(color: t.textSecondary),
                             ),
                           )
@@ -170,7 +191,7 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                               final authorName = (author['pen_name'] ??
                                       author['name'] ??
                                       author['username'] ??
-                                      'Pembaca')
+                                      s.tr('Reader', 'Pembaca'))
                                   .toString();
                               final commentId = int.tryParse('${c['id']}');
                               final isOwn = widget.currentUserId != null &&
@@ -211,7 +232,10 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                                           ),
                                         if (!isOwn && widget.currentUserId != null && commentId != null)
                                           IconButton(
-                                            tooltip: 'Laporkan komentar',
+                                            tooltip: s.tr(
+                                              'Report comment',
+                                              'Laporkan komentar',
+                                            ),
                                             icon: const Icon(Icons.flag_outlined, size: 16),
                                             onPressed: () => ReportDialog.show(context, targetType: 'panel_comment', targetId: commentId),
                                           ),
@@ -247,8 +271,14 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                         decoration: InputDecoration(
                           counterText: '',
                           hintText: widget.currentUserId != null
-                              ? 'Tulis komentar slide...'
-                              : 'Masuk untuk berkomentar...',
+                              ? s.tr(
+                                  'Write a slide comment...',
+                                  'Tulis komentar slide...',
+                                )
+                              : s.tr(
+                                  'Sign in to comment...',
+                                  'Masuk untuk berkomentar...',
+                                ),
                           isDense: true,
                           border: OutlineInputBorder(
                             borderRadius: BorderRadius.circular(12),
