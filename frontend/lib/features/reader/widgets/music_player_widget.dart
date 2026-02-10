@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
+import '../../../core/l10n/app_strings.dart';
 
 /// Pengendali musik latar yang hidup selama layar baca terbuka.
 ///
@@ -220,10 +221,13 @@ class MusicPlayerWidget extends StatelessWidget {
               children: [
                 const Icon(Icons.error_outline, color: Colors.white, size: 16),
                 const SizedBox(width: 8),
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'Musik belum dapat diputar',
-                    style: TextStyle(color: Colors.white, fontSize: 12),
+                    AppStrings.of(context).tr(
+                      'Unable to play music',
+                      'Musik belum dapat diputar',
+                    ),
+                    style: const TextStyle(color: Colors.white, fontSize: 12),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
