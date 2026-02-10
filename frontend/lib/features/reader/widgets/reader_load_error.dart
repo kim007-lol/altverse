@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 
 class ReaderLoadError extends StatelessWidget {
   const ReaderLoadError({
@@ -19,7 +20,7 @@ class ReaderLoadError extends StatelessWidget {
         children: [
           Text(message, textAlign: TextAlign.center),
           const SizedBox(height: 12),
-          ElevatedButton(onPressed: onRetry, child: const Text('Coba Lagi')),
+          ElevatedButton(onPressed: onRetry, child: Text(context.strings.retry)),
         ],
       ),
     ),
