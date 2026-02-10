@@ -2,7 +2,8 @@ import '../../author/modern/modern_document.dart';
 
 /// Matches the Web flow-state contract. Navigation never advances the story.
 class ModernStoryRuntime {
-  ModernStoryRuntime(Map<String, dynamic> raw) : script = modernCopy(raw) {
+  ModernStoryRuntime(Map<String, dynamic> raw, {this.ownerId = ''})
+      : script = modernCopy(raw) {
     if (modernList(modernMap(script['flow'])['scenes']).isEmpty) {
       final list = <Map<String, dynamic>>[];
       for (final cp in modernList(script['checkpoints'])) {
@@ -36,6 +37,26 @@ class ModernStoryRuntime {
     reset();
   }
   final Map<String, dynamic> script;
+  final String ownerId;
+
+  bool isOwnerSender(dynamic sender) {
+    final s = '${sender ?? ''}'.trim();
+    if (s.isEmpty) return false;
+    if (s == 'me' || s == 'self' || s == 'owner') return true;
+    return ownerId.isNotEmpty && s == ownerId;
+  }
+
+  bool _isDuplicateChoiceEcho(Map<String, dynamic> candidate) {
+    if (modernFirstText([candidate['media_url']]).isNotEmpty) return false;
+    if (history.isEmpty) return false;
+    final prev = history.last;
+    final prevId = '${prev['id'] ?? ''}';
+    if (!prevId.endsWith(':choice')) return false;
+    if (!isOwnerSender(candidate['sender'])) return false;
+    final prevText = '${prev['text'] ?? ''}'.trim().toLowerCase();
+    final nextText = '${candidate['text'] ?? ''}'.trim().toLowerCase();
+    return prevText.isNotEmpty && nextText.isNotEmpty && prevText == nextText;
+  }
   Map<String, dynamic> get flow {
     final f = modernMap(script['flow']);
     return {
@@ -138,6 +159,9 @@ class ModernStoryRuntime {
   void reveal() {
     if (finished) return;
     if (pendingTarget != null) {
+      while (responses.isNotEmpty && _isDuplicateChoiceEcho(responses.first)) {
+        responses.removeAt(0);
+      }
       if (responses.isNotEmpty) {
         final line = responses.removeAt(0);
         history.add({
@@ -154,6 +178,13 @@ class ModernStoryRuntime {
       return;
     }
     if (!allMessagesShown) {
+      if (messageIndex == 0 && _isDuplicateChoiceEcho(messages[0])) {
+        messageIndex++;
+        if (allMessagesShown) {
+          reveal();
+          return;
+        }
+      }
       final line = messages[messageIndex];
       history.add({
         ...line,
@@ -185,6 +216,9 @@ class ModernStoryRuntime {
       'id': '$sceneId:choice',
     });
     responses = modernList(choice['responses']).map(modernCopy).toList();
+    while (responses.isNotEmpty && _isDuplicateChoiceEcho(responses.first)) {
+      responses.removeAt(0);
+    }
     if (responses.isNotEmpty && choice['delay_ms'] != null) {
       responses[0].putIfAbsent('delay_ms', () => choice['delay_ms']);
     }
