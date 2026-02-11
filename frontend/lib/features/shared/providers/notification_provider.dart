@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/websocket_service.dart';
 import '../utils/notification_navigator.dart';
@@ -239,8 +240,14 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
           serverId: serverId > 0 ? serverId : null,
           type: notifType,
           category: category,
-          title: title,
-          body: body,
+          title: AppStrings.translateServerMessage(
+            title,
+            ApiService.languageCode,
+          ),
+          body: AppStrings.translateServerMessage(
+            body,
+            ApiService.languageCode,
+          ),
           data: dataMap,
         ),
       );
@@ -290,8 +297,14 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
               serverId: newestId > 0 ? newestId : null,
               type: type,
               category: category,
-              title: (newest['title'] ?? 'Notifikasi Baru').toString(),
-              body: (newest['body'] ?? '').toString(),
+              title: AppStrings.translateServerMessage(
+                (newest['title'] ?? 'Notifikasi Baru').toString(),
+                ApiService.languageCode,
+              ),
+              body: AppStrings.translateServerMessage(
+                (newest['body'] ?? '').toString(),
+                ApiService.languageCode,
+              ),
               data: dataMap,
             ),
           );
