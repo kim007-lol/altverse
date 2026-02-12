@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
-import 'package:timeago/timeago.dart' as timeago;
 
 class ReportsScreen extends StatefulWidget {
   const ReportsScreen({super.key});
@@ -37,17 +37,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _deleteReport(int id) async {
+    final s = context.strings;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Tarik Report?'),
-        content: const Text('Report ini akan ditarik dan dibatalkan.'),
+        title: Text(s.tr('Withdraw Report?', 'Tarik Report?')),
+        content: Text(s.tr('This report will be withdrawn and canceled.', 'Report ini akan ditarik dan dibatalkan.')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Tarik Report'),
+            child: Text(s.tr('Withdraw Report', 'Tarik Report')),
           ),
         ],
       ),
@@ -58,16 +59,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
     try {
       final res = await ApiService.delete(ApiEndpoints.reportDetail(id));
       if (res.success && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Report berhasil ditarik')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(s.tr('Report withdrawn successfully', 'Report berhasil ditarik'))),
+        );
         _fetchReports();
       }
     } catch (_) {}
   }
 
-  String _formatTime(String? dateStr) {
+  String _formatTime(String? dateStr, AppStrings s) {
     if (dateStr == null) return '';
     try {
-      return timeago.format(DateTime.parse(dateStr));
+      return s.formatTimeAgo(DateTime.parse(dateStr));
     } catch (_) {
       return '';
     }
@@ -76,17 +79,18 @@ class _ReportsScreenState extends State<ReportsScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
     return Scaffold(
       appBar: AppBar(
-        title: const Text('My Reports'),
+        title: Text(s.reportsTitle),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _hasError
               ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
-                  const Text('Gagal memuat laporan'),
+                  Text(s.tr('Failed to load reports', 'Gagal memuat laporan')),
                   const SizedBox(height: 12),
-                  ElevatedButton(onPressed: _fetchReports, child: const Text('Coba lagi')),
+                  ElevatedButton(onPressed: _fetchReports, child: Text(s.retry)),
                 ]))
           : _reports.isEmpty
               ? Center(
@@ -95,9 +99,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     children: [
                       Icon(Icons.flag_outlined, size: 64, color: Colors.grey[300]),
                       const SizedBox(height: 16),
-                      Text('Belum ada report', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey[600])),
+                      Text(s.reportsEmptyTitle, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey[600])),
                       const SizedBox(height: 8),
-                      Text('Report kamu akan muncul di sini', style: TextStyle(fontSize: 13, color: Colors.grey[400])),
+                      Text(s.reportsEmptySubtitle, textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Colors.grey[400])),
                     ],
                   ),
                 )
@@ -110,7 +114,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       final report = _reports[i];
                       final status = report['status'] ?? 'pending';
                       final rawType =
-                          report['target_type'] ?? report['reportable_type'] ?? 'Konten';
+                          report['target_type'] ?? report['reportable_type'] ?? s.tr('Content', 'Konten');
                       final type = rawType.toString().split('\\').last;
                       final targetId = report['target_id'];
                       final desc =
@@ -123,16 +127,16 @@ class _ReportsScreenState extends State<ReportsScreen> {
                       switch (status) {
                         case 'resolved':
                           statusColor = Colors.green;
-                          statusText = 'Selesai';
+                          statusText = s.tr('Resolved', 'Selesai');
                           break;
                         case 'dismissed':
                         case 'rejected':
                           statusColor = Colors.red;
-                          statusText = 'Ditolak';
+                          statusText = s.tr('Dismissed', 'Ditolak');
                           break;
                         default:
                           statusColor = Colors.orange;
-                          statusText = 'Menunggu Review';
+                          statusText = s.tr('Pending Review', 'Menunggu Review');
                       }
 
                       return Container(
@@ -164,7 +168,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                   IconButton(
                                     icon: const Icon(Icons.delete_outline, size: 20, color: Colors.red),
                                     onPressed: () => _deleteReport(report['id']),
-                                    tooltip: 'Tarik Report',
+                                    tooltip: s.tr('Withdraw Report', 'Tarik Report'),
                                     constraints: const BoxConstraints(),
                                     padding: EdgeInsets.zero,
                                   ),
@@ -172,7 +176,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'Alasan: ${report['reason'] ?? 'Tidak ada alasan'}',
+                              s.tr(
+                                'Reason: ${report['reason'] ?? 'No reason provided'}',
+                                'Alasan: ${report['reason'] ?? 'Tidak ada alasan'}',
+                              ),
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                             ),
                             if (desc.isNotEmpty) ...[
@@ -189,8 +196,8 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 const SizedBox(width: 4),
                                 Text(
                                   targetId != null
-                                      ? 'Dilaporkan pada konten: $type #$targetId'
-                                      : 'Dilaporkan pada konten: $type',
+                                      ? s.tr('Reported content: $type #$targetId', 'Dilaporkan pada konten: $type #$targetId')
+                                      : s.tr('Reported content: $type', 'Dilaporkan pada konten: $type'),
                                   style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                                 ),
                               ],
@@ -201,7 +208,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 Icon(Icons.access_time_rounded, size: 14, color: Colors.grey[400]),
                                 const SizedBox(width: 4),
                                 Text(
-                                  _formatTime(report['created_at']),
+                                  _formatTime(report['created_at'], s),
                                   style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                                 ),
                               ],
