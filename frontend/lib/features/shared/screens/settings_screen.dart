@@ -7,10 +7,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/constants/notification_preferences.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../reader/screens/design_theme_screen.dart';
 import '../../reader/screens/theme_color_screen.dart';
+import '../widgets/language_selector_sheet.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -67,13 +69,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
     setState(() => _loadingAccount = true);
     final accountId = auth.user?['id'];
     final messenger = ScaffoldMessenger.of(context);
+    final s = context.strings;
     final response = await ApiService.get(ApiEndpoints.deleteAccount, forceRefresh: true);
     if (!mounted) return;
     setState(() => _loadingAccount = false);
     if (auth.user?['id'] != accountId || !auth.isLoggedIn) return;
     if (!response.success || response.payload is! Map) {
-      messenger.showSnackBar(const SnackBar(
-        content: Text('Informasi akun belum bisa dimuat. Coba lagi.'),
+      messenger.showSnackBar(SnackBar(
+        content: Text(s.tr(
+          'Account information could not be loaded. Please try again.',
+          'Informasi akun belum bisa dimuat. Coba lagi.',
+        )),
       ));
       return;
     }
@@ -218,7 +224,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
       }
     });
     if (!saved) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan belum tersimpan. Coba lagi.')));
+      final s = context.strings;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.tr(
+              'Settings could not be saved. Please try again.',
+              'Pengaturan belum tersimpan. Coba lagi.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -233,11 +249,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Settings',),
+        title: Text(s.settingsTitle),
         centerTitle: false,
         elevation: 0,
         backgroundColor: theme.scaffoldBackgroundColor,
@@ -247,7 +264,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
           if (auth.isLoggedIn) ...[
-            _sectionHeader(theme, 'Account'),
+            _sectionHeader(theme, s.settingsAccountSection),
             _buildNavTile(
               theme: theme,
               icon: auth.googleLinked
@@ -257,35 +274,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? Colors.green[600]!
                   : theme.primaryColor,
               title: auth.googleLinked
-                  ? 'Akun Google Tertaut'
-                  : 'Tautkan Akun Google',
+                  ? s.tr('Google Account Linked', 'Akun Google Tertaut')
+                  : s.tr('Link Google Account', 'Tautkan Akun Google'),
               subtitle: auth.googleLinked
                   ? (auth.googleLinkedEmail ?? auth.userEmail)
                   : (auth.googleSignInEnabled
-                        ? 'Ketuk untuk menautkan Google ke akun ini'
-                        : 'Login Google belum aktif di server'),
+                        ? s.tr(
+                            'Tap to link Google to this account',
+                            'Ketuk untuk menautkan Google ke akun ini',
+                          )
+                        : s.tr(
+                            'Google Sign-In is not active on the server',
+                            'Login Google belum aktif di server',
+                          )),
               onTap: (_linkingGoogle ||
                       auth.googleLinked ||
                       !auth.googleSignInEnabled)
                   ? () {}
                   : () async {
+                      final messenger = ScaffoldMessenger.of(context);
                       setState(() => _linkingGoogle = true);
                       final ok = await auth.linkGoogleAccount();
                       if (!mounted) return;
                       setState(() => _linkingGoogle = false);
                       if (ok) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: Text(
                               auth.googleLinkedEmail != null
-                                  ? 'Akun Google (${auth.googleLinkedEmail}) berhasil ditautkan!'
-                                  : 'Akun Google berhasil ditautkan!',
+                                  ? s.tr(
+                                      'Google account (${auth.googleLinkedEmail}) linked successfully!',
+                                      'Akun Google (${auth.googleLinkedEmail}) berhasil ditautkan!',
+                                    )
+                                  : s.tr(
+                                      'Google account linked successfully!',
+                                      'Akun Google berhasil ditautkan!',
+                                    ),
                             ),
                             backgroundColor: Colors.green[600],
                           ),
                         );
                       } else if (auth.errorMessage != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: Text(auth.errorMessage!),
                             backgroundColor: Colors.red[600],
@@ -298,12 +328,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
 
           // ─── Appearance ───────────────────────────────
-          _sectionHeader(theme, 'Appearance'),
+          _sectionHeader(theme, s.settingsAppearance),
+          _buildNavTile(
+            theme: theme,
+            icon: Icons.language_rounded,
+            iconColor: theme.colorScheme.primary,
+            title: s.systemLanguage,
+            subtitle: s.languageName,
+            onTap: () => LanguageSelectorSheet.show(context),
+          ),
           _buildNavTile(
             theme: theme,
             icon: auth.designPreset.icon,
             iconColor: theme.colorScheme.primary,
-            title: 'Tema Tampilan',
+            title: s.tr('Display Theme', 'Tema Tampilan'),
             subtitle: '${auth.designPreset.label} • ${auth.designPreset.tagline}',
             onTap: () => Navigator.push(
               context,
@@ -314,8 +352,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             theme: theme,
             icon: Icons.dark_mode_rounded,
             iconColor: Colors.indigo[400]!,
-            title: 'Dark Mode',
-            subtitle: auth.isDarkMode ? 'Currently dark' : 'Currently light',
+            title: s.tr('Dark Mode', 'Mode Gelap'),
+            subtitle: auth.isDarkMode
+                ? s.tr('Currently dark', 'Sedang mode gelap')
+                : s.tr('Currently light', 'Sedang mode terang'),
             value: auth.isDarkMode,
             onChanged: _togglingTheme ? null : (_) => _toggleDarkMode(auth),
           ),
@@ -323,8 +363,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             theme: theme,
             icon: Icons.palette_rounded,
             iconColor: auth.primaryColor,
-            title: 'Accent Color',
-            subtitle: 'Customize app accent color',
+            title: s.settingsThemeColor,
+            subtitle: s.tr(
+              'Customize app accent color',
+              'Sesuaikan warna aksen aplikasi',
+            ),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ThemeColorScreen()),
@@ -334,30 +377,41 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
 
           // ─── Notifications ─────────────────────────────
-          _sectionHeader(theme, 'Notifications'),
+          _sectionHeader(theme, s.notificationsTitle),
           _buildSwitchTile(
             theme: theme,
             icon: Icons.notifications_rounded,
             iconColor: Colors.amber[700]!,
-            title: 'Push Notifications',
-            subtitle: 'New chapters, follows, and updates',
+            title: s.settingsPushNotifications,
+            subtitle: s.tr(
+              'New chapters, follows, and updates',
+              'Episode baru, pengikut, dan pembaruan',
+            ),
             value: _pushEnabled,
             onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: true),
           ),
           if (_remotePrefsFailed)
             ListTile(
-              title: const Text('Preferensi notifikasi belum dapat dimuat.'),
+              title: Text(
+                s.tr(
+                  'Notification preferences could not be loaded.',
+                  'Preferensi notifikasi belum dapat dimuat.',
+                ),
+              ),
               trailing: TextButton(
                 onPressed: _savingNotifications ? null : _refreshRemotePrefs,
-                child: const Text('Muat ulang'),
+                child: Text(s.tr('Reload', 'Muat ulang')),
               ),
             ),
           _buildSwitchTile(
             theme: theme,
             icon: Icons.track_changes_rounded,
             iconColor: Colors.green[600]!,
-            title: 'Mission Alerts',
-            subtitle: 'Notify when a mission is ready to claim',
+            title: s.tr('Mission Alerts', 'Peringatan Misi'),
+            subtitle: s.tr(
+              'Notify when a mission is ready to claim',
+              'Beri tahu saat misi siap diklaim',
+            ),
             value: _missionAlerts,
             onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: false),
           ),
@@ -365,12 +419,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
 
           // ─── About & Legal ───────────────────────────
-          _sectionHeader(theme, 'About & Legal'),
+          _sectionHeader(theme, s.tr('About & Legal', 'Tentang & Kebijakan')),
           _buildInfoTile(
             theme: theme,
             icon: Icons.info_outline_rounded,
             iconColor: Colors.grey[600]!,
-            title: 'App Version',
+            title: s.settingsAppVersion,
             trailing: Text(
               _appVersion,
               style: TextStyle(fontSize: 13, color: Colors.grey[500], fontWeight: FontWeight.w500),
@@ -380,8 +434,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             theme: theme,
             icon: Icons.privacy_tip_outlined,
             iconColor: theme.primaryColor,
-            title: 'Privacy Policy',
-            subtitle: 'Kebijakan privasi & perlindungan data',
+            title: s.settingsPrivacyPolicy,
+            subtitle: s.tr(
+              'Privacy policy & data protection',
+              'Kebijakan privasi & perlindungan data',
+            ),
             onTap: () async {
               final uri = Uri.parse('https://altverse.web.id/privacy');
               if (await canLaunchUrl(uri)) {
@@ -394,8 +451,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
               theme: theme,
               icon: Icons.delete_outline_rounded,
               iconColor: theme.colorScheme.error,
-              title: 'Hapus Akun & Data',
-              subtitle: _loadingAccount ? 'Memuat informasi akun?' : 'Hapus akses dan data pribadi akun',
+              title: s.tr('Delete Account & Data', 'Hapus Akun & Data'),
+              subtitle: _loadingAccount
+                  ? s.tr('Loading account info...', 'Memuat informasi akun...')
+                  : s.tr(
+                      'Delete account access and personal data',
+                      'Hapus akses dan data pribadi akun',
+                    ),
               onTap: () => _openDeleteAccount(auth),
             ),
           const SizedBox(height: 32),
@@ -514,6 +576,11 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
   bool _submitting = false;
   String? _error;
 
+  bool get _isValidConfirmWord {
+    final trimmed = _input.text.trim();
+    return trimmed == 'DELETE' || trimmed == 'HAPUS';
+  }
+
   @override
   void dispose() {
     _input.dispose();
@@ -522,9 +589,13 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
 
   Future<void> _submit() async {
     final value = _input.text;
-    if (_submitting || (widget.passwordRequired ? value.isEmpty : value.trim() != 'HAPUS')) return;
+    final s = context.strings;
+    if (_submitting || (widget.passwordRequired ? value.isEmpty : !_isValidConfirmWord)) return;
     if (widget.auth.user?['id'] != widget.accountId) {
-      setState(() => _error = 'Sesi berubah. Buka pengaturan lagi.');
+      setState(() => _error = s.tr(
+        'Session changed. Please reopen settings.',
+        'Sesi berubah. Buka pengaturan lagi.',
+      ));
       return;
     }
     final ownRoute = ModalRoute.of(context);
@@ -539,7 +610,10 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
         if (widget.passwordRequired) 'password': value else 'confirmation': value.trim(),
       });
     } catch (_) {
-      error = 'Status penghapusan belum dapat dikonfirmasi. Coba periksa sesi kembali.';
+      error = s.tr(
+        'Deletion status could not be confirmed. Please check your session again.',
+        'Status penghapusan belum dapat dikonfirmasi. Coba periksa sesi kembali.',
+      );
     }
     if (!mounted) return;
     if (error == null) {
@@ -558,20 +632,31 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     return PopScope(
       canPop: !_submitting,
       child: AlertDialog(
         scrollable: true,
-        title: const Text('Hapus Akun & Data'),
+        title: Text(s.tr('Delete Account & Data', 'Hapus Akun & Data')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Akses akun dan data pribadi akan dihapus. Catatan transaksi dapat dipertahankan untuk audit.'),
+            Text(
+              s.tr(
+                'Account access and personal data will be deleted. Transaction records may be retained for audit purposes.',
+                'Akses akun dan data pribadi akan dihapus. Catatan transaksi dapat dipertahankan untuk audit.',
+              ),
+            ),
             if (widget.googleReauthRequired)
-              const Padding(
-                padding: EdgeInsets.only(top: 12),
-                child: Text('Masukkan kata sandi atau konfirmasikan lewat akun Google yang sama.'),
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  s.tr(
+                    'Enter your password or confirm via the same Google account.',
+                    'Masukkan kata sandi atau konfirmasikan lewat akun Google yang sama.',
+                  ),
+                ),
               ),
             const SizedBox(height: 12),
             TextField(
@@ -582,7 +667,9 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
               enableSuggestions: false,
               onChanged: (_) => setState(() => _error = null),
               decoration: InputDecoration(
-                labelText: widget.passwordRequired ? 'Kata sandi' : 'Ketik HAPUS',
+                labelText: widget.passwordRequired
+                    ? s.tr('Password', 'Kata sandi')
+                    : s.tr('Type DELETE', 'Ketik HAPUS'),
                 errorText: _error,
                 errorMaxLines: 3,
               ),
@@ -596,21 +683,25 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
                 Navigator.of(context).pop(false);
                 unawaited(widget.onGoogleReauthenticate());
               },
-              child: const Text('Konfirmasi lewat Google'),
+              child: Text(s.tr('Confirm via Google', 'Konfirmasi lewat Google')),
             ),
           TextButton(
             onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
           FilledButton(
             onPressed: _submitting ||
-                    (widget.passwordRequired ? _input.text.isEmpty : _input.text.trim() != 'HAPUS')
+                    (widget.passwordRequired ? _input.text.isEmpty : !_isValidConfirmWord)
                 ? null : _submit,
             style: FilledButton.styleFrom(
               backgroundColor: Theme.of(context).colorScheme.error,
               foregroundColor: Theme.of(context).colorScheme.onError,
             ),
-            child: Text(_submitting ? 'Menghapus?' : 'Hapus akun'),
+            child: Text(
+              _submitting
+                  ? s.tr('Deleting...', 'Menghapus...')
+                  : s.tr('Delete account', 'Hapus akun'),
+            ),
           ),
         ],
       ),
