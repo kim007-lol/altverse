@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 
+import '../../../core/l10n/app_strings.dart';
 import '../../author/screens/author_pro_screen.dart';
 import '../../author/screens/withdrawal_screen.dart';
 import '../../gamification/screens/badges_screen.dart';
@@ -59,6 +60,7 @@ class NotificationTarget {
 }
 
 NotificationTarget? _resolveFromActionUrl(String rawUrl) {
+  final s = AppStrings.current;
   var path = rawUrl.trim();
   if (path.isEmpty) return null;
 
@@ -84,7 +86,7 @@ NotificationTarget? _resolveFromActionUrl(String rawUrl) {
     if (seriesId > 0 && episodeId > 0) {
       return NotificationTarget(
         routeKey: 'reading:$seriesId:$episodeId',
-        actionLabel: 'Baca Episode',
+        actionLabel: s.tr('Read Episode', 'Baca Episode'),
         buildScreen: (_) => ReadingScreen(
           seriesId: seriesId,
           episodeId: episodeId,
@@ -100,7 +102,7 @@ NotificationTarget? _resolveFromActionUrl(String rawUrl) {
     if (seriesId > 0) {
       return NotificationTarget(
         routeKey: 'series:$seriesId',
-        actionLabel: 'Lihat Series',
+        actionLabel: s.tr('View Series', 'Lihat Series'),
         buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
       );
     }
@@ -112,7 +114,7 @@ NotificationTarget? _resolveFromActionUrl(String rawUrl) {
     if (userId > 0) {
       return NotificationTarget(
         routeKey: 'reader_profile:$userId',
-        actionLabel: 'Lihat Profil',
+        actionLabel: s.tr('View Profile', 'Lihat Profil'),
         buildScreen: (_) => ReaderProfileScreen(userId: userId),
       );
     }
@@ -126,7 +128,7 @@ NotificationTarget? _resolveFromActionUrl(String rawUrl) {
     if (authorId > 0) {
       return NotificationTarget(
         routeKey: 'author_profile:$authorId',
-        actionLabel: 'Lihat Author',
+        actionLabel: s.tr('View Creator', 'Lihat Author'),
         buildScreen: (_) => AuthorProfileScreen(authorId: authorId),
       );
     }
@@ -135,35 +137,35 @@ NotificationTarget? _resolveFromActionUrl(String rawUrl) {
   if (path.startsWith('/author/withdrawals')) {
     return NotificationTarget(
       routeKey: 'withdrawals',
-      actionLabel: 'Lihat Penarikan',
+      actionLabel: s.tr('View Withdrawals', 'Lihat Penarikan'),
       buildScreen: (_) => const WithdrawalScreen(),
     );
   }
   if (path.startsWith('/author/pro')) {
     return NotificationTarget(
       routeKey: 'author_pro',
-      actionLabel: 'Lihat Author Pro',
+      actionLabel: s.tr('View Author Pro', 'Lihat Author Pro'),
       buildScreen: (_) => const AuthorProScreen(),
     );
   }
   if (path.startsWith('/wallet')) {
     return NotificationTarget(
       routeKey: 'wallet',
-      actionLabel: 'Lihat Dompet',
+      actionLabel: s.tr('View Wallet', 'Lihat Dompet'),
       buildScreen: (_) => const WalletScreen(),
     );
   }
   if (path.startsWith('/badges')) {
     return NotificationTarget(
       routeKey: 'badges',
-      actionLabel: 'Lihat Lencana',
+      actionLabel: s.tr('View Badges', 'Lihat Lencana'),
       buildScreen: (_) => const BadgesScreen(),
     );
   }
   if (path.startsWith('/missions')) {
     return NotificationTarget(
       routeKey: 'missions',
-      actionLabel: 'Lihat Misi',
+      actionLabel: s.tr('View Missions', 'Lihat Misi'),
       buildScreen: (_) => const MissionsScreen(),
     );
   }
@@ -175,6 +177,7 @@ NotificationTarget? resolveNotificationTarget(
   Map<String, dynamic> notif, {
   String currentRole = 'reader',
 }) {
+  final s = AppStrings.current;
   final type = (notif['type'] ?? '').toString().trim().toLowerCase();
   final data = parseNotificationData(notif['data']);
   final seriesId = _parseNotifInt(data['series_id'] ?? notif['series_id']);
@@ -199,14 +202,14 @@ NotificationTarget? resolveNotificationTarget(
       if (seriesId > 0 && episodeId > 0) {
         return NotificationTarget(
           routeKey: 'reading:$seriesId:$episodeId',
-          actionLabel: 'Baca Episode',
+          actionLabel: s.tr('Read Episode', 'Baca Episode'),
           buildScreen: (_) => ReadingScreen(seriesId: seriesId, episodeId: episodeId),
         );
       }
       if (seriesId > 0) {
         return NotificationTarget(
           routeKey: 'series:$seriesId',
-          actionLabel: 'Lihat Series',
+          actionLabel: s.tr('View Series', 'Lihat Series'),
           buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
         );
       }
@@ -216,14 +219,14 @@ NotificationTarget? resolveNotificationTarget(
       if (seriesId > 0) {
         return NotificationTarget(
           routeKey: 'series:$seriesId',
-          actionLabel: 'Baca Series',
+          actionLabel: s.tr('Read Series', 'Baca Series'),
           buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
         );
       }
       if (authorId > 0) {
         return NotificationTarget(
           routeKey: 'author_profile:$authorId',
-          actionLabel: 'Lihat Author',
+          actionLabel: s.tr('View Creator', 'Lihat Author'),
           buildScreen: (_) => AuthorProfileScreen(authorId: authorId),
         );
       }
@@ -234,7 +237,7 @@ NotificationTarget? resolveNotificationTarget(
       if (seriesId > 0) {
         return NotificationTarget(
           routeKey: 'series:$seriesId',
-          actionLabel: 'Lihat Series',
+          actionLabel: s.tr('View Series', 'Lihat Series'),
           buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
         );
       }
@@ -244,14 +247,14 @@ NotificationTarget? resolveNotificationTarget(
       if (currentRole != 'author' && seriesId > 0 && episodeId > 0) {
         return NotificationTarget(
           routeKey: 'reading:$seriesId:$episodeId',
-          actionLabel: 'Baca Episode',
+          actionLabel: s.tr('Read Episode', 'Baca Episode'),
           buildScreen: (_) => ReadingScreen(seriesId: seriesId, episodeId: episodeId),
         );
       }
       if (seriesId > 0) {
         return NotificationTarget(
           routeKey: 'series:$seriesId',
-          actionLabel: 'Lihat Series',
+          actionLabel: s.tr('View Series', 'Lihat Series'),
           buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
         );
       }
@@ -265,14 +268,14 @@ NotificationTarget? resolveNotificationTarget(
       if (seriesId > 0 && episodeId > 0) {
         return NotificationTarget(
           routeKey: 'reading:$seriesId:$episodeId',
-          actionLabel: 'Buka Episode',
+          actionLabel: s.tr('Open Episode', 'Buka Episode'),
           buildScreen: (_) => ReadingScreen(seriesId: seriesId, episodeId: episodeId),
         );
       }
       if (seriesId > 0) {
         return NotificationTarget(
           routeKey: 'series:$seriesId',
-          actionLabel: 'Lihat Series',
+          actionLabel: s.tr('View Series', 'Lihat Series'),
           buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
         );
       }
@@ -284,13 +287,13 @@ NotificationTarget? resolveNotificationTarget(
       if (userId > 0) {
         return NotificationTarget(
           routeKey: 'reader_profile:$userId',
-          actionLabel: 'Lihat Profil',
+          actionLabel: s.tr('View Profile', 'Lihat Profil'),
           buildScreen: (_) => ReaderProfileScreen(userId: userId),
         );
       }
       return NotificationTarget(
         routeKey: 'followers',
-        actionLabel: 'Lihat Pengikut',
+        actionLabel: s.tr('View Followers', 'Lihat Pengikut'),
         buildScreen: (_) => const FollowingScreen(showFollowers: true),
       );
 
@@ -298,13 +301,13 @@ NotificationTarget? resolveNotificationTarget(
       if (userId > 0) {
         return NotificationTarget(
           routeKey: 'reader_profile:$userId',
-          actionLabel: 'Lihat Pengirim',
+          actionLabel: s.tr('View Sender', 'Lihat Pengirim'),
           buildScreen: (_) => ReaderProfileScreen(userId: userId),
         );
       }
       return NotificationTarget(
         routeKey: 'wallet',
-        actionLabel: 'Lihat Dompet',
+        actionLabel: s.tr('View Wallet', 'Lihat Dompet'),
         buildScreen: (_) => const WalletScreen(),
       );
 
@@ -312,7 +315,7 @@ NotificationTarget? resolveNotificationTarget(
     case 'achievement':
       return NotificationTarget(
         routeKey: 'badges',
-        actionLabel: 'Lihat Lencana',
+        actionLabel: s.tr('View Badges', 'Lihat Lencana'),
         buildScreen: (_) => const BadgesScreen(),
       );
 
@@ -322,7 +325,7 @@ NotificationTarget? resolveNotificationTarget(
     case 'gamification':
       return NotificationTarget(
         routeKey: 'missions',
-        actionLabel: 'Lihat Misi',
+        actionLabel: s.tr('View Missions', 'Lihat Misi'),
         buildScreen: (_) => const MissionsScreen(),
       );
 
@@ -330,7 +333,7 @@ NotificationTarget? resolveNotificationTarget(
     case 'reward':
       return NotificationTarget(
         routeKey: 'daily_reward',
-        actionLabel: 'Klaim Harian',
+        actionLabel: s.tr('Daily Claim', 'Klaim Harian'),
         buildScreen: (_) => const DailyRewardScreen(),
       );
 
@@ -339,14 +342,14 @@ NotificationTarget? resolveNotificationTarget(
     case 'coin_adjusted':
       return NotificationTarget(
         routeKey: 'wallet',
-        actionLabel: 'Lihat Dompet',
+        actionLabel: s.tr('View Wallet', 'Lihat Dompet'),
         buildScreen: (_) => const WalletScreen(),
       );
 
     case 'withdrawal_processed':
       return NotificationTarget(
         routeKey: 'withdrawals',
-        actionLabel: 'Lihat Penarikan',
+        actionLabel: s.tr('View Withdrawals', 'Lihat Penarikan'),
         buildScreen: (_) => const WithdrawalScreen(),
       );
 
@@ -354,7 +357,7 @@ NotificationTarget? resolveNotificationTarget(
     case 'author_pro_deactivated':
       return NotificationTarget(
         routeKey: 'author_pro',
-        actionLabel: 'Lihat Author Pro',
+        actionLabel: s.tr('View Author Pro', 'Lihat Author Pro'),
         buildScreen: (_) => const AuthorProScreen(),
       );
 
@@ -362,7 +365,7 @@ NotificationTarget? resolveNotificationTarget(
       if (seriesId > 0) {
         return NotificationTarget(
           routeKey: 'series:$seriesId',
-          actionLabel: 'Lihat Series',
+          actionLabel: s.tr('View Series', 'Lihat Series'),
           buildScreen: (_) => SeriesDetailScreen(seriesId: seriesId),
         );
       }
