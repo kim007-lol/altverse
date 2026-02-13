@@ -2,7 +2,9 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
+import 'core/l10n/app_strings.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routing/app_router.dart';
 import 'core/services/auth_provider.dart';
@@ -77,6 +79,16 @@ class MyApp extends StatelessWidget {
         return MaterialApp.router(
           title: 'AltVerse (Alternative Universe)',
           debugShowCheckedModeBanner: false,
+          locale: auth.locale,
+          supportedLocales: const [
+            Locale('en'),
+            Locale('id'),
+          ],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           theme: AppTheme.buildTheme(
             preset: auth.designPreset,
             brightness: Brightness.light,
@@ -221,7 +233,7 @@ class _GlobalNotificationPopupOverlay extends StatelessWidget {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Tutup',
+                      tooltip: context.strings.close,
                       onPressed: notifProv.dismissPopup,
                       icon: Icon(Icons.close_rounded, size: 18, color: tokens.textSecondary),
                     ),
