@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import '../../core/l10n/app_strings.dart';
 import '../../core/services/auth_provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/constants/api_endpoints.dart';
@@ -15,6 +16,7 @@ import '../../features/author/screens/create_series_screen.dart';
 import '../../features/author/screens/analytics_screen.dart';
 import '../../features/author/screens/au_builder_placeholder_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
+import '../../features/shared/widgets/guest_auth_prompt.dart';
 import '../../features/reader/screens/reader_profile_screen.dart';
 import '../../features/reader/screens/author_profile_screen.dart';
 
@@ -32,6 +34,7 @@ class _MasterScreenState extends State<MasterScreen> {
       0; // Default landing = Home (reader) or Dashboard (author)
   String? _currentRole;
   int? _currentUserId;
+  String? _currentLocale;
   final Set<int> _visitedReaderTabs = {0};
   final Set<int> _visitedAuthorTabs = {0};
   final Map<int, Widget> _cachedReaderWidgets = {};
@@ -74,12 +77,14 @@ class _MasterScreenState extends State<MasterScreen> {
     final authProvider = Provider.of<AuthProvider>(context);
     final role = authProvider.isLoggedIn ? authProvider.role : widget.role;
     final userId = (authProvider.user?['id'] as num?)?.toInt();
+    final locale = authProvider.languageCode;
 
     // Cached tabs belong to one account and role. Clear them before rendering
     // a replacement session, including a reader-to-reader account change.
     if (_currentRole != role || _currentUserId != userId) {
       _currentRole = role;
       _currentUserId = userId;
+      _currentLocale = locale;
       _currentIndex = 0;
       _draftCount = 0;
       _visitedReaderTabs..clear()..add(0);
@@ -95,6 +100,12 @@ class _MasterScreenState extends State<MasterScreen> {
           if (mounted && _currentRole == 'author' && _currentUserId == userId) _fetchCounts();
         });
       }
+    } else if (_currentLocale != locale) {
+      _currentLocale = locale;
+      _cachedReaderWidgets.clear();
+      _cachedAuthorWidgets.clear();
+      _dashboardKey = GlobalKey<AuthorDashboardScreenState>();
+      _seriesKey = GlobalKey<SeriesManagementScreenState>();
     }
 
     final isReader = role == 'reader';
@@ -108,7 +119,9 @@ class _MasterScreenState extends State<MasterScreen> {
 
   // ─── Reader Layout (Tactile Pop Panel Dock) ───
   Widget _buildReaderScaffold(String role, ThemeData theme) {
-    final safeIndex = _currentIndex.clamp(0, _readerNavItems.length - 1);
+    final s = context.strings;
+    final navItems = _readerNavItemsFor(s);
+    final safeIndex = _currentIndex.clamp(0, navItems.length - 1);
     _visitedReaderTabs.add(safeIndex);
     final tabs = _readerTabs(role, safeIndex);
     final tokens = AppTheme.tokensOf(context);
@@ -116,7 +129,7 @@ class _MasterScreenState extends State<MasterScreen> {
     return Scaffold(
       backgroundColor: tokens.background,
       body: IndexedStack(
-        key: ValueKey('$_currentRole:$_currentUserId'),
+        key: ValueKey('$_currentRole:$_currentUserId:$_currentLocale'),
         index: safeIndex,
         children: tabs,
       ),
@@ -131,8 +144,8 @@ class _MasterScreenState extends State<MasterScreen> {
             color: tokens.surface,
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
-              children: List.generate(_readerNavItems.length, (i) {
-                final dest = _readerNavItems[i];
+              children: List.generate(navItems.length, (i) {
+                final dest = navItems[i];
                 final isSelected = safeIndex == i;
                 return _buildComicNavItem(
                   index: i,
@@ -215,6 +228,7 @@ class _MasterScreenState extends State<MasterScreen> {
 
   // ─── Author Layout (5-tab: Dashboard, Series, FAB, Analytics, Profile) ───
   Widget _buildAuthorScaffold(String role, ThemeData theme) {
+    final s = context.strings;
     final safeIndex = _currentIndex.clamp(0, 3);
     _visitedAuthorTabs.add(safeIndex);
     final tabs = _authorTabs(role, safeIndex);
@@ -223,7 +237,7 @@ class _MasterScreenState extends State<MasterScreen> {
     return Scaffold(
       backgroundColor: tokens.background,
       body: IndexedStack(
-        key: ValueKey('$_currentRole:$_currentUserId'),
+        key: ValueKey('$_currentRole:$_currentUserId:$_currentLocale'),
         index: safeIndex,
         children: tabs,
       ),
@@ -273,7 +287,7 @@ class _MasterScreenState extends State<MasterScreen> {
               _AuthorNavItem(
                 icon: Icons.dashboard_outlined,
                 activeIcon: Icons.dashboard_rounded,
-                label: 'Dashboard',
+                label: s.navDashboard,
                 isActive: safeIndex == 0,
                 tokens: tokens,
                 onTap: () => setState(() => _currentIndex = 0),
@@ -281,7 +295,7 @@ class _MasterScreenState extends State<MasterScreen> {
               _AuthorNavItem(
                 icon: Icons.menu_book_outlined,
                 activeIcon: Icons.menu_book_rounded,
-                label: 'Series',
+                label: s.navMySeries,
                 isActive: safeIndex == 1,
                 badge: _draftCount > 0 ? _draftCount : null,
                 tokens: tokens,
@@ -297,7 +311,7 @@ class _MasterScreenState extends State<MasterScreen> {
               _AuthorNavItem(
                 icon: Icons.analytics_outlined,
                 activeIcon: Icons.analytics_rounded,
-                label: 'Analytics',
+                label: s.navAnalytics,
                 isActive: safeIndex == 2,
                 tokens: tokens,
                 onTap: () => setState(() => _currentIndex = 2),
@@ -305,7 +319,7 @@ class _MasterScreenState extends State<MasterScreen> {
               _AuthorNavItem(
                 icon: Icons.person_outline_rounded,
                 activeIcon: Icons.person_rounded,
-                label: 'Profile',
+                label: s.navProfile,
                 isActive: safeIndex == 3,
                 tokens: tokens,
                 onTap: () => setState(() => _currentIndex = 3),
@@ -320,6 +334,7 @@ class _MasterScreenState extends State<MasterScreen> {
   // ─── Upload FAB Bottom Sheet ───
   void _showUploadBottomSheet(BuildContext ctx, ThemeData theme) {
     final tokens = AppTheme.tokensOf(ctx);
+    final s = ctx.strings;
     showModalBottomSheet(
       context: ctx,
       backgroundColor: tokens.surface,
@@ -357,7 +372,7 @@ class _MasterScreenState extends State<MasterScreen> {
                   ),
                   const SizedBox(width: 8),
                   Text(
-                    'Buat Konten Baru',
+                    s.createNewContent,
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 19,
@@ -372,8 +387,8 @@ class _MasterScreenState extends State<MasterScreen> {
               // ─── Create New Series ───
               _BottomSheetOption(
                 icon: Icons.add_circle_outline_rounded,
-                title: 'Buat Series Baru',
-                subtitle: 'Mulai seri baru dari awal',
+                title: s.createNewSeries,
+                subtitle: s.createNewSeriesSubtitle,
                 color: tokens.accent,
                 onTap: () {
                   Navigator.pop(ctx);
@@ -385,8 +400,8 @@ class _MasterScreenState extends State<MasterScreen> {
               // ─── Add Episode to Existing ───
               _BottomSheetOption(
                 icon: Icons.post_add_rounded,
-                title: 'Tambah Episode',
-                subtitle: 'Tambah episode ke series yang ada',
+                title: s.writeNewEpisode,
+                subtitle: s.writeNewEpisodeSubtitle,
                 color: tokens.accentSecondary,
                 onTap: () {
                   Navigator.pop(ctx);
@@ -400,7 +415,10 @@ class _MasterScreenState extends State<MasterScreen> {
               _BottomSheetOption(
                 icon: Icons.auto_awesome_rounded,
                 title: 'AU Studio',
-                subtitle: 'Kanvas AU Classic & Simulasi HP AU Modern',
+                subtitle: s.tr(
+                  'AU Classic Canvas & AU Modern Phone Sim',
+                  'Kanvas AU Classic & Simulasi HP AU Modern',
+                ),
                 color: tokens.surfaceAlt,
                 trailing: PopTag(
                   label: 'STUDIO',
@@ -452,7 +470,7 @@ class _MasterScreenState extends State<MasterScreen> {
     }
 
     return List.generate(
-      _readerNavItems.length,
+      5,
       (i) => _cachedReaderWidgets[i] ?? const SizedBox.shrink(),
     );
   }
@@ -466,11 +484,30 @@ class _MasterScreenState extends State<MasterScreen> {
       case 2:
         return const LeaderboardScreen();
       case 3:
-        return const LibraryScreen();
+        return userId != null
+            ? const LibraryScreen()
+            : const GuestGateView(
+                icon: Icons.collections_bookmark_rounded,
+                titleEn: 'Your Library Awaits',
+                titleId: 'Perpustakaanmu Menunggu',
+                subtitleEn:
+                    'Sign in to save bookmarks, track your reading history, and manage your collections.',
+                subtitleId:
+                    'Masuk untuk menyimpan bookmark, melacak riwayat baca, dan mengelola koleksimu.',
+              );
       case 4:
         return userId != null
             ? ReaderProfileScreen(userId: userId)
-            : const LoginScreen();
+            : const GuestGateView(
+                icon: Icons.person_outline_rounded,
+                titleEn: 'Browsing as Guest',
+                titleId: 'Menjelajah sebagai Tamu',
+                subtitleEn:
+                    'You can browse and read stories freely. Sign in to like, follow creators, comment, earn XP, or publish your own stories.',
+                subtitleId:
+                    'Kamu bisa menjelajah dan membaca cerita secara bebas. Masuk untuk menyukai, mengikuti kreator, berkomentar, mengumpulkan XP, atau menerbitkan ceritamu sendiri.',
+                showGuestSettings: true,
+              );
       default:
         return const SizedBox.shrink();
     }
@@ -507,31 +544,31 @@ class _MasterScreenState extends State<MasterScreen> {
     }
   }
 
-  static const _readerNavItems = [
+  static List<_ReaderNavItemData> _readerNavItemsFor(AppStrings s) => [
     _ReaderNavItemData(
       icon: Icons.home_outlined,
       activeIcon: Icons.home_rounded,
-      label: 'Home',
+      label: s.navHome,
     ),
     _ReaderNavItemData(
       icon: Icons.explore_outlined,
       activeIcon: Icons.explore_rounded,
-      label: 'Discover',
+      label: s.navExplore,
     ),
     _ReaderNavItemData(
       icon: Icons.emoji_events_outlined,
       activeIcon: Icons.emoji_events_rounded,
-      label: 'Ranking',
+      label: s.navLeaderboard,
     ),
     _ReaderNavItemData(
       icon: Icons.collections_bookmark_outlined,
       activeIcon: Icons.collections_bookmark_rounded,
-      label: 'Library',
+      label: s.navLibrary,
     ),
     _ReaderNavItemData(
       icon: Icons.person_outline_rounded,
       activeIcon: Icons.person_rounded,
-      label: 'Profile',
+      label: s.navProfile,
     ),
   ];
 }
