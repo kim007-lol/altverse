@@ -8,6 +8,7 @@ import 'package:au_reader/features/author/ai/ai_studio_models.dart';
 import 'package:au_reader/features/author/widgets/ai_story_partner_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import 'package:au_reader/core/services/auth_provider.dart';
@@ -56,6 +57,7 @@ class FixtureAiApi extends Fake implements AiStudioApi {
   Map<String, dynamic>? lastBody;
   bool keepRunning = false;
   Map<String, dynamic>? resultOverride;
+  String? jobFailureCode;
   String lastAction = '';
   Completer<ApiResponse>? applyGate;
   final startBodies = <Map<String, dynamic>>[];
@@ -120,6 +122,16 @@ class FixtureAiApi extends Fake implements AiStudioApi {
   @override
   Future<ApiResponse> job(int id, String job) async {
     calls.add('poll');
+    if (jobFailureCode != null) {
+      return ok({
+        'job': {
+          'id': job,
+          'status': 'failed',
+          'error_code': jobFailureCode,
+          'message': '',
+        },
+      });
+    }
     if (keepRunning) {
       return ok({
         'job': {'id': job, 'status': 'running'},
@@ -226,7 +238,11 @@ class FixtureAiAuth extends AuthProvider {
 }
 
 void main() {
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    SharedPreferences.setMockInitialValues({});
+    ApiService.setLanguageCode('id');
+  });
+  tearDown(() => ApiService.setLanguageCode('en'));
   Future<void> pumpSheet(
     WidgetTester tester,
     FixtureAiApi api, {
@@ -235,6 +251,10 @@ void main() {
     Future<bool> Function(AiStudioState)? adopt,
     double width = 700,
     String? target,
+    Brightness brightness = Brightness.light,
+    double textScale = 1,
+    bool sourceOnly = false,
+    String? locale,
   }) async {
     tester.view.physicalSize = Size(width, 1200);
     tester.view.devicePixelRatio = 1;
@@ -242,6 +262,16 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
+        locale: Locale(locale ?? ApiService.languageCode),
+        supportedLocales: const [Locale('en'), Locale('id')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: ThemeData(brightness: brightness),
+        builder: (context, child) => MediaQuery(
+          data: MediaQuery.of(
+            context,
+          ).copyWith(textScaler: TextScaler.linear(textScale)),
+          child: child!,
+        ),
         home: Scaffold(
           body: AiStoryPartnerSheet(
             seriesId: 10,
@@ -252,6 +282,7 @@ void main() {
             isCanvasCurrent: current,
             onDraftChanged: adopt,
             inlineTargetId: target,
+            sourceOnly: sourceOnly,
           ),
         ),
       ),
@@ -271,6 +302,25 @@ void main() {
           .first,
     );
     await tester.ensureVisible(find.text(text));
+    await tester.pumpAndSettle();
+  }
+
+  Future<void> revealKey(
+    WidgetTester tester,
+    String key, {
+    double delta = 250,
+  }) async {
+    await tester.scrollUntilVisible(
+      find.byKey(ValueKey(key)),
+      delta,
+      scrollable: find
+          .descendant(
+            of: find.byType(ListView).first,
+            matching: find.byType(Scrollable),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
   }
 
   testWidgets(
@@ -333,8 +383,8 @@ void main() {
           return true;
         },
       );
-      await reveal(tester, 'Siapkan proposal kanvas');
-      await tester.tap(find.text('Siapkan proposal kanvas'));
+      await reveal(tester, 'Buat draf dari rencana');
+      await tester.tap(find.text('Buat draf dari rencana'));
       await tester.pumpAndSettle();
       expect(api.calls.contains('apply'), isFalse);
       expect(api.calls.contains('prepare'), isTrue);
@@ -903,7 +953,7 @@ void main() {
       expect(
         tester
             .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Susun blueprint'),
+              find.widgetWithText(OutlinedButton, 'Susun rencana'),
             )
             .onPressed,
         isNull,
@@ -921,15 +971,15 @@ void main() {
             .onPressed,
         isNotNull,
       );
-      await tester.tap(find.text('Blueprint'));
+      await tester.tap(find.text('Rencana episode'));
       await tester.pumpAndSettle();
-      await reveal(tester, 'Siapkan proposal kanvas');
+      await reveal(tester, 'Buat draf dari rencana');
       expect(
         tester
             .widget<FilledButton>(
               find
                   .ancestor(
-                    of: find.text('Siapkan proposal kanvas'),
+                    of: find.text('Buat draf dari rencana'),
                     matching: find.byWidgetPredicate((w) => w is FilledButton),
                   )
                   .first,
@@ -948,13 +998,13 @@ void main() {
     final api = FixtureAiApi();
     await pumpSheet(tester, api, width: 320);
     expect(tester.takeException(), isNull);
-    for (final tab in ['Blueprint', 'Ingatan', 'Diskusi']) {
+    for (final tab in ['Rencana episode', 'Ingatan', 'Diskusi']) {
       await tester.tap(find.text(tab));
       await tester.pumpAndSettle();
       await reveal(
         tester,
-        tab == 'Blueprint'
-            ? 'Siapkan proposal kanvas'
+        tab == 'Rencana episode'
+            ? 'Buat draf dari rencana'
             : tab == 'Ingatan'
             ? 'Simpan ingatan seri'
             : 'Kirim diskusi',
@@ -993,6 +1043,23 @@ void main() {
       );
       expect(find.text('• Siapa yang menelepon Laras?'), findsOneWidget);
       expect(api.calls.contains('memory'), false);
+      final generationCount = api.startBodies.length;
+      await reveal(tester, 'Jawab pertanyaan ini');
+      await tester.tap(find.text('Jawab pertanyaan ini'));
+      await tester.pumpAndSettle();
+      expect(api.startBodies.length, generationCount);
+      expect(
+        tester
+            .widget<TextField>(
+              find.widgetWithText(
+                TextField,
+                'Ide, pertanyaan, atau arah cerita',
+              ),
+            )
+            .controller!
+            .text,
+        contains('Siapa yang menelepon Laras?'),
+      );
       await reveal(
         tester,
         'Cakupan konteks AI: Sebagian percakapan lama diringkas untuk konteks.',
@@ -1038,7 +1105,7 @@ void main() {
         },
       };
       await pumpSheet(tester, api, tab: 1);
-      await reveal(tester, 'Titik sambung Modern');
+      await reveal(tester, 'Lanjutkan setelah bagian ini');
       final select = find.byType(DropdownButtonFormField<String>);
       expect(
         tester.widget<DropdownButtonFormField<String>>(select).initialValue,
@@ -1057,7 +1124,7 @@ void main() {
             .onPressed,
         isNull,
       );
-      await reveal(tester, 'Titik sambung Modern');
+      await reveal(tester, 'Lanjutkan setelah bagian ini');
       await tester.tap(select);
       await tester.pumpAndSettle();
       await tester.tap(find.text('Simpul bercabang → Jawab telepon').last);
@@ -1086,14 +1153,14 @@ void main() {
         ],
       };
       await pumpSheet(tester, api, tab: 1);
-      await reveal(tester, 'Siapkan proposal kanvas');
-      expect(find.text('Titik sambung Modern'), findsNothing);
+      await reveal(tester, 'Buat draf dari rencana');
+      expect(find.text('Lanjutkan setelah bagian ini'), findsNothing);
       expect(
         tester
             .widget<FilledButton>(
               find
                   .ancestor(
-                    of: find.text('Siapkan proposal kanvas'),
+                    of: find.text('Buat draf dari rencana'),
                     matching: find.byWidgetPredicate((w) => w is FilledButton),
                   )
                   .first,
@@ -1101,7 +1168,7 @@ void main() {
             .onPressed,
         isNotNull,
       );
-      await tester.tap(find.text('Siapkan proposal kanvas'));
+      await tester.tap(find.text('Buat draf dari rencana'));
       await tester.pumpAndSettle();
       expect(api.lastBody?['insert_mode'], 'append');
       expect(api.lastBody?.containsKey('anchor_scene_id'), false);
@@ -1127,7 +1194,7 @@ void main() {
       ],
     };
     await pumpSheet(tester, api, tab: 1);
-    await reveal(tester, 'Titik sambung Modern');
+    await reveal(tester, 'Lanjutkan setelah bagian ini');
     await tester.tap(find.byType(DropdownButtonFormField<String>));
     await tester.pumpAndSettle();
     expect(find.text('Percabangan → berikutnya'), findsNothing);
@@ -1154,7 +1221,7 @@ void main() {
       };
       await pumpSheet(tester, api, tab: 1);
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Judul blueprint'),
+        find.widgetWithText(TextFormField, 'Judul rencana episode'),
         'A different direction',
       );
       await reveal(tester, 'Tinjau dan terapkan ke draf');
@@ -1229,7 +1296,7 @@ void main() {
       };
       await pumpSheet(tester, api, tab: 1, target: 'scene-original');
       await tester.enterText(
-        find.widgetWithText(TextFormField, 'Judul blueprint'),
+        find.widgetWithText(TextFormField, 'Judul rencana episode'),
         'Arah kanvas berikutnya',
       );
       await reveal(tester, 'Isi draf kosong');
@@ -1297,6 +1364,399 @@ void main() {
       await tester.pump();
       expect(tester.takeException(), isNull);
       expect(find.byTooltip('Tutup panel AI'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'goals preserve the unsent brief and submit one explicit plan job',
+    (tester) async {
+      final api = FixtureAiApi();
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Kirim diskusi');
+      final brief = find.widgetWithText(
+        TextField,
+        'Ide, pertanyaan, atau arah cerita',
+      );
+      await tester.enterText(
+        brief,
+        'Laras menemukan surat dari teman lamanya.',
+      );
+      await revealKey(tester, 'ai-goal-plan', delta: -250);
+      await tester.tap(find.byKey(const ValueKey('ai-goal-plan')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(brief).controller!.text,
+        'Laras menemukan surat dari teman lamanya.',
+      );
+      expect(api.startBodies, isEmpty);
+      await revealKey(tester, 'ai-goal-submit');
+      await tester.tap(find.byKey(const ValueKey('ai-goal-submit')));
+      await tester.pumpAndSettle();
+      expect(api.startBodies, hasLength(1));
+      expect(api.lastAction, 'chat');
+      expect(api.startBodies.single['intent'], 'blueprint');
+      expect(
+        api.startBodies.single['message'],
+        'Laras menemukan surat dari teman lamanya.',
+      );
+      expect(api.calls.contains('apply'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('starter examples stay local and retain the author brief', (
+    tester,
+  ) async {
+    final api = FixtureAiApi();
+    await pumpSheet(tester, api);
+    final brief = find.widgetWithText(
+      TextField,
+      'Ide, pertanyaan, atau arah cerita',
+    );
+    await reveal(tester, 'Kirim diskusi');
+    await tester.enterText(brief, 'Catatan author yang belum dikirim.');
+    await revealKey(tester, 'ai-starter-use', delta: -250);
+    await tester.tap(find.byKey(const ValueKey('ai-starter-use')));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(brief).controller!.text,
+      startsWith('Catatan author yang belum dikirim.'),
+    );
+    expect(
+      tester.widget<TextField>(brief).controller!.text,
+      contains('ide konflik'),
+    );
+    expect(api.startBodies, isEmpty);
+    expect(api.calls.contains('memory'), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'draft preview keeps named speakers and expands every line locally',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['canvas'] = {
+        ...aiMap(api.data['canvas']),
+        'character_names': {'laras': 'Laras'},
+        'anchors': [
+          {'id': 'saved', 'title': 'Adegan tersimpan'},
+        ],
+      };
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'proposal': {
+          'id': 'readable',
+          'kind': 'modern',
+          'summary': 'Adegan panggilan',
+          'content': {
+            'scenes': [
+              {
+                'id': 'call',
+                'type': 'call',
+                'title': 'Telepon malam',
+                'transcript': [
+                  for (var i = 1; i <= 12; i++)
+                    {'sender': 'laras', 'text': 'Kalimat panggilan $i'},
+                ],
+                'media_url': 'https://example.test/call.webp',
+                'next': 'choice',
+              },
+              {
+                'id': 'choice',
+                'type': 'choice',
+                'title': 'Keputusan Laras',
+                'choices': [
+                  {'text': 'Jawab telepon', 'to': 'call'},
+                  {'text': 'Lanjutkan perjalanan', 'to': 'saved'},
+                ],
+              },
+            ],
+          },
+        },
+      };
+      await pumpSheet(tester, api, tab: 1);
+      await reveal(tester, 'Laras: Kalimat panggilan 1');
+      expect(find.text('Laras: Kalimat panggilan 1'), findsOneWidget);
+      expect(find.text('Laras: Kalimat panggilan 12'), findsNothing);
+      final requests = api.calls.length;
+      await revealKey(tester, 'ai-preview-expand-0');
+      await tester.tap(find.byKey(const ValueKey('ai-preview-expand-0')));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Laras: Kalimat panggilan 12');
+      expect(find.text('Laras: Kalimat panggilan 12'), findsOneWidget);
+      expect(api.calls.length, requests);
+      await reveal(tester, 'Pilihan: Jawab telepon → Telepon malam');
+      expect(
+        find.text('Pilihan: Jawab telepon → Telepon malam'),
+        findsOneWidget,
+      );
+      expect(
+        find.text('Pilihan: Lanjutkan perjalanan → Adegan tersimpan'),
+        findsOneWidget,
+      );
+      expect(api.calls.contains('apply'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'a full episode disables new drafts and explains the next action',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['canvas'] = {...aiMap(api.data['canvas']), 'max_new_units': 0};
+      await pumpSheet(tester, api, tab: 1);
+      await reveal(tester, 'Buat draf dari rencana');
+      final prepare = tester.widget<ButtonStyleButton>(
+        find
+            .ancestor(
+              of: find.text('Buat draf dari rencana'),
+              matching: find.byWidgetPredicate(
+                (widget) => widget is ButtonStyleButton,
+              ),
+            )
+            .first,
+      );
+      expect(prepare.onPressed, isNull);
+      expect(find.textContaining('batas adegan atau fitur paket akun'), findsOneWidget);
+      expect(api.startBodies, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('English goals fit a narrow dark phone with larger text', (
+    tester,
+  ) async {
+    ApiService.setLanguageCode('en');
+    final api = FixtureAiApi();
+    await pumpSheet(
+      tester,
+      api,
+      width: 320,
+      brightness: Brightness.dark,
+      textScale: 1.35,
+    );
+    expect(find.text('Find ideas'), findsOneWidget);
+    expect(find.text('Episode plan'), findsOneWidget);
+    await revealKey(tester, 'ai-goal-submit');
+    expect(find.text('Send discussion'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(api.startBodies, isEmpty);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'review next steps and plan approval do not generate or apply silently',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'blueprint': {
+          ...aiMap(aiMap(api.data['session'])['blueprint']),
+          'approved': false,
+        },
+      };
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Tinjau rencana episode');
+      await tester.tap(find.text('Tinjau rencana episode'));
+      await tester.pumpAndSettle();
+      expect(api.startBodies, isEmpty);
+      await reveal(tester, 'Setujui rencana episode');
+      await tester.tap(find.text('Setujui rencana episode'));
+      await tester.pumpAndSettle();
+      expect(api.calls.contains('blueprint'), isTrue);
+      expect(api.startBodies, isEmpty);
+      expect(api.calls.contains('apply'), isFalse);
+      await reveal(tester, 'Buat draf dari rencana');
+      await tester.tap(find.text('Buat draf dari rencana'));
+      await tester.pumpAndSettle();
+      expect(api.startBodies, hasLength(1));
+      await tester.tap(find.text('Diskusi'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Baca draf');
+      await tester.tap(find.text('Baca draf'));
+      await tester.pumpAndSettle();
+      expect(find.text('Kembali ke rencana episode'), findsOneWidget);
+      expect(find.text('Dialog hasil fixture'), findsOneWidget);
+      expect(api.startBodies, hasLength(1));
+      expect(api.calls.contains('apply'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'near-limit briefs survive goal changes without prefixes or extra calls',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['capabilities'] = {
+        ...aiMap(api.data['capabilities']),
+        'max_prompt_chars': 180,
+      };
+      final brief = '${List.filled(179, 'a').join()}🌙';
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Kirim diskusi');
+      final field = find.widgetWithText(
+        TextField,
+        'Ide, pertanyaan, atau arah cerita',
+      );
+      await tester.enterText(field, brief);
+      for (final goal in ['continue', 'ideas', 'plan']) {
+        await revealKey(tester, 'ai-goal-$goal', delta: -250);
+        await tester.tap(find.byKey(ValueKey('ai-goal-$goal')));
+        await tester.pumpAndSettle();
+        expect(tester.widget<TextField>(field).controller!.text, brief);
+        expect(api.startBodies, isEmpty);
+      }
+      await revealKey(tester, 'ai-goal-submit');
+      await tester.tap(find.byKey(const ValueKey('ai-goal-submit')));
+      await tester.pumpAndSettle();
+      expect(api.startBodies, hasLength(1));
+      expect(api.startBodies.single['message'], brief);
+      expect('${api.startBodies.single['message']}'.runes.length, 180);
+      expect(api.startBodies.single['intent'], 'blueprint');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('a failed accepted job retains the author brief for revision', (
+    tester,
+  ) async {
+    final api = FixtureAiApi()..jobFailureCode = 'provider_refused';
+    await pumpSheet(tester, api);
+    await reveal(tester, 'Kirim diskusi');
+    final field = find.widgetWithText(
+      TextField,
+      'Ide, pertanyaan, atau arah cerita',
+    );
+    await tester.enterText(field, 'Arah cerita author harus tetap tersimpan.');
+    await tester.tap(find.text('Kirim diskusi'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      'Arah cerita author harus tetap tersimpan.',
+    );
+    expect(api.startBodies, hasLength(1));
+    expect(api.calls.contains('apply'), isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'English unavailable state uses safe copy instead of backend reason text',
+    (tester) async {
+      ApiService.setLanguageCode('en');
+      final api = FixtureAiApi();
+      api.data['capabilities'] = {
+        'enabled': true,
+        'configured': false,
+        'can_generate': false,
+        'reason': 'Indonesian or raw-provider-fixture',
+      };
+      await pumpSheet(tester, api);
+      expect(find.textContaining('not configured'), findsOneWidget);
+      expect(find.textContaining('raw-provider-fixture'), findsNothing);
+      expect(api.startBodies, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'legacy replies can show three questions on a narrow phone without extra AI calls',
+    (tester) async {
+      final api = FixtureAiApi()
+        ..resultOverride = {
+          'reply_text': 'Mari pastikan detail cerita.',
+          'clarifying_questions': [
+            'Siapa tokoh utamanya?',
+            'Di mana mereka bertemu?',
+            'Apa yang belum mereka ketahui?',
+          ],
+        };
+      await pumpSheet(tester, api, width: 320);
+      await reveal(tester, 'Kirim diskusi');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Ide, pertanyaan, atau arah cerita'),
+        'Bantu menentukan konflik.',
+      );
+      await tester.tap(find.text('Kirim diskusi'));
+      await tester.pumpAndSettle();
+      await reveal(tester, '• Apa yang belum mereka ketahui?');
+      expect(tester.takeException(), isNull);
+      expect(api.startBodies, hasLength(1));
+      expect(api.calls.contains('memory'), isFalse);
+      expect(api.calls.contains('apply'), isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'unavailable copy follows the current UI locale independently of API locale',
+    (tester) async {
+      ApiService.setLanguageCode('en');
+      final api = FixtureAiApi();
+      api.data['capabilities'] = {
+        'enabled': true,
+        'configured': false,
+        'can_generate': false,
+      };
+      await pumpSheet(tester, api, locale: 'id');
+      expect(find.textContaining('belum dikonfigurasi'), findsOneWidget);
+      expect(find.textContaining('not configured'), findsNothing);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'source-only learning does not offer unsupported drafting goals',
+    (tester) async {
+      final api = FixtureAiApi();
+      await pumpSheet(tester, api, sourceOnly: true);
+      for (final goal in aiStoryGoals) {
+        expect(find.byKey(ValueKey('ai-goal-$goal')), findsNothing);
+      }
+      expect(find.text('Rencana episode'), findsNothing);
+      expect(find.byKey(const ValueKey('ai-goal-submit')), findsNothing);
+      expect(api.startBodies, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('missing character labels never expose plan character IDs', (
+    tester,
+  ) async {
+    final api = FixtureAiApi();
+    api.data['canvas'] = {...aiMap(api.data['canvas']), 'character_names': {}};
+    final blueprint = aiMap(aiMap(api.data['session'])['blueprint']);
+    final beats = aiList(blueprint['beats']);
+    beats[0] = {
+      ...aiMap(beats[0]),
+      'character_keys': ['secret_char_42'],
+    };
+    api.data['session'] = {
+      ...aiMap(api.data['session']),
+      'blueprint': {...blueprint, 'beats': beats},
+    };
+    await pumpSheet(tester, api, tab: 1);
+    await reveal(tester, 'Buat draf dari rencana');
+    expect(find.textContaining('secret_char_42'), findsNothing);
+    expect(find.textContaining('Tokoh tersimpan 1'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'an external episode opened from its menu offers source learning only',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['episode'] = {
+        ...aiMap(api.data['episode']),
+        'modern_source_type': 'external_link',
+      };
+      await pumpSheet(tester, api);
+      expect(find.byKey(const ValueKey('ai-goal-plan')), findsNothing);
+      expect(find.byKey(const ValueKey('ai-goal-submit')), findsNothing);
+      await tester.tap(find.text('Rencana episode'));
+      await tester.pumpAndSettle();
+      expect(find.text('Buat draf dari rencana'), findsNothing);
+      expect(api.startBodies, isEmpty);
       await tester.pumpWidget(const SizedBox());
     },
   );
