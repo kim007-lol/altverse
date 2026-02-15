@@ -1,6 +1,7 @@
 // Local HTTP and editor fixtures only. No real AI provider is contacted.
 import 'dart:convert';
 import 'dart:io';
+import 'package:au_reader/core/l10n/app_strings.dart';
 import 'package:au_reader/core/services/api_service.dart';
 import 'package:au_reader/core/services/auth_provider.dart';
 import 'package:au_reader/features/author/ai/ai_studio_models.dart';
@@ -166,7 +167,9 @@ void main() {
           accountId: '7',
         ),
       );
-      await tester.tap(find.byTooltip('Teman Diskusi AI'));
+      await tester.tap(
+        find.byTooltip(AppStrings.current.tr('AI Story Partner', 'Teman AI')),
+      );
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
       expect(calls.where((call) => call == 'save'), isEmpty);
@@ -191,7 +194,9 @@ void main() {
         find.widgetWithText(TextFormField, 'Judul cerita'),
         'Judul hasil edit author',
       );
-      await tester.tap(find.byTooltip('Teman Diskusi AI'));
+      await tester.tap(
+        find.byTooltip(AppStrings.current.tr('AI Story Partner', 'Teman AI')),
+      );
       await tester.pumpAndSettle();
       expect(calls.indexOf('save'), lessThan(calls.indexOf('ai-state')));
       expect(calls.where((call) => call == 'save'), hasLength(1));
@@ -214,7 +219,7 @@ void main() {
         find.textContaining('Tombol Simpan juga merender slide'),
         findsOneWidget,
       );
-      await tester.tap(find.text('Teman Diskusi AI'));
+      await tester.tap(find.text('Teman AI'));
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
       expect(
@@ -251,7 +256,7 @@ void main() {
       await tester.tap(find.byTooltip('Pelajari episode foto dengan AI'));
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
-      expect(find.text('Blueprint'), findsNothing);
+      expect(find.text('Rencana episode'), findsNothing);
       expect(find.text('Kirim diskusi'), findsNothing);
       expect(find.text('Lanjutkan di Studio Classic'), findsOneWidget);
       expect(
@@ -268,7 +273,7 @@ void main() {
       await tester.tap(find.byTooltip('Ingatan dan kelanjutan AI'));
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
-      expect(find.text('Blueprint'), findsNothing);
+      expect(find.text('Rencana episode'), findsNothing);
       expect(find.text('Kirim diskusi'), findsNothing);
       expect(calls.any((call) => call.endsWith('/uploads/media')), isFalse);
       await tester.pumpWidget(const SizedBox());
