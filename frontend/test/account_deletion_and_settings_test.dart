@@ -13,7 +13,7 @@ import 'package:go_router/go_router.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'helpers/test_locale.dart';
 
 class _AuthApi implements AuthApi {
   _AuthApi({this.googleEnabled = false});
@@ -87,7 +87,7 @@ class _SlowClearingAuth extends AuthProvider {
 
 void main() {
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    setIndonesianTestPreferences();
     dotenv.testLoad(
       fileInput: 'API_BASE_URL=https://delete.fixture.test/api/v1',
     );
@@ -96,6 +96,7 @@ void main() {
     ApiService.setClientForTesting(null);
     ApiService.onForceLogout = null;
     await ApiService().clearToken();
+    ApiService.setLanguageCode('en');
     dotenv.clean();
   });
 
@@ -174,7 +175,12 @@ void main() {
           await tester.pumpWidget(
             ChangeNotifierProvider<AuthProvider>.value(
               value: auth,
-              child: MaterialApp.router(routerConfig: router),
+              child: MaterialApp.router(
+                locale: indonesianTestLocale,
+                supportedLocales: testSupportedLocales,
+                localizationsDelegates: testLocalizationsDelegates,
+                routerConfig: router,
+              ),
             ),
           );
           await tester.pumpAndSettle();
@@ -272,7 +278,12 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider<AuthProvider>.value(
           value: auth,
-          child: MaterialApp.router(routerConfig: router),
+          child: MaterialApp.router(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
+            routerConfig: router,
+          ),
         ),
       );
       await tester.pumpAndSettle();
