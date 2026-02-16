@@ -375,9 +375,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('modern_add_scene')));
     await tester.pumpAndSettle();
-    expect(find.text('1. Adegan 1'), findsOneWidget);
+    expect(find.textContaining('1. Adegan 1'), findsOneWidget);
     expect(find.text('Peta alur'), findsOneWidget);
-    await tester.tap(find.text('4. Coba sebagai pembaca'));
+    await tester.tap(find.text('4. Coba baca'));
     await tester.pumpAndSettle();
     expect(find.text('TEST RIG'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
@@ -432,5 +432,47 @@ void main() {
 
     expect(find.text('Masukkan Kode Sandi'), findsNothing);
     expect(find.text('Instagram'), findsWidgets);
+  });
+
+  testWidgets('Test Rig passcode keypad fits digit 0 cleanly inside 450x800 preview container', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(450, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: SizedBox(
+            height: 520,
+            child: ModernPhonePlayer(
+              seriesId: 1,
+              episodeId: 10,
+              isTestRig: true,
+              phoneConfig: const {
+                'format_version': 2,
+                'has_passcode': true,
+                'passcode': '1234',
+                'passcode_length': 4,
+              },
+              auScript: const {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Ketuk untuk membuka'));
+    await tester.tap(find.text('Ketuk untuk membuka'));
+    await tester.pumpAndSettle();
+    expect(find.text('Masukkan Kode Sandi'), findsOneWidget);
+    final zeroFinder = find.text('0').first;
+    final zeroRect = tester.getRect(zeroFinder);
+    final phoneRect = tester.getRect(find.byKey(const Key('modern_phone_screen')));
+    expect(zeroRect.bottom, lessThanOrEqualTo(phoneRect.bottom));
+    expect(zeroFinder.hitTestable(), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }
