@@ -11,7 +11,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
-import 'package:shared_preferences/shared_preferences.dart';
+import 'helpers/test_locale.dart';
 
 ApiResponse _session({bool newAccount = false}) => ApiResponse(
   success: true,
@@ -117,6 +117,9 @@ Future<void> _mount(
     ChangeNotifierProvider.value(
       value: auth,
       child: MaterialApp.router(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
         theme: dark ? ThemeData.dark() : ThemeData.light(),
         routerConfig: router,
       ),
@@ -139,13 +142,14 @@ Finder _consent(int step) => find.descendant(
 
 void main() {
   setUp(() async {
-    SharedPreferences.setMockInitialValues({});
+    setIndonesianTestPreferences();
     FlutterSecureStorage.setMockInitialValues({});
     await ApiService().clearToken();
   });
   tearDown(() async {
     ApiService.onForceLogout = null;
     await ApiService().clearToken();
+    ApiService.setLanguageCode('en');
   });
 
   testWidgets('Google login navigates after persisting the verified session', (
@@ -156,7 +160,7 @@ void main() {
     await _mount(tester, auth, '/login');
     await _tap(
       tester,
-      find.widgetWithText(OutlinedButton, 'Continue with Google'),
+      find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'),
     );
     await tester.pumpAndSettle();
     expect(find.text('Owned home'), findsOneWidget);
@@ -180,7 +184,7 @@ void main() {
       await _mount(tester, auth, '/login');
       await _tap(
         tester,
-        find.widgetWithText(OutlinedButton, 'Continue with Google'),
+        find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'),
       );
       await tester.pumpAndSettle();
       expect(
@@ -192,7 +196,7 @@ void main() {
       expect(
         tester
             .widget<OutlinedButton>(
-              find.widgetWithText(OutlinedButton, 'Continue with Google'),
+              find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'),
             )
             .onPressed,
         isNotNull,
@@ -209,7 +213,7 @@ void main() {
       await _mount(tester, auth, '/register', dark: true);
       final button = find.widgetWithText(
         OutlinedButton,
-        'Continue with Google',
+        'Lanjutkan dengan Google',
       );
       await _tap(tester, button);
       await tester.pumpAndSettle();
@@ -249,16 +253,16 @@ void main() {
         await tester.enterText(fields.at(index), values[index]);
       }
       await _tap(tester, _consent(0));
-      await _tap(tester, find.widgetWithText(ElevatedButton, 'Continue'));
+      await _tap(tester, find.widgetWithText(ElevatedButton, 'Lanjutkan'));
       await tester.pumpAndSettle();
       await _tap(tester, _consent(1));
       expect(tester.widget<Checkbox>(_consent(1)).value, isFalse);
-      await _tap(tester, find.widgetWithText(ElevatedButton, 'Create Account'));
+      await _tap(tester, find.widgetWithText(ElevatedButton, 'Buat Akun'));
       await tester.pumpAndSettle();
       expect(api.posts, isEmpty);
       expect(find.textContaining('Centang persetujuan usia'), findsWidgets);
       await _tap(tester, _consent(1));
-      await _tap(tester, find.widgetWithText(ElevatedButton, 'Create Account'));
+      await _tap(tester, find.widgetWithText(ElevatedButton, 'Buat Akun'));
       await tester.pumpAndSettle();
       expect(find.text('Owned home'), findsOneWidget);
       expect(api.posts.single.body?['tos_accepted'], isTrue);
@@ -279,9 +283,9 @@ void main() {
       await _mount(tester, auth, '/login');
       await _tap(
         tester,
-        find.widgetWithText(OutlinedButton, 'Continue with Google'),
+        find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'),
       );
-      expect(find.text('Memverifikasi akun Google…'), findsOneWidget);
+      expect(find.text('Memverifikasi akun Google...'), findsOneWidget);
       await tester.pump(const Duration(milliseconds: 75));
       await tester.pumpAndSettle();
       expect(auth.isLoading, isFalse);
