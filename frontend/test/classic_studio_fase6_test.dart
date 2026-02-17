@@ -9,16 +9,16 @@ import 'package:au_reader/features/author/studio/classic_fase6_logic.dart';
 import 'package:au_reader/features/author/studio/classic_fase6_slide_canvas.dart';
 
 void main() {
-  test('Fase 6 registry covers all 14 contract skins and blocks forgery skins', () {
+  test('Fase 6 registry covers all 16 contract skins and blocks forgery skins', () {
     expect(ClassicFase6Logic.modeMetas.length, 6);
-    expect(ClassicFase6Logic.skins.length, 14);
+    expect(ClassicFase6Logic.skins.length, 16);
 
     final expected = <String, List<String>>{
       'profile': ['x_profile', 'ig_profile', 'tiktok_profile'],
-      'story': ['ig_story', 'bereal_dual', 'story_views'],
+      'story': ['ig_story', 'wa_status', 'bereal_dual', 'story_views'],
       'story_notes': ['ig_note', 'ig_note_reply'],
       'live': ['tiktok_live', 'ig_live'],
-      'inbox': ['imessage_inbox', 'ig_inbox'],
+      'inbox': ['imessage_inbox', 'ig_inbox', 'x_dm_inbox'],
       'corpo': ['gmail_thread', 'teams_work_chat'],
     };
 
@@ -219,7 +219,7 @@ void main() {
       skin: 'x_profile',
       cast: const [],
     );
-    (panel['doc_json'] as Map<String, dynamic>)['showWatermark'] = false;
+    (panel['doc_json'] as Map<String, dynamic>)['showWatermark'] = true;
     (panel['doc_json'] as Map<String, dynamic>)['watermarkText'] = '@penulis_keren';
 
     await tester.pumpWidget(
@@ -244,5 +244,35 @@ void main() {
     expect(tester.takeException(), isNull);
     expect(find.textContaining('Altverse · Cerita Fiksi'), findsOneWidget);
     expect(find.textContaining('@penulis_keren'), findsOneWidget);
+
+    // Author Pro benefit: showWatermark: false hides the watermark cleanly
+    final proPanel = ClassicFase6Logic.createStarterPanel(
+      mode: 'profile',
+      skin: 'x_profile',
+      cast: const [],
+    );
+    (proPanel['doc_json'] as Map<String, dynamic>)['showWatermark'] = false;
+    (proPanel['doc_json'] as Map<String, dynamic>)['watermarkText'] = '';
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: SizedBox(
+            width: 540,
+            height: 675,
+            child: FittedBox(
+              fit: BoxFit.contain,
+              child: ClassicFase6SlideCanvas(
+                panel: proPanel,
+                cast: const [],
+                slideNumber: 2,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+    expect(find.textContaining('Altverse · Cerita Fiksi'), findsNothing);
   });
 }
