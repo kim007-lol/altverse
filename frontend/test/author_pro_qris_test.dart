@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -19,6 +20,7 @@ var authorProOrderCreateCalls = 0;
 Map<String, dynamic>? lastTopupRequest;
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   setUp(() {
     topupOrderCreateCalls = 0;
     authorProOrderCreateCalls = 0;
@@ -220,6 +222,9 @@ void main() {
     ) async {
       await tester.pumpWidget(
         const MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: Scaffold(
             body: QrisPaymentBottomSheet(
               key: ValueKey('midtrans-order'),
@@ -234,11 +239,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Chat WhatsApp Admin'), findsOneWidget);
+      expect(find.text('Konfirmasi via WhatsApp Admin'), findsOneWidget);
       expect(
         tester
             .widget<PopButton>(
-              find.widgetWithText(PopButton, 'Chat WhatsApp Admin'),
+              find.widgetWithText(PopButton, 'Konfirmasi via WhatsApp Admin'),
             )
             .onPressed,
         isNull,
@@ -246,6 +251,9 @@ void main() {
 
       await tester.pumpWidget(
         const MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: Scaffold(
             body: QrisPaymentBottomSheet(
               key: ValueKey('uploaded-proof'),
@@ -259,11 +267,11 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Chat WhatsApp Admin'), findsOneWidget);
+      expect(find.text('Konfirmasi via WhatsApp Admin'), findsOneWidget);
       expect(
         tester
             .widget<PopButton>(
-              find.widgetWithText(PopButton, 'Chat WhatsApp Admin'),
+              find.widgetWithText(PopButton, 'Konfirmasi via WhatsApp Admin'),
             )
             .onPressed,
         isNotNull,
@@ -278,6 +286,9 @@ void main() {
         addTearDown(tester.view.resetDevicePixelRatio);
         await tester.pumpWidget(
           const MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: Scaffold(
               body: QrisPaymentBottomSheet(
                 title: 'Top-Up Koin QRIS',
@@ -290,7 +301,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         final upload = find.widgetWithText(PopButton, 'Kirim bukti transfer');
-        final whatsapp = find.widgetWithText(PopButton, 'Chat WhatsApp Admin');
+        final whatsapp = find.widgetWithText(PopButton, 'Konfirmasi via WhatsApp Admin');
         expect(upload, findsOneWidget);
         expect(whatsapp, findsOneWidget);
         expect(tester.getRect(upload).top, greaterThanOrEqualTo(0));
@@ -341,6 +352,9 @@ void main() {
       );
       await tester.pumpWidget(
         const MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: Scaffold(
             body: QrisPaymentBottomSheet(
               title: 'Top-Up Koin QRIS',
@@ -377,6 +391,9 @@ void main() {
         );
         await tester.pumpWidget(
           const MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: Scaffold(
               body: QrisPaymentBottomSheet(
                 title: 'Top-Up',
@@ -406,7 +423,7 @@ void main() {
         expect(
           tester
               .widget<PopButton>(
-                find.widgetWithText(PopButton, 'Chat WhatsApp Admin'),
+                find.widgetWithText(PopButton, 'Konfirmasi via WhatsApp Admin'),
               )
               .onPressed,
           isNotNull,
@@ -423,7 +440,11 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        await tester.pumpWidget(const MaterialApp(home: AuthorProScreen()));
+        await tester.pumpWidget(const MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
+          home: AuthorProScreen()));
         await tester.pumpAndSettle();
 
         // Default package is pro_3m (Rp 75.000); QRIS appears only after Pay.
@@ -456,7 +477,11 @@ void main() {
         addTearDown(tester.view.resetPhysicalSize);
         addTearDown(tester.view.resetDevicePixelRatio);
 
-        await tester.pumpWidget(const MaterialApp(home: AuthorProScreen()));
+        await tester.pumpWidget(const MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
+          home: AuthorProScreen()));
         await tester.pumpAndSettle();
 
         await tester.tap(find.text('Lanjut Bayar'));
@@ -487,12 +512,16 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider(
           create: (_) => AuthProvider(),
-          child: const MaterialApp(home: WalletScreen()),
+          child: const MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
+            home: WalletScreen()),
         ),
       );
       await tester.pumpAndSettle();
 
-      await tester.tap(find.textContaining('Lanjut Bayar QRIS'));
+      await tester.tap(find.textContaining('Bayar via QRIS'));
       await tester.pumpAndSettle();
 
       expect(find.text('Konfirmasi top-up'), findsOneWidget);
@@ -515,11 +544,15 @@ void main() {
         await tester.pumpWidget(
           ChangeNotifierProvider(
             create: (_) => AuthProvider(),
-            child: const MaterialApp(home: WalletScreen()),
+            child: const MaterialApp(
+              locale: indonesianTestLocale,
+              supportedLocales: testSupportedLocales,
+              localizationsDelegates: testLocalizationsDelegates,
+              home: WalletScreen()),
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(find.textContaining('Lanjut Bayar QRIS'));
+        await tester.tap(find.textContaining('Bayar via QRIS'));
         await tester.pumpAndSettle();
         expect(topupOrderCreateCalls, 0);
 
@@ -529,7 +562,7 @@ void main() {
         expect(topupOrderCreateCalls, 1);
         expect(lastTopupRequest?['payment_method'], 'manual_qris');
         expect(find.byType(QrisPaymentBottomSheet), findsOneWidget);
-        expect(find.text('Chat WhatsApp Admin'), findsOneWidget);
+        expect(find.text('Konfirmasi via WhatsApp Admin'), findsOneWidget);
         expect(find.textContaining('WALLET-TEST-1'), findsOneWidget);
         expect(find.text('Pembayaran QRIS'), findsOneWidget);
       },
@@ -543,7 +576,11 @@ void main() {
       addTearDown(tester.view.resetPhysicalSize);
       addTearDown(tester.view.resetDevicePixelRatio);
 
-      await tester.pumpWidget(const MaterialApp(home: AuthorProScreen()));
+      await tester.pumpWidget(const MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
+        home: AuthorProScreen()));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Lanjut Bayar'));
       await tester.pumpAndSettle();
@@ -562,6 +599,9 @@ void main() {
       (tester) async {
         await tester.pumpWidget(
           MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: Scaffold(
               body: Builder(
                 builder: (context) => ElevatedButton(
