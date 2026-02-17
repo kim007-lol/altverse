@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -61,6 +62,16 @@ final screens = <String, Widget Function()>{
   ),
   'studio hub': () => const AuBuilderPlaceholderScreen(),
 };
+
+String retryLabel(String screen) => const {
+  'series': 'Coba Lagi',
+  'analytics': 'Coba Lagi',
+  'notifications': 'Coba Lagi',
+  'studio hub': 'Coba Lagi',
+  'withdrawals': 'Coba Lagi',
+  'page editor': 'Coba lagi',
+  'pro': 'Coba Lagi',
+}[screen]!;
 
 Object fixture(String path) {
   if (path.endsWith('/author/dashboard')) {
@@ -198,6 +209,9 @@ Future<void> mount(
         ChangeNotifierProvider(create: (_) => NotificationProvider()),
       ],
       child: MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
         builder: (context, child) => MediaQuery(
           data: MediaQuery.of(
             context,
@@ -215,9 +229,10 @@ Future<void> mount(
 }
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     dotenv.testLoad(fileInput: 'API_BASE_URL=https://api.invalid/api/v1');
   });
   tearDown(() => ApiService.setClientForTesting(null));
@@ -253,7 +268,7 @@ void main() {
                 'page editor',
               ].contains(entry.key)) {
             expect(
-              find.text('Coba lagi'),
+              find.text(retryLabel(entry.key)),
               findsWidgets,
               reason:
                   'failure must not be displayed as an empty author account',
@@ -338,7 +353,7 @@ void main() {
         );
         await mount(tester, const AuthorProScreen());
         expect(find.text('Lanjut Bayar'), findsNothing);
-        expect(find.text('Coba lagi'), findsOneWidget);
+        expect(find.text(retryLabel('pro')), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
@@ -411,14 +426,14 @@ void main() {
       );
       await mount(tester, entry.value());
       final previousCalls = calls;
-      expect(find.text('Coba lagi'), findsWidgets);
+      expect(find.text(retryLabel(entry.key)), findsWidgets);
       outage = false;
-      await tester.tap(find.text('Coba lagi').first);
+      await tester.tap(find.text(retryLabel(entry.key)).first);
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 800));
       await tester.pump();
       expect(calls, greaterThan(previousCalls));
-      expect(find.text('Coba lagi'), findsNothing);
+      expect(find.text(retryLabel(entry.key)), findsNothing);
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(tester.takeException(), isNull);
     });
