@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:au_reader/core/services/api_service.dart';
@@ -8,6 +9,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(() {
+    HttpOverrides.global = null;
+    setIndonesianTestPreferences();
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
   late HttpServer server;
   var created = false;
@@ -33,7 +38,7 @@ void main() {
   };
   setUp(() async {
     HttpOverrides.global = null;
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     dotenv.testLoad(
       fileInput: 'API_BASE_URL=http://127.0.0.1:${server.port}/api/v1',
@@ -109,6 +114,9 @@ void main() {
     addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       const MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
         home: EpisodeManagementScreen(seriesId: 7, seriesTitle: 'Test'),
       ),
     );
@@ -156,6 +164,9 @@ void main() {
     metadataFails = true;
     await tester.pumpWidget(
       const MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
         home: EpisodeManagementScreen(seriesId: 7, seriesTitle: 'Test'),
       ),
     );
@@ -189,7 +200,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Pengaturan episode'));
     await tester.pumpAndSettle();
-    expect(find.text('Status: Draft'), findsOneWidget);
+    expect(find.text('Status: Draf'), findsOneWidget);
     await tester.tap(find.text('Simpan Pengaturan'));
     await waitFor(tester, () => saved != null);
     expect(saved!['status'], isNot('published'));
