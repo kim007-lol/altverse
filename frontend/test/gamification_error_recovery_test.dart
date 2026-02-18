@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 
 import 'package:au_reader/core/services/api_service.dart';
@@ -10,6 +11,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
   setUp(
     () => dotenv.testLoad(fileInput: 'API_BASE_URL=https://api.invalid/api/v1'),
@@ -17,6 +19,11 @@ void main() {
   tearDown(() => ApiService.setClientForTesting(null));
 
   for (final kind in ['tier', 'daily']) {
+    const retryLabel = 'Coba Lagi';
+    final dailyBodyTitle = find.descendant(
+      of: find.byType(SingleChildScrollView),
+      matching: find.text('Absen Harian'),
+    );
     testWidgets(
       '$kind empty success cannot invent a tier or daily claim state',
       (tester) async {
@@ -28,15 +35,18 @@ void main() {
         );
         await tester.pumpWidget(
           MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: kind == 'tier'
                 ? const TierBenefitScreen()
                 : const DailyRewardScreen(),
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Coba lagi'), findsOneWidget);
-        expect(find.text('Bronze Tier'), findsNothing);
-        expect(find.text('Daily Check-in'), findsNothing);
+        expect(find.text(retryLabel), findsOneWidget);
+        expect(find.text('Tier Bronze'), findsNothing);
+        expect(dailyBodyTitle, findsNothing);
       },
     );
     testWidgets(
@@ -77,6 +87,9 @@ void main() {
         );
         await tester.pumpWidget(
           MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: kind == 'tier'
                 ? const TierBenefitScreen()
                 : const DailyRewardScreen(),
@@ -86,20 +99,20 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
         await tester.pump();
         expect(find.byType(CircularProgressIndicator), findsNothing);
-        expect(find.text('Coba lagi'), findsOneWidget);
-        expect(find.text('Bronze Tier'), findsNothing);
-        expect(find.text('Daily Check-in'), findsNothing);
+        expect(find.text(retryLabel), findsOneWidget);
+        expect(find.text('Tier Bronze'), findsNothing);
+        expect(dailyBodyTitle, findsNothing);
         expect(
           mutations,
           0,
           reason: 'an unavailable daily status must never trigger a claim',
         );
-        await tester.tap(find.text('Coba lagi'));
+        await tester.tap(find.text(retryLabel));
         await tester.pumpAndSettle();
         expect(calls, 3);
-        expect(find.text('Coba lagi'), findsNothing);
+        expect(find.text(retryLabel), findsNothing);
         expect(
-          find.text(kind == 'tier' ? 'Silver Tier' : 'Daily Check-in'),
+          kind == 'tier' ? find.text('Tier Silver') : dailyBodyTitle,
           findsOneWidget,
         );
         expect(tester.takeException(), isNull);
