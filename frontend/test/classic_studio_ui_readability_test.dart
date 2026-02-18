@@ -65,6 +65,15 @@ void main() {
                       },
                     },
                   },
+                  {
+                    'panel_uid': 'qc-panel-2',
+                    'mode': 'narration',
+                    'skin': 'paper',
+                    'aspect_ratio': '4:5',
+                    'doc_json': {
+                      'paragraphs': 'Slide kedua untuk uji navigasi cepat.',
+                    },
+                  },
                 ],
               };
         return http.Response(
@@ -128,7 +137,7 @@ void main() {
           expect(title.width, greaterThan(32));
           expect(title.top, greaterThanOrEqualTo(28));
           expect(find.byType(BackButton).hitTestable(), findsOneWidget);
-          for (final label in ['Simpan', 'Publish']) {
+          for (final label in ['Coba Baca', 'Simpan', 'Terbitkan']) {
             final action = find.widgetWithText(TextButton, label);
             expect(action.hitTestable(), findsOneWidget);
             final rect = tester.getRect(action);
@@ -136,12 +145,51 @@ void main() {
             expect(rect.height, greaterThanOrEqualTo(48));
             expect(rect.right, lessThanOrEqualTo(toolbar.right));
           }
+          expect(find.byKey(const Key('classic_save_status_label')), findsOneWidget);
+          final prevBtn = find.byKey(const Key('classic_prev_slide_btn'));
+          final nextBtn = find.byKey(const Key('classic_next_slide_btn'));
+          expect(prevBtn, findsOneWidget);
+          expect(nextBtn, findsOneWidget);
+          expect(tester.getSize(prevBtn).width, greaterThanOrEqualTo(48));
+          expect(tester.getSize(prevBtn).height, greaterThanOrEqualTo(48));
+          expect(tester.getSize(nextBtn).width, greaterThanOrEqualTo(48));
+          expect(tester.getSize(nextBtn).height, greaterThanOrEqualTo(48));
+          expect(find.text('Slide 1 / 2'), findsOneWidget);
+
+          // Tap next slide arrow to navigate to Slide 2 / 2
+          await tester.tap(nextBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('Slide 2 / 2'), findsOneWidget);
+
+          // Navigate back to Slide 1 / 2
+          await tester.tap(prevBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('Slide 1 / 2'), findsOneWidget);
+
+          // Verify per-slide fontScale stepper targets & interaction
+          final scroll = find.byType(Scrollable).first;
+          final incBtn = find.byKey(const Key('classic_font_scale_inc'));
+          await tester.scrollUntilVisible(incBtn, 180, scrollable: scroll);
+          await tester.pumpAndSettle();
+          final decBtn = find.byKey(const Key('classic_font_scale_dec'));
+          final resetBtn = find.byKey(const Key('classic_font_scale_reset'));
+          expect(tester.getSize(incBtn).height, greaterThanOrEqualTo(48));
+          expect(tester.getSize(decBtn).height, greaterThanOrEqualTo(48));
+          expect(tester.getSize(resetBtn).height, greaterThanOrEqualTo(48));
+          expect(find.text('100%'), findsOneWidget);
+          await tester.tap(incBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('105%'), findsOneWidget);
+          await tester.tap(resetBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('100%'), findsOneWidget);
+
           expect(tester.takeException(), isNull);
           await tester.tap(find.byTooltip('Menu Lanjutan'));
           await tester.pumpAndSettle();
           for (final tool in [
             'Tempel outline',
-            'QC Carousel Pembaca',
+            'Pratinjau Pembaca (Coba Baca)',
             'Pratinjau Pembaca',
           ]) {
             expect(find.text(tool).hitTestable(), findsOneWidget);
