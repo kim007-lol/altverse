@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:convert';
@@ -205,17 +206,19 @@ Map<String, dynamic> _session({String prefix = 'sess'}) => {
     };
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late SharedPreferences prefs;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{'pref_language_code': 'id', });
     prefs = await SharedPreferences.getInstance();
     // ApiService singleton menyimpan token in-memory + di prefs; reset supaya
     // tiap test mulai bersih (sama seperti app yang baru dibuka).
     await ApiService().clearToken();
     await prefs.clear();
+    await prefs.setString('pref_language_code', 'id');
   });
 
   // dotenv berskala global; test override debug tidak boleh bocor ke test lain.
@@ -518,6 +521,7 @@ void main() {
         final api = _FakeAuthApi(googleConfig: _ok({'enabled': true}));
         final client = _FakeGoogleClient();
         final provider = AuthProvider(googleAuthClient: client, http: api);
+        await provider.setLanguage('id', syncServer: false);
         expect(await provider.googleSignIn(signup: true), isFalse);
         expect(client.requestCount, 0);
         expect(api.calls, isEmpty);
@@ -628,6 +632,9 @@ void main() {
         ChangeNotifierProvider.value(
           value: provider,
           child: MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: Scaffold(
               body: Center(
                 child: ConstrainedBox(
@@ -655,8 +662,8 @@ void main() {
       expect(api.called('GET', ApiEndpoints.googleConfig), isTrue);
       expect(provider.googleSignInEnabled, isFalse);
       expect(find.byType(OutlinedButton), findsNothing);
-      expect(find.text('Continue with Google'), findsNothing);
-      expect(find.text('or'), findsNothing);
+      expect(find.text('Lanjutkan dengan Google'), findsNothing);
+      expect(find.text('atau lanjutkan dengan'), findsNothing);
     });
 
     testWidgets('backend aktif tetapi client lokal tidak tersedia => tombol tersembunyi', (tester) async {
@@ -675,7 +682,7 @@ void main() {
       expect(provider.googleAuthEnabledOnServer, isTrue);
       expect(provider.googleSignInEnabled, isFalse);
       expect(find.byType(OutlinedButton), findsNothing);
-      expect(find.text('Continue with Google'), findsNothing);
+      expect(find.text('Lanjutkan dengan Google'), findsNothing);
     });
 
     testWidgets('backend 404 (route belum ada) => tetap tersembunyi, tanpa exception', (tester) async {
@@ -705,9 +712,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(OutlinedButton, 'Continue with Google'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'), findsOneWidget);
 
-      await tester.tap(find.text('Continue with Google'));
+      await tester.tap(find.text('Lanjutkan dengan Google'));
       await tester.pump();
 
       // Spinner memakai `isLoading` yang sama dengan tombol utama, dan tombol
@@ -750,9 +757,9 @@ void main() {
 
       expect(googleAuthButtonDebugOverride, isTrue);
       expect(provider.googleAuthEnabledOnServer, isFalse);
-      expect(find.widgetWithText(OutlinedButton, 'Continue with Google'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'), findsOneWidget);
 
-      await tester.tap(find.text('Continue with Google'));
+      await tester.tap(find.text('Lanjutkan dengan Google'));
       await tester.pumpAndSettle();
 
       expect(client.requestCount, 0, reason: 'server masih menolak, token tidak diminta');
@@ -775,6 +782,9 @@ void main() {
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: provider,
         child: MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: MediaQuery.withClampedTextScaling(
             minScaleFactor: 0.5,
             maxScaleFactor: 0.5,
@@ -788,15 +798,15 @@ void main() {
           reason: 'layar bertanya sekali waktu dibuka, tanpa dialog error');
       expect(provider.errorMessage, isNull);
 
-      final loginButton = find.text('Login');
-      final googleButton = find.text('Continue with Google');
+      final loginButton = find.text('Masuk');
+      final googleButton = find.text('Lanjutkan dengan Google');
       expect(loginButton, findsOneWidget);
       expect(googleButton, findsOneWidget);
       // Urutan visual: Google setelah tombol Login, sebelum link Register.
       expect(tester.getTopLeft(googleButton).dy, greaterThan(tester.getTopLeft(loginButton).dy));
       expect(
         tester.getTopLeft(googleButton).dy,
-        lessThan(tester.getTopLeft(find.text('Register')).dy),
+        lessThan(tester.getTopLeft(find.text('Daftar')).dy),
       );
     });
 
@@ -807,6 +817,9 @@ void main() {
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: provider,
         child: MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: MediaQuery.withClampedTextScaling(
             minScaleFactor: 0.5,
             maxScaleFactor: 0.5,
@@ -816,8 +829,8 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('Confirm Password'), findsOneWidget);
-      expect(find.text('Continue with Google'), findsNothing);
+      expect(find.text('Konfirmasi Kata Sandi'), findsOneWidget);
+      expect(find.text('Lanjutkan dengan Google'), findsNothing);
       expect(find.byType(OutlinedButton), findsNothing);
     });
   });
@@ -884,6 +897,27 @@ void main() {
       expect(provider.googleLinked, isTrue);
       expect(provider.googleLinkedEmail, 'linked@gmail.com');
       expect(api.bodyFor('POST', ApiEndpoints.googleLink), {'id_token': 'link-tok'});
+    });
+
+    test('403 signup_required marks lastGoogleSignupRequired so LoginScreen offers register CTA', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+        googleSignIn: ApiResponse(
+          success: false,
+          message: 'Akun Google ini belum terdaftar. Buat akun melalui halaman daftar.',
+          data: {
+            'success': false,
+            'code': 'signup_required',
+            'message': 'Akun Google ini belum terdaftar. Buat akun melalui halaman daftar.',
+          },
+          statusCode: 403,
+        ),
+      );
+      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: api);
+
+      expect(await provider.googleSignIn(signup: false), isFalse);
+      expect(provider.lastGoogleSignupRequired, isTrue);
+      expect(provider.errorMessage, isNotNull);
     });
   });
 }
