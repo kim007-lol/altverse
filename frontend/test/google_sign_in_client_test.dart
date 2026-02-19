@@ -5,6 +5,7 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
+import 'package:au_reader/core/l10n/app_strings.dart';
 import 'package:au_reader/core/services/google_auth_client.dart';
 
 class _RecordingGooglePlatform extends GoogleSignInPlatform {
@@ -138,7 +139,7 @@ void main() {
         isA<GoogleAuthFailure>().having(
           (e) => e.message,
           'message',
-          contains('terputus'),
+          contains('interrupted'),
         ),
       ),
     );
@@ -165,7 +166,7 @@ void main() {
         isA<GoogleAuthFailure>().having(
           (e) => e.message,
           'message',
-          contains('sebelumnya'),
+          contains('previous'),
         ),
       ),
     );
@@ -176,5 +177,29 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(await client.requestIdToken(), isNull);
     expect(platform.authenticationCalls, 2);
+  });
+
+  test('NoCredentialException mapped to actionable failure and translated for English', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final original = GoogleSignInPlatform.instance;
+    final platform = _RecordingGooglePlatform()
+      ..authentication = () async => throw const GoogleSignInException(
+        code: GoogleSignInExceptionCode.unknownError,
+        description: 'No credential available: [28444] Developer console is not set up correctly.',
+      );
+    GoogleSignInPlatform.instance = platform;
+    addTearDown(() => GoogleSignInPlatform.instance = original);
+
+    final client = GoogleSignInAuthClient()
+      ..updateServerClientId('fixture.apps.googleusercontent.com');
+    try {
+      await client.requestIdToken();
+      fail('Expected GoogleAuthFailure');
+    } on GoogleAuthFailure catch (e) {
+      expect(e.message, contains('SHA-1'));
+      final enMsg = AppStrings.translateServerMessage(e.message, 'en');
+      expect(enMsg, contains('SHA-1'));
+      expect(enMsg, contains('Google'));
+    }
   });
 }
