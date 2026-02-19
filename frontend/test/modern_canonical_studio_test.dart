@@ -375,7 +375,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(find.text('1. Detail cerita'), findsOneWidget);
-      expect(find.text('4. Coba sebagai pembaca'), findsOneWidget);
+      expect(find.text('4. Coba baca'), findsOneWidget);
       await tester.tap(find.text('Simpan draf'));
       await tester.pumpAndSettle();
       expect(api.saved, fixture());
