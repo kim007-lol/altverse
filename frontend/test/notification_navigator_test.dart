@@ -121,7 +121,7 @@ void main() {
     expect(popup, isNotNull);
     expect(popup!.serverId, 99);
     expect(popup.type, 'new_follower');
-    expect(popup.title, 'Rina mulai mengikuti kamu!');
+    expect(popup.title, 'Rina started following you!');
     expect(popup.data['follower_id'], 10);
     expect(provider.unreadCount, 1);
   });
