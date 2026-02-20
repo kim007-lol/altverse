@@ -7,7 +7,7 @@ void main() {
       'Detail cerita',
       'Karakter',
       'Tulis cerita',
-      'Coba sebagai pembaca',
+      'Coba baca',
       'Terbitkan',
     ]);
   });
