@@ -1,3 +1,4 @@
+import 'package:au_reader/core/l10n/app_strings.dart';
 import 'package:au_reader/core/theme/app_theme.dart';
 import 'package:au_reader/features/author/screens/modern_studio_screen.dart';
 import 'package:flutter/material.dart';
@@ -107,13 +108,28 @@ void main() {
         expect(api.saved?['phone']['meta']['title'], 'Judul baru');
         expect(tester.takeException(), isNull, reason: 'saved state');
 
-        await tester.tap(find.byTooltip('Try as Reader').hitTestable());
+        await tester.tap(
+          find
+              .byTooltip(
+                AppStrings.current.tr('Test read', 'Coba baca'),
+              )
+              .hitTestable(),
+        );
         await tester.pumpAndSettle();
         expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 3);
         expect(tester.takeException(), isNull);
         await tester.tap(find.text('BYPASS PIN').hitTestable());
         await tester.pumpAndSettle();
         expect(find.text('Notes'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+        await tester.ensureVisible(find.text('3. Tulis cerita'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('3. Tulis cerita').hitTestable());
+        await tester.pumpAndSettle();
+        expect(tester.widget<TabBar>(find.byType(TabBar)).controller!.index, 2);
+        expect(find.text('TEST RIG'), findsNothing);
+        await tester.ensureVisible(find.byKey(const Key('modern_add_scene')));
+        expect(find.byKey(const Key('modern_add_scene')).hitTestable(), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
