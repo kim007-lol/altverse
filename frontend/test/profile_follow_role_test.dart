@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -85,6 +86,10 @@ Map<String, dynamic> _flatReaderProfile() => {
 };
 
 void main() {
+  setUp(() {
+    HttpOverrides.global = null;
+    setIndonesianTestPreferences();
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
 
   setUpAll(() async {
@@ -111,7 +116,7 @@ void main() {
 
   setUp(() async {
     HttpOverrides.global = null;
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     dotenv.testLoad(
       fileInput: 'API_BASE_URL=http://127.0.0.1:${server.port}/api/v1',
@@ -173,6 +178,9 @@ void main() {
     return ChangeNotifierProvider<AuthProvider>.value(
       value: auth,
       child: MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
         theme: AppTheme.buildTheme(preset: preset, brightness: brightness),
         home: child,
       ),
@@ -216,9 +224,9 @@ void main() {
     await waitFor(tester, () => find.text('Aria Author').evaluate().isNotEmpty);
 
     expect(find.text('Kreator Diikuti'), findsOneWidget);
-    expect(find.text('Unfollow'), findsOneWidget);
+    expect(find.text('Berhenti Mengikuti'), findsOneWidget);
 
-    await tester.tap(find.text('Unfollow'));
+    await tester.tap(find.text('Berhenti Mengikuti'));
     await waitFor(tester, () => toggledFollow);
     await waitFor(
       tester,
@@ -321,7 +329,7 @@ void main() {
     );
     await waitFor(tester, () => find.text('Kreator Dua').evaluate().isNotEmpty);
 
-    expect(find.text('Follow'), findsNothing);
+    expect(find.text('Ikuti'), findsNothing);
     expect(find.text('Mode Author tidak bisa Follow'), findsOneWidget);
     expect(find.text('Tip'), findsOneWidget);
   });
@@ -365,7 +373,7 @@ void main() {
       () => find.text('Kreator Empat').evaluate().isNotEmpty,
     );
 
-    expect(find.text('Follow'), findsOneWidget);
+    expect(find.text('Ikuti'), findsOneWidget);
     expect(find.text('Mode Author tidak bisa Follow'), findsNothing);
   });
 
@@ -408,7 +416,7 @@ void main() {
       () => find.text('Pen Name Saya').evaluate().isNotEmpty,
     );
 
-    expect(find.text('Edit Profile'), findsOneWidget);
+    expect(find.text('Ubah Profil'), findsOneWidget);
     expect(find.text('Lihat & Kelola Followers (5)'), findsOneWidget);
     for (final label in ['Pusat Bantuan', 'Laporan Saya']) {
       final shortcut = find.text(label);
@@ -417,10 +425,10 @@ void main() {
       tile.onTap!();
       await tester.pump();
       if (label == 'Laporan Saya') {
-        await waitFor(tester, () => find.text('Belum ada report').evaluate().isNotEmpty);
+        await waitFor(tester, () => find.text('Belum ada laporan terkirim').evaluate().isNotEmpty);
       } else {
         await tester.pumpAndSettle();
-        expect(find.text('Help Center'), findsOneWidget);
+        expect(find.text('Pusat Bantuan'), findsOneWidget);
       }
       Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
       await tester.pumpAndSettle();
@@ -451,7 +459,7 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(find.byType(ErrorWidget), findsNothing);
       expect(find.text('Profil Saya'), findsOneWidget);
-      expect(find.text('Edit Profil'), findsOneWidget);
+      expect(find.text('Ubah Profil'), findsOneWidget);
       expect(find.textContaining('10 / 100 XP'), findsOneWidget);
       expect(
         tester
@@ -500,8 +508,8 @@ void main() {
           expect(find.byType(ErrorWidget), findsNothing);
 
           for (final page in <(Widget, String)>[
-            (const SettingsScreen(), 'Settings'),
-            (const DesignThemeScreen(), 'Tema Tampilan'),
+            (const SettingsScreen(), 'Pengaturan'),
+            (const DesignThemeScreen(), 'Tema Desain'),
             (const ThemeColorScreen(), 'Tema Aplikasi'),
           ]) {
             await tester.pumpWidget(app(page.$1));
@@ -553,7 +561,7 @@ void main() {
         );
         expect(tester.takeException(), isNull);
         expect(find.byType(ErrorWidget), findsNothing);
-        expect(find.text('Edit Profil'), findsNothing);
+        expect(find.text('Ubah Profil'), findsNothing);
         expect(
           find.textContaining(legacy ? '70 / 200 XP' : '10 / 100 XP'),
           findsOneWidget,
@@ -605,7 +613,7 @@ void main() {
       );
       expect(tester.takeException(), isNull);
       expect(find.byType(ErrorWidget), findsNothing);
-      expect(find.text('Profile'), findsOneWidget);
+      expect(find.text('Profil'), findsOneWidget);
       expect(
         tester.widget<IndexedStack>(find.byType(IndexedStack).first).index,
         4,
@@ -648,7 +656,7 @@ void main() {
           );
         };
         final auth = await buildSignedInProvider(user);
-        final label = role == 'reader' ? 'Edit Profil' : 'Edit Profile';
+        final label = role == 'reader' ? 'Ubah Profil' : 'Ubah Profil';
         await tester.pumpWidget(
           wrapApp(
             tester,
@@ -717,14 +725,14 @@ void main() {
         () => find.text('Kim QC5 Reader').evaluate().isNotEmpty,
       );
 
-      expect(find.text('Follow'), findsNothing);
+      expect(find.text('Ikuti'), findsNothing);
       expect(find.text('3'), findsOneWidget);
       expect(find.text('7'), findsOneWidget);
       expect(find.text('4'), findsOneWidget);
       expect(find.text('Lihat Profil Kreator'), findsOneWidget);
       expect(find.text('Kreator yang Diikuti'), findsOneWidget);
       expect(find.text('Aria Author'), findsOneWidget);
-      expect(find.text('Achievements & Badges'), findsOneWidget);
+      expect(find.text('Pencapaian & Lencana'), findsOneWidget);
     },
   );
 
