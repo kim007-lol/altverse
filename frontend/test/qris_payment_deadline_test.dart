@@ -1,9 +1,11 @@
+import 'helpers/test_locale.dart';
 import 'package:au_reader/core/utils/qris_helper.dart';
 import 'package:au_reader/core/widgets/pop_panel.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   test(
     'deadline parses RFC3339, counts absolute time and never becomes negative',
     () {
@@ -29,6 +31,9 @@ void main() {
     (tester) async {
       final deadline = DateTime.now().add(const Duration(hours: 1));
       Widget sheet(DateTime expiresAt) => MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
         home: Scaffold(
           body: QrisPaymentBottomSheet(
             title: 'Top-Up Koin',
@@ -64,7 +69,7 @@ void main() {
       expect(
         tester
             .widget<PopButton>(
-              find.widgetWithText(PopButton, 'Chat WhatsApp Admin'),
+              find.widgetWithText(PopButton, 'Konfirmasi via WhatsApp Admin'),
             )
             .onPressed,
         isNotNull,
