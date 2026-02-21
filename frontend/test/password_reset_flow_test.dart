@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:async';
 import 'dart:io';
 
@@ -121,6 +122,7 @@ ApiResponse _err(int status, String message) => ApiResponse(
 );
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late SharedPreferences prefs;
@@ -133,12 +135,13 @@ void main() {
   }
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{'pref_language_code': 'id', });
     prefs = await SharedPreferences.getInstance();
     // ApiService singleton menyimpan token in-memory + di prefs; reset supaya
     // tiap test mulai bersih (sama seperti app yang baru dibuka).
     await ApiService().clearToken();
     await prefs.clear();
+    await prefs.setString('pref_language_code', 'id');
   });
 
   tearDown(() async {
@@ -295,6 +298,9 @@ void main() {
         ChangeNotifierProvider.value(
           value: provider,
           child: MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: MediaQuery.withClampedTextScaling(
               minScaleFactor: 0.5,
               maxScaleFactor: 0.5,
@@ -312,7 +318,7 @@ void main() {
     );
 
     Future<void> openSheet(WidgetTester tester) async {
-      await tester.tap(find.text('Lupa password?'));
+      await tester.tap(find.text('Lupa kata sandi?'));
       await tester.pumpAndSettle();
     }
 
@@ -320,10 +326,10 @@ void main() {
       final api = _FakeAuthApi();
       await pumpLogin(tester, makeProvider(api));
 
-      final button = find.text('Lupa password?');
+      final button = find.text('Lupa kata sandi?');
       expect(button, findsOneWidget);
       // Rata kanan: posisi tombol jelas di kanan tengah form.
-      final passwordLabel = find.text('Password');
+      final passwordLabel = find.text('Kata Sandi');
       expect(
         tester.getTopLeft(button).dx,
         greaterThan(tester.getCenter(passwordLabel).dx),
@@ -338,7 +344,7 @@ void main() {
       await openSheet(tester);
 
       expect(find.byType(ForgotPasswordSheet), findsOneWidget);
-      expect(find.text('Reset Password'), findsOneWidget);
+      expect(find.text('Atur Ulang Kata Sandi'), findsOneWidget);
       expect(
         find.text(
           'Masukkan email akun kamu. Kami akan mengirim link untuk membuat '
@@ -349,7 +355,7 @@ void main() {
       expect(sheetEmailField(), findsOneWidget);
       expect(find.text('Kirim Link Reset'), findsOneWidget);
       // Tidak ada form password baru in-app.
-      expect(find.text('Password Baru'), findsNothing);
+      expect(find.text('Kata Sandi Baru'), findsNothing);
     });
 
     testWidgets('email dari layar login ter-prefill ke sheet', (tester) async {
@@ -410,11 +416,11 @@ void main() {
         find.text('Fitur reset password belum dikonfigurasi di server.'),
         findsOneWidget,
       );
-      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(find.text('Coba Lagi'), findsOneWidget);
       expect(find.text('Cek email kamu'), findsNothing);
 
       // Coba lagi => kembali ke form, email tidak hilang.
-      await tester.tap(find.text('Coba lagi'));
+      await tester.tap(find.text('Coba Lagi'));
       await tester.pumpAndSettle();
       expect(find.text('Kirim Link Reset'), findsOneWidget);
       expect(
@@ -449,7 +455,7 @@ void main() {
         find.text('Terlalu banyak permintaan. Coba lagi beberapa menit lagi.'),
         findsOneWidget,
       );
-      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(find.text('Coba Lagi'), findsOneWidget);
     });
 
     testWidgets('kegagalan jaringan (SocketException) menampilkan pesan jaringan + Coba lagi', (tester) async {
@@ -464,10 +470,10 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(_networkMessage), findsOneWidget);
-      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(find.text('Coba Lagi'), findsOneWidget);
       expect(find.text('Cek email kamu'), findsNothing);
 
-      await tester.tap(find.text('Coba lagi'));
+      await tester.tap(find.text('Coba Lagi'));
       await tester.pumpAndSettle();
       expect(
         tester.widget<TextFormField>(sheetEmailField()).controller!.text,
@@ -491,7 +497,7 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(find.text(_networkMessage), findsOneWidget);
-      expect(find.text('Coba lagi'), findsOneWidget);
+      expect(find.text('Coba Lagi'), findsOneWidget);
     });
 
     testWidgets('loading state: spinner tampil dan tombol disabled selama request berjalan', (tester) async {
