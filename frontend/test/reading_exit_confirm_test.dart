@@ -175,10 +175,10 @@ void main() {
       await pumpReaderShell(tester, initialPanelUid: 'pan-2');
       await waitFor(
         tester,
-        () => find.text('Halaman 2 dari 3').evaluate().isNotEmpty,
+        () => find.text('Page 2 of 3').evaluate().isNotEmpty,
       );
 
-      expect(find.text('Halaman 2 dari 3'), findsOneWidget);
+      expect(find.text('Page 2 of 3'), findsOneWidget);
       await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
       await tester.pumpAndSettle();
     },
@@ -255,9 +255,9 @@ void main() {
       tester,
       () =>
           requestsDone >= 2 &&
-          find.text('Episode Premium Kamu').evaluate().isNotEmpty,
+          find.text('Your Premium Episode').evaluate().isNotEmpty,
     );
-    await tester.tap(find.text('Kembali'));
+    await tester.tap(find.text('Back'));
     await tester.pumpAndSettle();
 
     expect(find.text('Keluar dari bacaan?'), findsNothing);
@@ -270,9 +270,9 @@ void main() {
       tester,
       () =>
           requestsDone >= 2 &&
-          find.text('Episode Selesai').evaluate().isNotEmpty,
+          find.text('Episode Complete').evaluate().isNotEmpty,
     );
-    await tester.tap(find.text('Kembali ke Seri'));
+    await tester.tap(find.text('Back to Series'));
     await tester.pumpAndSettle();
 
     expect(find.text('Keluar dari bacaan?'), findsNothing);
