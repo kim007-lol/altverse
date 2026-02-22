@@ -159,7 +159,7 @@ void main() {
     await openReader(tester);
     await pumpUntil(
       tester,
-      () => find.text('Episode Terkunci').evaluate().isNotEmpty,
+      () => find.text('Locked Episode').evaluate().isNotEmpty,
     );
     expect(platform.controllers, isEmpty);
     expect(find.byType(ModernExternalWebView), findsNothing);
@@ -206,7 +206,7 @@ void main() {
       await tester.pump();
       await pumpUntil(
         tester,
-        () => find.text('Episode belum tersedia').evaluate().isNotEmpty,
+        () => find.text('Episode unavailable').evaluate().isNotEmpty,
       );
       expect(await qualification, isFalse);
       expect(find.byType(ModernExternalWebView), findsNothing);
@@ -248,7 +248,7 @@ void main() {
     await tester.pump();
     await pumpUntil(
       tester,
-      () => find.text('Episode Terkunci').evaluate().isNotEmpty,
+      () => find.text('Locked Episode').evaluate().isNotEmpty,
     );
     expect(find.byType(ModernExternalWebView), findsNothing);
     expect(find.byType(MusicPlayerWidget), findsNothing);
