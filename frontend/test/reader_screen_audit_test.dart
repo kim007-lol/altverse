@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -106,6 +107,7 @@ dynamic _canonical(String path) {
 }
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     for (final font in <String, List<String>>{
@@ -125,7 +127,7 @@ void main() {
     }
   });
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     dotenv.testLoad(fileInput: 'API_BASE_URL=https://fixture.invalid/api/v1');
   });
   tearDown(() => ApiService.setClientForTesting(null));
@@ -136,6 +138,9 @@ void main() {
       ChangeNotifierProvider(create: (_) => NotificationProvider()),
     ],
     child: MaterialApp(
+      locale: indonesianTestLocale,
+      supportedLocales: testSupportedLocales,
+      localizationsDelegates: testLocalizationsDelegates,
       theme: AppTheme.buildTheme(
         preset: AppThemePreset.popPanel,
         brightness: Brightness.light,
@@ -322,7 +327,7 @@ void main() {
     available = true;
     await tester.tap(find.text('Coba Lagi'));
     await drain(tester);
-    expect(find.text('Koleksi Badges'), findsOneWidget);
+    expect(find.text('Koleksi Lencana'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -518,8 +523,8 @@ void main() {
     expect(find.text('Riwayat Top-Up'), findsOneWidget);
     expect(find.text('Coba Lagi'), findsOneWidget);
     expect(find.text('Lanjut Bayar QRIS'), findsNothing);
-    await tester.ensureVisible(find.text('125 Coins'));
-    await tester.tap(find.text('125 Coins'));
+    await tester.ensureVisible(find.text('125 Koin'));
+    await tester.tap(find.text('125 Koin'));
     await drain(tester);
     expect(find.byType(BottomSheet), findsOneWidget);
     expect(find.textContaining('FIXTURE-PENDING-9'), findsWidgets);
@@ -585,7 +590,7 @@ void main() {
       await tester.pumpWidget(app(const LibraryScreen(initialTab: 2)));
       await drain(tester);
       expect(find.textContaining('Episode Kontrak'), findsOneWidget);
-      expect(find.textContaining('25 Coins'), findsOneWidget);
+      expect(find.textContaining('25 Koin'), findsOneWidget);
       await tester.tap(find.textContaining('Episode Kontrak'));
       await drain(tester);
       expect(find.text('Fixture Series'), findsWidgets);
