@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 
 import 'package:au_reader/core/services/api_service.dart';
@@ -47,6 +48,7 @@ class _AuthStub implements AuthApi {
 }
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(() async {
     for (final font in <String, List<String>>{
@@ -62,7 +64,7 @@ void main() {
     }
   });
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     dotenv.testLoad(fileInput: 'API_BASE_URL=https://shared-fixture.test/api/v1');
   });
   tearDown(() {
@@ -81,7 +83,11 @@ void main() {
         else ChangeNotifierProvider<AuthProvider>.value(value: auth),
         ChangeNotifierProvider(create: (_) => NotificationProvider()),
       ],
-      child: MaterialApp(theme: AppTheme.buildTheme(preset: AppThemePreset.popPanel, brightness: Brightness.light), builder: (context, child) => MediaQuery(
+      child: MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
+        theme: AppTheme.buildTheme(preset: AppThemePreset.popPanel, brightness: Brightness.light), builder: (context, child) => MediaQuery(
         data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
         child: child!,
       ), home: page),
@@ -96,11 +102,11 @@ void main() {
         : {'success': true, 'data': {'data': []}}), fail ? 503 : 200)));
     await mount(tester, const ReportsScreen());
     expect(find.text('Gagal memuat laporan'), findsOneWidget);
-    expect(find.text('Belum ada report'), findsNothing);
+    expect(find.text('Belum ada laporan terkirim'), findsNothing);
     fail = false;
-    await tester.tap(find.text('Coba lagi'));
+    await tester.tap(find.text('Coba Lagi'));
     await tester.pumpAndSettle();
-    expect(find.text('Belum ada report'), findsOneWidget);
+    expect(find.text('Belum ada laporan terkirim'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
 
@@ -119,7 +125,7 @@ void main() {
   });
 
   testWidgets('Notification preference failure keeps the dialog open and push-off stays off', (tester) async {
-    SharedPreferences.setMockInitialValues({'pref_push_notifications': false});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', 'pref_push_notifications': false});
     var rejectSave = true;
     Map<String, dynamic>? sent;
     ApiService.setClientForTesting(MockClient((request) async {
@@ -133,7 +139,7 @@ void main() {
     await mount(tester, const NotificationScreen());
     await tester.tap(find.byIcon(Icons.more_vert));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Pengaturan notifikasi'));
+    await tester.tap(find.text('Pengaturan Notifikasi'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Simpan'));
     await tester.pumpAndSettle();
@@ -148,7 +154,11 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  for (final label in ['Push Notifications', 'Mission Alerts']) {
+  for (final setting in const {
+    'Notifikasi Push': 'pref_push_notifications',
+    'Peringatan Misi': 'pref_mission_alerts',
+  }.entries) {
+    final label = setting.key;
     testWidgets('Settings $label rolls back an unsuccessful server save', (tester) async {
       ApiService.setClientForTesting(MockClient((request) async => http.Response(jsonEncode(request.method == 'PUT'
           ? {'success': false, 'message': 'fixture outage'}
@@ -161,7 +171,7 @@ void main() {
       expect(tester.widget<Switch>(find.descendant(of: tile, matching: find.byType(Switch))).value, isTrue);
       expect(find.text('Pengaturan belum tersimpan. Coba lagi.'), findsOneWidget);
       final prefs = await SharedPreferences.getInstance();
-      expect(prefs.getBool(label == 'Push Notifications' ? 'pref_push_notifications' : 'pref_mission_alerts'), isNot(false));
+      expect(prefs.getBool(setting.value), isNot(false));
       expect(tester.takeException(), isNull);
     });
   }
