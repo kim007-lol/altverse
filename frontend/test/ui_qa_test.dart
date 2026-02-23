@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:io';
 
 import 'package:au_reader/core/services/auth_provider.dart';
@@ -19,6 +20,7 @@ bool _isEmoji(int cp) =>
     cp == 0x200D; // zero width joiner
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   test('lib/ tidak mengandung emoji', () {
     final offenders = <String>[];
     for (final entity in Directory('lib').listSync(recursive: true)) {
@@ -67,7 +69,7 @@ void main() {
 
   group('Onboarding flow', () {
     Future<GoRouter> pumpOnboarding(WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues({});
+      SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
       final router = GoRouter(
         initialLocation: '/onboarding',
         routes: [
@@ -78,6 +80,9 @@ void main() {
       );
       await tester.pumpWidget(
         MaterialApp.router(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           routerConfig: router,
           theme: AppTheme.buildTheme(
             preset: AppThemePreset.popPanel,
@@ -134,7 +139,7 @@ void main() {
     testWidgets(
       'AuthProvider default menggunakan cream + coklat Caramel Roast, bukan ungu',
       (tester) async {
-        SharedPreferences.setMockInitialValues({});
+        SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
         final auth = AuthProvider();
         await tester.pump();
 
@@ -164,6 +169,9 @@ void main() {
 
         await tester.pumpWidget(
           MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             theme: lightTheme,
             home: const OnboardingScreen(),
           ),
@@ -194,6 +202,9 @@ void main() {
 
           await tester.pumpWidget(
             MaterialApp(
+              locale: indonesianTestLocale,
+              supportedLocales: testSupportedLocales,
+              localizationsDelegates: testLocalizationsDelegates,
               theme: theme,
               home: const Scaffold(
                 body: PopPageHeader(
