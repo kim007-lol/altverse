@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 
 import 'package:au_reader/core/services/api_service.dart';
@@ -14,8 +15,9 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     dotenv.testLoad(fileInput: 'API_BASE_URL=https://fixture.test/api/v1');
   });
 
@@ -51,6 +53,9 @@ void main() {
       return http.Response('{}', 409);
     }));
     await tester.pumpWidget(MaterialApp(
+      locale: indonesianTestLocale,
+      supportedLocales: testSupportedLocales,
+      localizationsDelegates: testLocalizationsDelegates,
       home: Scaffold(body: Builder(builder: (context) {
         return TextButton(
           onPressed: () => ReportDialog.show(context, targetType: 'comment', targetId: 12),
@@ -62,7 +67,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Spam atau penipuan'));
     await tester.pump();
-    await tester.tap(find.text('Kirim laporan'));
+    await tester.tap(find.text('Kirim Laporan'));
     await tester.pumpAndSettle();
     expect(find.byType(AlertDialog), findsNothing);
     expect(find.text('Laporan kamu sedang ditinjau.'), findsOneWidget);
@@ -82,7 +87,11 @@ void main() {
     addTearDown(auth.dispose);
     await tester.pumpWidget(ChangeNotifierProvider.value(
       value: auth,
-      child: const MaterialApp(home: ReadingScreen(seriesId: 1, episodeId: 7)),
+      child: const MaterialApp(
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
+        home: ReadingScreen(seriesId: 1, episodeId: 7)),
     ));
     // The loading route underneath the confirmation animates until a decision.
     await tester.pump();
