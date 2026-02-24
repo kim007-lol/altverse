@@ -84,6 +84,7 @@ function AuthenticatedProofImage({
 
   const src = loaded?.identity === identity ? loaded.url : null;
   const failed = failedIdentity === identity;
+  const [zoomed, setZoomed] = useState(false);
 
   if (failed) {
     return (
@@ -96,8 +97,72 @@ function AuthenticatedProofImage({
     return <Skeleton className="h-64 w-full" />;
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt={alt} className="max-h-[420px] w-auto object-contain" onError={() => setFailedIdentity(identity)} />
+    <div className="w-full flex flex-col items-center gap-2 p-2">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={alt}
+        onClick={() => setZoomed(true)}
+        title="Klik untuk memperbesar bukti transfer"
+        className="max-h-[420px] w-auto object-contain cursor-zoom-in rounded-lg transition hover:opacity-95"
+        onError={() => setFailedIdentity(identity)}
+      />
+      <div className="flex items-center gap-3 text-[11px]">
+        <button
+          type="button"
+          onClick={() => setZoomed(true)}
+          className="text-primary hover:underline font-medium cursor-pointer"
+        >
+          Perbesar gambar
+        </button>
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+        >
+          <ExternalLink size={11} /> Buka di tab baru
+        </a>
+      </div>
+      {zoomed && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={alt}
+          onClick={() => setZoomed(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 cursor-zoom-out"
+        >
+          <div
+            className="relative max-h-[92vh] max-w-[92vw] flex flex-col items-center gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={src}
+              alt={alt}
+              className="max-h-[85vh] max-w-[90vw] object-contain rounded-lg shadow-2xl bg-black/40"
+            />
+            <div className="flex items-center gap-3">
+              <a
+                href={src}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25"
+              >
+                <ExternalLink size={12} /> Buka tab baru
+              </a>
+              <button
+                type="button"
+                onClick={() => setZoomed(false)}
+                className="rounded-md bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -944,6 +1009,13 @@ export default function FinancePage() {
         confirmLabel={confirmTopup?.approved ? "Ya, Setujui & Aktifkan" : "Ya, Tolak Pesanan"}
         destructive={!confirmTopup?.approved}
         isPending={processTopupMut.isPending}
+        requireCheckLabel={
+          confirmTopup?.approved
+            ? `Saya sudah memeriksa bukti transfer untuk ${confirmTopup.item.order_id} dan memastikan nominal ${formatIDR(
+                confirmTopup.item.amount_idr
+              )} telah masuk.`
+            : undefined
+        }
         onConfirm={() => {
           if (!confirmTopup) return;
           processTopupMut.mutate({ id: confirmTopup.item.id, approved: confirmTopup.approved });
