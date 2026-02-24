@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 
 import 'package:au_reader/core/services/api_service.dart';
@@ -18,8 +19,9 @@ class _ReaderAuth extends AuthProvider {
 }
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   setUp(() {
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     dotenv.testLoad(fileInput: 'API_BASE_URL=https://api.invalid/api/v1');
   });
   tearDown(() => ApiService.setClientForTesting(null));
@@ -66,7 +68,11 @@ void main() {
         await tester.pumpWidget(
           ChangeNotifierProvider<AuthProvider>(
             create: (_) => _ReaderAuth(),
-            child: const MaterialApp(home: WalletScreen()),
+            child: const MaterialApp(
+              locale: indonesianTestLocale,
+              supportedLocales: testSupportedLocales,
+              localizationsDelegates: testLocalizationsDelegates,
+              home: WalletScreen()),
           ),
         );
         await tester.pump();
