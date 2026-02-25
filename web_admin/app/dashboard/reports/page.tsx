@@ -83,7 +83,7 @@ export default function ReportsPage() {
   const resolveMut = useMutation({
     mutationFn: ({ id, status, action }: { id: number; status: string; action: string }) =>
       api.post(`/admin/reports/${id}/resolve`, { status, action }),
-    onSuccess: (_, { status: s, action }) => {
+    onSuccess: (_, { id, status: s, action }) => {
       if (action === "ban_user") {
         toast.success("Pelaku telah di-ban, konten dihapus/takedown, dan laporan diselesaikan!");
       } else if (action === "delete_target") {
@@ -91,7 +91,12 @@ export default function ReportsPage() {
       } else {
         toast.success(`Laporan ditandai sebagai ${s}`);
       }
+      qc.setQueriesData<{ data: Report[]; meta: PageMeta }>({ queryKey: ["admin-reports"] }, (old) => old ? {
+        ...old, data: old.data.map((report) => report.id === id ? { ...report, status: s } : report),
+      } : old);
+      qc.setQueryData<ReportDetail>(["admin-report-detail", id], (old) => old ? { ...old, status: s } : old);
       qc.invalidateQueries({ queryKey: ["admin-reports"] });
+      qc.invalidateQueries({ queryKey: ["admin-report-detail", id] });
       qc.invalidateQueries({ queryKey: ["admin-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-content"] });
       qc.invalidateQueries({ queryKey: ["admin-users"] });
@@ -109,6 +114,7 @@ export default function ReportsPage() {
   const targetActionLabel = (type: string) => {
     switch (type) {
       case "comment":
+      case "panel_comment":
         return "Hapus Komentar";
       case "series":
         return "Takedown Series";
@@ -436,10 +442,12 @@ export default function ReportsPage() {
         description={
           confirmAction
             ? confirmAction.action === "ban_user"
-              ? `Akun ${confirmAction.report.target_user_name || `#${confirmAction.report.target_user_id}`} akan langsung di-BAN (sesi dicabut), konten ${confirmAction.report.target_type} #${confirmAction.report.target_id} (${confirmAction.report.target_preview}) dihapus/takedown, dan laporan ditutup sebagai Resolved.`
+              ? `Akun ${confirmAction.report.target_user_name || `#${confirmAction.report.target_user_id}`} diblokir permanen dan sesinya dicabut. Seluruh karyanya disembunyikan dari pembaca; konten yang dilaporkan juga diturunkan. Laporan ditutup sebagai Resolved. Untuk ban sementara, gunakan Manajemen Pengguna.`
               : confirmAction.action === "delete_target"
-              ? `Konten ${confirmAction.report.target_type} #${confirmAction.report.target_id} (${confirmAction.report.target_preview}) akan dihapus/takedown dari platform dan laporan ditutup sebagai Resolved.`
-              : `Laporan #${confirmAction.report.id} untuk ${confirmAction.report.target_type} #${confirmAction.report.target_id} dengan alasan "${confirmAction.report.reason}" akan ditandai sebagai ${confirmAction.status}.`
+              ? confirmAction.report.target_type === "user"
+                ? `Akun ini diblokir permanen, sesinya dicabut, dan seluruh karyanya disembunyikan dari pembaca. Untuk ban sementara, gunakan Manajemen Pengguna. Laporan ditutup sebagai Resolved.`
+                : `Konten ${confirmAction.report.target_type} #${confirmAction.report.target_id} (${confirmAction.report.target_preview}) akan dihapus/takedown dari platform dan laporan ditutup sebagai Resolved.`
+              : `Laporan #${confirmAction.report.id} ditandai sebagai ${confirmAction.status}. Aksi ini tidak menghapus konten atau memblokir akun. Pilih tindakan hapus atau ban bila pelanggaran memerlukan pembatasan akses.`
             : ""
         }
         confirmLabel={
