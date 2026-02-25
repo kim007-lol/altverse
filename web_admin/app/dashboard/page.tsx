@@ -101,8 +101,8 @@ export default function DashboardPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard title="Total Users" value={data?.total_users ?? 0} icon={Users} sub="Readers + authors (excl. admin)" />
         <StatCard title="Total Authors" value={data?.total_authors ?? 0} icon={Users} sub="Users with active creator role" />
-        <StatCard title="Series" value={data?.total_series ?? 0} icon={BookOpen} sub="All active series (excl. taken down)" />
-        <StatCard title="Episodes" value={data?.total_episodes ?? 0} icon={BookOpen} sub="All active episodes" />
+        <StatCard title="Series" value={data?.total_series ?? 0} icon={BookOpen} sub="All active series (draft + published, excl. taken down)" />
+        <StatCard title="Episodes" value={data?.total_episodes ?? 0} icon={BookOpen} sub="All active episodes (draft + published)" />
         <StatCard title="Total Revenue" value={formatIDR(data?.total_revenue_idr ?? 0)} icon={Wallet} sub="All-time approved QRIS top-ups" />
         <StatCard title="Pending Withdrawals" value={data?.pending_withdrawals ?? 0} icon={Clock} alert />
         <StatCard title="Pending Reports" value={data?.pending_reports ?? 0} icon={AlertCircle} alert />
@@ -152,6 +152,14 @@ export default function DashboardPage() {
                     <div>
                       <p className="font-medium font-mono text-xs truncate max-w-[180px]">{tx.order_id}</p>
                       <p className="text-xs text-muted-foreground">{formatTopupSummary(tx)}</p>
+                      {tx.created_at && (
+                        <p className="text-[11px] text-muted-foreground/80">
+                          {new Date(tx.created_at).toLocaleString("id-ID", {
+                            dateStyle: "medium",
+                            timeStyle: "short",
+                          })}
+                        </p>
+                      )}
                     </div>
                     <div className="text-right">
                       <p className="font-medium">{formatIDR(tx.amount_idr)}</p>
