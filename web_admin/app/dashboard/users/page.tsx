@@ -13,6 +13,9 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { ConfirmDeleteDialog, type ConfirmDeletePayload } from "@/components/shared/confirm-delete-dialog";
+import { UserBanDialog } from "@/components/shared/user-ban-dialog";
+import { restrictionLabel, type UserRestriction } from "@/lib/user-restriction";
 import { apiErrorMessage } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
 import {
@@ -28,6 +31,7 @@ import {
   Zap,
   ArrowRight,
   UserCheck,
+  Trash2,
 } from "lucide-react";
 
 interface User {
@@ -41,7 +45,9 @@ interface User {
   level: number;
   author_pro_until: string | null;
   is_author_pro: boolean;
-  status: "active" | "banned";
+  status: "active" | "banned" | "suspended";
+  banned_until?: string | null;
+  account_erased_at?: string | null;
   created_at: string;
 }
 
@@ -665,6 +671,8 @@ export default function UsersPage() {
 
   const [pendingStatusId, setPendingStatusId] = useState<number | null>(null);
   const [confirmStatus, setConfirmStatus] = useState<{ user: User; status: "banned" | "active" } | null>(null);
+  const [pendingDeleteId, setPendingDeleteId] = useState<number | null>(null);
+  const [confirmDeleteUser, setConfirmDeleteUser] = useState<User | null>(null);
 
   const debouncedSearch = useDebouncedValue(search);
 
@@ -681,20 +689,55 @@ export default function UsersPage() {
   });
 
   const statusMut = useMutation({
-    mutationFn: ({ id, status }: { id: number; status: string }) => {
+    mutationFn: ({ id, ...restriction }: { id: number } & UserRestriction) => {
       setPendingStatusId(id);
-      return api.post(`/admin/users/${id}/status`, { status });
+      return api.post(`/admin/users/${id}/status`, restriction);
     },
-    onSuccess: () => {
+    onSuccess: (_, { id, ...restriction }) => {
       toast.success("Status pengguna diperbarui");
+      for (const key of ["admin-users", "admin-search-users-modal"]) {
+        qc.setQueriesData<{ data: User[] }>({ queryKey: [key] }, (old) => old ? {
+          ...old, data: old.data.map((user) => user.id === id ? { ...user, ...restriction, banned_until: restriction.banned_until ?? null } : user),
+        } : old);
+      }
       qc.invalidateQueries({ queryKey: ["admin-users"] });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      qc.invalidateQueries({ queryKey: ["admin-content"] });
       setPendingStatusId(null);
       setConfirmStatus(null);
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Gagal memperbarui status"));
       setPendingStatusId(null);
-      setConfirmStatus(null);
+    },
+  });
+
+  const deleteMut = useMutation({
+    mutationFn: ({ id, confirmation, reason }: { id: number } & ConfirmDeletePayload) => {
+      setPendingDeleteId(id);
+      return api.delete(`/admin/users/${id}`, {
+        data: { confirmation, reason },
+      });
+    },
+    onSuccess: (_, { id }) => {
+      toast.success("Pengguna dan seluruh datanya berhasil dihapus permanen");
+      for (const key of ["admin-users", "admin-search-users-modal"]) {
+        qc.setQueriesData<{ data: User[] }>({ queryKey: [key] }, (old) =>
+          old ? { ...old, data: old.data.filter((user) => user.id !== id) } : old
+        );
+      }
+      qc.invalidateQueries({ queryKey: ["admin-users"] });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      qc.invalidateQueries({ queryKey: ["admin-content"] });
+      qc.invalidateQueries({ queryKey: ["admin-reports"] });
+      qc.invalidateQueries({ queryKey: ["admin-finance"] });
+      qc.invalidateQueries({ queryKey: ["admin-audit"] });
+      setPendingDeleteId(null);
+      setConfirmDeleteUser(null);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Gagal menghapus pengguna"));
+      setPendingDeleteId(null);
     },
   });
 
@@ -854,8 +897,11 @@ export default function UsersPage() {
                       <td className="px-4 py-3 font-semibold">Lv. {u.level}</td>
                       <td className="px-4 py-3">
                         <Badge variant={u.status === "active" ? "default" : "destructive"} className="text-xs">
-                          {u.status}
+                          {u.account_erased_at ? "Akun dihapus" : restrictionLabel(u)}
                         </Badge>
+                        {u.status === "suspended" && u.banned_until && (
+                          <p className="mt-1 text-[11px] text-muted-foreground">Hingga {new Date(u.banned_until).toLocaleString("id-ID")}</p>
+                        )}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground text-xs">
                         {new Date(u.created_at).toLocaleDateString("id-ID")}
@@ -884,7 +930,7 @@ export default function UsersPage() {
                             <span>Pro</span>
                           </Button>
 
-                          {u.status === "active" ? (
+                          {u.account_erased_at ? null : u.status === "active" ? (
                             <Button
                               size="sm"
                               variant="outline"
@@ -905,6 +951,20 @@ export default function UsersPage() {
                             >
                               <ShieldCheck size={12} />
                               <span>Pulihkan</span>
+                            </Button>
+                          )}
+
+                          {u.role !== "admin" && (
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="gap-1 text-xs h-8 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setConfirmDeleteUser(u)}
+                              disabled={pendingStatusId === u.id || pendingDeleteId === u.id}
+                              title="Hapus permanen akun dan seluruh karyanya"
+                            >
+                              <Trash2 size={12} />
+                              <span>Hapus</span>
                             </Button>
                           )}
                         </div>
@@ -959,25 +1019,47 @@ export default function UsersPage() {
         <AuthorProDialog onClose={() => setShowGlobalProModal(false)} />
       )}
 
+      {confirmStatus?.status === "banned" && <UserBanDialog
+        key={confirmStatus.user.id}
+        user={confirmStatus.user}
+        isPending={statusMut.isPending}
+        onClose={() => setConfirmStatus(null)}
+        onConfirm={(restriction) => statusMut.mutateAsync({ id: confirmStatus.user.id, ...restriction })}
+      />}
       <ConfirmDialog
-        open={!!confirmStatus}
+        open={confirmStatus?.status === "active"}
         onOpenChange={(o) => {
           if (!o && !statusMut.isPending) setConfirmStatus(null);
         }}
-        title={confirmStatus?.status === "banned" ? "Blokir / Ban Pengguna?" : "Pulihkan Akses Pengguna?"}
+        title="Pulihkan Akses Pengguna?"
         description={
-          confirmStatus?.status === "banned"
-            ? `${confirmStatus.user.name} (${confirmStatus.user.email}) tidak akan dapat lagi masuk ke aplikasi hingga dipulihkan.`
-            : `${confirmStatus?.user.name} (${confirmStatus?.user.email}) akan mendapatkan kembali akses ke aplikasi.`
+          `${confirmStatus?.user.name} (${confirmStatus?.user.email}) dapat masuk kembali dan karya yang memenuhi syarat publik dapat dibaca lagi. Konten yang diturunkan melalui moderasi tidak otomatis diterbitkan ulang.`
         }
-        confirmLabel={confirmStatus?.status === "banned" ? "Ya, Blokir Pengguna" : "Ya, Pulihkan"}
-        destructive={confirmStatus?.status === "banned"}
+        confirmLabel="Ya, Pulihkan"
         isPending={statusMut.isPending}
         onConfirm={() => {
           if (!confirmStatus) return;
           statusMut.mutate({ id: confirmStatus.user.id, status: confirmStatus.status });
         }}
       />
+      {confirmDeleteUser && (
+        <ConfirmDeleteDialog
+          key={`delete-user-${confirmDeleteUser.id}`}
+          title="Hapus Pengguna Permanen?"
+          targetLabel={`${confirmDeleteUser.name} (${confirmDeleteUser.email})`}
+          consequences={[
+            "Akun login, sesi refresh token, profil reader/author, serta statistik XP & badge.",
+            "Seluruh karya yang dibuat (series, episode, halaman, panel/script AU) beserta media R2.",
+            "Riwayat transaksi koin, top-up, penarikan, unlock episode, komentar, like, dan bookmark.",
+          ]}
+          confirmLabel="Ya, Hapus Permanen"
+          isPending={deleteMut.isPending}
+          onClose={() => {
+            if (!deleteMut.isPending) setConfirmDeleteUser(null);
+          }}
+          onConfirm={(payload) => deleteMut.mutateAsync({ id: confirmDeleteUser.id, ...payload })}
+        />
+      )}
     </div>
   );
 }
