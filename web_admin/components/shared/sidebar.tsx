@@ -64,7 +64,7 @@ export function Sidebar() {
       {/* Brand */}
       <div className="flex h-12 shrink-0 items-center gap-2 border-b px-5 md:h-16">
         <BookOpen className="h-5 w-5 text-primary" />
-        <span className="font-bold text-lg leading-tight">AU Reader<br />
+        <span className="font-bold text-lg leading-tight">AltVerse<br />
           <span className="text-xs font-normal text-muted-foreground">Admin Panel</span>
         </span>
       </div>
