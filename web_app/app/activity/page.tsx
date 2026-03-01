@@ -8,12 +8,14 @@ import { AppShell } from "@/components/layout/app-shell";
 import { apiDelete, apiGet, apiPost, resolveMediaUrl } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
 
 type ActTab = "comments" | "following" | "followers" | "reports";
 
 export default function ActivityPage() {
   const { user } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, tr, formatNumber } = useTranslation();
   const isAuthorMode = user?.role === "author";
 
   const [tab, setTab] = useState<ActTab>("comments");
@@ -118,9 +120,9 @@ export default function ActivityPage() {
             return Number(p.id ?? item.followed_id ?? item.id) !== authorId;
           })
         );
-        toast.success("Berhenti mengikuti kreator");
+        toast.success(t.activity.unfollowedToast);
       } else {
-        toast.error(res.message || "Gagal berhenti mengikuti kreator");
+        toast.error(res.message || t.activity.unfollowFailedToast);
       }
     } finally {
       setBusyId(null);
@@ -131,7 +133,7 @@ export default function ActivityPage() {
     if (!followerId || busyId === followerId || !isAuthorMode) return;
     if (
       typeof window !== "undefined" &&
-      !window.confirm(`Hapus ${label} dari daftar pengikut akun Authormu?`)
+      !window.confirm(t.activity.confirmRemoveFollower(label))
     ) {
       return;
     }
@@ -145,9 +147,9 @@ export default function ActivityPage() {
             return Number(p.id ?? item.follower_id ?? item.id) !== followerId;
           })
         );
-        toast.success("Pengikut berhasil dihapus");
+        toast.success(t.activity.followerRemovedToast);
       } else {
-        toast.error(res.message || "Gagal menghapus pengikut");
+        toast.error(res.message || t.activity.removeFollowerFailedToast);
       }
     } finally {
       setBusyId(null);
@@ -155,11 +157,11 @@ export default function ActivityPage() {
   };
 
   const visibleTabs = [
-    { id: "comments", label: "Komentar Saya", icon: MessageSquare },
+    { id: "comments", label: t.activity.tabMyComments, icon: MessageSquare },
     isAuthorMode
-      ? { id: "followers", label: "Pengikut Saya", icon: Users }
-      : { id: "following", label: "Kreator Diikuti", icon: Users },
-    { id: "reports", label: "Laporan Saya", icon: Flag },
+      ? { id: "followers", label: t.activity.tabMyFollowers, icon: Users }
+      : { id: "following", label: t.activity.tabFollowedCreators, icon: Users },
+    { id: "reports", label: t.activity.tabMyReports, icon: Flag },
   ];
 
   return (
@@ -167,23 +169,23 @@ export default function ActivityPage() {
       <div className="space-y-6">
         <div>
           <h1 className="font-display text-2xl font-extrabold">
-            Aktivitas, Jejaring & Laporan Saya
+            {t.activity.title}
           </h1>
           <p style={{ color: tokens.textSecondary }} className="text-xs">
             {isAuthorMode
-              ? "Kelola komentar, daftar pembaca yang mengikutimu, serta laporan moderasi"
-              : "Kelola jejak komentar, daftar kreator yang diikuti, serta status laporan moderasi"}
+              ? t.activity.subtitleAuthor
+              : t.activity.subtitleReader}
           </p>
         </div>
 
         <div className="flex flex-wrap gap-2">
-          {visibleTabs.map((t) => {
-            const Icon = t.icon;
-            const active = tab === t.id;
+          {visibleTabs.map((tabItem) => {
+            const Icon = tabItem.icon;
+            const active = tab === tabItem.id;
             return (
               <button
-                key={t.id}
-                onClick={() => setTab(t.id as ActTab)}
+                key={tabItem.id}
+                onClick={() => setTab(tabItem.id as ActTab)}
                 style={{
                   backgroundColor: active ? tokens.accent : tokens.surface,
                   color: active ? "#fff" : tokens.textPrimary,
@@ -192,7 +194,7 @@ export default function ActivityPage() {
                 className="px-4 py-2 rounded-xl border text-xs font-extrabold flex items-center gap-1.5 cursor-pointer"
               >
                 <Icon className="w-3.5 h-3.5" />
-                <span>{t.label}</span>
+                <span>{tabItem.label}</span>
               </button>
             );
           })}
@@ -202,7 +204,7 @@ export default function ActivityPage() {
           <div className="space-y-3">
             {comments.length === 0 ? (
               <div className="pop-card p-8 text-center text-xs">
-                Belum ada riwayat komentar.
+                {t.activity.emptyComments}
               </div>
             ) : (
               comments.map((c: any) => (
@@ -214,7 +216,7 @@ export default function ActivityPage() {
                     <div className="font-bold">{c.content || c.text}</div>
                     <div style={{ color: tokens.textSecondary }}>
                       {c.series_title ? `${c.series_title} · ` : ""}
-                      {c.episode_title || `Episode #${c.episode_number || c.episode_id}`}
+                      {c.episode_title || `${t.common.episode} #${c.episode_number || c.episode_id}`}
                     </div>
                   </div>
                   <button
@@ -222,7 +224,7 @@ export default function ActivityPage() {
                       const res = await apiDelete(`comments/${c.id}`);
                       if (res.success) {
                         setComments((prev) => prev.filter((x) => x.id !== c.id));
-                        toast.success("Komentar dihapus");
+                        toast.success(t.activity.commentDeletedToast);
                       }
                     }}
                     style={{ color: tokens.danger }}
@@ -241,8 +243,8 @@ export default function ActivityPage() {
             {(tab === "following" ? following : followers).length === 0 ? (
               <div className="col-span-full pop-card p-8 text-center text-xs">
                 {tab === "followers"
-                  ? "Belum ada pembaca yang mengikuti akun Authormu."
-                  : "Belum ada kreator yang diikuti."}
+                  ? t.activity.emptyFollowersAuthor
+                  : t.activity.emptyFollowingReader}
               </div>
             ) : (
               (tab === "following" ? following : followers).map(
@@ -267,7 +269,7 @@ export default function ActivityPage() {
                       : person.display_name ||
                         person.name ||
                         person.username ||
-                        "Pembaca";
+                        t.activity.readerFallback;
                   const profileHref =
                     tab === "following" ? `/author-profile/${pid}` : `/u/${pid}`;
                   const isBusy = busyId === pid;
@@ -302,7 +304,7 @@ export default function ActivityPage() {
                             className="text-[11px] truncate"
                           >
                             {tab === "following"
-                              ? `${Number(u.followers_count ?? person.followers_count ?? 0)} followers • ${Number(u.series_count ?? person.series_count ?? 0)} series`
+                              ? `${formatNumber(u.followers_count ?? person.followers_count ?? 0)} ${tr("followers", "pengikut")} • ${formatNumber(u.series_count ?? person.series_count ?? 0)} ${tr("series", "karya")}`
                               : `${person.username ? `@${person.username} • ` : ""}Lv.${person.level ?? 1}`}
                           </div>
                         </div>
@@ -327,7 +329,7 @@ export default function ActivityPage() {
                           className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold inline-flex items-center gap-1 shrink-0 cursor-pointer hover:opacity-85 disabled:opacity-50"
                         >
                           <UserMinus className="w-3.5 h-3.5" />
-                          <span>{tab === "followers" ? "Hapus" : "Unfollow"}</span>
+                          <span>{tab === "followers" ? t.activity.removeBtn : t.activity.unfollowBtn}</span>
                         </button>
                       )}
                     </div>
@@ -342,41 +344,84 @@ export default function ActivityPage() {
           <div className="space-y-3">
             {reports.length === 0 ? (
               <div className="pop-card p-8 text-center text-xs">
-                Belum ada laporan yang dikirimkan.
+                {t.activity.emptyReports}
               </div>
             ) : (
-              reports.map((r: any) => (
-                <div
-                  key={r.id}
-                  className="pop-card p-4 flex items-center justify-between text-xs"
-                >
-                  <div>
-                    <div className="font-bold">
-                      {r.reason}
-                      {r.target_type ? ` (${r.target_type} #${r.target_id})` : ""}
-                    </div>
-                    {r.description ? (
-                      <div className="text-[11px] opacity-85 mt-0.5">{r.description}</div>
-                    ) : null}
-                    <div style={{ color: tokens.textSecondary }}>
-                      Status: {r.status || "pending"}
-                    </div>
-                  </div>
-                  <button
-                    onClick={async () => {
-                      const res = await apiDelete(`reports/${r.id}`);
-                      if (res.success) {
-                        setReports((prev) => prev.filter((x) => x.id !== r.id));
-                        toast.success("Laporan dibatalkan");
-                      }
-                    }}
-                    style={{ color: tokens.danger }}
-                    className="p-1.5 cursor-pointer"
+              reports.map((r: any) => {
+                const localizeTarget = (raw?: string) => {
+                  switch (String(raw ?? "").toLowerCase()) {
+                    case "series":
+                      return tr("Series", "Seri");
+                    case "episode":
+                      return tr("Episode", "Episode");
+                    case "comment":
+                      return tr("Comment", "Komentar");
+                    case "panel_comment":
+                      return tr("Panel Comment", "Komentar Panel");
+                    case "user":
+                      return tr("User", "Pengguna");
+                    default:
+                      return raw || "";
+                  }
+                };
+                const localizeStatus = (raw?: string) => {
+                  switch (String(raw ?? "pending").toLowerCase()) {
+                    case "pending":
+                      return tr("Pending Review", "Menunggu Tinjauan");
+                    case "resolved":
+                      return tr("Resolved", "Ditindaklanjuti");
+                    case "dismissed":
+                    case "rejected":
+                      return tr("Dismissed", "Ditutup");
+                    default:
+                      return raw || tr("Pending Review", "Menunggu Tinjauan");
+                  }
+                };
+                const localizeReason = (raw?: string) => {
+                  const val = String(raw ?? "");
+                  const lower = val.toLowerCase();
+                  if (lower === "spam") return tr("Spam", "Spam");
+                  if (lower === "harassment") return tr("Harassment", "Pelecehan");
+                  if (lower === "inappropriate") return tr("Inappropriate Content", "Konten Tidak Pantas");
+                  if (lower === "copyright") return tr("Copyright Infringement", "Pelanggaran Hak Cipta");
+                  if (lower === "hate_speech") return tr("Hate Speech", "Ujaran Kebencian");
+                  if (lower === "nsfw") return tr("NSFW / Explicit Content", "Konten Dewasa / NSFW");
+                  if (lower === "other") return tr("Other", "Lainnya");
+                  return val;
+                };
+                return (
+                  <div
+                    key={r.id}
+                    className="pop-card p-4 flex items-center justify-between text-xs"
                   >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              ))
+                    <div>
+                      <div className="font-bold">
+                        {localizeReason(r.reason)}
+                        {r.target_type ? ` (${localizeTarget(r.target_type)} #${r.target_id})` : ""}
+                      </div>
+                      {r.description ? (
+                        <div className="text-[11px] opacity-85 mt-0.5">{r.description}</div>
+                      ) : null}
+                      <div style={{ color: tokens.textSecondary }}>
+                        {t.activity.statusLabel} {localizeStatus(r.status)}
+                      </div>
+                    </div>
+                    <button
+                      onClick={async () => {
+                        const res = await apiDelete(`reports/${r.id}`);
+                        if (res.success) {
+                          setReports((prev) => prev.filter((x) => x.id !== r.id));
+                          toast.success(t.activity.reportCancelledToast);
+                        }
+                      }}
+                      style={{ color: tokens.danger }}
+                      className="p-1.5 cursor-pointer"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                );
+              })
             )}
           </div>
         )}
