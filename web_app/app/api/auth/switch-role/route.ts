@@ -8,6 +8,11 @@ import {
 } from "@/lib/bff-cookies";
 
 export async function POST(req: NextRequest) {
+  const acceptLanguage =
+    req.headers.get("accept-language") ||
+    req.cookies.get("altverse_lang")?.value ||
+    "en";
+  const isId = /^id\b|^in\b/i.test(acceptLanguage.trim());
   try {
     let accessToken = req.cookies.get(ACCESS_COOKIE)?.value;
     const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
@@ -20,7 +25,12 @@ export async function POST(req: NextRequest) {
 
     if (!accessToken) {
       return NextResponse.json(
-        { success: false, message: "Sesi tidak ditemukan, silakan login kembali" },
+        {
+          success: false,
+          message: isId
+            ? "Sesi tidak ditemukan, silakan login kembali"
+            : "Session not found, please sign in again",
+        },
         { status: 401 }
       );
     }
@@ -32,6 +42,7 @@ export async function POST(req: NextRequest) {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
+        "Accept-Language": acceptLanguage,
         Authorization: `Bearer ${accessToken}`,
       },
       body: JSON.stringify(body),
@@ -46,6 +57,7 @@ export async function POST(req: NextRequest) {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
+            "Accept-Language": acceptLanguage,
             Authorization: `Bearer ${accessToken}`,
           },
           body: JSON.stringify(body),
@@ -56,7 +68,7 @@ export async function POST(req: NextRequest) {
 
     const data = await resp.json().catch(() => ({
       success: false,
-      message: "Gagal mengubah peran",
+      message: isId ? "Gagal mengubah peran" : "Failed to switch role",
     }));
 
     if (!resp.ok || data?.success === false) {
@@ -70,7 +82,7 @@ export async function POST(req: NextRequest) {
 
     const safeRes = NextResponse.json({
       success: true,
-      message: data?.message ?? "Peran berhasil diubah",
+      message: data?.message ?? (isId ? "Peran berhasil diubah" : "Role switched successfully"),
       data: { user, role: user?.role ?? body?.role },
     });
 
@@ -80,7 +92,12 @@ export async function POST(req: NextRequest) {
     return safeRes;
   } catch {
     return NextResponse.json(
-      { success: false, message: "Gagal menghubungi server saat ganti peran" },
+      {
+        success: false,
+        message: isId
+          ? "Gagal menghubungi server saat ganti peran"
+          : "Failed to reach the server while switching role",
+      },
       { status: 502 }
     );
   }
