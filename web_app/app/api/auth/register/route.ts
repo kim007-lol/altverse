@@ -6,20 +6,35 @@ import {
 } from '@/lib/bff-cookies';
 
 export async function POST(req: NextRequest) {
+  const acceptLanguage =
+    req.headers.get('accept-language') ||
+    req.cookies.get('altverse_lang')?.value ||
+    'en';
+  const isId = /^id\b|^in\b/i.test(acceptLanguage.trim());
   try {
     const body = await req.json();
 
     // Anti-bot Honeypot check
     if (body?._hp && String(body._hp).trim().length > 0) {
       return NextResponse.json(
-        { success: false, message: 'Permintaan ditolak oleh filter anti-bot' },
+        {
+          success: false,
+          message: isId
+            ? 'Permintaan ditolak oleh filter anti-bot'
+            : 'Request rejected by anti-bot filter',
+        },
         { status: 400 },
       );
     }
 
     if (body?.tos_accepted !== true || body?.age_confirmed !== true) {
       return NextResponse.json(
-        { success: false, message: 'Konfirmasi usia minimal 13 tahun dan setujui Syarat Layanan serta EULA untuk mendaftar.' },
+        {
+          success: false,
+          message: isId
+            ? 'Konfirmasi usia minimal 13 tahun dan setujui Syarat Layanan serta EULA untuk mendaftar.'
+            : 'Confirm that you are at least 13 years old and accept the Terms of Service and EULA to sign up.',
+        },
         { status: 422 },
       );
     }
@@ -37,6 +52,7 @@ export async function POST(req: NextRequest) {
     const backendUrl = getBackendBaseUrl();
     const forwardHeaders: Record<string, string> = {
       'Content-Type': 'application/json',
+      'Accept-Language': acceptLanguage,
     };
     forwardClientIpHeaders(req, forwardHeaders);
 
@@ -49,7 +65,7 @@ export async function POST(req: NextRequest) {
 
     const data = await resp.json().catch(() => ({
       success: false,
-      message: 'Respons server tidak valid',
+      message: isId ? 'Respons server tidak valid' : 'Invalid server response',
     }));
 
     if (!resp.ok || data?.success === false) {
@@ -64,7 +80,7 @@ export async function POST(req: NextRequest) {
     const safeResponse = NextResponse.json(
       {
         success: true,
-        message: data?.message ?? 'Registrasi berhasil',
+        message: data?.message ?? (isId ? 'Registrasi berhasil' : 'Registration successful'),
         data: { user },
       },
       { status: 201 },
@@ -76,7 +92,12 @@ export async function POST(req: NextRequest) {
     return safeResponse;
   } catch {
     return NextResponse.json(
-      { success: false, message: 'Gagal menghubungi server registrasi' },
+      {
+        success: false,
+        message: isId
+          ? 'Gagal menghubungi server registrasi'
+          : 'Failed to reach the registration server',
+      },
       { status: 502 },
     );
   }
