@@ -10,16 +10,26 @@ import {
   Layers,
   Film,
   TrendingUp,
+  Award,
+  CheckCircle2,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, getCached } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
+import {
+  formatAuthorTierLabel,
+  formatTierBenefitLabel,
+  formatTierReqLabel,
+  getAuthorTierStyle,
+} from "@/lib/badge-tier-visuals";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
 
 export default function AuthorAnalyticsPage() {
   const tokens = useThemeStore((s) => s.tokens);
   const { user, switchRole } = useAuthStore();
+  const { t, tr, locale, formatNumber } = useTranslation();
 
   const cachedOv = getCached("author/analytics/overview");
   const [overview, setOverview] = useState<any>(() => cachedOv?.data ?? {});
@@ -86,7 +96,7 @@ export default function AuthorAnalyticsPage() {
 
   useEffect(() => {
     loadAnalytics();
-  }, [user?.role]);
+  }, [user?.role, locale]);
 
   const handleExportCsv = async () => {
     setIsExporting(true);
@@ -96,10 +106,10 @@ export default function AuthorAnalyticsPage() {
       if (!res.success) {
         if (res.statusCode === 403) {
           setProGateMessage(
-            res.message || "Ekspor laporan CSV hanya tersedia untuk Author Pro. Lihat paket untuk membuka fitur ini."
+            res.message || t.authorAnalytics.proCsvGateError
           );
         } else {
-          toast.error(res.message || "Gagal mengunduh laporan analitik.");
+          toast.error(res.message || t.authorAnalytics.downloadFailedToast);
         }
         return;
       }
@@ -113,12 +123,12 @@ export default function AuthorAnalyticsPage() {
         document.body.appendChild(a);
         a.click();
         a.remove();
-        toast.success("Laporan analitik berhasil diunduh.");
+        toast.success(t.authorAnalytics.reportDownloadedToast);
         return;
       }
-      toast.error("Server belum menyiapkan berkas laporan. Coba lagi sebentar.");
+      toast.error(t.authorAnalytics.reportNotReadyToast);
     } catch {
-      toast.error("Gagal mengunduh laporan analitik.");
+      toast.error(t.authorAnalytics.downloadFailedToast);
     } finally {
       setIsExporting(false);
     }
@@ -127,7 +137,7 @@ export default function AuthorAnalyticsPage() {
   const stats = overview?.stats ?? overview ?? {};
   const maxTrendVal = Math.max(
     1,
-    ...trend.map((t: any) => Number(t.views ?? t.reads ?? t.count ?? 0))
+    ...trend.map((pt: any) => Number(pt.views ?? pt.reads ?? pt.count ?? 0))
   );
 
   return (
@@ -140,10 +150,10 @@ export default function AuthorAnalyticsPage() {
                 style={{ color: tokens.accent }}
                 className="w-6 h-6"
               />
-              <span>Analitik & Performa Karya</span>
+              <span>{t.authorAnalytics.title}</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Pantau pertumbuhan pembaca, karya terpopuler, dan unduh laporan analitik
+              {t.authorAnalytics.subtitle}
             </p>
           </div>
 
@@ -154,7 +164,7 @@ export default function AuthorAnalyticsPage() {
             className="pop-btn-primary px-4 py-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            <span>{isExporting ? "Menyiapkan..." : "Export Laporan CSV"}</span>
+            <span>{isExporting ? t.authorAnalytics.preparing : t.authorAnalytics.exportCsvBtn}</span>
           </button>
         </div>
 
@@ -162,10 +172,10 @@ export default function AuthorAnalyticsPage() {
           <div className="pop-card p-6 border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1 text-xs">
               <div className="font-extrabold text-amber-400">
-                Analitik Membutuhkan Mode Author
+                {t.authorAnalytics.authorModeRequiredTitle}
               </div>
               <p style={{ color: tokens.textSecondary }}>
-                Akunmu saat ini sedang berada di mode Reader. Beralih ke Mode Author untuk melihat data performa karya.
+                {t.authorAnalytics.authorModeRequiredDesc}
               </p>
             </div>
             <button
@@ -173,15 +183,15 @@ export default function AuthorAnalyticsPage() {
               onClick={async () => {
                 const res = await switchRole("author");
                 if (res.success) {
-                  toast.success("Berhasil beralih ke Mode Author");
+                  toast.success(t.authorAnalytics.switchedToAuthorToast);
                   await loadAnalytics();
                 } else {
-                  toast.error(res.message || "Gagal beralih ke Mode Author");
+                  toast.error(res.message || t.authorAnalytics.switchToAuthorFailedToast);
                 }
               }}
               className="pop-btn-primary px-4 py-2 text-xs cursor-pointer"
             >
-              Aktifkan Mode Author
+              {t.authorAnalytics.activateAuthorModeBtn}
             </button>
           </div>
         )}
@@ -189,11 +199,11 @@ export default function AuthorAnalyticsPage() {
         {proGateMessage && (
           <div role="alert" className="pop-card p-5 border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-4">
             <div className="space-y-1 text-xs">
-              <div className="font-extrabold text-amber-400">Fitur Author Pro</div>
+              <div className="font-extrabold text-amber-400">{t.authorAnalytics.authorProFeatureTitle}</div>
               <p style={{ color: tokens.textSecondary }}>{proGateMessage}</p>
             </div>
             <Link href="/author/pro" className="pop-btn-primary px-4 py-2 text-xs">
-              Lihat paket Author Pro
+              {t.authorAnalytics.viewAuthorProPlansBtn}
             </Link>
           </div>
         )}
@@ -214,22 +224,22 @@ export default function AuthorAnalyticsPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             {
-              label: "Total Karya",
+              label: t.authorAnalytics.kpiTotalSeries,
               val: Number(stats.total_series ?? 0),
               icon: Layers,
             },
             {
-              label: "Total Episode",
+              label: t.authorAnalytics.kpiTotalEpisodes,
               val: Number(stats.total_episodes ?? 0),
               icon: Film,
             },
             {
-              label: "Total Views",
+              label: t.authorAnalytics.kpiTotalViews,
               val: Number(stats.total_views ?? 0),
               icon: Eye,
             },
             {
-              label: "Total Likes",
+              label: t.authorAnalytics.kpiTotalLikes,
               val: Number(stats.total_likes ?? 0),
               icon: Heart,
             },
@@ -247,12 +257,161 @@ export default function AuthorAnalyticsPage() {
                   <Icon style={{ color: tokens.accent }} className="w-4 h-4" />
                 </div>
                 <div className="font-display text-2xl font-black">
-                  {k.val.toLocaleString("id-ID")}
+                  {formatNumber(k.val)}
                 </div>
               </div>
             );
           })}
         </div>
+
+        {/* Author Tier & Progression Panel */}
+        {!roleBlocked && !isLoading && (
+          (() => {
+            const currentTier = String(overview?.author_tier || user?.author_tier || "bronze");
+            const tierStyle = getAuthorTierStyle(currentTier);
+            const tierProgress = overview?.tier_progress ?? {};
+            const benefits: string[] = Array.isArray(tierProgress?.benefits)
+              ? tierProgress.benefits
+              : [];
+            const nextTierKey =
+              overview?.next_tier ||
+              Object.keys(tierProgress).find((k) => k !== "benefits") ||
+              "";
+            const nextStep = nextTierKey ? tierProgress[nextTierKey] : null;
+            const reqMap: Record<string, any> = nextStep?.required ?? {};
+            const curMap: Record<string, any> = nextStep?.current ?? {};
+            const reqKeys = Object.keys(reqMap);
+
+            return (
+              <section className="pop-card p-5 sm:p-6 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div
+                      style={{
+                        backgroundColor: tierStyle.badgeBg,
+                        borderColor: tierStyle.badgeBorder,
+                      }}
+                      className="w-11 h-11 rounded-2xl border flex items-center justify-center shrink-0"
+                    >
+                      <Award
+                        className="w-5 h-5"
+                        style={{ color: tierStyle.iconColor }}
+                      />
+                    </div>
+                    <div>
+                      <div className="flex items-center gap-2 flex-wrap">
+                        <h2 className="font-display font-extrabold text-sm">
+                          {tr("Creator Tier Progression", "Progres Tier Kreator")}
+                        </h2>
+                        <span
+                          style={{
+                            backgroundColor: tierStyle.badgeBg,
+                            borderColor: tierStyle.badgeBorder,
+                            color: tierStyle.badgeText,
+                          }}
+                          className="px-2.5 py-0.5 rounded-full border text-[10px] font-extrabold uppercase tracking-wider"
+                        >
+                          {formatAuthorTierLabel(currentTier, tr)}
+                        </span>
+                      </div>
+                      <p
+                        style={{ color: tokens.textSecondary }}
+                        className="text-xs mt-0.5"
+                      >
+                        {nextTierKey
+                          ? tr(
+                              `Meet the targets below to automatically upgrade to ${formatAuthorTierLabel(nextTierKey, tr)}.`,
+                              `Capai target di bawah untuk naik otomatis ke ${formatAuthorTierLabel(nextTierKey, tr)}.`
+                            )
+                          : tr(
+                              "You have reached the highest Creator Tier on AltVerse!",
+                              "Kamu sudah mencapai Tier Kreator tertinggi di AltVerse!"
+                            )}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+
+                {benefits.length > 0 && (
+                  <div className="flex flex-wrap gap-2">
+                    {benefits.map((b) => (
+                      <span
+                        key={b}
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                        }}
+                        className="px-2.5 py-1 rounded-xl border text-[11px] font-bold inline-flex items-center gap-1.5"
+                      >
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>{formatTierBenefitLabel(b, tr)}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
+
+                {reqKeys.length > 0 && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+                    {reqKeys.map((key) => {
+                      const reqVal = reqMap[key];
+                      const curVal = curMap[key];
+                      const isBool = typeof reqVal === "boolean";
+                      const met = isBool
+                        ? Boolean(curVal)
+                        : Number(curVal ?? 0) >= Number(reqVal ?? 1);
+                      const pct = isBool
+                        ? met
+                          ? 100
+                          : 0
+                        : Math.min(
+                            100,
+                            Math.round(
+                              (Number(curVal ?? 0) /
+                                Math.max(1, Number(reqVal ?? 1))) *
+                                100
+                            )
+                          );
+
+                      return (
+                        <div
+                          key={key}
+                          style={{
+                            backgroundColor: tokens.surfaceAlt,
+                            borderColor: tokens.border,
+                          }}
+                          className="p-3.5 rounded-xl border space-y-2"
+                        >
+                          <div className="flex items-center justify-between text-xs font-bold">
+                            <span>{formatTierReqLabel(key, tr)}</span>
+                            <span className={met ? "text-emerald-400" : ""}>
+                              {isBool
+                                ? met
+                                  ? tr("Completed", "Tercapai")
+                                  : tr("Not Yet", "Belum")
+                                : `${formatNumber(curVal ?? 0)} / ${formatNumber(reqVal ?? 0)}`}
+                            </span>
+                          </div>
+                          <div
+                            style={{ backgroundColor: tokens.surface }}
+                            className="w-full h-2 rounded-full overflow-hidden"
+                          >
+                            <div
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: met ? "#10b981" : tokens.accent,
+                              }}
+                              className="h-full rounded-full transition-all"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })()
+        )}
 
         {/* Trend Bar Chart */}
         {trend.length > 0 && (
@@ -262,7 +421,7 @@ export default function AuthorAnalyticsPage() {
                 style={{ color: tokens.accent }}
                 className="w-4 h-4"
               />
-              <span>Tren Kunjungan & Pembaca Harian</span>
+              <span>{t.authorAnalytics.dailyTrendTitle}</span>
             </h2>
             <div className="h-44 flex items-end gap-2 pt-4">
               {trend.slice(-14).map((pt: any, idx: number) => {
@@ -298,14 +457,14 @@ export default function AuthorAnalyticsPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
           <section className="pop-card p-5 space-y-3">
             <h2 className="font-display font-extrabold text-sm">
-              Top Karya Berdasarkan Pembaca
+              {t.authorAnalytics.topSeriesTitle}
             </h2>
             {topSeries.length === 0 ? (
               <div
                 style={{ color: tokens.textSecondary }}
                 className="py-6 text-center text-xs"
               >
-                Belum ada data analitik karya.
+                {t.authorAnalytics.emptySeriesAnalytics}
               </div>
             ) : (
               <div className="divide-y" style={{ borderColor: tokens.border }}>
@@ -321,10 +480,8 @@ export default function AuthorAnalyticsPage() {
                       style={{ color: tokens.accent }}
                       className="font-extrabold shrink-0"
                     >
-                      {Number(
-                        s.total_views ?? s.views_count ?? 0
-                      ).toLocaleString("id-ID")}{" "}
-                      views
+                      {formatNumber(s.total_views ?? s.views_count ?? 0)}{" "}
+                      {t.common.views.toLowerCase()}
                     </span>
                   </div>
                 ))}
@@ -334,14 +491,14 @@ export default function AuthorAnalyticsPage() {
 
           <section className="pop-card p-5 space-y-3">
             <h2 className="font-display font-extrabold text-sm">
-              Top Episode Terpopuler
+              {t.authorAnalytics.topEpisodesTitle}
             </h2>
             {topEpisodes.length === 0 ? (
               <div
                 style={{ color: tokens.textSecondary }}
                 className="py-6 text-center text-xs"
               >
-                Belum ada data analitik episode.
+                {t.authorAnalytics.emptyEpisodeAnalytics}
               </div>
             ) : (
               <div className="divide-y" style={{ borderColor: tokens.border }}>
@@ -351,16 +508,14 @@ export default function AuthorAnalyticsPage() {
                     className="py-2.5 flex items-center justify-between text-xs"
                   >
                     <span className="font-bold truncate">
-                      #{idx + 1} {ep.episode_title || ep.title || `Episode #${ep.episode_number}`}
+                      #{idx + 1} {ep.episode_title || ep.title || `${t.common.episode} #${ep.episode_number}`}
                     </span>
                     <span
                       style={{ color: tokens.accent }}
                       className="font-extrabold shrink-0"
                     >
-                      {Number(
-                        ep.view_count ?? ep.views_count ?? ep.total_views ?? 0
-                      ).toLocaleString("id-ID")}{" "}
-                      views
+                      {formatNumber(ep.view_count ?? ep.views_count ?? ep.total_views ?? 0)}{" "}
+                      {t.common.views.toLowerCase()}
                     </span>
                   </div>
                 ))}
