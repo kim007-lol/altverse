@@ -20,9 +20,11 @@ import {
   apiPatch,
   apiPost,
   apiUploadMedia,
+  invalidateApiCache,
   resolveMediaUrl,
 } from '@/lib/api-client';
 import { useThemeStore } from '@/lib/theme-store';
+import { useLanguageStore } from '@/lib/language-store';
 import { EpisodeMusicPanel } from '@/components/shared/episode-music-panel';
 import { AIStoryPartner } from '@/components/studio/ai/ai-story-partner';
 
@@ -33,6 +35,8 @@ function AuthorPageEditorContent() {
   const episodeId = Number(params?.id);
   const seriesId = Number(searchParams.get('seriesId') || 0);
   const tokens = useThemeStore((s) => s.tokens);
+  const locale = useLanguageStore((s) => s.locale);
+  const tr = (enText: string, idText: string) => (locale === 'id' ? idText : enText);
 
   const [pages, setPages] = useState<any[]>([]);
   const [episode, setEpisode] = useState<any>(null);
@@ -54,7 +58,9 @@ function AuthorPageEditorContent() {
 
       const sId = seriesId || Number(ep.series_id || 0);
       if (sId > 0) {
-        const sRes = await apiGet<any>(`author/series/${sId}`);
+        const sRes = await apiGet<any>(`author/series/${sId}`, undefined, {
+          forceRefresh: true,
+        });
         const sObj = sRes.data?.series ?? sRes.data;
         const format = String(sObj?.au_type || ep?.au_type || '').toLowerCase();
         const classic = format === 'classic';
@@ -110,7 +116,7 @@ function AuthorPageEditorContent() {
           const upRes = await apiUploadMedia(file, 'page');
           const imagePath = upRes.data?.path;
           if (!upRes.success || !imagePath) {
-            toast.error(upRes.message || `Gagal mengunggah file ${file.name}`);
+            toast.error(upRes.message || tr(`Failed to upload file ${file.name}`, `Gagal mengunggah file ${file.name}`));
             continue;
           }
           const upData = upRes.data as unknown as Record<string, unknown>;
@@ -130,7 +136,7 @@ function AuthorPageEditorContent() {
           );
           if (!syncRes.success) {
             toast.error(
-              syncRes.message || 'Gagal menyinkronkan foto ke Studio Classic',
+              syncRes.message || tr('Failed to sync photos to Classic Studio', 'Gagal menyinkronkan foto ke Studio Classic'),
             );
             continue;
           }
@@ -141,7 +147,7 @@ function AuthorPageEditorContent() {
           const upRes = await apiUploadMedia(file, 'page');
           const imagePath = upRes.data?.path;
           if (!upRes.success || !imagePath) {
-            toast.error(upRes.message || `Gagal mengunggah file ${file.name}`);
+            toast.error(upRes.message || tr(`Failed to upload file ${file.name}`, `Gagal mengunggah file ${file.name}`));
             continue;
           }
 
@@ -155,7 +161,7 @@ function AuthorPageEditorContent() {
 
           if (!attachRes.success) {
             toast.error(
-              attachRes.message || `Gagal menempelkan halaman ${file.name}`,
+              attachRes.message || tr(`Failed to attach page ${file.name}`, `Gagal menempelkan halaman ${file.name}`),
             );
             continue;
           }
@@ -164,19 +170,28 @@ function AuthorPageEditorContent() {
         }
       }
 
+      if (effectiveSeriesId > 0) {
+        invalidateApiCache(`author/series/${effectiveSeriesId}/episodes`);
+      }
       await loadPages();
 
       if (successCount > 0) {
         toast.success(
           isClassicSeries
-            ? `${successCount} foto disinkronkan ke Studio Classic & Carousel Pembaca!`
-            : `${successCount} halaman visual berhasil ditambahkan dan terverifikasi tersimpan!`,
+            ? tr(
+                `${successCount} photos synced to Classic Studio & Reader Carousel!`,
+                `${successCount} foto disinkronkan ke Studio Classic & Carousel Pembaca!`,
+              )
+            : tr(
+                `${successCount} visual pages added and saved!`,
+                `${successCount} halaman visual berhasil ditambahkan dan terverifikasi tersimpan!`,
+              ),
         );
       } else {
-        toast.error('Gagal menambahkan halaman visual. Silakan coba lagi.');
+        toast.error(tr('Failed to add visual pages. Please try again.', 'Gagal menambahkan halaman visual. Silakan coba lagi.'));
       }
     } catch (err: any) {
-      toast.error(err?.message || 'Terjadi kesalahan saat memproses halaman');
+      toast.error(err?.message || tr('An error occurred while processing pages', 'Terjadi kesalahan saat memproses halaman'));
     } finally {
       setIsUploading(false);
     }
@@ -201,7 +216,9 @@ function AuthorPageEditorContent() {
     });
     if (!res.success) {
       setPages(prev);
-      toast.error(res.message || 'Gagal memperbarui urutan halaman');
+      toast.error(res.message || tr('Failed to update page order', 'Gagal memperbarui urutan halaman'));
+    } else if (effectiveSeriesId > 0) {
+      invalidateApiCache(`author/series/${effectiveSeriesId}/episodes`);
     }
   };
 
@@ -213,17 +230,23 @@ function AuthorPageEditorContent() {
           .filter((p) => p.id !== pageId)
           .map((p, idx) => ({ ...p, page_number: idx + 1, order: idx + 1 }))
       );
-      toast.success('Halaman dihapus');
+      if (effectiveSeriesId > 0) {
+        invalidateApiCache(`author/series/${effectiveSeriesId}/episodes`);
+      }
+      toast.success(tr('Page deleted', 'Halaman dihapus'));
     } else {
-      toast.error(res.message || 'Gagal menghapus halaman');
+      toast.error(res.message || tr('Failed to delete page', 'Gagal menghapus halaman'));
     }
   };
 
   const handlePublish = async () => {
     const res = await apiPost(`author/episodes/${episodeId}/publish`, {});
     if (res.success) {
-      toast.success('Episode berhasil dipublikasikan!');
-      if (seriesId) router.push(`/author/series/${seriesId}/episodes`);
+      if (effectiveSeriesId > 0) {
+        invalidateApiCache(`author/series/${effectiveSeriesId}/episodes`);
+      }
+      toast.success(tr('Episode published successfully!', 'Episode berhasil dipublikasikan!'));
+      if (effectiveSeriesId) router.push(`/author/series/${effectiveSeriesId}/episodes`);
     } else {
       toast.error(res.message);
     }
@@ -244,7 +267,7 @@ function AuthorPageEditorContent() {
               className="inline-flex items-center gap-1.5 text-xs font-bold hover:underline cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Kembali ke Daftar Episode</span>
+              <span>{tr('Back to Episode List', 'Kembali ke Daftar Episode')}</span>
             </button>
             <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
               <ImageIcon style={{ color: tokens.accent }} className="w-6 h-6" />
@@ -255,11 +278,11 @@ function AuthorPageEditorContent() {
             </h1>
             {limits && (
               <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Batas ukuran halaman: maks{' '}
+                {tr('Page size limit: max', 'Batas ukuran halaman: maks')}{' '}
                 {Math.round(
                   Number(limits.max_page_bytes ?? 8388608) / (1024 * 1024),
                 )}{' '}
-                MB per gambar
+                {tr('MB per image', 'MB per gambar')}
               </p>
             )}
           </div>
@@ -280,7 +303,7 @@ function AuthorPageEditorContent() {
                 }}
                 className="px-4 py-2.5 rounded-xl border text-xs font-bold cursor-pointer"
               >
-                Buka Studio Classic
+                {tr('Open Classic Studio', 'Buka Studio Classic')}
               </button>
             )}
             <button
@@ -288,26 +311,29 @@ function AuthorPageEditorContent() {
               className="pop-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 cursor-pointer"
             >
               <Send className="w-4 h-4" />
-              <span>Publish Episode</span>
+              <span>{tr('Publish Episode', 'Terbitkan Episode')}</span>
             </button>
           </div>
         </div>
 
         {!isFormatKnown ? (
           <section className="pop-card p-5 text-sm" style={{ color: tokens.textSecondary }}>
-            Memastikan format seri sebelum membuka editor halaman...
+            {tr('Verifying series format before opening the page editor...', 'Memastikan format seri sebelum membuka editor halaman...')}
           </section>
         ) : !isClassicSeries ? (
           <section className="pop-card p-5 space-y-2 text-sm">
-            <h2 className="font-display font-extrabold">Karya ini memakai AU Modern</h2>
+            <h2 className="font-display font-extrabold">{tr('This series uses AU Modern', 'Karya ini memakai AU Modern')}</h2>
             <p style={{ color: tokens.textSecondary }}>
-              Editor halaman visual adalah alur AU Classic. Musik latar juga tersedia di Studio AU Modern. Untuk karya ini, gunakan Studio AU Modern dan tambahkan foto atau media langsung pada adegannya.
+              {tr(
+                'The visual page editor is for AU Classic series. Background music is also available in AU Modern Studio. For this series, open AU Modern Studio and add photos or media directly to your scenes.',
+                'Editor halaman visual adalah alur AU Classic. Musik latar juga tersedia di Studio AU Modern. Untuk karya ini, gunakan Studio AU Modern dan tambahkan foto atau media langsung pada adegannya.',
+              )}
             </p>
             <button
               onClick={() => router.push(`/author/episodes/${episodeId}/modern-studio${effectiveSeriesId ? `?seriesId=${effectiveSeriesId}` : ''}`)}
               className="pop-btn-primary px-4 py-2 text-xs"
             >
-              Buka Studio AU Modern
+              {tr('Open AU Modern Studio', 'Buka Studio AU Modern')}
             </button>
           </section>
         ) : (
@@ -322,16 +348,18 @@ function AuthorPageEditorContent() {
             className="w-8 h-8 mx-auto"
           />
           <div className="font-display font-extrabold text-sm">
-            Unggah Halaman Visual / Gambar Episode
+            {tr('Upload Visual Pages / Episode Images', 'Unggah Halaman Visual / Gambar Episode')}
           </div>
           <p style={{ color: tokens.textSecondary }} className="text-xs">
-            Kamu bisa memilih banyak gambar sekaligus. Server otomatis
-            mengoptimasi gambar ke penyimpanan objek.
+            {tr(
+              'You can select multiple images at once. The server automatically optimizes images for object storage.',
+              'Kamu bisa memilih banyak gambar sekaligus. Server otomatis mengoptimasi gambar ke penyimpanan objek.',
+            )}
           </p>
           <label className="pop-btn-primary px-6 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer">
             <Upload className="w-4 h-4" />
             <span>
-              {isUploading ? 'Mengunggah Halaman...' : 'Pilih Gambar Halaman'}
+              {isUploading ? tr('Uploading Pages...', 'Mengunggah Halaman...') : tr('Select Page Images', 'Pilih Gambar Halaman')}
             </span>
             <input
               type="file"
@@ -346,12 +374,12 @@ function AuthorPageEditorContent() {
         {/* Pages Grid & Reorder */}
         <section className="space-y-3">
           <h2 className="font-display font-extrabold text-base">
-            Urutan Halaman ({pages.length})
+            {tr(`Page Order (${pages.length})`, `Urutan Halaman (${pages.length})`)}
           </h2>
 
           {pages.length === 0 ? (
             <div className="pop-card p-8 text-center text-xs">
-              Belum ada halaman visual yang diunggah untuk episode ini.
+              {tr('No visual pages have been uploaded for this episode yet.', 'Belum ada halaman visual yang diunggah untuk episode ini.')}
             </div>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-4">
@@ -371,12 +399,12 @@ function AuthorPageEditorContent() {
                       {imgUrl && (
                         <img
                           src={imgUrl}
-                          alt={`Hal ${idx + 1}`}
+                          alt={tr(`Page ${idx + 1}`, `Hal ${idx + 1}`)}
                           className="w-full h-full object-cover"
                         />
                       )}
                       <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md text-[10px] font-black bg-black/75 text-white">
-                        Hal #{idx + 1}
+                        {tr(`Page #${idx + 1}`, `Hal #${idx + 1}`)}
                       </span>
                     </div>
 
@@ -387,7 +415,7 @@ function AuthorPageEditorContent() {
                           disabled={idx === 0}
                           style={{ backgroundColor: tokens.surfaceAlt }}
                           className="p-1.5 rounded-lg disabled:opacity-40 cursor-pointer"
-                          title="Geser Naik"
+                          title={tr('Move Up', 'Geser Naik')}
                         >
                           <ArrowUp className="w-3.5 h-3.5" />
                         </button>
@@ -396,7 +424,7 @@ function AuthorPageEditorContent() {
                           disabled={idx === pages.length - 1}
                           style={{ backgroundColor: tokens.surfaceAlt }}
                           className="p-1.5 rounded-lg disabled:opacity-40 cursor-pointer"
-                          title="Geser Turun"
+                          title={tr('Move Down', 'Geser Turun')}
                         >
                           <ArrowDown className="w-3.5 h-3.5" />
                         </button>
@@ -406,7 +434,7 @@ function AuthorPageEditorContent() {
                         onClick={() => handleDeletePage(p.id)}
                         style={{ color: tokens.danger }}
                         className="p-1.5 rounded-lg cursor-pointer"
-                        title="Hapus Halaman"
+                        title={tr('Delete Page', 'Hapus Halaman')}
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
