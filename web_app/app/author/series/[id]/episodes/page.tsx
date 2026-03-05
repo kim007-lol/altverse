@@ -5,6 +5,8 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
+  Check,
+  Copy,
   Plus,
   MessageSquare,
   Smartphone,
@@ -12,10 +14,16 @@ import {
   Send,
   Trash2,
   Coins,
+  FileJson,
   X,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
+import { buildEpisodePromoCopy } from "@/lib/classic-export-helpers";
+import {
+  fetchClassicEpisodeBackup,
+  triggerClassicBackupDownload,
+} from "@/lib/classic-studio-api";
 import {
   apiDelete,
   apiGet,
@@ -27,6 +35,7 @@ import { AuthorEpisodeEditor } from "@/components/shared/author-episode-editor";
 import { externalReviewLabel } from "@/lib/external-link-reader";
 import { useAuthStore } from "@/lib/auth-store";
 import { AIStoryMemoryButton, AIStoryPartner } from "@/components/studio/ai/ai-story-partner";
+import { useTranslation } from "@/lib/use-translation";
 
 export default function AuthorEpisodeManagementPage() {
   const params = useParams();
@@ -34,7 +43,17 @@ export default function AuthorEpisodeManagementPage() {
   const seriesId = Number(params?.id);
   const tokens = useThemeStore((s) => s.tokens);
   const { user, isInitialized } = useAuthStore();
+  const { locale, t } = useTranslation();
   const loadVersion = useRef(0);
+
+  const formatReviewLabel = (value: unknown) =>
+    locale === "id"
+      ? externalReviewLabel(value)
+      : value === "approved"
+      ? "Approved"
+      : value === "rejected"
+      ? "Needs revision"
+      : "Pending review";
 
   const extractEpisodes = (d: any): any[] => {
     if (!d) return [];
@@ -55,6 +74,8 @@ export default function AuthorEpisodeManagementPage() {
   // Create Episode Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingEpisode, setEditingEpisode] = useState<any>(null);
+  const [copiedPromoEpId, setCopiedPromoEpId] = useState<number | null>(null);
+  const [backingUpEpId, setBackingUpEpId] = useState<number | null>(null);
   const externalEntryConsumed = useRef(false);
   const hasSeriesFormat = Boolean(user && isInitialized) && (series?.au_type === "classic" || series?.au_type === "modern");
   const isModernSeries = series?.au_type === "modern";
@@ -87,9 +108,9 @@ export default function AuthorEpisodeManagementPage() {
     if (sRes.success && sRes.data) {
       const loadedSeries = sRes.data.series ?? sRes.data;
       setSeries(loadedSeries);
-      if (!["classic", "modern"].includes(loadedSeries.au_type)) setLoadError("Format karya belum terbaca. Muat ulang sebelum memilih Studio.");
-    } else setLoadError(sRes.message || "Karya belum dapat dimuat. Periksa koneksi lalu coba lagi.");
-    if (!epRes.success) setLoadError(epRes.message || "Daftar episode belum dapat dimuat. Coba lagi.");
+      if (!["classic", "modern"].includes(loadedSeries.au_type)) setLoadError(t.authorEpisodes.formatUnreadableError);
+    } else setLoadError(sRes.message || t.authorEpisodes.seriesLoadError);
+    if (!epRes.success) setLoadError(epRes.message || t.authorEpisodes.episodesLoadError);
     setIsLoading(false);
   };
 
@@ -106,21 +127,91 @@ export default function AuthorEpisodeManagementPage() {
   const handlePublishEpisode = async (epId: number) => {
     const res = await apiPost(`author/episodes/${epId}/publish`, {});
     if (res.success) {
-      toast.success("Episode berhasil dipublikasikan!");
+      toast.success(t.authorEpisodes.episodePublishedToast);
       loadData(true);
     } else {
-      toast.error(res.message || "Gagal mempublikasikan episode");
+      toast.error(res.message || t.authorEpisodes.publishEpisodeFailedToast);
     }
   };
 
   const handleDeleteEpisode = async (epId: number, epTitle: string) => {
-    if (!window.confirm(`Hapus episode "${epTitle}"?`)) return;
+    if (!window.confirm(t.authorEpisodes.confirmDeleteEpisode(epTitle))) return;
     const res = await apiDelete(`author/episodes/${epId}`);
     if (res.success) {
-      toast.success("Episode dihapus");
+      toast.success(t.authorEpisodes.episodeDeletedToast);
       setEpisodes((prev) => prev.filter((x) => x.id !== epId));
     } else {
-      toast.error(res.message || "Gagal menghapus episode");
+      toast.error(res.message || t.authorEpisodes.deleteEpisodeFailedToast);
+    }
+  };
+
+  const handleBackupClassicEpisode = async (epId: number) => {
+    if (backingUpEpId !== null) return;
+    setBackingUpEpId(epId);
+    try {
+      const res = await fetchClassicEpisodeBackup(epId);
+      if (!res.success || !res.data?.backup) {
+        toast.error(
+          res.message ||
+            (locale === "id"
+              ? "Gagal mengunduh cadangan JSON episode."
+              : "Failed to download episode JSON backup."),
+        );
+        return;
+      }
+      const filename = res.data.filename || `episode-${epId}.altverse.json`;
+      triggerClassicBackupDownload(filename, res.data.backup);
+      toast.success(
+        locale === "id"
+          ? `Cadangan diunduh: ${filename}`
+          : `Backup downloaded: ${filename}`,
+      );
+    } finally {
+      setBackingUpEpId(null);
+    }
+  };
+
+  const handleCopyEpisodePromo = async (ep: any, epNum: number) => {
+    const slugOrId = series?.slug || seriesId;
+    const origin =
+      typeof window !== "undefined" ? window.location.origin : "https://altverse.web.id";
+    const url = `${origin}/series/${encodeURIComponent(String(slugOrId))}/${epNum}`;
+    const promoText = buildEpisodePromoCopy({
+      seriesTitle: series?.title || `Series #${seriesId}`,
+      episodeNumber: epNum,
+      episodeTitle: ep.title || `${t.common.episode} ${epNum}`,
+      synopsis: ep.synopsis || ep.description || series?.synopsis || "",
+      url,
+      locale: locale === "en" ? "en" : "id",
+    });
+    try {
+      if (navigator?.clipboard?.writeText) {
+        await navigator.clipboard.writeText(promoText);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = promoText;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+      }
+      setCopiedPromoEpId(Number(ep.id));
+      toast.success(
+        locale === "id"
+          ? "Judul, sinopsis & tautan episode tersalin."
+          : "Episode title, synopsis & link copied.",
+      );
+      window.setTimeout(() => {
+        setCopiedPromoEpId((curr) => (curr === Number(ep.id) ? null : curr));
+      }, 2000);
+    } catch {
+      toast.error(
+        locale === "id"
+          ? "Gagal menyalin ke clipboard."
+          : "Failed to copy to clipboard.",
+      );
     }
   };
 
@@ -135,17 +226,17 @@ export default function AuthorEpisodeManagementPage() {
               className="inline-flex items-center gap-1.5 text-xs font-bold hover:underline cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
-              <span>Kembali ke Daftar Karya</span>
+              <span>{t.authorEpisodes.backToSeriesList}</span>
             </button>
             <h1 className="font-display text-2xl font-extrabold">
-              Episode: {series?.title || `Karya #${seriesId}`}
+              {t.authorEpisodes.episodeTitlePrefix} {series?.title || `${t.common.series} #${seriesId}`}
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
               {!hasSeriesFormat
-                ? "Format karya sedang dimuat. Pilihan Studio tersedia setelah format berhasil dibaca."
+                ? t.authorEpisodes.formatLoadingHint
                 : isModernSeries
-                ? "Karya ini memakai AU Modern. Buka Studio Modern untuk mengatur simulasi ponsel, adegan, pilihan, dan pratinjau pembaca."
-                : "Karya ini memakai AU Classic. Buka Studio Classic untuk menyusun panel, chat, narasi, media, dan pratinjau carousel."}
+                ? t.authorEpisodes.modernSeriesHint
+                : t.authorEpisodes.classicSeriesHint}
             </p>
           </div>
 
@@ -155,14 +246,14 @@ export default function AuthorEpisodeManagementPage() {
             className="pop-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
-            <span>Tambah Episode Baru</span>
+            <span>{t.authorEpisodes.addNewEpisodeBtn}</span>
           </button>
           <AIStoryMemoryButton seriesId={seriesId} />
         </div>
 
         {loadError && <div role="alert" className="pop-card space-y-3 p-4 text-sm">
           <p className="text-pretty">{loadError}</p>
-          <button type="button" disabled={isLoading} className="pop-btn-outline min-h-10 px-3 py-2 text-xs" onClick={() => void loadData(true)}>Muat ulang karya</button>
+          <button type="button" disabled={isLoading} className="pop-btn-outline min-h-10 px-3 py-2 text-xs" onClick={() => void loadData(true)}>{t.authorEpisodes.reloadSeriesBtn}</button>
         </div>}
 
         {/* Episodes List */}
@@ -179,13 +270,13 @@ export default function AuthorEpisodeManagementPage() {
         ) : episodes.length === 0 ? (
           <div className="pop-card p-10 text-center space-y-3">
             <div className="font-display font-bold text-sm">
-              Belum ada episode di karya ini
+              {t.authorEpisodes.emptyEpisodesTitle}
             </div>
             <button
               onClick={() => { setEditingEpisode(null); setShowCreateModal(true); }}
               className="pop-btn-primary px-5 py-2 text-xs cursor-pointer"
             >
-              + Buat Episode Pertama
+              {t.authorEpisodes.createFirstEpisodeBtn}
             </button>
           </div>
         ) : (
@@ -209,7 +300,7 @@ export default function AuthorEpisodeManagementPage() {
                         }}
                         className="px-2.5 py-0.5 rounded-lg text-xs font-extrabold"
                       >
-                        Episode #{epNum}
+                        {t.common.episode} #{epNum}
                       </span>
                       <span
                         className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
@@ -218,17 +309,17 @@ export default function AuthorEpisodeManagementPage() {
                             : "bg-amber-500/20 text-amber-400"
                         }`}
                       >
-                        {status}
+                        {status === "published" ? t.common.published : status === "draft" ? t.common.draft : status}
                       </span>
                       {price > 0 && (
                         <span className="px-2 py-0.5 rounded-md text-[10px] font-extrabold bg-amber-500/20 text-amber-400 inline-flex items-center gap-1">
                           <Coins className="w-3 h-3" />
-                          <span>{price} Koin</span>
+                          <span>{price} {t.common.coins}</span>
                         </span>
                       )}
                     </div>
                     <h3 className="font-display font-extrabold text-base">
-                      {ep.title || `Episode ${epNum}`}
+                      {ep.title || `${t.common.episode} ${epNum}`}
                     </h3>
                   </div>
 
@@ -236,10 +327,10 @@ export default function AuthorEpisodeManagementPage() {
                   <div className="flex flex-wrap items-center gap-2">
                     {!hasSeriesFormat ? (
                       <span className="px-3.5 py-2 rounded-xl border text-xs" style={{ borderColor: tokens.border, color: tokens.textSecondary }}>
-                        Memuat format karya...
+                        {t.authorEpisodes.loadingFormatBadge}
                       </span>
                     ) : isModernSeries && ep.modern_source_type === "external_link" ? (
-                      <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>Edit tautan · {externalReviewLabel(ep.external_review_status)}</button>
+                      <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>{t.authorEpisodes.editLinkPrefix}{formatReviewLabel(ep.external_review_status)}</button>
                     ) : isModernSeries ? (
                       <Link
                         href={`/author/episodes/${ep.id}/modern-studio?seriesId=${seriesId}`}
@@ -253,7 +344,7 @@ export default function AuthorEpisodeManagementPage() {
                           style={{ color: tokens.accent }}
                           className="w-3.5 h-3.5"
                         />
-                        <span>Buka Studio AU Modern</span>
+                        <span>{t.authorEpisodes.openModernStudioBtn}</span>
                       </Link>
                     ) : (
                       <Link
@@ -268,7 +359,7 @@ export default function AuthorEpisodeManagementPage() {
                           style={{ color: tokens.accent }}
                           className="w-3.5 h-3.5"
                         />
-                        <span>Buka Studio AU Classic</span>
+                        <span>{t.authorEpisodes.openClassicStudioBtn}</span>
                       </Link>
                     )}
 
@@ -282,11 +373,56 @@ export default function AuthorEpisodeManagementPage() {
                         className="px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
                       >
                         <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-                        <span>Halaman & BGM</span>
+                        <span>{t.authorEpisodes.pagesAndBgmBtn}</span>
                       </Link>
                     )}
 
-                    <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>Edit episode & musik</button>
+                    {!isModernSeries && hasSeriesFormat && (
+                      <button
+                        type="button"
+                        disabled={backingUpEpId === Number(ep.id)}
+                        onClick={() => void handleBackupClassicEpisode(Number(ep.id))}
+                        className="pop-btn-outline min-h-[44px] px-3 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50"
+                      >
+                        <FileJson className="w-3.5 h-3.5" style={{ color: tokens.accent }} />
+                        <span>
+                          {backingUpEpId === Number(ep.id)
+                            ? locale === "id"
+                              ? "Mengunduh..."
+                              : "Downloading..."
+                            : locale === "id"
+                              ? "Cadangkan JSON"
+                              : "Backup JSON"}
+                        </span>
+                      </button>
+                    )}
+
+                    <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>{t.authorEpisodes.editEpisodeAndMusicBtn}</button>
+                    <button
+                      type="button"
+                      onClick={() => void handleCopyEpisodePromo(ep, epNum)}
+                      className={`pop-btn-outline min-h-[40px] px-3 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer ${
+                        copiedPromoEpId === Number(ep.id)
+                          ? "border-emerald-500/60 text-emerald-400"
+                          : ""
+                      }`}
+                    >
+                      {copiedPromoEpId === Number(ep.id) ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" />
+                          <span>{locale === "id" ? "Tersalin" : "Copied"}</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>
+                            {locale === "id"
+                              ? "Salin Judul + Sinopsis + Tautan"
+                              : "Copy Title + Synopsis + Link"}
+                          </span>
+                        </>
+                      )}
+                    </button>
                     {ep.modern_source_type === "external_link" && <AIStoryPartner episodeId={Number(ep.id)} seriesId={seriesId} mode="external" />}
 
                     {status !== "published" && (
@@ -296,7 +432,7 @@ export default function AuthorEpisodeManagementPage() {
                         className="pop-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
-                        <span>Publish</span>
+                        <span>{t.authorEpisodes.publishBtn}</span>
                       </button>
                     )}
 
@@ -306,6 +442,7 @@ export default function AuthorEpisodeManagementPage() {
                       }
                       style={{ color: tokens.danger }}
                       className="p-2 rounded-xl hover:opacity-80 cursor-pointer"
+                      aria-label={t.common.delete}
                     >
                       <Trash2 className="w-4 h-4" />
                     </button>
