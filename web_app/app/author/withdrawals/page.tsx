@@ -20,6 +20,7 @@ import { apiGet, apiPost } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
 import { formatRupiah } from "@/lib/qris-helper";
+import { useTranslation } from "@/lib/use-translation";
 
 const BANK_OPTIONS = [
   { value: "BCA", label: "Bank BCA" },
@@ -39,6 +40,7 @@ const BANK_OPTIONS = [
 export default function AuthorWithdrawalsPage() {
   const { user, refreshProfile } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, formatNumber, formatDateTime } = useTranslation();
 
   const [withdrawals, setWithdrawals] = useState<any[]>([]);
   const [walletRules, setWalletRules] = useState<any>(null);
@@ -89,18 +91,19 @@ export default function AuthorWithdrawalsPage() {
     e.preventDefault();
     if (amount < minCoins) {
       toast.error(
-        `Minimum penarikan adalah ${minCoins.toLocaleString(
-          "id-ID"
-        )} koin (Rp ${formatRupiah(minCoins * exchangeRate)})`
+        t.authorWithdrawals.minWithdrawalToast(
+          formatNumber(minCoins),
+          formatRupiah(minCoins * exchangeRate)
+        )
       );
       return;
     }
     if (amount > coins) {
-      toast.error("Saldo koin Anda tidak mencukupi");
+      toast.error(t.authorWithdrawals.insufficientBalanceToast);
       return;
     }
     if (!accountNumber.trim() || !accountHolder.trim()) {
-      toast.error("Lengkapi nomor rekening dan nama pemilik akun");
+      toast.error(t.authorWithdrawals.completeAccountDetailsToast);
       return;
     }
 
@@ -114,12 +117,12 @@ export default function AuthorWithdrawalsPage() {
         account_holder: accountHolder.trim(),
       });
       if (res.success) {
-        toast.success("Pengajuan penarikan dana berhasil dikirim!");
+        toast.success(t.authorWithdrawals.withdrawalSubmittedToast);
         setAccountNumber("");
         await loadData();
         await refreshProfile();
       } else {
-        toast.error(res.message || "Gagal mengajukan penarikan dana");
+        toast.error(res.message || t.authorWithdrawals.withdrawalFailedToast);
       }
     } finally {
       setIsSubmitting(false);
@@ -134,10 +137,10 @@ export default function AuthorWithdrawalsPage() {
           <div>
             <h1 className="font-display text-2xl font-black flex items-center gap-2">
               <Banknote style={{ color: tokens.accent }} className="w-6 h-6" />
-              <span>Penarikan Dana Author (Withdrawal)</span>
+              <span>{t.authorWithdrawals.title}</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Cairkan royalti koin karyamu ke rekening Bank atau E-Wallet (Proses 1-3 hari kerja)
+              {t.authorWithdrawals.subtitle}
             </p>
           </div>
 
@@ -152,8 +155,8 @@ export default function AuthorWithdrawalsPage() {
             <Sparkles className="w-4 h-4 text-amber-500" />
             <span>
               {isPro
-                ? "Author Pro: 0% Biaya Platform"
-                : "Upgrade Pro untuk 0% Biaya"}
+                ? t.authorWithdrawals.proZeroFeeBadge
+                : t.authorWithdrawals.upgradeProForZeroFeeBadge}
             </span>
           </Link>
         </div>
@@ -165,14 +168,14 @@ export default function AuthorWithdrawalsPage() {
               style={{ color: tokens.textSecondary }}
               className="text-[11px] font-bold uppercase tracking-wider"
             >
-              Saldo Koin Tersedia
+              {t.authorWithdrawals.availableCoinBalance}
             </div>
             <div className="font-display text-2xl font-black text-amber-500 flex items-center gap-1.5">
               <Coins className="w-6 h-6" />
-              <span>{coins.toLocaleString("id-ID")} Koin</span>
+              <span>{formatNumber(coins)} {t.common.coins}</span>
             </div>
             <div style={{ color: tokens.textSecondary }} className="text-xs pt-1">
-              Estimasi Total:{" "}
+              {t.authorWithdrawals.estimatedTotalPrefix}{" "}
               <strong>Rp {formatRupiah(coins * exchangeRate)}</strong>
             </div>
           </div>
@@ -182,15 +185,15 @@ export default function AuthorWithdrawalsPage() {
               style={{ color: tokens.textSecondary }}
               className="text-[11px] font-bold uppercase tracking-wider"
             >
-              Kurs & Ketentuan Platform
+              {t.authorWithdrawals.rateAndTermsLabel}
             </div>
             <div className="font-display text-base font-extrabold">
-              1 Koin = Rp {exchangeRate}
+              {t.authorWithdrawals.coinRateTextPrefix} {exchangeRate}
             </div>
             <div style={{ color: tokens.textSecondary }} className="text-xs">
-              Min. Tarik:{" "}
+              {t.authorWithdrawals.minWithdrawalPrefix}{" "}
               <strong>
-                {minCoins} Koin (Rp {formatRupiah(minCoins * exchangeRate)})
+                {formatNumber(minCoins)} {t.common.coins} (Rp {formatRupiah(minCoins * exchangeRate)})
               </strong>
             </div>
           </div>
@@ -200,19 +203,19 @@ export default function AuthorWithdrawalsPage() {
               style={{ color: tokens.textSecondary }}
               className="text-[11px] font-bold uppercase tracking-wider"
             >
-              Potongan Bagi Hasil (Fee)
+              {t.authorWithdrawals.revenueShareFeeLabel}
             </div>
             <div
               className={`font-display text-base font-extrabold ${
                 isPro ? "text-emerald-500" : "text-amber-500"
               }`}
             >
-              {isPro ? "0% (Bebas Potongan)" : "20% Biaya Platform"}
+              {isPro ? t.authorWithdrawals.zeroFeeText : t.authorWithdrawals.platformFee20Text}
             </div>
             <div style={{ color: tokens.textSecondary }} className="text-xs">
               {isPro
-                ? "Keuntungan penuh untuk Author Pro"
-                : "Bisa 0% dengan langganan Author Pro"}
+                ? t.authorWithdrawals.proFullBenefitSub
+                : t.authorWithdrawals.canBeZeroWithProSub}
             </div>
           </div>
         </div>
@@ -224,17 +227,17 @@ export default function AuthorWithdrawalsPage() {
         >
           <div className="border-b pb-3" style={{ borderColor: tokens.border }}>
             <h2 className="font-display font-extrabold text-base">
-              Formulir Penarikan Dana Baru
+              {t.authorWithdrawals.formTitle}
             </h2>
             <div style={{ color: tokens.textSecondary }} className="text-xs">
-              Pastikan data nama rekening cocok dengan nama pemilik akun perbankan / E-Wallet Anda.
+              {t.authorWithdrawals.formSubtitle}
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <label className="block text-xs font-bold">
-                Metode Pembayaran (Bank / E-Wallet)
+                {t.authorWithdrawals.paymentMethodLabel}
               </label>
               <select
                 value={bankName}
@@ -252,7 +255,7 @@ export default function AuthorWithdrawalsPage() {
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
                 <label className="block text-xs font-bold">
-                  Jumlah Koin yang Ditarik
+                  {t.authorWithdrawals.coinAmountLabel}
                 </label>
                 <button
                   type="button"
@@ -260,7 +263,7 @@ export default function AuthorWithdrawalsPage() {
                   style={{ color: tokens.accent }}
                   className="text-[11px] font-bold hover:underline"
                 >
-                  Tarik Semua
+                  {t.authorWithdrawals.withdrawAllBtn}
                 </button>
               </div>
               <input
@@ -277,49 +280,53 @@ export default function AuthorWithdrawalsPage() {
                   style={{ color: tokens.danger }}
                   className="text-[11px] font-bold pt-1"
                 >
-                  Saldo koinmu ({coins.toLocaleString("id-ID")}) belum memenuhi batas minimum penarikan ({minCoins.toLocaleString("id-ID")} koin). Kurang {(minCoins - coins).toLocaleString("id-ID")} koin lagi.
+                  {t.authorWithdrawals.belowMinBalanceError(
+                    formatNumber(coins),
+                    formatNumber(minCoins),
+                    formatNumber(minCoins - coins)
+                  )}
                 </p>
               ) : amount < minCoins ? (
                 <p
                   style={{ color: tokens.danger }}
                   className="text-[11px] font-bold pt-1"
                 >
-                  Minimum penarikan adalah {minCoins.toLocaleString("id-ID")} koin.
+                  {t.authorWithdrawals.minWithdrawalErrorPrefix} {formatNumber(minCoins)} {t.common.coins.toLowerCase()}.
                 </p>
               ) : amount > coins ? (
                 <p
                   style={{ color: tokens.danger }}
                   className="text-[11px] font-bold pt-1"
                 >
-                  Nominal melebihi saldo tersedia ({coins.toLocaleString("id-ID")} koin).
+                  {t.authorWithdrawals.exceedsBalanceErrorPrefix} ({formatNumber(coins)} {t.common.coins.toLowerCase()}).
                 </p>
               ) : null}
             </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold">
-                Nomor Rekening / No. HP E-Wallet
+                {t.authorWithdrawals.accountNumberLabel}
               </label>
               <input
                 type="text"
                 required
                 value={accountNumber}
                 onChange={(e) => setAccountNumber(e.target.value)}
-                placeholder="Contoh: 08123456789 / 5420123456"
+                placeholder={t.authorWithdrawals.accountNumberPlaceholder}
                 className="pop-input w-full text-xs"
               />
             </div>
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold">
-                Nama Lengkap Pemilik Akun
+                {t.authorWithdrawals.accountHolderLabel}
               </label>
               <input
                 type="text"
                 required
                 value={accountHolder}
                 onChange={(e) => setAccountHolder(e.target.value)}
-                placeholder="Nama sesuai rekening / KTP"
+                placeholder={t.authorWithdrawals.accountHolderPlaceholder}
                 className="pop-input w-full text-xs"
               />
             </div>
@@ -334,23 +341,23 @@ export default function AuthorWithdrawalsPage() {
             className="p-4 rounded-xl border-[1.5px] space-y-2 text-xs"
           >
             <div className="font-bold text-[11px] uppercase tracking-wider opacity-75">
-              Rincian Perhitungan Penarikan:
+              {t.authorWithdrawals.breakdownTitle}
             </div>
             <div className="flex justify-between">
-              <span>Nilai Kotor ({amount} Koin × Rp {exchangeRate}):</span>
+              <span>{t.authorWithdrawals.grossValuePrefix} ({formatNumber(amount)} {t.common.coins} × Rp {exchangeRate}):</span>
               <span className="font-bold">Rp {formatRupiah(grossIdr)}</span>
             </div>
             <div className="flex justify-between">
-              <span>Potongan Platform ({platformFeePercent}%):</span>
+              <span>{t.authorWithdrawals.platformFeePrefix} ({platformFeePercent}%):</span>
               <span className={feeIdr > 0 ? "text-rose-500 font-bold" : "text-emerald-500 font-bold"}>
-                {feeIdr > 0 ? `- Rp ${formatRupiah(feeIdr)}` : "Rp 0 (Bebas Potongan)"}
+                {feeIdr > 0 ? `- Rp ${formatRupiah(feeIdr)}` : t.authorWithdrawals.zeroFeeValue}
               </span>
             </div>
             <div
               className="border-t pt-2 flex justify-between font-black text-sm"
               style={{ borderColor: tokens.border }}
             >
-              <span>Estimasi Bersih yang Masuk Rekening:</span>
+              <span>{t.authorWithdrawals.estimatedNetLabel}</span>
               <span className="text-amber-500 font-black">
                 Rp {formatRupiah(netIdr)}
               </span>
@@ -365,10 +372,10 @@ export default function AuthorWithdrawalsPage() {
             <Send className="w-4 h-4" />
             <span>
               {isSubmitting
-                ? "Mengirim Pengajuan..."
+                ? t.authorWithdrawals.submittingRequest
                 : coins < minCoins
-                ? `Saldo Kurang (Min. ${minCoins.toLocaleString("id-ID")} Koin)`
-                : "Kirim Pengajuan Penarikan"}
+                ? `${t.authorWithdrawals.insufficientBalanceBtnPrefix} ${formatNumber(minCoins)} ${t.common.coins})`
+                : t.authorWithdrawals.submitWithdrawalBtn}
             </span>
           </button>
         </form>
@@ -377,7 +384,7 @@ export default function AuthorWithdrawalsPage() {
         <section className="pop-card p-6 space-y-4">
           <h2 className="font-display font-extrabold text-base flex items-center gap-2">
             <History style={{ color: tokens.accent }} className="w-5 h-5" />
-            <span>Riwayat Pengajuan Penarikan ({withdrawals.length})</span>
+            <span>{t.authorWithdrawals.historyTitlePrefix} ({withdrawals.length})</span>
           </h2>
 
           {withdrawals.length === 0 ? (
@@ -385,7 +392,7 @@ export default function AuthorWithdrawalsPage() {
               style={{ color: tokens.textSecondary }}
               className="py-8 text-center text-xs"
             >
-              Belum ada riwayat penarikan dana.
+              {t.authorWithdrawals.emptyHistory}
             </div>
           ) : (
             <div className="divide-y" style={{ borderColor: tokens.border }}>
@@ -410,16 +417,16 @@ export default function AuthorWithdrawalsPage() {
                         </span>
                       </div>
                       <div style={{ color: tokens.textSecondary }} className="text-[11px]">
-                        Diajukan pada{" "}
+                        {t.authorWithdrawals.submittedOnPrefix}{" "}
                         {w.created_at
-                          ? new Date(w.created_at).toLocaleString("id-ID")
+                          ? formatDateTime(w.created_at)
                           : "-"}
                       </div>
                     </div>
 
                     <div className="flex sm:flex-col items-center sm:items-end justify-between sm:justify-center gap-1">
                       <div className="font-black text-amber-500 text-sm">
-                        {Number(w.amount ?? 0).toLocaleString("id-ID")} Koin
+                        {formatNumber(w.amount ?? 0)} {t.common.coins}
                       </div>
                       <span
                         className={`px-2 py-0.5 rounded-md border text-[10px] font-black uppercase tracking-wider flex items-center gap-1 ${
@@ -437,7 +444,7 @@ export default function AuthorWithdrawalsPage() {
                         ) : (
                           <Clock className="w-3 h-3" />
                         )}
-                        <span>{w.status || "Menunggu"}</span>
+                        <span>{w.status || t.authorWithdrawals.waitingStatus}</span>
                       </span>
                     </div>
                   </div>
