@@ -13,19 +13,21 @@ import {
   Crown,
   Gem,
   Gift,
-  ShieldCheck,
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, getCached, resolveMediaUrl } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
 import { UserNameplate } from "@/components/shared/user-nameplate";
+import { translateServerMessage } from "@/lib/i18n";
+import { useTranslation } from "@/lib/use-translation";
 
 type RankTab = "xp" | "supporters" | "authors";
 
 export default function LeaderboardPage() {
   const { user } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, locale, formatNumber } = useTranslation();
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
@@ -54,7 +56,18 @@ export default function LeaderboardPage() {
   );
   const [showGuideModal, setShowGuideModal] = useState(false);
 
-  // Lazy load ONLY the selected Leaderboard tab
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const param = new URLSearchParams(window.location.search).get("tab");
+    if (param === "authors" || param === "supporters" || param === "xp") {
+      setActiveTab(param);
+    }
+  }, []);
+
+  useEffect(() => {
+    setLoadedTabs({});
+  }, [locale]);
+
   useEffect(() => {
     if (loadedTabs[activeTab]) return;
     let mounted = true;
@@ -62,8 +75,8 @@ export default function LeaderboardPage() {
     async function loadTab() {
       if (activeTab === "xp") {
         const [ovRes, xpRes] = await Promise.all([
-          apiGet("leaderboard/overview"),
-          apiGet("leaderboard/top-xp"),
+          apiGet("leaderboard/overview", undefined, { forceRefresh: true }),
+          apiGet("leaderboard/top-xp", undefined, { forceRefresh: true }),
         ]);
         if (!mounted) return;
         if (ovRes.success && ovRes.data) {
@@ -72,13 +85,19 @@ export default function LeaderboardPage() {
         }
         if (xpRes.success) setTopXp(extractList(xpRes.data));
       } else if (activeTab === "supporters") {
-        const res = await apiGet("leaderboard/top-supporters");
+        const res = await apiGet("leaderboard/top-supporters", undefined, { forceRefresh: true });
         if (!mounted) return;
-        if (res.success) setTopSupporters(extractList(res.data));
+        if (res.success) {
+          setTopSupporters(extractList(res.data));
+          if (res.data?.season) setSeason(res.data.season);
+        }
       } else if (activeTab === "authors") {
-        const res = await apiGet("leaderboard/top-authors");
+        const res = await apiGet("leaderboard/top-authors", undefined, { forceRefresh: true });
         if (!mounted) return;
-        if (res.success) setTopAuthors(extractList(res.data));
+        if (res.success) {
+          setTopAuthors(extractList(res.data));
+          if (res.data?.season) setSeason(res.data.season);
+        }
       }
       if (mounted) {
         setLoadedTabs((prev) => ({ ...prev, [activeTab]: true }));
@@ -89,14 +108,48 @@ export default function LeaderboardPage() {
     return () => {
       mounted = false;
     };
-  }, [activeTab, loadedTabs]);
+  }, [activeTab, loadedTabs, locale]);
+
+  const daysRemaining = (() => {
+    if (typeof overview?.days_remaining === "number") {
+      return Math.max(0, overview.days_remaining);
+    }
+    if (season?.end_date) {
+      const diffMs = new Date(season.end_date).getTime() - Date.now();
+      return Math.max(0, Math.ceil(diffMs / 86400000));
+    }
+    return null;
+  })();
+
+  const activeUserRank =
+    activeTab === "authors"
+      ? overview?.my_author_rank ?? overview?.my_rank
+      : activeTab === "supporters"
+      ? overview?.my_supporter_rank ?? overview?.my_rank
+      : overview?.my_rank;
+
+  const seasonXpVal =
+    typeof overview?.my_season_xp === "object"
+      ? overview.my_season_xp?.xp ?? 0
+      : Number(overview?.my_season_xp ?? 0);
+  const seasonSpentVal =
+    typeof overview?.my_season_spending === "object"
+      ? overview.my_season_spending?.total_spent ?? 0
+      : Number(overview?.my_season_spending ?? 0);
+  const seasonEarnedVal =
+    typeof overview?.my_season_earning === "object"
+      ? overview.my_season_earning?.total_earned ?? 0
+      : Number(overview?.my_season_earning ?? 0);
 
   const currentList =
     activeTab === "xp"
-      ? topXp
+      ? topXp.filter((item: any) => {
+          const role = String(item?.user?.role ?? item?.role ?? "").toLowerCase();
+          return role !== "author" && role !== "admin";
+        })
       : activeTab === "supporters"
       ? topSupporters
-      : topAuthors;
+      : topAuthors.slice(0, 10);
 
   return (
     <AppShell>
@@ -106,12 +159,14 @@ export default function LeaderboardPage() {
           <div>
             <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
               <Trophy className="w-6 h-6 text-amber-400" />
-              <span>Papan Peringkat (Leaderboard)</span>
+              <span>{t.leaderboard.title}</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
               {season?.name
-                ? `${season.name} sedang berlangsung`
-                : "Peringkat pembaca & kreator terbaik Altverse"}
+                ? daysRemaining !== null
+                  ? `${translateServerMessage(season.name, locale)} • ${daysRemaining} ${t.leaderboard.daysLeftSuffix}`
+                  : `${translateServerMessage(season.name, locale)} ${t.leaderboard.seasonActiveSuffix}`
+                : t.leaderboard.subtitleFallback}
             </p>
           </div>
 
@@ -124,7 +179,7 @@ export default function LeaderboardPage() {
             className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
           >
             <Info style={{ color: tokens.accent }} className="w-4 h-4" />
-            <span>Panduan Tier & XP</span>
+            <span>{t.leaderboard.tierAndXpGuideBtn}</span>
           </button>
         </div>
 
@@ -136,24 +191,50 @@ export default function LeaderboardPage() {
                 style={{ color: tokens.textSecondary }}
                 className="text-[11px] font-bold uppercase"
               >
-                Posisi Peringkatmu Saat Ini
+                {t.leaderboard.yourCurrentRank}
               </div>
-              <div className="font-display text-xl font-extrabold">
-                {overview?.my_rank ? `Peringkat #${overview.my_rank}` : `Level ${overview?.my_level ?? 1}`}
+              <div className="font-display text-xl font-extrabold flex items-center gap-2">
+                <span>
+                  {activeUserRank
+                    ? `${t.leaderboard.rankPrefix}${activeUserRank}`
+                    : `${t.leaderboard.levelPrefix} ${overview?.my_level ?? 1}`}
+                </span>
+                {activeUserRank && (
+                  <span
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                      color: tokens.textSecondary,
+                    }}
+                    className="text-[11px] font-bold px-2 py-0.5 rounded-lg border"
+                  >
+                    {t.leaderboard.levelPrefix} {overview?.my_level ?? 1}
+                  </span>
+                )}
               </div>
             </div>
-            <div className="flex items-center gap-6 text-xs font-extrabold">
-              <span style={{ color: tokens.accent }}>
-                {(typeof overview?.my_season_xp === "object"
-                  ? overview.my_season_xp?.xp ?? 0
-                  : typeof overview?.my_xp === "object"
-                  ? overview.my_xp?.total_xp ?? 0
-                  : Number(overview?.my_xp ?? 0)
-                ).toLocaleString("id-ID")}{" "}
-                XP Season
+            <div className="flex flex-wrap items-center gap-3 sm:gap-4 text-xs font-extrabold">
+              <span style={{ color: tokens.accent }} className="tabular-nums">
+                {formatNumber(seasonXpVal)} {t.leaderboard.seasonXpSuffix}
               </span>
+              {seasonSpentVal > 0 && (
+                <span
+                  style={{ color: tokens.textSecondary }}
+                  className="tabular-nums"
+                >
+                  {formatNumber(seasonSpentVal)} {t.common.coins} ({t.leaderboard.seasonSpentLabel})
+                </span>
+              )}
+              {seasonEarnedVal > 0 && (
+                <span
+                  style={{ color: tokens.textSecondary }}
+                  className="tabular-nums"
+                >
+                  {formatNumber(seasonEarnedVal)} {t.common.coins} ({t.leaderboard.seasonEarnedLabel})
+                </span>
+              )}
               <Link href="/missions" className="pop-btn-primary px-4 py-2 text-xs">
-                Kejar XP di Misi
+                {t.leaderboard.earnXpInMissions}
               </Link>
             </div>
           </div>
@@ -168,10 +249,10 @@ export default function LeaderboardPage() {
             <div className="space-y-1">
               <div className="font-display font-extrabold text-sm flex items-center gap-2">
                 <Sparkles style={{ color: tokens.accent }} className="w-4 h-4" />
-                <span>Masuk untuk Ikut Bersaing di Leaderboard</span>
+                <span>{t.leaderboard.guestTitle}</span>
               </div>
               <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Kumpulkan XP dari membaca AU Classic & menyelesaikan misi untuk memuncaki peringkat musim ini!
+                {t.leaderboard.guestSubtitle}
               </p>
             </div>
             <Link
@@ -179,7 +260,7 @@ export default function LeaderboardPage() {
               className="pop-btn-primary px-4 py-2 text-xs font-bold shrink-0 flex items-center gap-1.5"
             >
               <LogIn className="w-4 h-4" />
-              <span>Masuk Sekarang</span>
+              <span>{t.leaderboard.signInNow}</span>
             </Link>
           </div>
         )}
@@ -197,7 +278,7 @@ export default function LeaderboardPage() {
             className="px-4 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 cursor-pointer"
           >
             <Sparkles className="w-4 h-4" />
-            <span>Top XP Reader</span>
+            <span>{t.leaderboard.tabTopXp}</span>
           </button>
 
           <button
@@ -212,7 +293,7 @@ export default function LeaderboardPage() {
             className="px-4 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 cursor-pointer"
           >
             <Coins className="w-4 h-4" />
-            <span>Top Supporter</span>
+            <span>{t.leaderboard.tabTopSupporters}</span>
           </button>
 
           <button
@@ -227,7 +308,7 @@ export default function LeaderboardPage() {
             className="px-4 py-2.5 rounded-xl border text-xs font-extrabold flex items-center gap-2 cursor-pointer"
           >
             <Award className="w-4 h-4" />
-            <span>Top Author</span>
+            <span>{t.leaderboard.tabTopAuthors}</span>
           </button>
         </div>
 
@@ -238,7 +319,7 @@ export default function LeaderboardPage() {
               style={{ color: tokens.textSecondary }}
               className="p-10 text-center text-xs"
             >
-              Belum ada data peringkat untuk kategori ini.
+              {t.leaderboard.emptyCategory}
             </div>
           ) : (
             currentList.map((item: any, idx: number) => {
@@ -246,35 +327,119 @@ export default function LeaderboardPage() {
               const u = item.user ?? item.author ?? item;
               const uId = u.id ?? item.user_id ?? item.author_id;
               const name =
-                u.display_name || u.name || u.username || `Peserta #${rank}`;
+                activeTab === "authors"
+                  ? u.pen_name ||
+                    u.display_name ||
+                    u.name ||
+                    u.username ||
+                    `${t.leaderboard.participantPrefix}${rank}`
+                  : u.display_name ||
+                    u.name ||
+                    u.username ||
+                    `${t.leaderboard.participantPrefix}${rank}`;
               const rawHandle =
                 u.username ||
                 u.handle ||
                 (u.pen_name
-                  ? u.pen_name.toLowerCase().trim().replace(/\s+/g, "").replace(/[^a-z0-9_]/g, "")
+                  ? u.pen_name
+                      .toLowerCase()
+                      .trim()
+                      .replace(/\s+/g, "")
+                      .replace(/[^a-z0-9_]/g, "")
                   : null) ||
                 (name
-                  ? name.toLowerCase().trim().replace(/\s+/g, "").replace(/[^a-z0-9_]/g, "")
+                  ? name
+                      .toLowerCase()
+                      .trim()
+                      .replace(/\s+/g, "")
+                      .replace(/[^a-z0-9_]/g, "")
                   : `user_${uId || rank}`);
               const cleanHandle = String(rawHandle).replace(/^@+/, "");
-              const avatar = resolveMediaUrl(u.avatar_url || item.avatar_url);
+              const avatar = resolveMediaUrl(
+                activeTab === "authors"
+                  ? u.author_avatar_url || u.avatar_url || item.avatar_url
+                  : u.avatar_url || item.avatar_url
+              );
               const score =
                 activeTab === "xp"
-                  ? `${Number(
+                  ? `${formatNumber(
                       item.xp ?? item.total_xp ?? item.lifetime_xp ?? 0
-                    ).toLocaleString("id-ID")} XP`
+                    )} ${t.common.xp}`
                   : activeTab === "supporters"
-                  ? `${Number(
-                      item.total_coins ?? item.coins_spent ?? item.amount ?? 0
-                    ).toLocaleString("id-ID")} Koin`
-                  : `${Number(
-                      item.score ?? item.total_earnings ?? item.total_views ?? 0
-                    ).toLocaleString("id-ID")} Poin`;
+                  ? `${formatNumber(
+                      item.total_spent ??
+                        item.coins_spent ??
+                        item.total_coins ??
+                        item.amount ??
+                        0
+                    )} ${t.common.coins}`
+                  : `${formatNumber(
+                      item.total_earned ??
+                        item.total_earnings ??
+                        item.score ??
+                        0
+                    )} ${t.common.coins}`;
 
               const href =
                 activeTab === "authors"
                   ? `/author-profile/${uId}`
                   : `/u/${uId}`;
+
+              const livePlate =
+                activeTab === "xp"
+                  ? rank === 1
+                    ? "gold_champion"
+                    : rank === 2
+                    ? "silver_podium"
+                    : rank === 3
+                    ? "bronze_podium"
+                    : rank <= 10
+                    ? "top_ten"
+                    : "default"
+                  : activeTab === "supporters"
+                  ? rank <= 3
+                    ? "royal_gem"
+                    : rank <= 10
+                    ? "top_ten"
+                    : "default"
+                  : rank === 1
+                  ? "gold_champion"
+                  : rank === 2
+                  ? "silver_podium"
+                  : rank === 3
+                  ? "bronze_podium"
+                  : rank <= 10
+                  ? "top_ten"
+                  : "default";
+
+              const liveBadge =
+                activeTab === "xp"
+                  ? rank === 1
+                    ? "season_champion"
+                    : rank === 2
+                    ? "season_runner_up"
+                    : rank === 3
+                    ? "season_bronze"
+                    : rank <= 10
+                    ? "top_10"
+                    : null
+                  : activeTab === "supporters"
+                  ? rank === 1
+                    ? "emperor_supporter"
+                    : rank <= 3
+                    ? "royal_supporter"
+                    : rank <= 10
+                    ? "top_supporter"
+                    : null
+                  : rank === 1
+                  ? "author_of_season"
+                  : rank === 2
+                  ? "elite_author"
+                  : rank === 3
+                  ? "podium_author"
+                  : rank <= 10
+                  ? "top_10_author"
+                  : null;
 
               return (
                 <Link
@@ -324,50 +489,10 @@ export default function LeaderboardPage() {
                       <UserNameplate
                         name={name}
                         username={cleanHandle}
-                        nameplateId={
-                          u.nameplate_id ??
-                          (activeTab === "xp"
-                            ? rank === 1
-                              ? "gold_champion"
-                              : rank === 2
-                              ? "silver_podium"
-                              : rank === 3
-                              ? "bronze_podium"
-                              : rank <= 10
-                              ? "top_ten"
-                              : "default"
-                            : activeTab === "supporters" && rank <= 3
-                            ? "royal_gem"
-                            : activeTab === "authors"
-                            ? "pro_author"
-                            : "default")
-                        }
-                        specialBadge={
-                          u.special_badge ??
-                          (activeTab === "xp"
-                            ? rank === 1
-                              ? "season_champion"
-                              : rank === 2
-                              ? "season_runner_up"
-                              : rank === 3
-                              ? "season_bronze"
-                              : rank <= 10
-                              ? "top_10"
-                              : null
-                            : activeTab === "supporters"
-                            ? rank === 1
-                              ? "emperor_supporter"
-                              : rank <= 3
-                              ? "royal_supporter"
-                              : "top_supporter"
-                            : activeTab === "authors"
-                            ? rank === 1
-                              ? "author_of_season"
-                              : "pro"
-                            : null)
-                        }
-                        authorTier={u.author_tier}
-                        isAuthorPro={u.is_author_pro || u.role === "author"}
+                        nameplateId={livePlate}
+                        specialBadge={liveBadge}
+                        authorTier={activeTab === "authors" ? u.author_tier : null}
+                        isAuthorPro={Boolean(u.is_author_pro)}
                         role={u.role}
                         rank={rank}
                         size="sm"
@@ -388,15 +513,24 @@ export default function LeaderboardPage() {
           )}
         </div>
 
-        {/* Modal: Katalog Hadiah Turnamen Musim & Panduan */}
+        {/* Modal: Season Tournament Rewards & Guide */}
         {showGuideModal && (
-          <div className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto">
-            <div className="pop-card w-full max-w-2xl p-6 space-y-5 my-8 max-h-[90vh] overflow-y-auto">
-              <div className="flex items-center justify-between border-b pb-3" style={{ borderColor: tokens.border }}>
+          <div
+            onClick={() => setShowGuideModal(false)}
+            className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4 overflow-y-auto"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="pop-card w-full max-w-2xl p-6 space-y-5 my-8 max-h-[90vh] overflow-y-auto"
+            >
+              <div
+                className="flex items-center justify-between border-b pb-3"
+                style={{ borderColor: tokens.border }}
+              >
                 <div className="flex items-center gap-2">
                   <Gift style={{ color: tokens.accent }} className="w-5 h-5" />
                   <h3 className="font-display font-black text-lg">
-                    Hadiah Resmi Turnamen Musim Leaderboard
+                    {t.leaderboard.modalTitle}
                   </h3>
                 </div>
                 <button
@@ -411,120 +545,261 @@ export default function LeaderboardPage() {
               <div className="p-3.5 rounded-xl border space-y-1.5 text-xs bg-amber-500/10 border-amber-500/30 text-amber-200">
                 <div className="font-black flex items-center gap-1.5 text-amber-300">
                   <Crown className="w-4 h-4 text-amber-400" />
-                  <span>Sistem Hadiah Turnamen 90 Hari</span>
+                  <span>{t.leaderboard.tournamentSystemTitle}</span>
                 </div>
                 <p className="leading-relaxed opacity-90">
-                  Koin di Altverse hanya bisa didapatkan melalui Top Up resmi atau dimenangkan sebagai hadiah grand prize turnamen musim 90 hari bagi Top 10 pembaca global. Seluruh hadiah didistribusikan otomatis saat musim ditutup oleh sistem.
+                  {t.leaderboard.tournamentSystemBody}
                 </p>
               </div>
 
-              {/* Tabel Hadiah Top Reader */}
+              {/* Top Reader Table */}
               <div className="space-y-2.5">
                 <div className="font-display font-extrabold text-sm flex items-center gap-2">
                   <Trophy className="w-4 h-4 text-amber-400" />
-                  <span>Kategori Top Reader XP</span>
+                  <span>{t.leaderboard.topReaderCategory}</span>
                 </div>
                 <div className="space-y-2 text-xs">
                   <div className="p-3 rounded-xl border flex items-center justify-between gap-3 bg-amber-500/15 border-amber-400/50">
                     <div className="flex items-center gap-2.5">
-                      <span className="w-6 h-6 rounded-lg bg-amber-400 text-zinc-950 font-black flex items-center justify-center text-xs">1</span>
+                      <span className="w-6 h-6 rounded-lg bg-amber-400 text-zinc-950 font-black flex items-center justify-center text-xs">
+                        1
+                      </span>
                       <div>
-                        <div className="font-extrabold text-amber-300">Peringkat #1 (Season Champion)</div>
-                        <div className="text-[11px] opacity-80">Crown Rare Badge + Apex Gold Nameplate</div>
+                        <div className="font-extrabold text-amber-300">
+                          {t.leaderboard.rank1ReaderTitle}
+                        </div>
+                        <div className="text-[11px] opacity-80">
+                          {t.leaderboard.rank1ReaderSub}
+                        </div>
                       </div>
                     </div>
-                    <div className="font-black text-amber-400 text-sm">100 Koin</div>
+                    <div className="font-black text-amber-400 text-sm">
+                      100 {t.common.coins}
+                    </div>
                   </div>
 
                   <div className="p-3 rounded-xl border flex items-center justify-between gap-3 bg-slate-400/15 border-slate-300/40">
                     <div className="flex items-center gap-2.5">
-                      <span className="w-6 h-6 rounded-lg bg-slate-300 text-zinc-950 font-black flex items-center justify-center text-xs">2</span>
+                      <span className="w-6 h-6 rounded-lg bg-slate-300 text-zinc-950 font-black flex items-center justify-center text-xs">
+                        2
+                      </span>
                       <div>
-                        <div className="font-extrabold text-slate-200">Peringkat #2 (Podium Perak)</div>
-                        <div className="text-[11px] opacity-80">Podium Perak Badge + Silver Sheen Nameplate</div>
+                        <div className="font-extrabold text-slate-200">
+                          {t.leaderboard.rank2ReaderTitle}
+                        </div>
+                        <div className="text-[11px] opacity-80">
+                          {t.leaderboard.rank2ReaderSub}
+                        </div>
                       </div>
                     </div>
-                    <div className="font-black text-slate-300 text-sm">60 Koin</div>
+                    <div className="font-black text-slate-300 text-sm">
+                      60 {t.common.coins}
+                    </div>
                   </div>
 
                   <div className="p-3 rounded-xl border flex items-center justify-between gap-3 bg-amber-800/15 border-amber-700/50">
                     <div className="flex items-center gap-2.5">
-                      <span className="w-6 h-6 rounded-lg bg-amber-700 text-white font-black flex items-center justify-center text-xs">3</span>
+                      <span className="w-6 h-6 rounded-lg bg-amber-700 text-white font-black flex items-center justify-center text-xs">
+                        3
+                      </span>
                       <div>
-                        <div className="font-extrabold text-amber-300">Peringkat #3 (Podium Perunggu)</div>
-                        <div className="text-[11px] opacity-80">Podium Perunggu Badge + Bronze Sheen Nameplate</div>
+                        <div className="font-extrabold text-amber-300">
+                          {t.leaderboard.rank3ReaderTitle}
+                        </div>
+                        <div className="text-[11px] opacity-80">
+                          {t.leaderboard.rank3ReaderSub}
+                        </div>
                       </div>
                     </div>
-                    <div className="font-black text-amber-400 text-sm">40 Koin</div>
+                    <div className="font-black text-amber-400 text-sm">
+                      40 {t.common.coins}
+                    </div>
                   </div>
 
-                  <div className="p-3 rounded-xl border flex items-center justify-between gap-3" style={{ backgroundColor: tokens.surfaceAlt, borderColor: tokens.border }}>
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                  >
                     <div className="flex items-center gap-2.5">
-                      <span className="w-6 h-6 rounded-lg border font-bold flex items-center justify-center text-xs" style={{ borderColor: tokens.border }}>4-10</span>
+                      <span
+                        className="w-6 h-6 rounded-lg border font-bold flex items-center justify-center text-xs"
+                        style={{ borderColor: tokens.border }}
+                      >
+                        4-10
+                      </span>
                       <div>
-                        <div className="font-bold">Peringkat #4 - #10 (Top 10 Global)</div>
-                        <div className="text-[11px] opacity-80">Top 10 Global Rare Badge + Top 10 Slate Nameplate</div>
+                        <div className="font-bold">
+                          {t.leaderboard.rank4To10ReaderTitle}
+                        </div>
+                        <div className="text-[11px] opacity-80">
+                          {t.leaderboard.rank4To10ReaderSub}
+                        </div>
                       </div>
                     </div>
-                    <div className="font-black text-sm" style={{ color: tokens.accent }}>20 Koin</div>
+                    <div
+                      className="font-black text-sm"
+                      style={{ color: tokens.accent }}
+                    >
+                      20 {t.common.coins}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Tabel Hadiah Top Author */}
+              {/* Top Author Table */}
               <div className="space-y-2.5 pt-2">
                 <div className="font-display font-extrabold text-sm flex items-center gap-2">
                   <Sparkles className="w-4 h-4 text-rose-400" />
-                  <span>Kategori Top Kreator / Author</span>
+                  <span>{t.leaderboard.topAuthorCategory}</span>
                 </div>
                 <div className="space-y-2 text-xs">
                   <div className="p-3 rounded-xl border flex items-center justify-between gap-3 bg-gradient-to-r from-rose-500/15 to-orange-500/15 border-rose-400/40">
                     <div>
-                      <div className="font-extrabold text-rose-300">Peringkat #1 Kreator</div>
-                      <div className="text-[11px] opacity-80">Banner Featured di Beranda + Author of the Season Badge + Pro Nameplate</div>
+                      <div className="font-extrabold text-rose-300">
+                        {t.leaderboard.rank1AuthorTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank1AuthorSub}
+                      </div>
                     </div>
-                    <div className="font-black text-rose-300 text-sm shrink-0">60 Hari Pro</div>
+                    <div className="font-black text-rose-300 text-sm shrink-0">
+                      {t.leaderboard.rank1AuthorReward}
+                    </div>
                   </div>
 
-                  <div className="p-3 rounded-xl border flex items-center justify-between gap-3" style={{ backgroundColor: tokens.surfaceAlt, borderColor: tokens.border }}>
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                  >
                     <div>
-                      <div className="font-bold">Peringkat #2 & #3 Kreator</div>
-                      <div className="text-[11px] opacity-80">Slot Rekomendasi Unggulan + Elite Author Badge</div>
+                      <div className="font-bold">
+                        {t.leaderboard.rank2To3AuthorTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank2To3AuthorSub}
+                      </div>
                     </div>
-                    <div className="font-black text-sm shrink-0" style={{ color: tokens.accent }}>30 Hari Pro</div>
+                    <div
+                      className="font-black text-sm shrink-0"
+                      style={{ color: tokens.accent }}
+                    >
+                      {t.leaderboard.rank2To3AuthorReward}
+                    </div>
                   </div>
 
-                  <div className="p-3 rounded-xl border flex items-center justify-between gap-3" style={{ backgroundColor: tokens.surfaceAlt, borderColor: tokens.border }}>
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                  >
                     <div>
-                      <div className="font-bold">Peringkat #4 - #10 Kreator</div>
-                      <div className="text-[11px] opacity-80">Top Author Badge + Pro Nameplate</div>
+                      <div className="font-bold">
+                        {t.leaderboard.rank4To10AuthorTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank4To10AuthorSub}
+                      </div>
                     </div>
-                    <div className="font-black text-sm shrink-0" style={{ color: tokens.accent }}>14 Hari Pro</div>
+                    <div
+                      className="font-black text-sm shrink-0"
+                      style={{ color: tokens.accent }}
+                    >
+                      {t.leaderboard.rank4To10AuthorReward}
+                    </div>
+                  </div>
+
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                  >
+                    <div>
+                      <div className="font-bold">
+                        {t.leaderboard.rank4To10AuthorBadgeTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank4To10AuthorBadgeSub}
+                      </div>
+                    </div>
+                    <div
+                      className="font-black text-sm shrink-0"
+                      style={{ color: tokens.accent }}
+                    >
+                      {t.leaderboard.rank4To10AuthorBadgeReward}
+                    </div>
                   </div>
                 </div>
               </div>
 
-              {/* Kategori Top Supporter */}
+              {/* Top Supporter Table */}
               <div className="space-y-2.5 pt-2">
                 <div className="font-display font-extrabold text-sm flex items-center gap-2">
                   <Gem className="w-4 h-4 text-emerald-400" />
-                  <span>Kategori Top Supporter Sultan</span>
+                  <span>{t.leaderboard.topSupporterCategory}</span>
                 </div>
                 <div className="space-y-2 text-xs">
                   <div className="p-3 rounded-xl border flex items-center justify-between gap-3 bg-purple-500/15 border-purple-400/40">
                     <div>
-                      <div className="font-extrabold text-purple-300">Peringkat #1 Supporter (Emperor)</div>
-                      <div className="text-[11px] opacity-80">Emperor Supporter Rare Badge + Imperial Violet Nameplate + Spotlight</div>
+                      <div className="font-extrabold text-purple-300">
+                        {t.leaderboard.rank1SupporterTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank1SupporterSub}
+                      </div>
                     </div>
-                    <div className="font-extrabold text-purple-300">Gelar Sultan</div>
+                    <div className="font-extrabold text-purple-300">
+                      {t.leaderboard.rank1SupporterReward}
+                    </div>
                   </div>
 
-                  <div className="p-3 rounded-xl border flex items-center justify-between gap-3" style={{ backgroundColor: tokens.surfaceAlt, borderColor: tokens.border }}>
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                  >
                     <div>
-                      <div className="font-bold">Peringkat #2 & #3 (Royal Supporter)</div>
-                      <div className="text-[11px] opacity-80">Royal Supporter Rare Badge + Royal Diamond Nameplate</div>
+                      <div className="font-bold">
+                        {t.leaderboard.rank2To3SupporterTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank2To3SupporterSub}
+                      </div>
                     </div>
-                    <div className="font-bold" style={{ color: tokens.accent }}>Royal Title</div>
+                    <div className="font-bold" style={{ color: tokens.accent }}>
+                      {t.leaderboard.rank2To3SupporterReward}
+                    </div>
+                  </div>
+
+                  <div
+                    className="p-3 rounded-xl border flex items-center justify-between gap-3"
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                  >
+                    <div>
+                      <div className="font-bold">
+                        {t.leaderboard.rank4To10SupporterTitle}
+                      </div>
+                      <div className="text-[11px] opacity-80">
+                        {t.leaderboard.rank4To10SupporterSub}
+                      </div>
+                    </div>
+                    <div className="font-bold" style={{ color: tokens.accent }}>
+                      {t.leaderboard.rank4To10SupporterReward}
+                    </div>
                   </div>
                 </div>
               </div>
@@ -535,4 +810,3 @@ export default function LeaderboardPage() {
     </AppShell>
   );
 }
-
