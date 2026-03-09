@@ -13,12 +13,54 @@ import {
 } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { resolveWebNotificationTarget } from "@/lib/notification-target";
+import { translateServerMessage } from "@/lib/i18n";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
 
 export default function NotificationsPage() {
   const router = useRouter();
   const { user } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, locale, formatDate } = useTranslation();
+
+  const localizeActionLabel = (label: string): string => {
+    switch (label) {
+      case "Baca Episode":
+        return t.notifications.actionReadEpisode;
+      case "Lihat Series":
+        return t.notifications.actionViewSeries;
+      case "Baca Series":
+        return t.notifications.actionReadSeries;
+      case "Buka Episode":
+        return t.notifications.actionOpenEpisode;
+      case "Lihat Profil":
+        return t.notifications.actionViewProfile;
+      case "Lihat Pengikut":
+        return t.notifications.actionViewFollowers;
+      case "Lihat Pengirim":
+        return t.notifications.actionViewSender;
+      case "Lihat Dompet":
+        return t.notifications.actionViewWallet;
+      case "Lihat Lencana":
+        return t.notifications.actionViewBadges;
+      case "Lihat Misi":
+        return t.notifications.actionViewMissions;
+      case "Lihat Penarikan":
+        return t.notifications.actionViewWithdrawals;
+      case "Lihat Author Pro":
+        return t.notifications.actionViewAuthorPro;
+      case "Lihat Author":
+        return t.notifications.actionViewAuthor;
+      case "Lihat Laporan":
+        return t.notifications.actionViewReports;
+      case "Buka Aktivitas":
+        return t.notifications.actionOpenActivity;
+      case "Buka":
+        return t.notifications.actionOpen;
+      default:
+        return label;
+    }
+  };
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
@@ -52,8 +94,8 @@ export default function NotificationsPage() {
       setIsLoading(false);
       return;
     }
-    loadNotifications();
-  }, [user]);
+    loadNotifications(true);
+  }, [user, locale]);
 
   const handleMarkRead = async (id: number | string) => {
     await apiPost(`notifications/${id}/read`, {});
@@ -66,7 +108,7 @@ export default function NotificationsPage() {
     const res = await apiPost("notifications/read-all", {});
     if (res.success) {
       setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
-      toast.success("Semua notifikasi ditandai sudah dibaca");
+      toast.success(t.notifications.allMarkedReadToast);
     }
   };
 
@@ -74,7 +116,7 @@ export default function NotificationsPage() {
     const res = await apiDelete("notifications/cleanup");
     if (res.success) {
       loadNotifications(true);
-      toast.success("Notifikasi lama berhasil dibersihkan");
+      toast.success(t.notifications.cleanedUpToast);
     }
   };
 
@@ -85,10 +127,10 @@ export default function NotificationsPage() {
           <div>
             <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
               <Bell style={{ color: tokens.accent }} className="w-6 h-6" />
-              <span>Kotak Notifikasi</span>
+              <span>{t.notifications.title}</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Pemberitahuan episode baru, komentar, tip koin, dan pencapaian badge
+              {t.notifications.subtitle}
             </p>
           </div>
 
@@ -102,7 +144,7 @@ export default function NotificationsPage() {
               className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <CheckCheck className="w-4 h-4" />
-              <span>Baca Semua</span>
+              <span>{t.notifications.markAllRead}</span>
             </button>
             <button
               onClick={handleCleanup}
@@ -114,20 +156,20 @@ export default function NotificationsPage() {
               className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
             >
               <Trash2 className="w-4 h-4" />
-              <span>Bersihkan</span>
+              <span>{t.notifications.cleanUp}</span>
             </button>
           </div>
         </div>
 
         <div className="pop-card divide-y" style={{ borderColor: tokens.border }}>
           {isLoading ? (
-            <div className="p-8 text-center text-xs">Memuat notifikasi...</div>
+            <div className="p-8 text-center text-xs">{t.notifications.loading}</div>
           ) : notifications.length === 0 ? (
             <div
               style={{ color: tokens.textSecondary }}
               className="p-10 text-center text-xs"
             >
-              Belum ada notifikasi masuk.
+              {t.notifications.empty}
             </div>
           ) : (
             notifications.map((n: any, idx: number) => {
@@ -169,13 +211,13 @@ export default function NotificationsPage() {
                           className="w-2 h-2 rounded-full shrink-0"
                         />
                       )}
-                      <span>{n.title || "Info Altverse"}</span>
+                      <span>{translateServerMessage(n.title, locale) || t.notifications.defaultTitle}</span>
                     </div>
                     <p
                       style={{ color: tokens.textSecondary }}
                       className="text-xs leading-relaxed"
                     >
-                      {n.message || n.body}
+                      {translateServerMessage(n.message || n.body, locale)}
                     </p>
                     {target && (
                       <div className="pt-1">
@@ -187,7 +229,7 @@ export default function NotificationsPage() {
                           }}
                           className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold"
                         >
-                          <span>{target.label}</span>
+                          <span>{localizeActionLabel(target.label)}</span>
                           <ArrowRight className="w-3 h-3" />
                         </span>
                       </div>
@@ -197,9 +239,7 @@ export default function NotificationsPage() {
                     style={{ color: tokens.textSecondary }}
                     className="text-[10px] shrink-0"
                   >
-                    {n.created_at
-                      ? new Date(n.created_at).toLocaleDateString("id-ID")
-                      : ""}
+                    {n.created_at ? formatDate(n.created_at) : ""}
                   </span>
                 </div>
               );
