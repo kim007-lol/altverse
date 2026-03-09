@@ -17,24 +17,32 @@ import { toast } from 'sonner';
 import { useAuthStore } from '@/lib/auth-store';
 import { useThemeStore } from '@/lib/theme-store';
 import { apiGet } from '@/lib/api-client';
+import { useTranslation } from '@/lib/use-translation';
+import { LanguageSwitcher } from '@/components/shared/language-switcher';
 import GoogleSignInButton, {
   readSafeNextPathFromLocation,
   type GoogleAuthConfig,
 } from '@/components/shared/google-sign-in-button';
 
-// Pesan seragam dari backend: sama persis baik email terdaftar maupun tidak
-// (anti-enumeration). Jangan pernah menyimpulkan status registrasi di client.
-const FORGOT_SUCCESS_MESSAGE =
-  'Jika email ini terdaftar, link reset password sudah dikirim. Cek inbox atau folder spam kamu.';
-
 type ForgotStatus = 'idle' | 'loading' | 'sent' | 'error';
 
+interface ForgotErrorStrings {
+  forgotRateLimitError: string;
+  forgotInvalidEmailError: string;
+  forgotServerError: string;
+  forgotGenericError: string;
+}
+
 /**
- * Pesan gagal kirim link reset. Proxy meneruskan status + message backend apa
- * adanya, jadi pesan backend diprioritaskan agar tetap actionable (mis. 503
- * SMTP belum dikonfigurasi atau 429 rate limit).
+ * Failure message when sending a password reset link. The proxy forwards the
+ * backend status and message as-is so actionable messages (e.g. 503 SMTP not
+ * configured or 429 rate limit) are prioritized.
  */
-function forgotFailureMessage(status: number, json: any): string {
+function forgotFailureMessage(
+  status: number,
+  json: any,
+  strings: ForgotErrorStrings,
+): string {
   const backendMessage =
     typeof json?.message === 'string' ? json.message.trim() : '';
   if (
@@ -44,7 +52,6 @@ function forgotFailureMessage(status: number, json: any): string {
   ) {
     return backendMessage;
   }
-  // 422 dapat membawa rincian error per field; ambil pesan pertama yang ada.
   const fieldErrors = json?.errors ?? json?.data;
   if (
     fieldErrors &&
@@ -62,26 +69,29 @@ function forgotFailureMessage(status: number, json: any): string {
     }
   }
   if (status === 429) {
-    return 'Terlalu banyak permintaan. Tunggu beberapa saat, lalu coba lagi.';
+    return strings.forgotRateLimitError;
   }
   if (status === 422) {
-    return 'Format email tidak valid. Periksa kembali alamat email kamu.';
+    return strings.forgotInvalidEmailError;
   }
-  if (status >= 500)
-    return 'Server sedang bermasalah. Coba lagi beberapa saat.';
-  return 'Gagal mengirim link reset. Coba lagi.';
+  if (status >= 500) {
+    return strings.forgotServerError;
+  }
+  return strings.forgotGenericError;
 }
 
 export default function LoginPage() {
   const router = useRouter();
   const { setUser, setActiveMode } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { locale, t } = useTranslation();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [honeypot, setHoneypot] = useState('');
   const [showPass, setShowPass] = useState(false);
   const [showForgotModal, setShowForgotModal] = useState(false);
+  const [adminPortalNotice, setAdminPortalNotice] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [googleConfig, setGoogleConfig] = useState<GoogleAuthConfig | null>(
     null,
@@ -136,7 +146,7 @@ export default function LoginPage() {
     const trimmedEmail = forgotEmail.trim();
     if (!trimmedEmail) {
       setForgotStatus('error');
-      setForgotMessage('Email wajib diisi.');
+      setForgotMessage(t.auth.emailRequiredError);
       return;
     }
 
@@ -147,7 +157,10 @@ export default function LoginPage() {
       const resp = await fetch('/api/proxy/auth/forgot-password', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept-Language': locale,
+        },
         body: JSON.stringify({ email: trimmedEmail }),
       });
       const json = await resp.json().catch(() => ({
@@ -157,23 +170,21 @@ export default function LoginPage() {
 
       if (!resp.ok || json?.success === false) {
         setForgotStatus('error');
-        setForgotMessage(forgotFailureMessage(resp.status, json));
+        setForgotMessage(forgotFailureMessage(resp.status, json, t.auth));
         return;
       }
 
-      // Respons backend seragam untuk email terdaftar maupun tidak; tampilkan
-      // apa adanya supaya tidak membocorkan status registrasi email.
+      // Uniform backend response for registered and unregistered emails
+      // (anti-enumeration); display as-is so registration status is never leaked.
       const message =
         typeof json?.message === 'string' && json.message.trim()
           ? json.message.trim()
-          : FORGOT_SUCCESS_MESSAGE;
+          : t.auth.forgotSuccessUniform;
       setForgotMessage(message);
       setForgotStatus('sent');
     } catch {
       setForgotStatus('error');
-      setForgotMessage(
-        'Gagal menghubungi server. Periksa koneksi internet kamu, lalu coba lagi.',
-      );
+      setForgotMessage(t.auth.forgotNetworkError);
     } finally {
       forgotSubmittingRef.current = false;
     }
@@ -182,7 +193,7 @@ export default function LoginPage() {
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password) {
-      toast.error('Email dan password wajib diisi');
+      toast.error(t.auth.emailPasswordRequiredToast);
       return;
     }
 
@@ -191,7 +202,10 @@ export default function LoginPage() {
       const resp = await fetch('/api/auth/login', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept-Language': locale,
+        },
         body: JSON.stringify({
           email: email.trim(),
           password,
@@ -200,20 +214,27 @@ export default function LoginPage() {
       });
       const json = await resp.json().catch(() => ({
         success: false,
-        message: 'Gagal membaca respons login',
+        message: t.auth.readLoginResponseError,
       }));
 
       if (!resp.ok || json?.success === false) {
-        toast.error(json?.message || 'Email atau password salah');
+        const errMsg = json?.message || t.auth.invalidCredentialsError;
+        if (/administrator|web admin/i.test(String(errMsg))) {
+          setAdminPortalNotice(true);
+        } else {
+          setAdminPortalNotice(false);
+        }
+        toast.error(errMsg);
         return;
       }
+      setAdminPortalNotice(false);
 
       const user = json?.data?.user ?? json?.data;
       setUser(user);
       const targetMode = user?.role === 'author' ? 'author' : 'reader';
       setActiveMode(targetMode);
       toast.success(
-        `Selamat datang kembali, ${user?.display_name || user?.name || user?.username || 'Sobat Altverse'}!`,
+        `${t.auth.welcomeBackToastPrefix} ${user?.display_name || user?.name || user?.username || 'AltVerse Reader'}!`,
       );
       const nextPath = readSafeNextPathFromLocation();
       router.push(
@@ -221,7 +242,7 @@ export default function LoginPage() {
       );
       router.refresh();
     } catch {
-      toast.error('Gagal menghubungi server autentikasi');
+      toast.error(t.auth.authServerNetworkError);
     } finally {
       setIsSubmitting(false);
     }
@@ -230,26 +251,29 @@ export default function LoginPage() {
   return (
     <div className="min-h-dvh flex flex-col justify-center items-center px-4 py-10">
       <div className="w-full max-w-md space-y-6">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
             style={{ color: tokens.textSecondary }}
             className="inline-flex items-center gap-2 text-xs font-bold hover:underline"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Kembali ke Beranda</span>
+            <span>{t.auth.backToHome}</span>
           </Link>
-          <span
-            style={{
-              backgroundColor: tokens.surfaceAlt,
-              borderColor: tokens.border,
-              color: tokens.accent,
-            }}
-            className="px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>007 HttpOnly Protected</span>
-          </span>
+          <div className="flex items-center gap-2">
+            <LanguageSwitcher variant="compact" />
+            <span
+              style={{
+                backgroundColor: tokens.surfaceAlt,
+                borderColor: tokens.border,
+                color: tokens.accent,
+              }}
+              className="px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{t.auth.httpOnlyProtected}</span>
+            </span>
+          </div>
         </div>
 
         <div className="pop-card p-6 sm:p-8 space-y-6 shadow-lg">
@@ -261,10 +285,10 @@ export default function LoginPage() {
               A
             </div>
             <h1 className="font-display text-2xl font-extrabold tracking-tight">
-              Masuk ke Altverse
+              {t.auth.loginTitle}
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Nikmati pengalaman penuh sebagai Reader maupun Kreator AU Studio
+              {t.auth.loginSubtitle}
             </p>
           </div>
 
@@ -282,11 +306,13 @@ export default function LoginPage() {
             />
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold">Email</label>
+              <label className="block text-xs font-bold">
+                {t.auth.emailLabel}
+              </label>
               <input
                 type="email"
                 required
-                placeholder="nama@email.com"
+                placeholder={t.auth.emailPlaceholder}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 className="pop-input w-full text-sm"
@@ -295,21 +321,23 @@ export default function LoginPage() {
 
             <div className="space-y-1.5">
               <div className="flex items-center justify-between">
-                <label className="block text-xs font-bold">Password</label>
+                <label className="block text-xs font-bold">
+                  {t.auth.passwordLabel}
+                </label>
                 <button
                   type="button"
                   onClick={openForgotModal}
                   style={{ color: tokens.accent }}
                   className="text-xs hover:underline cursor-pointer"
                 >
-                  Lupa Password?
+                  {t.auth.forgotPasswordBtn}
                 </button>
               </div>
               <div className="relative">
                 <input
                   type={showPass ? 'text' : 'password'}
                   required
-                  placeholder="Masukkan password"
+                  placeholder={t.auth.passwordPlaceholder}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   className="pop-input w-full text-sm pr-10"
@@ -319,6 +347,9 @@ export default function LoginPage() {
                   onClick={() => setShowPass((v) => !v)}
                   style={{ color: tokens.textSecondary }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                  aria-label={
+                    showPass ? t.auth.hidePasswordAria : t.auth.showPasswordAria
+                  }
                 >
                   {showPass ? (
                     <EyeOff className="w-4 h-4" />
@@ -335,8 +366,39 @@ export default function LoginPage() {
               className="pop-btn-primary w-full py-3 text-sm flex items-center justify-center gap-2 cursor-pointer"
             >
               <LogIn className="w-4 h-4" />
-              <span>{isSubmitting ? 'Memproses...' : 'Masuk Sekarang'}</span>
+              <span>
+                {isSubmitting ? t.auth.processing : t.auth.signInNowBtn}
+              </span>
             </button>
+
+            {adminPortalNotice && (
+              <div
+                role="alert"
+                style={{
+                  backgroundColor: tokens.surfaceAlt,
+                  borderColor: tokens.accent,
+                }}
+                className="rounded-xl border p-3.5 text-xs space-y-2"
+              >
+                <p className="font-bold">
+                  {locale === 'id'
+                    ? 'Akun administrator masuk melalui Portal Web Admin.'
+                    : 'Administrator accounts sign in via the Web Admin Portal.'}
+                </p>
+                <a
+                  href={
+                    process.env.NEXT_PUBLIC_ADMIN_URL ||
+                    'https://admin.altverse.web.id/login'
+                  }
+                  style={{ color: tokens.accent }}
+                  className="inline-flex items-center gap-1 font-extrabold underline"
+                >
+                  {locale === 'id'
+                    ? 'Buka Portal Web Admin (admin.altverse.web.id)'
+                    : 'Open Web Admin Portal (admin.altverse.web.id)'}
+                </a>
+              </div>
+            )}
           </form>
 
           <GoogleSignInButton config={googleConfig} />
@@ -346,7 +408,7 @@ export default function LoginPage() {
             className="pt-4 border-t text-center text-xs space-y-2"
           >
             <div>
-              Belum punya akun?{' '}
+              {t.auth.noAccountYet}{' '}
               <Link
                 href="/register"
                 onClick={(e) => {
@@ -359,15 +421,23 @@ export default function LoginPage() {
                 style={{ color: tokens.accent }}
                 className="font-extrabold hover:underline"
               >
-                Daftar Gratis
+                {t.auth.signUpFreeLink}
               </Link>
             </div>
             <div className="pt-2 text-[11px] text-[#8E8EA6]">
-              Dengan masuk, Anda menyetujui{' '}
+              {t.auth.loginLegalPrefix}
               <Link href="/privacy" className="underline hover:text-white">
-                Kebijakan Privasi
-              </Link>{' '}
-              AltVerse. Lihat juga <Link href="/terms" className="underline">Syarat Layanan</Link> dan <Link href="/eula" className="underline">EULA</Link>.
+                {t.auth.privacyPolicyLink}
+              </Link>
+              {t.auth.loginLegalMid}
+              <Link href="/terms" className="underline">
+                {t.auth.termsLink}
+              </Link>
+              {t.auth.andText}
+              <Link href="/eula" className="underline">
+                {t.auth.eulaLink}
+              </Link>
+              .
             </div>
           </div>
         </div>
@@ -378,7 +448,7 @@ export default function LoginPage() {
           <div
             role="dialog"
             aria-modal="true"
-            aria-label="Reset password"
+            aria-label={t.auth.resetPasswordTitle}
             style={{
               backgroundColor: tokens.surface,
               borderColor: tokens.border,
@@ -396,7 +466,9 @@ export default function LoginPage() {
               )}
             </div>
             <h3 className="font-display font-extrabold text-base">
-              {forgotStatus === 'sent' ? 'Cek Email Kamu' : 'Reset Password'}
+              {forgotStatus === 'sent'
+                ? t.auth.checkYourEmailTitle
+                : t.auth.resetPasswordTitle}
             </h3>
 
             {forgotStatus === 'sent' ? (
@@ -412,15 +484,14 @@ export default function LoginPage() {
                   style={{ color: tokens.textSecondary }}
                   className="text-[11px] leading-relaxed"
                 >
-                  Tidak menemukannya? Cek folder spam atau promosi, dan tunggu
-                  beberapa menit sebelum meminta link baru.
+                  {t.auth.forgotSpamHint}
                 </p>
                 <button
                   type="button"
                   onClick={closeForgotModal}
                   className="pop-btn-primary w-full py-2 text-xs cursor-pointer"
                 >
-                  Tutup
+                  {t.auth.closeBtn}
                 </button>
               </div>
             ) : (
@@ -429,15 +500,16 @@ export default function LoginPage() {
                   style={{ color: tokens.textSecondary }}
                   className="text-xs leading-relaxed"
                 >
-                  Masukkan email akunmu. Kami akan mengirim link untuk membuat
-                  password baru.
+                  {t.auth.forgotPromptDesc}
                 </p>
                 <div className="space-y-1.5 text-left">
-                  <label className="block text-xs font-bold">Email</label>
+                  <label className="block text-xs font-bold">
+                    {t.auth.emailLabel}
+                  </label>
                   <input
                     type="email"
                     required
-                    placeholder="nama@email.com"
+                    placeholder={t.auth.emailPlaceholder}
                     value={forgotEmail}
                     onChange={(e) => setForgotEmail(e.target.value)}
                     disabled={forgotStatus === 'loading'}
@@ -461,8 +533,8 @@ export default function LoginPage() {
                   <Send className="w-3.5 h-3.5" />
                   <span>
                     {forgotStatus === 'loading'
-                      ? 'Mengirim...'
-                      : 'Kirim Link Reset'}
+                      ? t.auth.sending
+                      : t.auth.sendResetLinkBtn}
                   </span>
                 </button>
                 <button
@@ -471,7 +543,7 @@ export default function LoginPage() {
                   style={{ color: tokens.textSecondary }}
                   className="text-xs hover:underline cursor-pointer"
                 >
-                  Tutup
+                  {t.auth.closeBtn}
                 </button>
               </form>
             )}
