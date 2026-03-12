@@ -12,16 +12,19 @@ import {
   RotateCcw,
   Shield,
   ExternalLink,
+  Globe,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
+import { LanguageSwitcher } from "@/components/shared/language-switcher";
 import { apiGet, apiPatch } from "@/lib/api-client";
 import {
   PRESET_ACCENT_COLORS,
-  THEME_PRESETS,
+  getThemePresets,
   useThemeStore,
 } from "@/lib/theme-store";
 import { useAuthStore } from "@/lib/auth-store";
+import { useTranslation } from "@/lib/use-translation";
 
 export default function SettingsPage() {
   const { user } = useAuthStore();
@@ -34,6 +37,8 @@ export default function SettingsPage() {
     setCustomAccent,
     tokens,
   } = useThemeStore();
+  const { locale, t } = useTranslation();
+  const themePresets = getThemePresets(locale);
 
   const [notifPrefs, setNotifPrefs] = useState<Record<string, boolean>>({
     new_episode: true,
@@ -55,7 +60,7 @@ export default function SettingsPage() {
     setNotifPrefs(next);
     const res = await apiPatch("notifications/preferences", next);
     if (res.success) {
-      toast.success("Preferensi notifikasi disimpan");
+      toast.success(t.settings.notifSavedToast);
     }
   };
 
@@ -65,22 +70,36 @@ export default function SettingsPage() {
         <div>
           <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
             <Palette style={{ color: tokens.accent }} className="w-6 h-6" />
-            <span>Pengaturan Tema & Preferensi</span>
+            <span>{t.settings.title}</span>
           </h1>
           <p style={{ color: tokens.textSecondary }} className="text-xs">
-            Sesuaikan tampilan antarmuka 100% seperti aplikasi mobile Altverse
+            {t.settings.subtitle}
           </p>
         </div>
+
+        {/* 0. System Language / Bahasa Sistem */}
+        <section className="pop-card p-6 space-y-4">
+          <div>
+            <h2 className="font-display font-extrabold text-base flex items-center gap-2">
+              <Globe style={{ color: tokens.accent }} className="w-5 h-5" />
+              <span>{t.common.systemLanguage}</span>
+            </h2>
+            <p style={{ color: tokens.textSecondary }} className="text-xs mt-0.5">
+              {t.common.systemLanguageDesc}
+            </p>
+          </div>
+          <LanguageSwitcher variant="card" />
+        </section>
 
         {/* 1. 3 Theme Presets */}
         <section className="pop-card p-6 space-y-4">
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div>
               <h2 className="font-display font-extrabold text-base">
-                Preset Arah Visual (Design Theme)
+                {t.settings.designThemeTitle}
               </h2>
               <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Pilih salah satu dari 3 karakter tema khas Altverse
+                {t.settings.designThemeSubtitle}
               </p>
             </div>
 
@@ -97,7 +116,7 @@ export default function SettingsPage() {
                 className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Sun className="w-4 h-4" />
-                <span>Terang</span>
+                <span>{t.settings.lightBtn}</span>
               </button>
               <button
                 onClick={() => setBrightness("dark")}
@@ -111,13 +130,13 @@ export default function SettingsPage() {
                 className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Moon className="w-4 h-4" />
-                <span>Gelap</span>
+                <span>{t.settings.darkBtn}</span>
               </button>
             </div>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            {THEME_PRESETS.map((p) => {
+            {themePresets.map((p) => {
               const active = preset === p.id;
               return (
                 <button
@@ -163,10 +182,10 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between">
             <div>
               <h2 className="font-display font-extrabold text-base">
-                Warna Aksen Kustom
+                {t.settings.customAccentTitle}
               </h2>
               <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Override warna tombol dan aksen utama sesuai seleramu
+                {t.settings.customAccentSubtitle}
               </p>
             </div>
             {customAccent && (
@@ -179,7 +198,7 @@ export default function SettingsPage() {
                 className="px-3 py-1.5 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <RotateCcw className="w-3.5 h-3.5" />
-                <span>Reset Bawaan</span>
+                <span>{t.settings.resetDefaultBtn}</span>
               </button>
             )}
           </div>
@@ -214,17 +233,17 @@ export default function SettingsPage() {
           <section className="pop-card p-6 space-y-4">
             <h2 className="font-display font-extrabold text-base flex items-center gap-2">
               <Bell style={{ color: tokens.accent }} className="w-5 h-5" />
-              <span>Preferensi Notifikasi</span>
+              <span>{t.settings.notifPrefsTitle}</span>
             </h2>
             <div className="space-y-3">
               {[
                 {
                   key: "new_episode",
-                  label: "Episode Baru dari Karya yang Di-bookmark / Diikuti",
+                  label: t.settings.notifNewEpisodeLabel,
                 },
                 {
                   key: "comments",
-                  label: "Balasan Komentar, Like & Aktivitas Komunitas",
+                  label: t.settings.notifCommentsLabel,
                 },
               ].map((item) => (
                 <label
@@ -249,17 +268,18 @@ export default function SettingsPage() {
         <section className="pop-card p-6 space-y-3">
           <h2 className="font-display font-extrabold text-base flex items-center gap-2">
             <HelpCircle style={{ color: tokens.accent }} className="w-5 h-5" />
-            <span>Pusat Bantuan (Help Center)</span>
+            <span>{t.settings.helpCenterTitle}</span>
           </h2>
           <div
             style={{ color: tokens.textSecondary }}
             className="space-y-2 text-xs leading-relaxed"
           >
             <p>
-              <strong>Bagaimana cara beralih menjadi Kreator / Author?</strong> Gunakan tombol <em>Mode: Reader / Author Studio</em> di bilah navigasi kiri (desktop) atau header atas (mobile) untuk langsung membuka Author Studio.
+              <strong>{t.settings.faqSwitchRoleQ}</strong>{" "}
+              {t.settings.faqSwitchRoleA}
             </p>
             <p>
-              <strong>Apakah data tersinkronisasi dengan aplikasi Android?</strong> Ya, 100% koin, XP, koleksi, karya, dan episode menggunakan database yang sama secara real-time.
+              <strong>{t.settings.faqSyncQ}</strong> {t.settings.faqSyncA}
             </p>
           </div>
         </section>
@@ -269,14 +289,14 @@ export default function SettingsPage() {
           <div className="flex items-center justify-between">
             <h2 className="font-display font-extrabold text-base flex items-center gap-2">
               <Shield style={{ color: tokens.accent }} className="w-5 h-5" />
-              <span>Privasi & Ketentuan Layanan</span>
+              <span>{t.settings.privacyAndTermsTitle}</span>
             </h2>
             <Link
               href="/privacy"
               className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white transition-opacity hover:opacity-90"
               style={{ backgroundColor: tokens.accent }}
             >
-              <span>Buka Kebijakan Privasi</span>
+              <span>{t.settings.openPrivacyPolicyBtn}</span>
               <ExternalLink className="w-3.5 h-3.5" />
             </Link>
           </div>
@@ -284,16 +304,24 @@ export default function SettingsPage() {
             style={{ color: tokens.textSecondary }}
             className="text-xs leading-relaxed"
           >
-            AltVerse berkomitmen melindungi privasi data pembaca dan kreator sesuai standar regulasi dan ketentuan Google Play Store. Baca informasi lengkap mengenai pengumpulan data, keamanan, serta hak penghapusan akun di halaman Kebijakan Privasi resmi kami.
+            {t.settings.privacyAndTermsBody}
           </p>
           <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
-            <Link href="/terms" className="underline">Syarat Layanan</Link>
-            <Link href="/eula" className="underline">Perjanjian Pengguna (EULA)</Link>
-            <Link href="/delete-account" className="underline text-[var(--danger)]">Hapus Akun &amp; Data</Link>
+            <Link href="/terms" className="underline">
+              {t.settings.termsLink}
+            </Link>
+            <Link href="/eula" className="underline">
+              {t.settings.eulaLink}
+            </Link>
+            <Link
+              href="/delete-account"
+              className="underline text-[var(--danger)]"
+            >
+              {t.settings.deleteAccountLink}
+            </Link>
           </div>
         </section>
       </div>
     </AppShell>
   );
 }
-
