@@ -15,15 +15,20 @@ import { SeriesCard } from "@/components/shared/series-card";
 import {
   apiDelete,
   apiGet,
+  applyMediaFallbackOnError,
   getCached,
   resolveMediaUrl,
 } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
+
+const ALLOWED_SORTS = new Set(["trending", "popular", "latest", "liked"]);
 
 export default function SearchPage() {
   const { user } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t } = useTranslation();
 
   const cachedSeries = getCached("series", { per_page: 24 });
   const cachedGenres = getCached("public/genres");
@@ -41,6 +46,8 @@ export default function SearchPage() {
   const [selectedGenre, setSelectedGenre] = useState("");
   const [selectedAuType, setSelectedAuType] = useState<string>("all");
   const [sortBy, setSortBy] = useState("trending");
+  const [urlHydrated, setUrlHydrated] = useState(false);
+
   const [seriesResults, setSeriesResults] = useState<any[]>(() =>
     extractSeries(cachedSeries?.data)
   );
@@ -54,6 +61,23 @@ export default function SearchPage() {
     extractSeries(cachedSeries?.data).length === 0
   );
 
+  // Sync initial ?q=, ?sort=, ?genre=, ?au_type= from URL
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    const urlQ = params.get("q") || params.get("search") || "";
+    const urlSort = params.get("sort") || "";
+    const urlGenre = params.get("genre") || "";
+    const urlFormat = params.get("au_type") || "";
+    if (urlQ) setQuery(urlQ);
+    if (ALLOWED_SORTS.has(urlSort)) setSortBy(urlSort);
+    if (urlGenre) setSelectedGenre(urlGenre);
+    if (urlFormat === "modern" || urlFormat === "classic") {
+      setSelectedAuType(urlFormat);
+    }
+    setUrlHydrated(true);
+  }, []);
+
   useEffect(() => {
     apiGet("public/genres").then((res) => {
       if (res.success && Array.isArray(res.data)) setGenres(res.data);
@@ -62,9 +86,11 @@ export default function SearchPage() {
       apiGet("reader/search/history").then((res) => {
         if (res.success && Array.isArray(res.data)) {
           setHistory(
-            res.data.map((h: any) =>
-              typeof h === "string" ? h : String(h?.query ?? "")
-            ).filter(Boolean)
+            res.data
+              .map((h: any) =>
+                typeof h === "string" ? h : String(h?.query ?? "")
+              )
+              .filter(Boolean)
           );
         }
       });
@@ -72,6 +98,7 @@ export default function SearchPage() {
   }, [user]);
 
   useEffect(() => {
+    if (!urlHydrated) return;
     let active = true;
     setIsLoading(true);
     const timer = setTimeout(async () => {
@@ -125,7 +152,9 @@ export default function SearchPage() {
           if (sugRes.success && Array.isArray(sugRes.data)) {
             setSuggestions(
               sugRes.data
-                .map((s: any) => (typeof s === "string" ? s : s?.title || s?.query))
+                .map((s: any) =>
+                  typeof s === "string" ? s : s?.title || s?.query
+                )
                 .filter(Boolean)
                 .slice(0, 6)
             );
@@ -134,10 +163,13 @@ export default function SearchPage() {
       } else {
         setSuggestions([]);
       }
-    }, 300);
+    }, 260);
 
-    return () => { active = false; clearTimeout(timer); };
-  }, [query, selectedGenre, selectedAuType, sortBy, user]);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [query, selectedGenre, selectedAuType, sortBy, user, urlHydrated]);
 
   const handleClearHistory = async () => {
     await apiDelete("reader/search/history");
@@ -148,11 +180,11 @@ export default function SearchPage() {
     <AppShell>
       <div className="space-y-6">
         <div className="space-y-0.5">
-          <h1 className="font-display text-2xl font-extrabold tracking-tight">
-            Discover
+          <h1 className="font-display text-[clamp(1.35rem,2.4vw,1.85rem)] font-extrabold tracking-tight">
+            {t.search.title}
           </h1>
           <p style={{ color: tokens.textSecondary }} className="text-xs mt-0.5">
-            Cari cerita AU, kreator, dan genre favoritmu
+            {t.search.subtitle}
           </p>
         </div>
 
@@ -161,14 +193,14 @@ export default function SearchPage() {
           <div className="relative flex-1">
             <SearchIcon
               style={{ color: tokens.textSecondary }}
-              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none"
             />
             <input
-              type="text"
+              type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari judul AU Classic, HP Modern, karakter, atau nama author..."
-              className="pop-input w-full pl-10 text-sm"
+              placeholder={t.search.placeholder}
+              className="pop-input w-full pl-10 text-sm min-h-11"
             />
           </div>
 
@@ -180,54 +212,40 @@ export default function SearchPage() {
             <select
               value={sortBy}
               onChange={(e) => setSortBy(e.target.value)}
-              className="pop-input text-xs font-bold cursor-pointer"
+              className="pop-input text-xs font-bold cursor-pointer min-h-11 flex-1 sm:flex-none"
             >
-              <option value="trending">Trending Now</option>
-              <option value="popular">Paling Populer</option>
-              <option value="latest">Terbaru Diupdate</option>
-              <option value="liked">Paling Disukai (Likes)</option>
+              <option value="trending">{t.search.sortTrending}</option>
+              <option value="popular">{t.search.sortPopular}</option>
+              <option value="latest">{t.search.sortLatest}</option>
+              <option value="liked">{t.search.sortLiked}</option>
             </select>
           </div>
         </div>
 
         {/* AU Format Filter Buttons */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none">
-          <button
-            onClick={() => setSelectedAuType("all")}
-            style={{
-              backgroundColor:
-                selectedAuType === "all" ? tokens.accent : tokens.surfaceAlt,
-              color: selectedAuType === "all" ? "#ffffff" : tokens.textPrimary,
-              borderColor: tokens.border,
-            }}
-            className="px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 transition cursor-pointer"
-          >
-            Semua Format
-          </button>
-          <button
-            onClick={() => setSelectedAuType("modern")}
-            style={{
-              backgroundColor:
-                selectedAuType === "modern" ? tokens.accent : tokens.surfaceAlt,
-              color: selectedAuType === "modern" ? "#ffffff" : tokens.textPrimary,
-              borderColor: tokens.border,
-            }}
-            className="px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 transition cursor-pointer"
-          >
-            AU Modern (HP)
-          </button>
-          <button
-            onClick={() => setSelectedAuType("classic")}
-            style={{
-              backgroundColor:
-                selectedAuType === "classic" ? tokens.accent : tokens.surfaceAlt,
-              color: selectedAuType === "classic" ? "#ffffff" : tokens.textPrimary,
-              borderColor: tokens.border,
-            }}
-            className="px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 transition cursor-pointer"
-          >
-            AU Classic (Thread)
-          </button>
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar select-none">
+          {[
+            { key: "all", label: t.search.allFormats },
+            { key: "modern", label: t.search.auModernShort },
+            { key: "classic", label: t.search.auClassicShort },
+          ].map((item) => {
+            const active = selectedAuType === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => setSelectedAuType(item.key)}
+                style={{
+                  backgroundColor: active ? tokens.accent : tokens.surfaceAlt,
+                  color: active ? "#ffffff" : tokens.textPrimary,
+                  borderColor: active ? tokens.accent : tokens.border,
+                }}
+                className="min-h-10 px-3.5 py-2 rounded-xl border text-xs font-extrabold shrink-0 transition cursor-pointer"
+              >
+                {item.label}
+              </button>
+            );
+          })}
         </div>
 
         {/* Live Suggestions & Search History */}
@@ -237,21 +255,22 @@ export default function SearchPage() {
               <div className="space-y-1.5">
                 <div
                   style={{ color: tokens.accent }}
-                  className="text-[11px] font-bold flex items-center gap-1"
+                  className="text-xs font-bold flex items-center gap-1"
                 >
                   <Sparkles className="w-3.5 h-3.5" />
-                  <span>Saran Cepat</span>
+                  <span>{t.search.quickSuggestions}</span>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {suggestions.map((s, idx) => (
                     <button
                       key={idx}
+                      type="button"
                       onClick={() => setQuery(s)}
                       style={{
                         backgroundColor: tokens.surfaceAlt,
                         borderColor: tokens.border,
                       }}
-                      className="px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-80"
+                      className="min-h-9 px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-80"
                     >
                       {s}
                     </button>
@@ -265,30 +284,32 @@ export default function SearchPage() {
                 <div className="flex items-center justify-between">
                   <span
                     style={{ color: tokens.textSecondary }}
-                    className="text-[11px] font-bold flex items-center gap-1"
+                    className="text-xs font-bold flex items-center gap-1"
                   >
                     <History className="w-3.5 h-3.5" />
-                    <span>Riwayat Pencarian</span>
+                    <span>{t.search.searchHistory}</span>
                   </span>
                   <button
+                    type="button"
                     onClick={handleClearHistory}
                     style={{ color: tokens.danger }}
-                    className="text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:underline"
+                    className="text-xs font-bold flex items-center gap-1 cursor-pointer hover:underline"
                   >
                     <Trash2 className="w-3 h-3" />
-                    <span>Bersihkan</span>
+                    <span>{t.search.clear}</span>
                   </button>
                 </div>
                 <div className="flex flex-wrap gap-2">
                   {history.map((h, idx) => (
                     <button
                       key={idx}
+                      type="button"
                       onClick={() => setQuery(h)}
                       style={{
                         backgroundColor: tokens.surfaceAlt,
                         borderColor: tokens.border,
                       }}
-                      className="px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-80"
+                      className="min-h-9 px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-80"
                     >
                       {h}
                     </button>
@@ -300,17 +321,18 @@ export default function SearchPage() {
         )}
 
         {/* Genre Filter Chips */}
-        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar select-none">
           <button
+            type="button"
             onClick={() => setSelectedGenre("")}
             style={{
               backgroundColor: !selectedGenre ? tokens.accent : tokens.surface,
               color: !selectedGenre ? "#fff" : tokens.textPrimary,
               borderColor: !selectedGenre ? tokens.accent : tokens.border,
             }}
-            className="px-3.5 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer"
+            className="min-h-10 px-4 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer"
           >
-            Semua
+            {t.search.allGenres}
           </button>
           {genres.map((g: any) => {
             const val = String(g.slug || g.id);
@@ -318,13 +340,14 @@ export default function SearchPage() {
             return (
               <button
                 key={g.id ?? val}
+                type="button"
                 onClick={() => setSelectedGenre(val)}
                 style={{
                   backgroundColor: active ? tokens.accent : tokens.surface,
                   color: active ? "#fff" : tokens.textPrimary,
                   borderColor: active ? tokens.accent : tokens.border,
                 }}
-                className="px-3.5 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer"
+                className="min-h-10 px-4 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer"
               >
                 {g.name}
               </button>
@@ -332,40 +355,43 @@ export default function SearchPage() {
           })}
         </div>
 
-        {/* Author Results (if any) */}
+        {/* Author Results */}
         {authorResults.length > 0 && (
           <div className="space-y-3">
             <h2 className="font-display text-base font-extrabold">
-              Kreator / Author Ditemukan
+              {t.search.authorsFound}
             </h2>
             <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
               {authorResults.map((a: any) => (
                 <Link
                   key={a.id}
                   href={`/author-profile/${a.id}`}
-                  className="pop-card p-3.5 flex items-center gap-3 hover:opacity-90"
+                  className="pop-card hover-lift p-3.5 flex items-center gap-3 transition"
                 >
                   {a.avatar_url ? (
                     <img
                       src={resolveMediaUrl(a.avatar_url)}
-                      alt={a.name}
-                      className="w-11 h-11 rounded-full object-cover"
+                      alt={a.name || t.common.creatorFallback}
+                      onError={(e) =>
+                        applyMediaFallbackOnError(e.currentTarget)
+                      }
+                      className="w-11 h-11 rounded-full object-cover shrink-0"
                     />
                   ) : (
                     <div
                       style={{ backgroundColor: tokens.accent }}
-                      className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold"
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold shrink-0"
                     >
                       <User className="w-5 h-5" />
                     </div>
                   )}
                   <div className="min-w-0">
-                    <div className="text-xs font-extrabold truncate">
+                    <div className="text-xs sm:text-sm font-extrabold truncate">
                       {a.display_name || a.name || a.username}
                     </div>
                     <div
                       style={{ color: tokens.textSecondary }}
-                      className="text-[11px] truncate"
+                      className="text-xs truncate"
                     >
                       @{a.username || "author"}
                     </div>
@@ -378,7 +404,7 @@ export default function SearchPage() {
 
         {/* Series Results Grid */}
         {isLoading ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
             {Array.from({ length: 10 }).map((_, i) => (
               <div
                 key={i}
@@ -390,14 +416,14 @@ export default function SearchPage() {
         ) : seriesResults.length === 0 ? (
           <div className="pop-card p-10 text-center space-y-2">
             <div className="font-display font-bold text-sm">
-              Tidak ada karya yang cocok dengan pencarianmu
+              {t.search.noResultsTitle}
             </div>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Coba kata kunci lain atau hapus filter genre.
+              {t.search.noResultsSubtitle}
             </p>
           </div>
         ) : (
-          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-4">
             {seriesResults.map((s: any) => (
               <SeriesCard key={s.id} series={s} />
             ))}
@@ -407,4 +433,3 @@ export default function SearchPage() {
     </AppShell>
   );
 }
-
