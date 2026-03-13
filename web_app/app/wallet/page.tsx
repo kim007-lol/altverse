@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import {
   Wallet as WalletIcon,
   Coins,
@@ -9,18 +10,29 @@ import {
   History,
   CheckCircle2,
   Award,
+  Crown,
+  ArrowRight,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { AppShell } from '@/components/layout/app-shell';
 import { QrisPaymentModal } from '@/components/shared/qris-payment-modal';
 import { apiGet, apiPost, getCached } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/auth-store';
+import {
+  formatAuthorTierLabel,
+  formatTierBenefitLabel,
+  formatTierReqLabel,
+  getAuthorTierStyle,
+} from '@/lib/badge-tier-visuals';
+import { translateServerMessage } from '@/lib/i18n';
 import { useThemeStore } from '@/lib/theme-store';
 import { isUploadedProofUrl } from '@/lib/qris-helper';
+import { useTranslation } from '@/lib/use-translation';
 
 export default function WalletPage() {
   const { user, refreshProfile } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, tr, locale, formatNumber, formatCurrencyIDR, formatDateTime } = useTranslation();
 
   const cachedWallet = getCached('wallet');
   const cachedPackages = getCached('reader/topup/packages');
@@ -62,18 +74,24 @@ export default function WalletPage() {
   } | null>(null);
 
   useEffect(() => {
-    if (!user) return;
+    if (!user) {
+      setWallet(null);
+      setTierProgress(null);
+      setTopupHistory([]);
+      setWalletLoading(false);
+      return;
+    }
     let mounted = true;
     setWalletLoading(true);
     Promise.all([
-      apiGet('wallet'),
-      apiGet('reader/topup/packages'),
-      apiGet('wallet/tier-progress'),
-      apiGet('reader/topup/history'),
+      apiGet('wallet', undefined, { forceRefresh: true }),
+      apiGet('reader/topup/packages', undefined, { forceRefresh: true }),
+      apiGet('wallet/tier-progress', undefined, { forceRefresh: true }),
+      apiGet('reader/topup/history', undefined, { forceRefresh: true }),
     ]).then(([wRes, pRes, tRes, hRes]) => {
       if (!mounted) return;
       if (wRes.success && wRes.data) setWallet(wRes.data);
-      setWalletError(wRes.success ? '' : wRes.message || 'Riwayat koin belum dapat dimuat. Coba muat ulang.');
+      setWalletError(wRes.success ? '' : wRes.message || t.wallet.loadMutationsError);
       setWalletLoading(false);
       if (pRes.success && pRes.data) {
         const list = Array.isArray(pRes.data)
@@ -99,11 +117,11 @@ export default function WalletPage() {
     return () => {
       mounted = false;
     };
-  }, [user]);
+  }, [user, locale]);
 
   const handleCreateTopup = async (pkg: any) => {
     if (!user) {
-      toast.info('Silakan login untuk melakukan Top-Up Koin');
+      toast.info(t.wallet.loginToTopupToast);
       return;
     }
     if (creatingOrder.current || uploadingProof.current) return;
@@ -127,13 +145,13 @@ export default function WalletPage() {
       ) {
         toast.error(
           res.success
-            ? 'Data order pembayaran tidak lengkap. Coba lagi.'
-            : res.message || 'Gagal membuat order pembayaran',
+            ? t.wallet.incompleteOrderToast
+            : res.message || t.wallet.createOrderFailedToast,
         );
         return;
       }
       setQrisModalData({
-        packageName: pkg.name || `${pkg.coins} Koin Altverse`,
+        packageName: pkg.name || `${pkg.coins} ${t.common.coins} AltVerse`,
         amountIdr: amount,
         orderId,
         expiresAt: res.data?.expires_at,
@@ -159,7 +177,7 @@ export default function WalletPage() {
       ]);
     } catch {
       setQrisModalData(null);
-      toast.error('Gagal menyiapkan pembayaran. Coba lagi.');
+      toast.error(t.wallet.preparePaymentFailedToast);
     } finally {
       creatingOrder.current = false;
       setIsCreatingOrder(false);
@@ -172,9 +190,7 @@ export default function WalletPage() {
   ): Promise<boolean> => {
     if (!file || uploadingProof.current) return false;
     if (!orderId?.trim() || orderId === 'undefined') {
-      toast.error(
-        'Order pembayaran tidak ditemukan. Buat order terlebih dahulu.',
-      );
+      toast.error(t.wallet.orderNotFoundToast);
       return false;
     }
     uploadingProof.current = true;
@@ -188,11 +204,11 @@ export default function WalletPage() {
         form,
       );
       if (!res.success) {
-        setProofUploadMessage(res.message || 'Bukti belum terkirim. Coba lagi.');
-        toast.error(res.message || 'Gagal mengunggah bukti pembayaran');
+        setProofUploadMessage(res.message || t.wallet.proofNotSentToast);
+        toast.error(res.message || t.wallet.uploadProofFailedToast);
         return false;
       }
-      toast.success('Bukti pembayaran berhasil diunggah!');
+      toast.success(t.wallet.proofUploadedToast);
       // A history refresh failure does not invalidate an accepted proof.
       await Promise.allSettled([
         apiGet('reader/topup/history', undefined, { forceRefresh: true }).then(
@@ -212,8 +228,13 @@ export default function WalletPage() {
       ]);
       return true;
     } catch {
-      setProofUploadMessage('Bukti gagal dikirim. Periksa koneksi lalu coba lagi.');
-      toast.error('Gagal mengunggah bukti pembayaran. Coba lagi.');
+      setProofUploadMessage(t.wallet.proofSendNetworkError);
+      toast.error(
+        tr(
+          'Failed to upload payment proof. Please try again.',
+          'Gagal mengunggah bukti pembayaran. Coba lagi.',
+        ),
+      );
       return false;
     } finally {
       uploadingProof.current = false;
@@ -237,11 +258,10 @@ export default function WalletPage() {
         <div>
           <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
             <WalletIcon style={{ color: tokens.accent }} className="w-6 h-6" />
-            <span>Dompet Koin & Top-Up</span>
+            <span>{t.wallet.title}</span>
           </h1>
           <p style={{ color: tokens.textSecondary }} className="text-xs">
-            Kelola saldo koin, pantau Tier Reader/Author, dan lihat riwayat
-            transaksi
+            {t.wallet.subtitle}
           </p>
         </div>
 
@@ -253,58 +273,130 @@ export default function WalletPage() {
                 style={{ color: tokens.textSecondary }}
                 className="text-xs font-bold uppercase"
               >
-                Saldo Aktif
+                {t.wallet.activeBalance}
               </div>
               <div className="font-display text-3xl font-black flex items-center gap-2">
                 <Coins className="w-7 h-7 text-amber-400" />
-                <span>{Number(coins).toLocaleString('id-ID')} Koin</span>
+                <span>
+                  {formatNumber(coins)} {t.common.coins}
+                </span>
               </div>
               <div
                 style={{ color: tokens.textSecondary }}
                 className="text-xs pt-1"
               >
-                Lifetime XP:{' '}
+                {t.wallet.lifetimeXp}{' '}
                 <strong style={{ color: tokens.accent }}>
-                  {Number(
+                  {formatNumber(
                     user?.exp_points ?? user?.lifetime_xp ?? user?.xp ?? 0,
-                  ).toLocaleString('id-ID')}{' '}
-                  XP
+                  )}{' '}
+                  {t.common.xp}
                 </strong>
               </div>
             </div>
           </div>
 
-          <div className="pop-card p-6 space-y-2">
-            <div className="flex items-center justify-between text-xs font-bold">
-              <span className="flex items-center gap-1.5">
-                <Award style={{ color: tokens.accent }} className="w-4 h-4" />
-                <span>
-                  Tier Saat Ini:{' '}
-                  <strong className="uppercase">
-                    {tierProgress?.current_tier ||
-                      user?.author_tier ||
-                      'Bronze'}
-                  </strong>
-                </span>
-              </span>
-              {tierProgress?.next_tier && (
-                <span style={{ color: tokens.textSecondary }}>
-                  Menuju {tierProgress.next_tier}
-                </span>
-              )}
-            </div>
-            <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Tingkatkan aktivitas baca, misi, dan publikasi karya untuk membuka
-              benefit eksklusif tiap tier.
-            </p>
-          </div>
+          {(() => {
+            const currentTier = tierProgress?.current_tier || user?.author_tier || 'bronze';
+            const nextTier = tierProgress?.next_tier || '';
+            const tierStyle = getAuthorTierStyle(currentTier);
+            const benefits: string[] = Array.isArray(tierProgress?.current_benefits)
+              ? tierProgress.current_benefits
+              : [];
+            const nextReqs: Record<string, any> =
+              nextTier && tierProgress?.progress?.[nextTier]?.requirements
+                ? tierProgress.progress[nextTier].requirements
+                : {};
+            const reqEntries = Object.entries(nextReqs);
+
+            return (
+              <div className="pop-card p-6 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                  <span className="inline-flex items-center gap-2">
+                    <span
+                      style={{
+                        backgroundColor: tierStyle.badgeBg,
+                        borderColor: tierStyle.badgeBorder,
+                        color: tierStyle.badgeText,
+                      }}
+                      className="px-2.5 py-1 rounded-full border text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1"
+                    >
+                      <Award style={{ color: tierStyle.iconColor }} className="w-3.5 h-3.5" />
+                      <span>{formatAuthorTierLabel(currentTier, tr)}</span>
+                    </span>
+                  </span>
+                  {nextTier && (
+                    <span style={{ color: tokens.textSecondary }} className="text-[11px]">
+                      {t.wallet.nextTierPrefix}{' '}
+                      <strong className="uppercase">{formatAuthorTierLabel(nextTier, tr)}</strong>
+                    </span>
+                  )}
+                </div>
+
+                {benefits.length > 0 ? (
+                  <div className="flex flex-wrap gap-1.5">
+                    {benefits.map((b) => (
+                      <span
+                        key={b}
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                        }}
+                        className="px-2 py-0.5 rounded-lg border text-[10px] font-bold"
+                      >
+                        {formatTierBenefitLabel(b, tr)}
+                      </span>
+                    ))}
+                  </div>
+                ) : (
+                  <p style={{ color: tokens.textSecondary }} className="text-xs">
+                    {t.wallet.tierDesc}
+                  </p>
+                )}
+
+                {reqEntries.length > 0 && (
+                  <div className="space-y-2 pt-1">
+                    {reqEntries.map(([key, val]: [string, any]) => {
+                      const cur = Number(val?.current ?? 0);
+                      const req = Math.max(1, Number(val?.required ?? 1));
+                      const pct = Math.min(100, Math.round((cur / req) * 100));
+                      return (
+                        <div key={key} className="space-y-1">
+                          <div className="flex items-center justify-between text-[11px] font-semibold">
+                            <span style={{ color: tokens.textSecondary }}>
+                              {formatTierReqLabel(key, tr)}
+                            </span>
+                            <span>
+                              {formatNumber(cur)} / {formatNumber(req)}
+                            </span>
+                          </div>
+                          <div
+                            style={{ backgroundColor: tokens.surfaceAlt }}
+                            className="w-full h-1.5 rounded-full overflow-hidden"
+                          >
+                            <div
+                              style={{
+                                width: `${pct}%`,
+                                backgroundColor: val?.met ? '#10b981' : tokens.accent,
+                              }}
+                              className="h-full rounded-full transition-all"
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Top-Up Packages */}
         <section className="space-y-3">
           <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
             <PlusCircle style={{ color: tokens.accent }} className="w-5 h-5" />
-            <span>Pilih Paket Top-Up Koin</span>
+            <span>{t.wallet.chooseTopupPackage}</span>
           </h2>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -315,17 +407,19 @@ export default function WalletPage() {
               >
                 <div className="space-y-1">
                   <div className="text-xs font-bold opacity-75">
-                    {pkg.name || `Paket #${idx + 1}`}
+                    {pkg.name || `${t.wallet.packagePrefix}${idx + 1}`}
                   </div>
                   <div className="font-display text-2xl font-black text-amber-400 flex items-center gap-1.5">
                     <Coins className="w-5 h-5" />
                     <span>
-                      {Number(pkg.coins ?? 0).toLocaleString('id-ID')} Koin
+                      {formatNumber(pkg.coins ?? 0)} {t.common.coins}
                     </span>
                   </div>
                   {Number(pkg.bonus ?? pkg.bonus_coins ?? 0) > 0 && (
                     <div className="text-[11px] font-bold text-emerald-400">
-                      + Bonus {Number(pkg.bonus ?? pkg.bonus_coins ?? 0)} Koin
+                      {t.wallet.bonusPrefix}{' '}
+                      {formatNumber(pkg.bonus ?? pkg.bonus_coins ?? 0)}{' '}
+                      {t.common.coins}
                     </div>
                   )}
                 </div>
@@ -335,14 +429,53 @@ export default function WalletPage() {
                   disabled={isCreatingOrder}
                   className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer"
                 >
-                  Rp{' '}
-                  {Number(pkg.price_idr ?? pkg.price ?? 0).toLocaleString(
-                    'id-ID',
-                  )}
+                  {formatCurrencyIDR(pkg.price_idr ?? pkg.price ?? 0)}
                 </button>
               </div>
             ))}
           </div>
+        </section>
+
+        {/* Author Pro Upgrade Card (discoverable from both Reader and Author modes) */}
+        <section className="pop-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-start gap-3.5">
+            <div
+              style={{ backgroundColor: tokens.accent }}
+              className="w-10 h-10 rounded-xl flex items-center justify-center text-white shrink-0 shadow-[2px_2px_0px_rgba(29,22,17,0.28)]"
+            >
+              <Crown className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="font-display text-base font-extrabold">
+                  {tr('AltVerse Author Pro', 'AltVerse Author Pro')}
+                </h2>
+                {user?.is_author_pro && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-400 text-zinc-950 uppercase">
+                    {tr('PRO ACTIVE', 'PRO AKTIF')}
+                  </span>
+                )}
+              </div>
+              <p style={{ color: tokens.textSecondary }} className="text-xs leading-relaxed">
+                {tr(
+                  'Unlock unlimited Modern Studio scenes (Free limit: 15), custom call audio, extended analytics, and Author profile banner.',
+                  'Buka adegan Modern Studio tanpa batas (batas Free: 15), audio panggilan kustom, analitik lengkap, dan banner profil Author.',
+                )}
+              </p>
+            </div>
+          </div>
+          <Link
+            href="/author/pro"
+            className="pop-btn-primary px-4 py-2.5 text-xs inline-flex items-center justify-center gap-1.5 shrink-0"
+          >
+            <Sparkles className="w-3.5 h-3.5" />
+            <span>
+              {user?.is_author_pro
+                ? tr('Manage Author Pro', 'Kelola Author Pro')
+                : tr('View Author Pro Plans', 'Lihat Paket Author Pro')}
+            </span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </Link>
         </section>
 
         {/* Top-Up Orders & Proof Upload */}
@@ -350,7 +483,7 @@ export default function WalletPage() {
           <section className="pop-card p-5 space-y-3">
             <h2 className="font-display font-extrabold text-sm flex items-center gap-2">
               <Sparkles style={{ color: tokens.accent }} className="w-4 h-4" />
-              <span>Status Order Top-Up</span>
+              <span>{t.wallet.topupOrderStatus}</span>
             </h2>
             <div className="divide-y" style={{ borderColor: tokens.border }}>
               {topupHistory.map((ord: any, idx: number) => {
@@ -363,12 +496,29 @@ export default function WalletPage() {
                   >
                     <div>
                       <div className="font-extrabold">
-                        Order #{orderId} -{' '}
-                        {ord.coins ?? ord.coins_requested ?? 0} Koin
+                        {t.wallet.orderPrefix}
+                        {orderId} -{' '}
+                        {formatNumber(ord.coins ?? ord.coins_requested ?? 0)}{' '}
+                        {t.common.coins}
                       </div>
                       <div style={{ color: tokens.textSecondary }}>
-                        Status: <strong className="uppercase">{status}</strong>
-                        {isUploadedProofUrl(ord.proof_url) ? ' • Bukti terkirim' : ''}
+                        {t.wallet.statusLabel}{' '}
+                        <strong className="uppercase">
+                          {status === 'pending'
+                            ? tr('Pending', 'Menunggu')
+                            : status === 'success' || status === 'settlement' || status === 'paid'
+                              ? tr('Completed', 'Selesai')
+                              : status === 'failed' || status === 'rejected'
+                                ? tr('Rejected', 'Ditolak')
+                                : status === 'expired'
+                                  ? tr('Expired', 'Kedaluwarsa')
+                                  : status === 'cancelled' || status === 'cancel'
+                                    ? tr('Cancelled', 'Dibatalkan')
+                                    : status}
+                        </strong>
+                        {isUploadedProofUrl(ord.proof_url)
+                          ? t.wallet.proofSentSuffix
+                          : ''}
                       </div>
                     </div>
 
@@ -378,7 +528,7 @@ export default function WalletPage() {
                           type="button"
                           onClick={() =>
                             setQrisModalData({
-                              packageName: `${ord.coins ?? ord.coins_requested ?? 0} Koin Altverse`,
+                              packageName: `${ord.coins ?? ord.coins_requested ?? 0} ${t.common.coins} AltVerse`,
                               amountIdr: Number(ord.amount_idr ?? 0),
                               orderId: String(orderId),
                               proofUrl: isUploadedProofUrl(ord.proof_url) ? ord.proof_url : null,
@@ -392,13 +542,13 @@ export default function WalletPage() {
                           }}
                           className="px-3 py-1.5 rounded-xl border font-bold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-80"
                         >
-                          <span>Bayar / Upload Bukti</span>
+                          <span>{t.wallet.payOrUploadProof}</span>
                         </button>
                       </div>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
                         <CheckCircle2 className="w-4 h-4" />
-                        <span>Selesai</span>
+                        <span>{t.wallet.completed}</span>
                       </span>
                     )}
                   </div>
@@ -412,14 +562,14 @@ export default function WalletPage() {
         <section className="pop-card p-5 space-y-3">
           <h2 className="font-display font-extrabold text-sm flex items-center gap-2">
             <History style={{ color: tokens.accent }} className="w-4 h-4" />
-            <span>Riwayat Mutasi Koin</span>
+            <span>{t.wallet.coinMutationHistory}</span>
           </h2>
-          {walletLoading ? <p role="status" className="py-6 text-center text-xs">Memuat mutasi koin...</p> : walletError ? <p role="alert" className="py-6 text-center text-xs">{walletError}</p> : transactions.length === 0 ? (
+          {walletLoading ? <p role="status" className="py-6 text-center text-xs">{t.wallet.loadingMutations}</p> : walletError ? <p role="alert" className="py-6 text-center text-xs">{walletError}</p> : transactions.length === 0 ? (
             <div
               style={{ color: tokens.textSecondary }}
               className="py-6 text-center text-xs"
             >
-              Belum ada mutasi transaksi koin.
+              {t.wallet.emptyMutations}
             </div>
           ) : (
             <div className="divide-y" style={{ borderColor: tokens.border }}>
@@ -432,15 +582,25 @@ export default function WalletPage() {
                   >
                     <div>
                       <div className="font-bold">
-                        {tx.description || tx.type || 'Transaksi Koin'}
+                        {translateServerMessage(tx.description, locale) ||
+                          (tx.type === 'purchase'
+                            ? tr('Coin Purchase / Support', 'Pembelian / Dukungan Koin')
+                            : tx.type === 'topup'
+                              ? tr('Coin Top-Up', 'Top-Up Koin')
+                              : tx.type === 'reward'
+                                ? tr('Reward Credit', 'Hadiah Koin')
+                                : tx.type === 'withdrawal'
+                                  ? tr('Withdrawal', 'Penarikan Dana')
+                                  : tx.type === 'royalty'
+                                    ? tr('Creator Royalty', 'Royalti Kreator')
+                                    : tx.type) ||
+                          t.wallet.defaultTxTitle}
                       </div>
                       <div
                         style={{ color: tokens.textSecondary }}
                         className="text-[11px]"
                       >
-                        {tx.created_at
-                          ? new Date(tx.created_at).toLocaleString('id-ID')
-                          : ''}
+                        {tx.created_at ? formatDateTime(tx.created_at) : ''}
                       </div>
                     </div>
                     <span
@@ -448,7 +608,8 @@ export default function WalletPage() {
                         amt >= 0 ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
-                      {amt >= 0 ? `+${amt}` : amt} Koin
+                      {amt >= 0 ? `+${formatNumber(amt)}` : formatNumber(amt)}{' '}
+                      {t.common.coins}
                     </span>
                   </div>
                 );
@@ -463,38 +624,37 @@ export default function WalletPage() {
           <div role="dialog" aria-modal="true" aria-labelledby="topup-confirm-title" className="pop-card w-full max-w-sm p-6 space-y-5 bg-zinc-950 border border-zinc-800 shadow-2xl rounded-2xl">
             <div className="space-y-1">
               <h3 id="topup-confirm-title" className="font-display font-extrabold text-base text-zinc-100">
-                Konfirmasi Pembelian Koin
+                {t.wallet.confirmPurchaseTitle}
               </h3>
               <p className="text-xs text-zinc-400">
-                Pastikan pilihan paket koin Altverse sudah sesuai sebelum
-                melanjutkan.
+                {t.wallet.confirmPurchaseSubtitle}
               </p>
             </div>
 
             <div className="p-4 rounded-xl bg-zinc-900/80 border border-zinc-800 space-y-2 text-xs">
               <div className="flex justify-between">
-                <span className="text-zinc-400">Paket</span>
+                <span className="text-zinc-400">{t.wallet.packageLabel}</span>
                 <span className="font-bold text-zinc-200">
-                  {confirmPackage.name || `${confirmPackage.coins} Koin`}
+                  {confirmPackage.name ||
+                    `${formatNumber(confirmPackage.coins)} ${t.common.coins}`}
                 </span>
               </div>
               <div className="flex justify-between">
-                <span className="text-zinc-400">Koin Didapat</span>
+                <span className="text-zinc-400">{t.wallet.coinsReceivedLabel}</span>
                 <span className="font-extrabold text-amber-400">
-                  {confirmPackage.coins} Koin
+                  {formatNumber(confirmPackage.coins)} {t.common.coins}
                   {Number(
                     confirmPackage.bonus_coins ?? confirmPackage.bonus ?? 0,
                   ) > 0 &&
-                    ` (+${Number(confirmPackage.bonus_coins ?? confirmPackage.bonus ?? 0)} Bonus)`}
+                    ` (+${formatNumber(confirmPackage.bonus_coins ?? confirmPackage.bonus ?? 0)} ${t.wallet.bonusSuffix})`}
                 </span>
               </div>
               <div className="flex justify-between border-t border-zinc-800 pt-2 text-sm">
-                <span className="font-bold text-zinc-300">Total Harga</span>
+                <span className="font-bold text-zinc-300">{t.wallet.totalPriceLabel}</span>
                 <span className="font-black" style={{ color: tokens.accent }}>
-                  Rp{' '}
-                  {Number(
+                  {formatCurrencyIDR(
                     confirmPackage.price_idr ?? confirmPackage.price ?? 0,
-                  ).toLocaleString('id-ID')}
+                  )}
                 </span>
               </div>
             </div>
@@ -506,7 +666,7 @@ export default function WalletPage() {
                 disabled={isCreatingOrder}
                 className="pop-btn-outline flex-1 py-2.5 text-xs cursor-pointer text-zinc-300 hover:text-white"
               >
-                Batal
+                {t.wallet.cancel}
               </button>
               <button
                 type="button"
@@ -518,7 +678,7 @@ export default function WalletPage() {
                 disabled={isCreatingOrder}
                 className="pop-btn-primary flex-1 py-2.5 text-xs font-bold cursor-pointer"
               >
-                {isCreatingOrder ? 'Memproses...' : 'Lanjut Bayar QRIS'}
+                {isCreatingOrder ? t.wallet.processing : t.wallet.continueToQris}
               </button>
             </div>
           </div>
@@ -531,7 +691,7 @@ export default function WalletPage() {
           onClose={() => {
             if (!uploadingProof.current) setQrisModalData(null);
           }}
-          title="Top-Up Koin QRIS"
+          title={t.wallet.qrisModalTitle}
           packageName={qrisModalData.packageName}
           amountIdr={qrisModalData.amountIdr}
           orderId={qrisModalData.orderId}
@@ -539,7 +699,7 @@ export default function WalletPage() {
           expiresAt={qrisModalData.expiresAt}
           serverTime={qrisModalData.serverTime}
           userName={
-            user?.display_name || user?.name || user?.username || 'Reader'
+            user?.display_name || user?.name || user?.username || tr('Reader', 'Pembaca')
           }
           onUploadProof={(file) =>
             handleUploadProof(qrisModalData.orderId, file)
