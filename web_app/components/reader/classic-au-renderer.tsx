@@ -29,6 +29,7 @@ import {
   ClassicCharacter,
   resolveClassicCharacter,
 } from "@/lib/au-classic-schema";
+import { useLanguageStore } from "@/lib/language-store";
 import { useThemeStore } from "@/lib/theme-store";
 
 export interface AuCharacter extends ClassicCharacter {
@@ -82,12 +83,13 @@ export function ClassicAuRenderer({
   onCommentPanel?: (panelNumber: number, block: any) => void;
 }) {
   const tokens = useThemeStore((s) => s.tokens);
+  const locale = useLanguageStore((s) => s.locale);
   const [bookmarkedPanels, setBookmarkedPanels] = useState<Record<number, boolean>>({});
   const [copiedPanel, setCopiedPanel] = useState<number | null>(null);
 
   const normalizedChars: ClassicCharacter[] = characters.map((c, idx) => ({
     id: c.id || c.name || `char_${idx}`,
-    name: c.name || "Karakter",
+    name: c.name || (locale === "id" ? "Karakter" : "Character"),
     fullName: c.fullName || c.name,
     handle: (c.handle || c.name || "user").replace(/^@/, ""),
     avatarUrl: resolveMediaUrl(c.avatarUrl || c.avatar || c.avatar_url),
@@ -104,7 +106,9 @@ export function ClassicAuRenderer({
         style={{ color: tokens.textSecondary }}
         className="p-8 text-center text-xs"
       >
-        Belum ada panel cerita AU Classic pada episode ini.
+        {locale === "id"
+          ? "Belum ada panel cerita AU Classic pada episode ini."
+          : "No AU Classic story panels in this episode yet."}
       </div>
     );
   }
@@ -153,10 +157,11 @@ export function ClassicAuRenderer({
               <Bell className="w-3 h-3 text-sky-400" />
               {banner.title || senderChar.name} · {appLabel}
             </span>
-            <span>{banner.time || "sekarang"}</span>
+            <span>{banner.time || (locale === "id" ? "sekarang" : "now")}</span>
           </div>
           <p className="text-xs font-medium text-white truncate mt-0.5">
-            {banner.body || "Pesan baru masuk..."}
+            {banner.body ||
+              (locale === "id" ? "Pesan baru masuk..." : "New message...")}
           </p>
         </div>
       </div>
