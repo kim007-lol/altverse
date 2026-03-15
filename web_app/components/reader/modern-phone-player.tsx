@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import { useLanguageStore } from "@/lib/language-store";
 import {
   Lock,
   Unlock,
@@ -327,6 +328,7 @@ export function LegacyModernPhonePlayer({
 
   const storageKey = `au_modern_state_${seriesId || 0}_${episodeId || 0}`;
 
+  const isId = useLanguageStore((s) => s.locale) === "id";
   const [screen, setScreen] = useState<PhoneScreenState>("lockscreen");
   const [enteredPin, setEnteredPin] = useState("");
   const [unlockedPin, setUnlockedPin] = useState(!hasPasscode);
@@ -572,7 +574,7 @@ export function LegacyModernPhonePlayer({
     if (!isTestRig && typeof window !== "undefined") {
       window.localStorage.removeItem(storageKey);
     }
-    toast.success("Simulasi HP diulang dari awal.");
+    toast.success(isId ? "Simulasi HP diulang dari awal." : "Phone simulation restarted from the beginning.");
   };
 
   const handleUnlockAttempt = async (candidate: string) => {
@@ -584,7 +586,7 @@ export function LegacyModernPhonePlayer({
     if (isTestRig && passcode && candidate === passcode) {
       setUnlockedPin(true);
       setScreen("homescreen");
-      toast.success("PIN Benar! Layar HP terbuka.");
+      toast.success(isId ? "PIN Benar! Layar HP terbuka." : "Correct PIN! Phone unlocked.");
       return;
     }
     if (seriesId) {
@@ -599,7 +601,7 @@ export function LegacyModernPhonePlayer({
             const story = parseJsonSafe<LegacyStoryPayload["script"] | null>(res.data.au_script, null);
             if (!phone || !story || !onLegacyStoryLoaded) {
               setEnteredPin("");
-              toast.error("Cerita belum berhasil dimuat. Coba lagi.");
+              toast.error(isId ? "Cerita belum berhasil dimuat. Coba lagi." : "Unable to load story yet. Please try again.");
               return;
             }
             onLegacyStoryLoaded({ phone, script: story, characters: res.data.characters });
@@ -608,15 +610,15 @@ export function LegacyModernPhonePlayer({
           }
           setUnlockedPin(true);
           setScreen("homescreen");
-          toast.success("PIN benar. Cerita berhasil dibuka.");
+          toast.success(isId ? "PIN benar. Cerita berhasil dibuka." : "Correct PIN. Story unlocked.");
           return;
         }
-        toast.error("PIN belum cocok. Periksa petunjuk lalu coba lagi.");
+        toast.error(isId ? "PIN belum cocok. Periksa petunjuk lalu coba lagi." : "Incorrect PIN. Check the hint and try again.");
       } catch {
-        toast.error("Cerita belum berhasil dimuat. Periksa koneksi lalu coba lagi.");
+        toast.error(isId ? "Cerita belum berhasil dimuat. Periksa koneksi lalu coba lagi." : "Unable to load story. Check your connection and try again.");
       }
     }
-    if (!seriesId) toast.error("Episode belum siap diverifikasi.");
+    if (!seriesId) toast.error(isId ? "Episode belum siap diverifikasi." : "Episode is not ready for verification yet.");
     setEnteredPin("");
   };
 
@@ -630,7 +632,7 @@ export function LegacyModernPhonePlayer({
 
   const openApp = (app: PhoneScreenState, key: string) => {
     if (appStatus[key] === "locked" && !unlockedPin) {
-      toast.info("Aplikasi ini dikunci dengan PIN!");
+      toast.info(isId ? "Aplikasi ini dikunci dengan PIN!" : "This app is locked with a PIN!");
       setScreen("passcode");
       return;
     }
