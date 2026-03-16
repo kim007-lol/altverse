@@ -21,6 +21,7 @@ import {
 } from "@/lib/api-client";
 import { AU_APPS, minuteToClock } from "@/lib/au-schema";
 import { useAuthStore } from "@/lib/auth-store";
+import { useLanguageStore } from "@/lib/language-store";
 import {
   normalizeModernDocument,
   type ModernRecord,
@@ -31,11 +32,13 @@ import {
   chooseModernFlow,
   hasModernText,
   initialModernFlow,
+  isModernOwnerSender,
   modernAppStatus,
   modernPhotoChoices,
   modernPhotoUrl,
   modernScenePhoto,
   modernSpeaker,
+  resolveUnlockedNoteContent,
   resolvedModernEnding,
   restoreModernFlow,
   sceneMessages,
@@ -69,6 +72,7 @@ export function ModernStoryPlayer({
   onReaderDocumentLoaded,
 }: Props) {
   const viewerId = useAuthStore((state) => state.user?.id || "guest");
+  const isId = useLanguageStore((state) => state.locale) === "id";
   const key =
     "altverse_modern_graph_" + viewerId + "_" + seriesId + "_" + episodeId;
   const inputSignature = JSON.stringify([phoneConfig, auScript]);
@@ -254,8 +258,29 @@ export function ModernStoryPlayer({
   }, [isTestRig, key, pin, hasPin]);
   useEffect(() => {
     if (!hydrated || isTestRig || !hasReaderDocument) return;
+    const allScenes = Array.isArray(doc.script.flow?.scenes)
+      ? doc.script.flow.scenes
+      : [];
+    const totalScenes = Math.max(1, allScenes.length);
+    const currentSceneIdx = allScenes.findIndex(
+      (sc: ModernRecord) => sc.id === flow.scene_id,
+    );
+    const progressPercent = flow.finished
+      ? 100
+      : Math.min(
+          99,
+          Math.max(
+            5,
+            Math.round(
+              (((currentSceneIdx >= 0 ? currentSceneIdx : 0) + 1) /
+                totalScenes) *
+                100,
+            ),
+          ),
+        );
     const state = {
       revision,
+      progress_percent: progressPercent,
       flow_state: {
         ...flow,
         apps: {
@@ -383,9 +408,10 @@ export function ModernStoryPlayer({
     [],
   );
   const accept = (value: string) => {
+    const isId = (globalThis as Record<string, unknown>).__altverse_locale === "id";
     const next = acceptModernGate(doc, flow, value);
     if (next === flow) {
-      setError("Pilihan belum cocok. Periksa kembali petunjuk cerita.");
+      setError(isId ? "Pilihan belum cocok. Periksa kembali petunjuk cerita." : "Choice does not match yet. Check the story clues again.");
       return false;
     }
     setFlow(next);
@@ -393,6 +419,7 @@ export function ModernStoryPlayer({
     return true;
   };
   const verify = async (candidate: string) => {
+    const isId = (globalThis as Record<string, unknown>).__altverse_locale === "id";
     if (!hasPin || (isTestRig && candidate === pin)) {
       setUnlocked(true);
       setScreen("home");
@@ -400,7 +427,7 @@ export function ModernStoryPlayer({
       return;
     }
     if (isTestRig) {
-      setError("PIN belum cocok.");
+      setError(isId ? "PIN belum cocok." : "Incorrect PIN.");
       setPinInput("");
       return;
     }
@@ -428,12 +455,12 @@ export function ModernStoryPlayer({
         setPinInput("");
       } else {
         setError(r.success && !r.data?.valid
-          ? "PIN belum cocok. Periksa petunjuk lalu coba lagi."
-          : "Cerita belum berhasil dimuat. Coba lagi.");
+          ? (isId ? "PIN belum cocok. Periksa petunjuk lalu coba lagi." : "Incorrect PIN. Check the clue and try again.")
+          : (isId ? "Cerita belum berhasil dimuat. Coba lagi." : "Unable to load story. Please try again."));
         setPinInput("");
       }
     } catch {
-      setError("Cerita gagal dimuat. Periksa koneksi lalu coba lagi.");
+      setError(isId ? "Cerita gagal dimuat. Periksa koneksi lalu coba lagi." : "Failed to load story. Check your connection and try again.");
       setPinInput("");
     } finally {
       pinVerificationInFlight.current = false;
@@ -570,10 +597,13 @@ export function ModernStoryPlayer({
         {flow.history.map((line, i) => (
           <div
             className={s.bubble}
-            data-me={line.sender === "me"}
+            data-me={isModernOwnerSender(doc, line.sender)}
             key={line.id || i}
           >
             {line.kind === "post_on_x" && <strong>Post X · Terkirim</strong>}
+            {line.kind === "note_unlock" && (
+              <strong>{line.title || "Catatan terbuka"}</strong>
+            )}
             <small>
               {modernSpeaker(doc, line.sender, {
                 contact: line.contact || scene.contact,
@@ -649,9 +679,12 @@ export function ModernStoryPlayer({
               {button(
                 "Kirim balasan",
                 () => {
-                  if (!choiceDraft.trim()) return;
-                  setFlow((st) => chooseModernFlow(doc, st, pendingChoice, choiceDraft));
+                  const trimmed = choiceDraft.trim();
+                  if (!trimmed || pendingChoice === null) return;
+                  const chosenIndex = pendingChoice;
                   setPendingChoice(null);
+                  setChoiceDraft("");
+                  setFlow((st) => chooseModernFlow(doc, st, chosenIndex, trimmed));
                 },
                 true,
                 !choiceDraft.trim(),
@@ -777,16 +810,18 @@ export function ModernStoryPlayer({
               "Buka catatan",
               () => {
                 if (accept(noteCode)) {
+                  const unlocked = resolveUnlockedNoteContent(doc, scene);
                   setOpenedNotes((x) => [...x, scene.note_id || scene.id]);
-                  if (scene.note_text)
+                  if (unlocked.body)
                     setWrittenNotes((x) => [
-                      ...x,
+                      ...x.filter((item) => item.id !== (scene.note_id || scene.id)),
                       {
                         id: scene.note_id || scene.id,
-                        title: scene.title || "Catatan",
-                        body: scene.note_text,
+                        title: unlocked.title,
+                        body: unlocked.body,
                       },
                     ]);
+                  setNoteCode("");
                 }
               },
               true,
@@ -1438,7 +1473,7 @@ export function ModernStoryPlayer({
   useEffect(() => {
     if (!guidedPlayback || screen !== "story" || !scene || flow.finished || waiting || pendingChoice !== null) return;
     const currentLine = flow.pending_target !== null ? flow.responses[0] : lines[flow.message_index];
-    if (currentLine && currentLine.sender !== "me") {
+    if (currentLine && !isModernOwnerSender(doc, currentLine.sender)) {
       const timer = setTimeout(() => setFlow(old => stepModernFlow(doc, old)), Math.min(30000, Math.max(700, Number(currentLine.delay_ms || 0))));
       return () => clearTimeout(timer);
     }
@@ -1786,19 +1821,19 @@ export function ModernStoryPlayer({
                       aria-pressed={wifi}
                       onClick={() => setWifi((v) => !v)}
                     >
-                      Wi-Fi {wifi ? "aktif" : "mati"}
+                      Wi-Fi {wifi ? (isId ? "aktif" : "on") : (isId ? "mati" : "off")}
                     </button>
                     <button
                       aria-pressed={airplane}
                       onClick={() => setAirplane((v) => !v)}
                     >
-                      Mode pesawat
+                      {isId ? "Mode pesawat" : "Airplane mode"}
                     </button>
                     <button
                       aria-pressed={dark}
                       onClick={() => setDark((v) => !v)}
                     >
-                      Tampilan gelap
+                      {isId ? "Tampilan gelap" : "Dark mode"}
                     </button>
                     <button
                       onClick={() => {
@@ -1806,13 +1841,13 @@ export function ModernStoryPlayer({
                         open("settings");
                       }}
                     >
-                      Pengaturan
+                      {isId ? "Pengaturan" : "Settings"}
                     </button>
                   </div>
                   <label>
-                    Kecerahan
+                    {isId ? "Kecerahan" : "Brightness"}
                     <input
-                      aria-label="Kecerahan"
+                      aria-label={isId ? "Kecerahan" : "Brightness"}
                       className={s.range}
                       type="range"
                       min="0.4"
@@ -1838,14 +1873,20 @@ export function ModernStoryPlayer({
                 </>
               ) : notifications && scene ? (
                 <>
-                  {button(scene.title || "Lanjutkan cerita", () => {
-                    setOverlay("");
-                    goStory();
-                  })}
-                  {button("Hapus notifikasi", () => setNotifications(false))}
+                  {button(
+                    scene.title || (isId ? "Lanjutkan cerita" : "Continue story"),
+                    () => {
+                      setOverlay("");
+                      goStory();
+                    },
+                  )}
+                  {button(
+                    isId ? "Hapus notifikasi" : "Clear notifications",
+                    () => setNotifications(false),
+                  )}
                 </>
               ) : (
-                empty("Tidak ada notifikasi.")
+                empty(isId ? "Tidak ada notifikasi." : "No notifications.")
               )}
             </div>
           )}
@@ -1853,20 +1894,26 @@ export function ModernStoryPlayer({
             <div
               role="dialog"
               aria-modal="true"
-              aria-label="Ulangi cerita"
+              aria-label={isId ? "Ulangi cerita" : "Restart story"}
               className={s.overlay}
             >
-              <h3>Ulangi cerita dari awal?</h3>
+              <h3>
+                {isId ? "Ulangi cerita dari awal?" : "Restart story from the beginning?"}
+              </h3>
               <p className={s.banner}>
-                Pilihan dan isi yang kamu tulis selama membaca akan direset.
+                {isId
+                  ? "Pilihan dan isi yang kamu tulis selama membaca akan direset."
+                  : "Your choices and text entered while reading will be reset."}
               </p>
-              {button("Ulangi", reset, true)}
-              {button("Batal", () => setConfirmReset(false))}
+              {button(isId ? "Ulangi" : "Restart", reset, true)}
+              {button(isId ? "Batal" : "Cancel", () => setConfirmReset(false))}
             </div>
           )}
         </div>
       </div>
-      <p className={s.footer}>Altverse · Cerita Fiksi</p>
+      <p className={s.footer}>
+        {isId ? "Altverse · Cerita Fiksi" : "Altverse · Fictional Story"}
+      </p>
     </div>
   );
 }
