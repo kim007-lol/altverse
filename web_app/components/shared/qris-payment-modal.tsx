@@ -5,6 +5,7 @@ import { X, Copy, Check, Upload, QrCode, Download, MessageCircle } from "lucide-
 import { toast } from "sonner";
 import { generateDynamicQris, formatRupiah, isUploadedProofUrl, QRIS_MERCHANT_NAME, QRIS_NMID, paymentRemainingSeconds, formatPaymentCountdown } from "@/lib/qris-helper";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
 
 interface QrisPaymentModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ export function QrisPaymentModal({
   orderId, initialProofUrl, onUploadProof, isUploadingProof = false, proofUploadMessage, expiresAt,
 }: QrisPaymentModalProps) {
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, tr } = useTranslation();
   const [copied, setCopied] = useState(false);
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
@@ -83,10 +85,10 @@ export function QrisPaymentModal({
         setProofSent(true);
         if (fileInput.current) fileInput.current.value = "";
       } else {
-        setProofError("Bukti belum terkirim. Coba kirim lagi.");
+        setProofError(t.qrisModal.proofNotSentError);
       }
     } catch {
-      setProofError("Bukti gagal dikirim. Periksa koneksi lalu coba lagi.");
+      setProofError(t.qrisModal.proofSendFailedError);
     } finally {
       submittingProof.current = false;
       setIsSubmittingProof(false);
@@ -97,9 +99,9 @@ export function QrisPaymentModal({
     try {
       await navigator.clipboard.writeText(String(orderId));
       setCopied(true);
-      toast.success("Nomor pesanan disalin.");
+      toast.success(t.qrisModal.orderCopiedToast);
     } catch {
-      toast.error("Nomor pesanan belum bisa disalin.");
+      toast.error(t.qrisModal.orderCopyFailedToast);
     }
   };
 
@@ -119,30 +121,31 @@ export function QrisPaymentModal({
       anchor.click();
       anchor.remove();
       setTimeout(() => URL.revokeObjectURL(blobUrl), 1500);
-      toast.success("QRIS berhasil diunduh.");
+      toast.success(t.qrisModal.qrisDownloadedToast);
     } catch {
-      toast.error("QRIS belum bisa diunduh. Coba lagi.");
+      toast.error(t.qrisModal.qrisDownloadFailedToast);
     } finally {
       setIsDownloadingQr(false);
     }
   };
 
   const waMessage = [
-    "Halo Admin Altverse, saya ingin mengonfirmasi pembayaran.",
-    "Order: " + String(orderId),
-    "Paket: " + packageName,
-    "Nominal: Rp " + formatRupiah(amountIdr),
-    "Akun: " + userName,
-    "Bukti screenshot sudah saya unggah. Saya lampirkan foto yang sama di chat ini.",
+    t.qrisModal.waGreeting,
+    t.qrisModal.waOrder + String(orderId),
+    t.qrisModal.waPackage + packageName,
+    t.qrisModal.waAmount + formatRupiah(amountIdr),
+    t.qrisModal.waAccount + userName,
+    t.qrisModal.waClosing,
   ].join("\n");
   const whatsappHref = "https://wa.me/6285755334065?text=" + encodeURIComponent(waMessage);
   const supportMailHref = "mailto:support@altverse.web.id?subject=" +
-    encodeURIComponent("Bantuan pembayaran " + String(orderId));
+    encodeURIComponent(t.qrisModal.supportMailSubjectPrefix + String(orderId));
 
   return (
     <dialog
       ref={(dialog) => { if (dialog && !dialog.open) dialog.showModal(); }}
       onCancel={(event) => {
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (!busy && !submittingProof.current) onClose();
       }}
@@ -159,10 +162,10 @@ export function QrisPaymentModal({
             <h2 id="qris-payment-title" className="text-balance font-display text-base font-extrabold">{title}</h2>
             <div className="mt-0.5 flex min-w-0 items-center gap-2 text-xs" style={{ color: tokens.textSecondary }}>
               <span className="truncate">{packageName}</span>
-              <strong className="shrink-0 tabular-nums" style={{ color: tokens.textPrimary }} aria-label="Total pembayaran">Rp {formatRupiah(amountIdr)}</strong>
+              <strong className="shrink-0 tabular-nums" style={{ color: tokens.textPrimary }} aria-label={t.qrisModal.totalPaymentAria}>Rp {formatRupiah(amountIdr)}</strong>
             </div>
           </div>
-          <button type="button" aria-label="Tutup pembayaran" disabled={busy}
+          <button type="button" aria-label={t.qrisModal.closePaymentAria} disabled={busy}
             onClick={() => { if (!busy && !submittingProof.current) onClose(); }}
             className="flex size-10 shrink-0 items-center justify-center rounded-lg border disabled:opacity-50"
             style={{ borderColor: tokens.border }}>
@@ -173,22 +176,22 @@ export function QrisPaymentModal({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto p-3 sm:p-4" data-payment-scroll>
           <div className="flex items-center justify-between gap-2 rounded-xl border px-3 py-2" style={{ borderColor: tokens.border, backgroundColor: tokens.surfaceAlt }}>
             <div className="min-w-0">
-              <p className="text-xs" style={{ color: tokens.textSecondary }}>Nomor pesanan</p>
+              <p className="text-xs" style={{ color: tokens.textSecondary }}>{t.qrisModal.orderNumberLabel}</p>
               <p className="truncate font-mono text-xs font-bold">{orderId}</p>
             </div>
-            <button type="button" onClick={handleCopyOrderId} className="flex min-h-10 items-center gap-1.5 px-2 text-xs font-bold" aria-label="Salin nomor pesanan">
-              {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? "Disalin" : "Salin"}
+            <button type="button" onClick={handleCopyOrderId} className="flex min-h-10 items-center gap-1.5 px-2 text-xs font-bold" aria-label={t.qrisModal.copyOrderAria}>
+              {copied ? <Check className="size-4" /> : <Copy className="size-4" />} {copied ? t.qrisModal.copied : t.qrisModal.copy}
             </button>
           </div>
 
           <div className="flex flex-col items-center gap-2">
-            {remaining !== null && <div role="timer" aria-label="Sisa waktu pembayaran" className="text-center text-sm font-bold tabular-nums">{expired ? "Waktu pembayaran berakhir" : `Sisa waktu pembayaran ${formatPaymentCountdown(remaining)}`}</div>}
+            {remaining !== null && <div role="timer" aria-label={t.qrisModal.remainingTimeAria} className="text-center text-sm font-bold tabular-nums">{expired ? t.qrisModal.paymentExpired : `${t.qrisModal.remainingTimePrefix} ${formatPaymentCountdown(remaining)}`}</div>}
             {!expired && <>
             <div className="rounded-xl border bg-white p-2" style={{ borderColor: tokens.border }}>
               <div className="mb-1 flex items-center justify-center gap-1.5 text-xs font-bold text-zinc-900">
                 <QrCode className="size-4" /> QRIS
               </div>
-              <img src={qrImageUrl} alt="QRIS pembayaran Altverse" className="size-44 object-contain sm:size-52" />
+              <img src={qrImageUrl} alt={t.qrisModal.qrisAlt} className="size-44 object-contain sm:size-52" />
               <p className="mt-2 text-center text-sm font-bold text-zinc-900">{QRIS_MERCHANT_NAME}</p>
               <p className="text-center text-xs text-zinc-700">NMID: {QRIS_NMID}</p>
             </div>
@@ -196,40 +199,40 @@ export function QrisPaymentModal({
             <button type="button" onClick={handleDownloadQr} disabled={isDownloadingQr}
               className="flex min-h-10 items-center justify-center gap-2 rounded-lg border px-4 text-xs font-bold disabled:opacity-50"
               style={{ borderColor: tokens.border }}>
-              <Download className="size-4" /> {isDownloadingQr ? "Mengunduh..." : "Download QRIS"}
+              <Download className="size-4" /> {isDownloadingQr ? t.qrisModal.downloading : t.qrisModal.downloadQris}
             </button>
             </>}
           </div>
 
           <p className="text-pretty text-center text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>
-            {expired ? "Jangan lakukan pembayaran baru untuk pesanan ini. Jika sudah membayar, tetap kirim buktinya di bawah atau hubungi admin." : "Scan atau simpan QRIS, bayar sesuai nominal, lalu kirim screenshot bukti transfer."}
+            {expired ? t.qrisModal.expiredNotice : t.qrisModal.activeNotice}
           </p>
           <p className="text-center text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>
-            {remaining === null ? "Waktu pembayaran belum tersedia. Muat ulang pesanan sebelum membayar." : "Batas pembayaran 24 jam sejak pesanan dibuat. Bukti pembayaran tetap dapat dikirim untuk diverifikasi."}
+            {remaining === null ? t.qrisModal.timeUnavailableNotice : t.qrisModal.limit24hNotice}
           </p>
 
           {proofFile && (
             <div className="space-y-2 rounded-xl border p-3" style={{ borderColor: tokens.border }}>
-              {proofPreviewUrl && <img src={proofPreviewUrl} alt="Preview bukti transfer" className="mx-auto max-h-28 rounded-lg object-contain" />}
+              {proofPreviewUrl && <img src={proofPreviewUrl} alt={t.qrisModal.proofPreviewAlt} className="mx-auto max-h-28 rounded-lg object-contain" />}
               <div className="flex items-center gap-2 text-xs">
                 <span className="min-w-0 flex-1 truncate">{proofFile.name}</span>
-                <button type="button" disabled={busy} onClick={() => fileInput.current?.click()} className="min-h-10 shrink-0 px-2 font-bold disabled:opacity-50">Ganti foto</button>
+                <button type="button" disabled={busy} onClick={() => fileInput.current?.click()} className="min-h-10 shrink-0 px-2 font-bold disabled:opacity-50">{t.qrisModal.changePhoto}</button>
               </div>
             </div>
           )}
-          <a href={supportMailHref} className="block py-1 text-center text-xs underline" style={{ color: tokens.textSecondary }}>Bantuan pembayaran</a>
+          <a href={supportMailHref} className="block py-1 text-center text-xs underline" style={{ color: tokens.textSecondary }}>{t.qrisModal.paymentHelp}</a>
         </div>
 
         <footer className="shrink-0 space-y-2 border-t px-3 pt-3 sm:px-4"
           style={{ borderColor: tokens.border, backgroundColor: tokens.surface, paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-          <label htmlFor="qris-proof-file" className={`flex min-h-10 items-center justify-center rounded-lg border px-3 text-xs font-bold ${busy ? "pointer-events-none opacity-50" : "cursor-pointer"}`} style={{ borderColor: tokens.border }}>Pilih foto bukti transfer</label>
-          <input id="qris-proof-file" ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Pilih foto bukti transfer" className="sr-only" disabled={busy}
+          <label htmlFor="qris-proof-file" className={`flex min-h-10 items-center justify-center rounded-lg border px-3 text-xs font-bold ${busy ? "pointer-events-none opacity-50" : "cursor-pointer"}`} style={{ borderColor: tokens.border }}>{t.qrisModal.selectProofPhoto}</label>
+          <input id="qris-proof-file" ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" aria-label={t.qrisModal.selectProofPhoto} className="sr-only" disabled={busy}
             onChange={(event) => {
               if (!busy && !submittingProof.current && event.target.files?.[0]) {
                 const file = event.target.files[0];
                 const imageType = ["image/jpeg", "image/png", "image/webp"].includes(file.type) || (!file.type && /\.(?:jpe?g|png|webp)$/i.test(file.name));
                 if (!imageType || file.size > 5 * 1024 * 1024) {
-                  setProofError("Pilih foto JPG, PNG, atau WebP dengan ukuran maksimal 5 MB.");
+                  setProofError(t.qrisModal.invalidFileError);
                   event.target.value = "";
                   return;
                 }
@@ -239,27 +242,43 @@ export function QrisPaymentModal({
             }} />
           {proofError && <p role="alert" className="text-pretty text-xs text-red-600">{proofUploadMessage || proofError}</p>}
           <p role="status" className="text-pretty text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>
-            {proofFile ? "Foto siap dikirim. Periksa kembali sebelum mengirim." : hasSubmittedProof ? "Bukti terkirim. Menunggu verifikasi." : "Sudah membayar? Kirim screenshot bukti transfer di sini."}
+            {proofFile ? t.qrisModal.photoReadyStatus : hasSubmittedProof ? t.qrisModal.proofSentWaitingStatus : t.qrisModal.alreadyPaidPrompt}
           </p>
-          {proofSent && <p className="text-pretty text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>Mengirim bukti baru akan mengganti bukti sebelumnya untuk pesanan ini.</p>}
+          {proofSent && <p className="text-pretty text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>{t.qrisModal.replaceProofNotice}</p>}
           <button type="button" disabled={busy || !onUploadProof}
-            onClick={() => { if (busy || submittingProof.current) return; if (proofFile) void handleSubmitProof(); else fileInput.current?.click(); }}
+            onClick={() => {
+              if (busy || submittingProof.current) return;
+              if (proofFile) {
+                void handleSubmitProof();
+                return;
+              }
+              if (proofSent) {
+                fileInput.current?.click();
+                return;
+              }
+              setProofError(
+                tr(
+                  "Please select a transfer proof photo first before submitting.",
+                  "Pilih foto bukti transfer terlebih dahulu sebelum mengirim."
+                )
+              );
+            }}
             className="pop-btn-primary flex min-h-11 w-full items-center justify-center gap-2 px-3 text-sm font-bold disabled:opacity-50">
-            <Upload className="size-4" /> {busy ? "Mengunggah..." : proofSent ? proofFile ? "Kirim bukti pengganti" : "Ganti bukti transfer" : "Kirim bukti transfer"}
+            <Upload className="size-4" /> {busy ? t.qrisModal.uploading : proofSent ? proofFile ? t.qrisModal.sendReplacementProof : t.qrisModal.replaceTransferProof : t.qrisModal.sendTransferProof}
           </button>
           {hasSubmittedProof && !busy ? (
             <a href={whatsappHref} target="_blank" rel="noopener noreferrer"
               className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold" style={{ borderColor: tokens.border }}>
-              <MessageCircle className="size-4" /> Chat WhatsApp Admin
+              <MessageCircle className="size-4" /> {t.qrisModal.chatWhatsappAdmin}
             </a>
           ) : (
             <button type="button" disabled aria-describedby="whatsapp-requirement"
               className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl border px-3 text-sm font-bold opacity-50" style={{ borderColor: tokens.border }}>
-              <MessageCircle className="size-4" /> Chat WhatsApp Admin
+              <MessageCircle className="size-4" /> {t.qrisModal.chatWhatsappAdmin}
             </button>
           )}
           <p id="whatsapp-requirement" className="text-pretty text-center text-xs" style={{ color: tokens.textSecondary }}>
-            {hasSubmittedProof ? "Lampirkan screenshot yang sama saat menghubungi admin." : "WhatsApp aktif setelah bukti berhasil terkirim."}
+            {hasSubmittedProof ? t.qrisModal.attachSameScreenshotHint : t.qrisModal.whatsappActiveAfterUploadHint}
           </p>
         </footer>
       </div>
