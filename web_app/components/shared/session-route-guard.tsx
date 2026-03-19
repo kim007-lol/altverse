@@ -4,6 +4,7 @@ import { Fragment, useEffect, useRef, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { readSafeNextPathFromLocation } from "@/components/shared/google-sign-in-button";
 import { useAuthStore } from "@/lib/auth-store";
+import { useTranslation } from "@/lib/use-translation";
 
 export function SessionRouteGuard({
   children,
@@ -16,6 +17,7 @@ export function SessionRouteGuard({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const { tr } = useTranslation();
   const isInitialized = useAuthStore((state) => state.isInitialized);
   const userId = useAuthStore((state) => state.user?.id);
   const role = useAuthStore((state) => state.user?.role);
@@ -43,7 +45,11 @@ export function SessionRouteGuard({
   }, [entry, isInitialized, pathname, requiredRole, role, router, userId]);
 
   if (!isInitialized || (entry ? userId : !userId) || (!entry && requiredRole && role !== requiredRole)) {
-    return <p className="p-4 text-center text-sm" role="status">Memeriksa sesi akun...</p>;
+    return (
+      <p className="p-4 text-center text-sm" role="status">
+        {tr("Checking account session...", "Memeriksa sesi akun...")}
+      </p>
+    );
   }
 
   return <Fragment key={`${userId ?? "guest"}:${role ?? "guest"}`}>{children}</Fragment>;
