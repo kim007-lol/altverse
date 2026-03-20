@@ -21,6 +21,7 @@ import {
   type ClassicAspectRatio,
 } from "@/lib/classic-render-engine";
 import {
+  clampClassicFontScale,
   resolvePanelParticipant,
   STATUS_BAR_PRESETS,
   type ClassicCastMember,
@@ -81,6 +82,9 @@ export const ClassicEditorialSlideCanvas: React.FC<
   const overrides = docJson.participantNameOverrides;
   const rawWatermark = String(docJson.watermarkText ?? watermarkText ?? "");
   const normMode = mode.trim().toLowerCase();
+  const fontScale = clampClassicFontScale(docJson.fontScale);
+  const scaledPx = (basePx: number): string | undefined =>
+    fontScale === 1 ? undefined : `${Math.round(basePx * fontScale * 100) / 100}px`;
 
   // ── NARRATION (8 Paper / Canvas Skins) ──────────────────────
   const renderNarration = () => {
@@ -168,19 +172,24 @@ export const ClassicEditorialSlideCanvas: React.FC<
         >
           {nar.sceneHeader ? (
             <p
-              style={{ color: pal.accent }}
+              style={{ color: pal.accent, fontSize: scaledPx(11) }}
               className="text-[11px] font-bold uppercase tracking-[0.22em]"
             >
               {nar.sceneHeader}
             </p>
           ) : null}
           {nar.title ? (
-            <h2 className="text-[22px] font-bold leading-snug">{nar.title}</h2>
+            <h2
+              style={{ fontSize: scaledPx(22) }}
+              className="text-[22px] font-bold leading-snug"
+            >
+              {nar.title}
+            </h2>
           ) : null}
           <p
             style={{
-              fontSize: `${nar.fontSizePx}px`,
-              lineHeight: `${Math.round(nar.fontSizePx * 1.55)}px`,
+              fontSize: `${Math.round(nar.fontSizePx * fontScale * 100) / 100}px`,
+              lineHeight: `${Math.round(nar.fontSizePx * fontScale * 1.55)}px`,
               fontWeight: nar.bold ? 700 : 400,
               fontStyle: nar.italic ? "italic" : "normal",
             }}
@@ -220,6 +229,7 @@ export const ClassicEditorialSlideCanvas: React.FC<
           <ClassicSlideWatermark
             watermarkText={rawWatermark}
             slideNumber={slideNumber}
+            hideWatermark={docJson?.showWatermark === false}
           />
         </div>
       </div>
@@ -335,7 +345,13 @@ export const ClassicEditorialSlideCanvas: React.FC<
                         {n.time}
                       </span>
                     </div>
-                    <p className="mt-0.5 line-clamp-2 text-[13px] leading-[17px] text-white/95">
+                    <p
+                      style={{
+                        fontSize: scaledPx(13),
+                        lineHeight: scaledPx(17),
+                      }}
+                      className="mt-0.5 line-clamp-2 text-[13px] leading-[17px] text-white/95"
+                    >
                       {n.text}
                     </p>
                   </div>
@@ -358,6 +374,7 @@ export const ClassicEditorialSlideCanvas: React.FC<
           <ClassicSlideWatermark
             watermarkText={rawWatermark}
             slideNumber={slideNumber}
+            hideWatermark={docJson?.showWatermark === false}
           />
         </div>
       </div>
@@ -453,7 +470,10 @@ export const ClassicEditorialSlideCanvas: React.FC<
                 {call.callStatus} · {call.callDuration}
               </p>
               {call.caption ? (
-                <p className="mt-4 max-w-[380px] rounded-2xl bg-white/10 px-4 py-2.5 text-[14px] italic text-white/90">
+                <p
+                  style={{ fontSize: scaledPx(14) }}
+                  className="mt-4 max-w-[380px] rounded-2xl bg-white/10 px-4 py-2.5 text-[14px] italic text-white/90"
+                >
                   &ldquo;{call.caption}&rdquo;
                 </p>
               ) : null}
@@ -483,6 +503,7 @@ export const ClassicEditorialSlideCanvas: React.FC<
         <ClassicSlideWatermark
           watermarkText={rawWatermark}
           slideNumber={slideNumber}
+          hideWatermark={docJson?.showWatermark === false}
         />
       </div>
     );
