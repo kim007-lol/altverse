@@ -21,6 +21,7 @@ import {
   type ClassicAspectRatio,
 } from "@/lib/classic-render-engine";
 import {
+  clampClassicFontScale,
   computeGroupedBubbleShapes,
   classicGroupMemberCount,
   resolvePanelParticipant,
@@ -33,8 +34,19 @@ import {
   ClassicAvatar,
   ClassicSlideWatermark,
   ClassicStatusBar,
+  ClassicVerifiedBadge,
   ScaledSlideWrapper,
 } from "./classic-canvas-chrome";
+import {
+  getReadableTextOnHex,
+  sanitizeHexColor,
+} from "@/lib/classic-autosplit";
+import { getStoryBgPreset } from "@/lib/classic-fase6-logic";
+import {
+  normalizeClassicEmojiStyle,
+  type ClassicEmojiStyle,
+} from "@/lib/classic-emoji";
+import { ClassicEmojiText } from "./ClassicEmojiText";
 
 export interface ClassicChatSlideCanvasProps {
   skin: string;
@@ -44,6 +56,8 @@ export interface ClassicChatSlideCanvasProps {
   slideNumber?: number;
   cast: ClassicCastMember[];
   docJson: ClassicPanelDocJson;
+  defaultWaWallpaperUrl?: string;
+  defaultEmojiStyle?: ClassicEmojiStyle;
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
   onMessageSelect?: (index: number) => void;
@@ -59,7 +73,12 @@ function BubbleTailSvg({
   isMe: boolean;
   skin: string;
 }) {
-  if (skin === "ig_dm" || skin === "messenger") {
+  if (
+    skin === "ig_dm" ||
+    skin === "messenger" ||
+    skin === "bumble_chat" ||
+    skin === "x_dm"
+  ) {
     return null;
   }
   return (
@@ -86,6 +105,8 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
   slideNumber,
   cast,
   docJson,
+  defaultWaWallpaperUrl,
+  defaultEmojiStyle,
   canvasRef,
   scale = 1,
   onMessageSelect,
@@ -120,6 +141,13 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
   const isIg = paletteKey === "ig_dm";
   const isDiscord = paletteKey === "discord";
   const isKakao = paletteKey === "kakao";
+  const isBumble = paletteKey === "bumble_chat";
+  const isXDm = paletteKey === "x_dm";
+  const supportsStoryReply =
+    isWhatsApp || isIg || isGlass || paletteKey === "imessage";
+  const emojiStyle = normalizeClassicEmojiStyle(
+    docJson.emojiStyle ?? defaultEmojiStyle,
+  );
   const isSmsMode =
     (isGlass || paletteKey === "imessage") && docJson.messageArea === "sms";
 
@@ -135,25 +163,112 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
     : [];
   const shapes = computeGroupedBubbleShapes(messages);
   const rawWatermark = String(docJson.watermarkText ?? watermarkText ?? "");
+  const headerStyle =
+    docJson.headerStyle === "classic" || docJson.headerStyle === "glass"
+      ? docJson.headerStyle
+      : isGlass
+        ? "glass"
+        : "classic";
+  const useGlassHeader = headerStyle === "glass";
+  const wallpaperPreset =
+    docJson.wallpaperPreset ??
+    (docJson.wallpaperUrl
+      ? "custom"
+      : isWhatsApp
+        ? "default_wa"
+        : undefined);
+  const customMeHex = sanitizeHexColor(docJson.meBubbleColor);
+  const customMeFg = customMeHex ? getReadableTextOnHex(customMeHex) : null;
 
-  const whatsappPattern = isWhatsApp
-    ? {
-        backgroundImage: dark
-          ? "radial-gradient(rgba(255,255,255,0.04) 1px, transparent 1px)"
-          : "radial-gradient(rgba(17,27,33,0.06) 1px, transparent 1px)",
-        backgroundSize: "18px 18px",
+  const fontScale = clampClassicFontScale(docJson.fontScale);
+  const scaledPx = (basePx: number): string | undefined =>
+    fontScale === 1 ? undefined : `${Math.round(basePx * fontScale * 100) / 100}px`;
+
+  const resolveWallpaperStyle = (): React.CSSProperties => {
+    const customWp = docJson.wallpaperUrl
+      ? rewriteMediaForSameOriginCapture(String(docJson.wallpaperUrl))
+      : "";
+    if (wallpaperPreset === "custom" && customWp) {
+      return {
+        backgroundImage: safeCssUrl(customWp),
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      };
+    }
+    if (wallpaperPreset === "default_wa") {
+      const inheritedWa =
+        isWhatsApp && !customWp && defaultWaWallpaperUrl
+          ? rewriteMediaForSameOriginCapture(defaultWaWallpaperUrl)
+          : "";
+      if (inheritedWa) {
+        return {
+          backgroundImage: safeCssUrl(inheritedWa),
+          backgroundSize: "cover",
+          backgroundPosition: "center",
+        };
       }
-    : undefined;
+      return {
+        backgroundColor: dark ? "#0B141A" : "#EFEAE2",
+        backgroundImage: dark
+          ? "radial-gradient(rgba(255,255,255,0.045) 1px, transparent 1px)"
+          : "radial-gradient(rgba(17,27,33,0.065) 1px, transparent 1px)",
+        backgroundSize: "18px 18px",
+      };
+    }
+    if (wallpaperPreset === "solid") {
+      return {
+        backgroundColor: dark ? "#0F172A" : "#FFFFFF",
+        backgroundImage: "none",
+      };
+    }
+    if (wallpaperPreset === "gradient") {
+      return {
+        backgroundColor: dark ? "#0F172A" : "#F8FAFC",
+        backgroundImage: dark
+          ? "linear-gradient(160deg, #0F172A 0%, #1E293B 55%, #172554 100%)"
+          : "linear-gradient(160deg, #F8FAFC 0%, #EFF6FF 55%, #FDF2F8 100%)",
+      };
+    }
+    if (wallpaperPreset === "sunset") {
+      return {
+        backgroundColor: dark ? "#24131D" : "#FFF7ED",
+        backgroundImage: dark
+          ? "linear-gradient(160deg, #1F1221 0%, #3A1C32 52%, #431D1E 100%)"
+          : "linear-gradient(160deg, #FFF7ED 0%, #FFEDD5 48%, #FCE7F3 100%)",
+      };
+    }
+    if (isGlass || paletteKey === "imessage") {
+      return {
+        backgroundImage: dark
+          ? "linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(15,23,42,0.18) 100%)"
+          : "linear-gradient(180deg, #F8FAFC 0%, #EFF3F8 100%)",
+      };
+    }
+    if (customWp) {
+      return {
+        backgroundImage: safeCssUrl(customWp),
+        backgroundSize: "cover",
+        backgroundPosition: "center",
+      };
+    }
+    return {};
+  };
 
-  const composerAccent = isSmsMode
-    ? "#34C759"
-    : isWhatsApp
-      ? "#00A884"
-      : isLine
-        ? "#06C755"
-        : isIg
-          ? "#7C3AED"
-          : "#007AFF";
+  const composerAccent = customMeHex
+    ? customMeHex
+    : isSmsMode
+      ? "#34C759"
+      : isWhatsApp
+        ? "#00A884"
+        : isLine
+          ? "#06C755"
+          : isIg
+            ? "#7C3AED"
+            : isBumble
+              ? "#FFC629"
+              : isXDm
+                ? "#1D9BF0"
+                : "#007AFF";
 
   const rootNode = (
     <div
@@ -164,21 +279,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
         fontFamily: CLASSIC_FONT_FAMILY,
         backgroundColor: palette.bg,
         color: palette.otherText,
-        ...(whatsappPattern ??
-          (isGlass || paletteKey === "imessage"
-            ? {
-                backgroundImage: dark
-                  ? "linear-gradient(180deg, rgba(255,255,255,0.03) 0%, rgba(15,23,42,0.18) 100%)"
-                  : "linear-gradient(180deg, #F8FAFC 0%, #EFF3F8 100%)",
-              }
-            : {})),
-        ...(docJson.wallpaperUrl
-          ? {
-              backgroundImage: safeCssUrl(String(docJson.wallpaperUrl)),
-              backgroundSize: "cover",
-              backgroundPosition: "center",
-            }
-          : {}),
+        ...resolveWallpaperStyle(),
       }}
       className="relative flex flex-col justify-between overflow-hidden select-none"
     >
@@ -190,7 +291,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
         {isGlass || paletteKey === "imessage" ? (
           <div
             style={{
-              backgroundColor: isGlass
+              backgroundColor: useGlassHeader
                 ? dark
                   ? "rgba(28,28,30,0.78)"
                   : "rgba(248,250,252,0.88)"
@@ -200,7 +301,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                 : "rgba(15,23,42,0.07)",
             }}
             className={`flex items-center justify-between border px-3.5 py-2.5 ${
-              isGlass
+              useGlassHeader
                 ? "rounded-[24px] shadow-sm backdrop-blur-md"
                 : "rounded-2xl"
             }`}
@@ -227,29 +328,91 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
             </div>
             <Video className="h-5 w-5 text-[#007AFF]" />
           </div>
+        ) : useGlassHeader && (isWhatsApp || isIg) ? (
+          <div className="flex items-center justify-between gap-2">
+            <div
+              style={{
+                backgroundColor: dark
+                  ? "rgba(32,44,51,0.82)"
+                  : "rgba(255,255,255,0.88)",
+                borderColor: dark
+                  ? "rgba(255,255,255,0.12)"
+                  : "rgba(15,23,42,0.08)",
+              }}
+              className="flex items-center gap-2 rounded-full border px-3 py-1.5 shadow-sm backdrop-blur-md"
+            >
+              <ChevronLeft className="h-4.5 w-4.5 opacity-80" />
+              <ClassicAvatar participant={primary} size={30} />
+              <div className="min-w-0 pr-1">
+                <p className="max-w-[175px] truncate text-[14px] font-semibold leading-[17px]">
+                  {headerName}
+                </p>
+                <p
+                  style={{ color: palette.subText }}
+                  className="text-[10.5px] leading-[13px]"
+                >
+                  {docJson.isGroup
+                    ? `${classicGroupMemberCount(docJson)} anggota`
+                    : "online"}
+                </p>
+              </div>
+            </div>
+            <div
+              style={{
+                backgroundColor: dark
+                  ? "rgba(32,44,51,0.82)"
+                  : "rgba(255,255,255,0.88)",
+                borderColor: dark
+                  ? "rgba(255,255,255,0.12)"
+                  : "rgba(15,23,42,0.08)",
+              }}
+              className="flex items-center gap-3 rounded-full border px-3.5 py-2 shadow-sm backdrop-blur-md opacity-90"
+            >
+              <Video className="h-4 w-4" />
+              <Phone className="h-3.5 w-3.5" />
+            </div>
+          </div>
         ) : (
           <div
             style={{
               backgroundColor: palette.headerBg,
-              color: isLine || isTelegram ? "#FFFFFF" : palette.otherText,
+              color:
+                isLine || isTelegram
+                  ? "#FFFFFF"
+                  : isBumble && !dark
+                    ? "#1A1A1A"
+                    : palette.otherText,
             }}
-            className="flex items-center justify-between rounded-2xl px-3.5 py-2.5 shadow-sm"
+            className={`flex items-center justify-between rounded-2xl px-3.5 py-2.5 shadow-sm ${
+              isXDm
+                ? dark
+                  ? "border border-[#2F3336]"
+                  : "border border-[#EFF3F4]"
+                : ""
+            }`}
           >
             <div className="flex items-center gap-2.5">
               <ChevronLeft className="h-5 w-5 opacity-80" />
               <ClassicAvatar participant={primary} size={36} />
               <div>
-                <p className="text-[16px] font-semibold leading-[20px]">
-                  {isDiscord
-                    ? `#${(docJson.groupName || "general-chat").replace(/^#/, "")}`
-                    : headerName}
+                <p className="flex items-center gap-1 text-[16px] font-semibold leading-[20px]">
+                  <span>
+                    {isDiscord
+                      ? `#${(docJson.groupName || "general-chat").replace(/^#/, "")}`
+                      : headerName}
+                  </span>
+                  {isXDm ? (
+                    <ClassicVerifiedBadge tier={primary.verified_tier} size={14} />
+                  ) : null}
                 </p>
                 <p
                   style={{
                     color:
                       isLine || isTelegram
                         ? "rgba(255,255,255,0.8)"
-                        : palette.subText,
+                        : isBumble && !dark
+                          ? "rgba(26,26,26,0.72)"
+                          : palette.subText,
                   }}
                   className="text-[12px] leading-[15px]"
                 >
@@ -257,9 +420,13 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                     ? `${classicGroupMemberCount(docJson)} anggota`
                     : docJson.isGroup
                       ? `${classicGroupMemberCount(docJson)} anggota`
-                      : isTelegram
-                        ? "last seen just now"
-                        : "online"}
+                      : isBumble
+                        ? "Matched · Bumble"
+                        : isXDm
+                          ? `@${primary.handle || primary.char_key}`
+                          : isTelegram
+                            ? "last seen just now"
+                            : "online"}
                 </p>
               </div>
             </div>
@@ -316,7 +483,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   }}
                   className="rounded-full px-3 py-1 text-[11px] font-semibold"
                 >
-                  {msg.text}
+                  <ClassicEmojiText text={msg.text} emojiStyle={emojiStyle} />
                 </span>
               </div>
             );
@@ -345,11 +512,15 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
             overrides,
           );
           let bubbleBg = msg.isMe
-            ? isSmsMode
-              ? "#34C759"
-              : palette.meBubble
+            ? customMeHex
+              ? customMeHex
+              : isSmsMode
+                ? "#34C759"
+                : palette.meBubble
             : palette.otherBubble;
-          let bubbleFg = msg.isMe ? palette.meText : palette.otherText;
+          let bubbleFg = msg.isMe
+            ? customMeFg ?? palette.meText
+            : palette.otherText;
           if (msg.bubbleColor === "blue") {
             bubbleBg = "#007AFF";
             bubbleFg = "#FFFFFF";
@@ -392,7 +563,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                 msg.isMe ? "justify-end" : "justify-start"
               } ${msg.reaction ? "mb-3" : ""}`}
             >
-              {!msg.isMe && (docJson.isGroup || isIg || isMessenger) ? (
+              {!msg.isMe && (docJson.isGroup || isIg || isMessenger || isBumble || isXDm) ? (
                 shape.isLastInBurst ? (
                   <ClassicAvatar participant={senderChar} size={26} />
                 ) : (
@@ -405,6 +576,8 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                 <div
                   style={{
                     color: isKakao ? "#334155" : "rgba(255,255,255,0.9)",
+                    fontSize: scaledPx(10),
+                    lineHeight: scaledPx(12),
                   }}
                   className="mb-0.5 flex flex-col items-end text-[10px] leading-[12px]"
                 >
@@ -419,7 +592,10 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
               <div className="relative max-w-[78%]">
                 {(docJson.isGroup || isDiscord) && shape.showSenderName ? (
                   <p
-                    style={{ color: senderChar.role_color || "#0284C7" }}
+                    style={{
+                      color: senderChar.role_color || "#0284C7",
+                      fontSize: scaledPx(11.5),
+                    }}
                     className="mb-0.5 ml-1 flex items-center gap-1.5 text-[11.5px] font-semibold"
                   >
                     <span>{senderChar.display_name}</span>
@@ -439,6 +615,8 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                     borderTopRightRadius: `${topRight}px`,
                     borderBottomLeftRadius: `${bottomLeft}px`,
                     borderBottomRightRadius: `${bottomRight}px`,
+                    fontSize: scaledPx(15.5),
+                    lineHeight: scaledPx(21),
                   }}
                   className="relative px-3.5 py-2 text-[15.5px] leading-[21px] shadow-[0_1px_1px_rgba(0,0,0,0.06)]"
                 >
@@ -450,13 +628,94 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                     />
                   ) : null}
 
+                  {msg.storyReply && supportsStoryReply ? (
+                    (() => {
+                      const sr = msg.storyReply;
+                      const srImg = rewriteMediaForSameOriginCapture(sr.imageUrl);
+                      const srPreset = getStoryBgPreset(sr.bgPreset);
+                      const isWaPlatform = sr.platform === "wa_status";
+                      const replyLabel = isWaPlatform
+                        ? `Status · ${sr.authorName || primary.display_name}`
+                        : `Membalas story ${sr.authorName || primary.display_name}`;
+                      return (
+                        <div className="mb-2 space-y-1">
+                          <div
+                            style={{ fontSize: scaledPx(10.5) }}
+                            className="text-[10.5px] font-semibold opacity-80"
+                          >
+                            {replyLabel}
+                          </div>
+                          <div
+                            className={`flex items-stretch gap-2 overflow-hidden rounded-xl border ${
+                              isWhatsApp
+                                ? "border-l-[3px] border-l-[#00A884] border-black/10 bg-black/10 p-1.5"
+                                : "border-white/15 bg-black/15 p-1.5"
+                            }`}
+                          >
+                            <div
+                              style={{
+                                background: srImg ? "#111827" : srPreset.gradient,
+                              }}
+                              className="relative flex h-[76px] w-[44px] shrink-0 items-center justify-center overflow-hidden rounded-lg border border-white/20"
+                            >
+                              {srImg ? (
+                                <img
+                                  src={srImg}
+                                  alt={sr.authorName || "Story"}
+                                  crossOrigin="anonymous"
+                                  className="h-full w-full object-cover"
+                                />
+                              ) : (
+                                <span className="line-clamp-3 px-1 text-center text-[8px] font-semibold leading-tight text-white">
+                                  <ClassicEmojiText
+                                    text={sr.caption || (isWaPlatform ? "Status" : "Story")}
+                                    emojiStyle={emojiStyle}
+                                  />
+                                </span>
+                              )}
+                            </div>
+                            <div className="flex min-w-0 flex-1 flex-col justify-center pr-1">
+                              <p
+                                style={{ fontSize: scaledPx(11.5) }}
+                                className="truncate text-[11.5px] font-bold opacity-95"
+                              >
+                                {sr.authorName || primary.display_name}
+                              </p>
+                              <p
+                                style={{ fontSize: scaledPx(11.5) }}
+                                className="mt-0.5 line-clamp-2 text-[11.5px] leading-snug opacity-80"
+                              >
+                                <ClassicEmojiText
+                                  text={
+                                    sr.caption ||
+                                    (isWaPlatform ? "Status WhatsApp" : "Instagram Story")
+                                  }
+                                  emojiStyle={emojiStyle}
+                                />
+                              </p>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })()
+                  ) : null}
+
                   {msg.replyToText ? (
-                    <div className="mb-1.5 rounded-lg bg-black/10 px-2.5 py-1 text-[12px] leading-[16px]">
+                    <div
+                      style={{
+                        fontSize: scaledPx(12),
+                        lineHeight: scaledPx(16),
+                      }}
+                      className="mb-1.5 rounded-lg bg-black/10 px-2.5 py-1 text-[12px] leading-[16px]"
+                    >
                       <p className="font-semibold opacity-85">
                         {msg.replyToSender || senderChar.display_name}
                       </p>
                       <p className="line-clamp-1 opacity-75">
-                        {msg.replyToText}
+                        <ClassicEmojiText
+                          text={msg.replyToText}
+                          emojiStyle={emojiStyle}
+                        />
                       </p>
                     </div>
                   ) : null}
@@ -500,17 +759,26 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                           ),
                         )}
                       </div>
-                      <span className="text-[11.5px] font-medium opacity-80">
+                      <span
+                        style={{ fontSize: scaledPx(11.5) }}
+                        className="text-[11.5px] font-medium opacity-80"
+                      >
                         {msg.voiceDuration || "0:14"}
                       </span>
                     </div>
                   ) : msg.kind === "unsent" ? (
-                    <p className="text-[13.5px] italic opacity-75">
+                    <p
+                      style={{ fontSize: scaledPx(13.5) }}
+                      className="text-[13.5px] italic opacity-75"
+                    >
                       {msg.text || "Pesan telah ditarik"}
                     </p>
                   ) : (
                     <p className="whitespace-pre-wrap break-words">
-                      {msg.text}
+                      <ClassicEmojiText
+                        text={msg.text}
+                        emojiStyle={emojiStyle}
+                      />
                     </p>
                   )}
 
@@ -519,7 +787,13 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   !isGlass &&
                   paletteKey !== "imessage" &&
                   msg.kind !== "typing" ? (
-                    <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] leading-[13px] opacity-70">
+                    <div
+                      style={{
+                        fontSize: scaledPx(10.5),
+                        lineHeight: scaledPx(13),
+                      }}
+                      className="mt-1 flex items-center justify-end gap-1 text-[10.5px] leading-[13px] opacity-70"
+                    >
                       {msg.edited ? <span>diedit</span> : null}
                       <span>{msg.time || "21:15"}</span>
                       {msg.isMe && (isWhatsApp || isTelegram) ? (
@@ -545,7 +819,10 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                       msg.isMe ? "right-2" : "left-2"
                     } rounded-full border border-black/10 px-1.5 py-0.5 text-[11px] shadow-sm`}
                   >
-                    {msg.reaction}
+                    <ClassicEmojiText
+                      text={msg.reaction}
+                      emojiStyle={emojiStyle}
+                    />
                   </span>
                 ) : null}
 
@@ -553,7 +830,10 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                 shape.isLastInBurst &&
                 (isGlass || paletteKey === "imessage") ? (
                   <p
-                    style={{ color: palette.subText }}
+                    style={{
+                      color: palette.subText,
+                      fontSize: scaledPx(10.5),
+                    }}
                     className="mt-0.5 text-right text-[10.5px] font-medium"
                   >
                     {msg.status === "read"
@@ -598,15 +878,20 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
               ? "Text Message"
               : isWhatsApp
                 ? "Ketik pesan..."
-                : isDiscord
-                  ? `Kirim ke #${(docJson.groupName || "general-chat").replace(/^#/, "")}`
-                  : "iMessage"}
+                : isBumble
+                  ? "Kirim pesan di Bumble..."
+                  : isXDm
+                    ? "Start a new message"
+                    : isDiscord
+                      ? `Kirim ke #${(docJson.groupName || "general-chat").replace(/^#/, "")}`
+                      : "iMessage"}
           </span>
           <span
             style={{
               backgroundColor: composerAccent,
+              color: isBumble && !customMeHex ? "#1A1A1A" : "#FFFFFF",
             }}
-            className="h-5 w-5 rounded-full flex items-center justify-center text-[10px] font-bold text-white"
+            className="flex h-5 w-5 items-center justify-center rounded-full text-[10px] font-bold"
           >
             ↑
           </span>
@@ -616,6 +901,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
       <ClassicSlideWatermark
         watermarkText={rawWatermark}
         slideNumber={slideNumber}
+        hideWatermark={docJson?.showWatermark === false}
       />
     </div>
   );
