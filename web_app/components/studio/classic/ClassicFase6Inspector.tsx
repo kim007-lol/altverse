@@ -12,6 +12,7 @@ import {
 import {
   CLASSIC_FASE6_LIMITS,
   CLASSIC_FASE6_SKINS,
+  CLASSIC_STORY_BG_PRESETS,
   defaultModeForFase6Skin,
   extractCorpoDoc,
   extractInboxDoc,
@@ -23,6 +24,7 @@ import {
   sanitizeFase6MediaUrl,
   type ClassicFase6Mode,
 } from "@/lib/classic-fase6-logic";
+import { useLanguageStore } from "@/lib/language-store";
 
 export interface ClassicFase6InspectorProps {
   panel: ClassicPanelRecord;
@@ -37,6 +39,9 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
   onPatchDoc,
   onChangeSkin,
 }) => {
+  const locale = useLanguageStore((s) => s.locale);
+  const isId = locale === "id";
+  const tr = (enText: string, idText: string) => (isId ? idText : enText);
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const mode = (defaultModeForFase6Skin(panel.skin) ||
     panel.mode ||
@@ -90,27 +95,83 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
   return (
     <div className="space-y-4 text-xs">
       {/* Skin selector */}
-      <div className="space-y-1.5">
-        <label className="block font-semibold text-zinc-700 dark:text-zinc-300">
-          Skin {mode.replace("_", " ").toUpperCase()}
-        </label>
-        <div className="grid grid-cols-1 gap-1.5">
-          {skinsForMode.map((s) => (
-            <button
-              key={s.id}
-              type="button"
-              onClick={() => onChangeSkin?.(s.id)}
-              className={`rounded-lg border px-2.5 py-2 text-left font-medium transition ${
-                skin === s.id
-                  ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-300"
-                  : "border-zinc-200 hover:bg-zinc-50 dark:border-zinc-800 dark:hover:bg-zinc-900"
-              }`}
-            >
-              {s.label}
-            </button>
-          ))}
+      {mode === "story" ? (
+        <div className="space-y-2">
+          <label className="block font-semibold text-slate-200">
+            {tr("Story Platform", "Platform Story")}
+          </label>
+          <div
+            role="tablist"
+            aria-label={tr("Story platform", "Platform story")}
+            className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-[#0D0F14] p-1"
+          >
+            {(
+              [
+                { id: "ig_story", label: tr("Instagram Story", "Story Instagram") },
+                { id: "wa_status", label: tr("WhatsApp Status", "Status WhatsApp") },
+              ] as const
+            ).map((opt) => {
+              const active = skin === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => onChangeSkin?.(opt.id)}
+                  className={`min-h-[44px] rounded-lg px-2.5 text-center text-xs font-semibold transition ${
+                    active
+                      ? "bg-amber-600 text-white shadow-sm"
+                      : "text-slate-300 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+          <div className="grid grid-cols-2 gap-1.5">
+            {skinsForMode
+              .filter((s) => s.id !== "ig_story" && s.id !== "wa_status")
+              .map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  onClick={() => onChangeSkin?.(s.id)}
+                  className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left text-[11px] font-medium transition ${
+                    skin === s.id
+                      ? "border-amber-500/80 bg-amber-500/15 text-amber-200"
+                      : "border-white/10 bg-[#1A1E2A] text-slate-300 hover:bg-white/5 hover:text-white"
+                  }`}
+                >
+                  {s.label}
+                </button>
+              ))}
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="space-y-1.5">
+          <label className="block font-semibold text-slate-200">
+            Skin {mode.replace("_", " ").toUpperCase()}
+          </label>
+          <div className="grid grid-cols-1 gap-1.5">
+            {skinsForMode.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                onClick={() => onChangeSkin?.(s.id)}
+                className={`min-h-[44px] rounded-lg border px-2.5 py-2 text-left font-medium transition ${
+                  skin === s.id
+                    ? "border-amber-500/80 bg-amber-500/15 text-amber-200"
+                    : "border-white/10 bg-[#1A1E2A] text-slate-300 hover:bg-white/5 hover:text-white"
+                }`}
+              >
+                {s.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Live Cast quick fill */}
       {cast.length > 0 &&
@@ -233,51 +294,121 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
       {mode === "story" &&
         (() => {
           const d = extractStoryDoc(doc);
+          const isWaStatus = skin === "wa_status";
           return (
-            <div className="space-y-2.5">
-              <input
-                type="text"
-                value={d.displayName}
-                onChange={(e) =>
-                  onPatchDoc({ displayName: e.target.value } as any)
-                }
-                placeholder="Nama akun"
-                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-900"
-              />
-              <textarea
-                rows={2}
-                value={d.caption}
-                onChange={(e) => onPatchDoc({ caption: e.target.value } as any)}
-                placeholder="Caption Story"
-                className="w-full rounded-lg border border-zinc-200 px-2.5 py-1.5 dark:border-zinc-700 dark:bg-zinc-900"
-              />
-              <div className="grid grid-cols-2 gap-1.5">
+            <div className="space-y-3">
+              <div className="grid grid-cols-2 gap-2">
                 <input
                   type="text"
-                  value={d.musicTitle}
+                  value={d.displayName}
                   onChange={(e) =>
-                    onPatchDoc({ musicTitle: e.target.value } as any)
+                    onPatchDoc({
+                      displayName: e.target.value,
+                      authorName: e.target.value,
+                    } as any)
                   }
-                  placeholder="Judul Lagu"
-                  className="rounded-lg border border-zinc-200 px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-900"
+                  placeholder={tr("Account name", "Nama akun")}
+                  className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0D0F14] px-2.5 py-1.5 text-white outline-none focus:border-amber-500"
                 />
                 <input
                   type="text"
-                  value={d.musicArtist}
+                  value={d.timeText}
                   onChange={(e) =>
-                    onPatchDoc({ musicArtist: e.target.value } as any)
+                    onPatchDoc({
+                      timeText: e.target.value,
+                      timeAgo: e.target.value,
+                    } as any)
                   }
-                  placeholder="Penyanyi"
-                  className="rounded-lg border border-zinc-200 px-2 py-1.5 dark:border-zinc-700 dark:bg-zinc-900"
+                  placeholder={
+                    isWaStatus
+                      ? tr("Today, 23:12", "Hari ini, 23:12")
+                      : tr("14m", "14m")
+                  }
+                  className="min-h-[44px] w-full rounded-lg border border-white/15 bg-[#0D0F14] px-2.5 py-1.5 text-white outline-none focus:border-amber-500"
                 />
               </div>
-              <div className="flex flex-wrap gap-2">
-                <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 font-medium dark:border-zinc-700">
-                  <Upload className="h-3.5 w-3.5" />
+
+              <textarea
+                rows={3}
+                value={d.caption}
+                onChange={(e) =>
+                  onPatchDoc({
+                    caption: e.target.value,
+                    text: e.target.value,
+                  } as any)
+                }
+                placeholder={
+                  isWaStatus
+                    ? tr("WhatsApp Status text or photo caption...", "Teks Status WhatsApp atau caption foto...")
+                    : tr("Story caption...", "Caption Story...")
+                }
+                className="w-full rounded-lg border border-white/15 bg-[#0D0F14] px-2.5 py-2 text-white outline-none focus:border-amber-500"
+              />
+
+              {/* Background Gradient Presets (6 swatches) */}
+              <div className="space-y-1.5">
+                <span className="block text-[11px] font-semibold text-slate-300">
+                  {tr("Background Preset", "Latar Gradien")}
+                </span>
+                <div className="grid grid-cols-3 gap-1.5">
+                  {CLASSIC_STORY_BG_PRESETS.map((preset) => {
+                    const active = d.bgPreset === preset.id;
+                    return (
+                      <button
+                        key={preset.id}
+                        type="button"
+                        onClick={() => onPatchDoc({ bgPreset: preset.id } as any)}
+                        className={`flex min-h-[44px] items-center gap-2 rounded-lg border px-2.5 text-left text-[11px] font-semibold transition ${
+                          active
+                            ? "border-amber-400 bg-amber-500/20 text-amber-100"
+                            : "border-white/10 bg-[#1A1E2A] text-slate-300 hover:bg-white/10"
+                        }`}
+                      >
+                        <span
+                          className="h-4 w-4 shrink-0 rounded-full border border-white/25"
+                          style={{ background: preset.gradient }}
+                        />
+                        <span className="truncate">
+                          {isId ? preset.label : preset.labelEn}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {!isWaStatus && (
+                <div className="grid grid-cols-2 gap-1.5">
+                  <input
+                    type="text"
+                    value={d.musicTitle}
+                    onChange={(e) =>
+                      onPatchDoc({ musicTitle: e.target.value } as any)
+                    }
+                    placeholder={tr("Song title", "Judul Lagu")}
+                    className="min-h-[44px] rounded-lg border border-white/15 bg-[#0D0F14] px-2.5 py-1.5 text-white outline-none focus:border-amber-500"
+                  />
+                  <input
+                    type="text"
+                    value={d.musicArtist}
+                    onChange={(e) =>
+                      onPatchDoc({ musicArtist: e.target.value } as any)
+                    }
+                    placeholder={tr("Artist", "Penyanyi")}
+                    className="min-h-[44px] rounded-lg border border-white/15 bg-[#0D0F14] px-2.5 py-1.5 text-white outline-none focus:border-amber-500"
+                  />
+                </div>
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#1A1E2A] px-3 py-1.5 font-medium text-slate-200 hover:bg-white/10">
+                  <Upload className="h-3.5 w-3.5 text-amber-400" />
                   <span>
                     {uploadingKey === "mediaUrl"
-                      ? "Mengunggah..."
-                      : "Foto Utama"}
+                      ? tr("Uploading...", "Mengunggah...")
+                      : d.mediaUrl
+                        ? tr("Replace Photo", "Ganti Foto")
+                        : tr("Upload Photo", "Foto Utama")}
                   </span>
                   <input
                     type="file"
@@ -288,13 +419,23 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
                     }
                   />
                 </label>
+                {d.mediaUrl && (
+                  <button
+                    type="button"
+                    onClick={() => onPatchDoc({ mediaUrl: "" } as any)}
+                    className="inline-flex min-h-[44px] items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-3 text-[11px] font-semibold text-rose-300 hover:bg-rose-500/20"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                    {tr("Use Gradient Only", "Hapus Foto")}
+                  </button>
+                )}
                 {skin === "bereal_dual" && (
-                  <label className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-300 px-2.5 py-1.5 font-medium dark:border-zinc-700">
-                    <Upload className="h-3.5 w-3.5" />
+                  <label className="inline-flex min-h-[44px] cursor-pointer items-center gap-1.5 rounded-lg border border-white/15 bg-[#1A1E2A] px-3 py-1.5 font-medium text-slate-200 hover:bg-white/10">
+                    <Upload className="h-3.5 w-3.5 text-amber-400" />
                     <span>
                       {uploadingKey === "frontCameraUrl"
-                        ? "Mengunggah..."
-                        : "Foto Selfie PiP"}
+                        ? tr("Uploading...", "Mengunggah...")
+                        : tr("Selfie PiP Photo", "Foto Selfie PiP")}
                     </span>
                     <input
                       type="file"
@@ -369,7 +510,7 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
                           ],
                         } as any)
                       }
-                      className="inline-flex items-center gap-1 rounded bg-indigo-500 px-2 py-1 text-[11px] font-semibold text-white"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
                     >
                       <Plus className="h-3 w-3" /> Tambah
                     </button>
@@ -496,7 +637,7 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
                           ],
                         } as any)
                       }
-                      className="inline-flex items-center gap-1 rounded bg-indigo-500 px-2 py-1 text-[11px] font-semibold text-white"
+                      className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
                     >
                       <Plus className="h-3 w-3" /> Komentar
                     </button>
@@ -582,7 +723,7 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
                         ],
                       } as any)
                     }
-                    className="inline-flex items-center gap-1 rounded bg-indigo-500 px-2 py-1 text-[11px] font-semibold text-white"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
                   >
                     <Plus className="h-3 w-3" /> Baris
                   </button>
@@ -686,7 +827,7 @@ export const ClassicFase6Inspector: React.FC<ClassicFase6InspectorProps> = ({
                         ],
                       } as any)
                     }
-                    className="inline-flex items-center gap-1 rounded bg-indigo-500 px-2 py-1 text-[11px] font-semibold text-white"
+                    className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-amber-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-amber-500"
                   >
                     <Plus className="h-3 w-3" /> Pesan
                   </button>
