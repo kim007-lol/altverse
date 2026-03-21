@@ -8,6 +8,7 @@ import {
   Camera,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   Ellipsis,
   Eye,
   Heart,
@@ -25,8 +26,8 @@ import {
   Reply,
   Search,
   Send,
+  Settings,
   Share2,
-  Sparkles,
   SquarePen,
   Star,
   Trash2,
@@ -47,13 +48,26 @@ import {
   extractProfileDoc,
   extractStoryDoc,
   extractStoryNotesDoc,
+  getStoryBgPreset,
   normalizeFase6Skin,
   type ClassicFase6Mode,
 } from "@/lib/classic-fase6-logic";
-import type {
-  ClassicCastMember,
-  ClassicPanelDocJson,
+import {
+  clampClassicFontScale,
+  type ClassicCastMember,
+  type ClassicPanelDocJson,
 } from "@/lib/classic-studio-logic";
+import {
+  normalizeClassicEmojiStyle,
+  type ClassicEmojiStyle,
+} from "@/lib/classic-emoji";
+import { ClassicEmojiText } from "./ClassicEmojiText";
+
+function scaledFontPx(basePx: number, fontScale: number): string | undefined {
+  return fontScale === 1
+    ? undefined
+    : `${Math.round(basePx * fontScale * 100) / 100}px`;
+}
 import {
   ClassicSlideWatermark,
   ClassicStatusBar,
@@ -69,6 +83,7 @@ export interface ClassicFase6SlideCanvasProps {
   slideNumber?: number;
   cast: ClassicCastMember[];
   docJson: ClassicPanelDocJson;
+  defaultEmojiStyle?: ClassicEmojiStyle;
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
 }
@@ -133,10 +148,14 @@ function ProfileCanvasBody({
   skin,
   dark,
   docJson,
+  fontScale,
+  emojiStyle,
 }: {
   skin: string;
   dark: boolean;
   docJson: Record<string, any>;
+  fontScale: number;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   const d = extractProfileDoc(docJson);
   const bg = dark ? "bg-black text-zinc-100" : "bg-white text-zinc-900";
@@ -198,8 +217,11 @@ function ProfileCanvasBody({
           </div>
           <div className={`text-[13px] ${sub}`}>{d.handle}</div>
 
-          <p className="mt-2.5 whitespace-pre-line text-[13.5px] leading-snug">
-            {d.bio}
+          <p
+            style={{ fontSize: scaledFontPx(13.5, fontScale) }}
+            className="mt-2.5 whitespace-pre-line text-[13.5px] leading-snug"
+          >
+            <ClassicEmojiText text={d.bio} emojiStyle={emojiStyle} />
           </p>
 
           <div
@@ -258,8 +280,11 @@ function ProfileCanvasBody({
                 <ClassicVerifiedBadge tier={d.verifiedTier} size={13} />
                 <span className={`truncate ${sub}`}>{d.handle} · 2h</span>
               </div>
-              <p className="mt-1 whitespace-pre-line text-[13.5px] leading-snug">
-                {d.pinnedText || d.bio}
+              <p
+                style={{ fontSize: scaledFontPx(13.5, fontScale) }}
+                className="mt-1 whitespace-pre-line text-[13.5px] leading-snug"
+              >
+                <ClassicEmojiText text={d.pinnedText || d.bio} emojiStyle={emojiStyle} />
               </p>
               <div
                 className={`mt-2.5 flex items-center justify-between pr-6 text-[11.5px] ${sub}`}
@@ -332,8 +357,11 @@ function ProfileCanvasBody({
             </div>
           </div>
 
-          <p className="mt-3 whitespace-pre-line text-center text-[12.5px] leading-snug">
-            {d.bio}
+          <p
+            style={{ fontSize: scaledFontPx(12.5, fontScale) }}
+            className="mt-3 whitespace-pre-line text-center text-[12.5px] leading-snug"
+          >
+            <ClassicEmojiText text={d.bio} emojiStyle={emojiStyle} />
           </p>
         </div>
 
@@ -421,8 +449,11 @@ function ProfileCanvasBody({
         </div>
 
         <div className="mt-2.5 text-[13px] font-semibold">{d.displayName}</div>
-        <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-snug">
-          {d.bio}
+        <p
+          style={{ fontSize: scaledFontPx(12.5, fontScale) }}
+          className="mt-0.5 whitespace-pre-line text-[12.5px] leading-snug"
+        >
+          <ClassicEmojiText text={d.bio} emojiStyle={emojiStyle} />
         </p>
         {d.linkText && (
           <div className="mt-1 flex items-center gap-1 text-[12px] font-medium text-sky-500">
@@ -529,13 +560,102 @@ function ProfileCanvasBody({
 function StoryCanvasBody({
   skin,
   docJson,
+  fontScale,
+  emojiStyle,
 }: {
   skin: string;
   docJson: Record<string, any>;
+  fontScale: number;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   const d = extractStoryDoc(docJson);
   const mainImg = rewriteMediaForSameOriginCapture(d.mediaUrl);
   const frontImg = rewriteMediaForSameOriginCapture(d.frontCameraUrl);
+  const preset = getStoryBgPreset(d.bgPreset);
+
+  if (skin === "wa_status") {
+    return (
+      <div
+        style={{ background: mainImg ? "#0B141A" : preset.gradient }}
+        className="relative flex flex-1 flex-col justify-between overflow-hidden text-white"
+      >
+        {mainImg ? (
+          <>
+            <img
+              src={mainImg}
+              alt=""
+              crossOrigin="anonymous"
+              className="absolute inset-0 h-full w-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-b from-black/60 via-transparent to-black/75" />
+          </>
+        ) : null}
+
+        {/* Top WhatsApp Status progress bars + header */}
+        <div className="relative z-10 px-3.5 pt-2.5">
+          <div className="flex gap-1.5">
+            <div className="h-[3px] flex-1 rounded-full bg-white" />
+            <div className="h-[3px] flex-1 rounded-full bg-white/35" />
+          </div>
+
+          <div className="mt-3 flex items-center justify-between gap-2">
+            <div className="flex min-w-0 items-center gap-2.5">
+              <ChevronLeft className="h-5 w-5 shrink-0 text-white/90" />
+              <div className="shrink-0 rounded-full border-2 border-white/85 p-[1px]">
+                <AvatarCircle src={d.avatarUrl} name={d.displayName} size={34} />
+              </div>
+              <div className="min-w-0">
+                <div className="truncate text-[14px] font-semibold leading-tight text-white">
+                  {d.displayName}
+                </div>
+                <div className="truncate text-[11.5px] text-white/80">
+                  {d.timeText || d.timeAgo || "Hari ini, 23:12"}
+                </div>
+              </div>
+            </div>
+            <MoreHorizontal className="h-5 w-5 shrink-0 text-white/90" />
+          </div>
+        </div>
+
+        {/* Center Status Content */}
+        {mainImg ? (
+          <div className="relative z-10 mt-auto px-5 pb-3 text-center">
+            {d.caption ? (
+              <div
+                style={{ fontSize: scaledFontPx(15.5, fontScale) }}
+                className="inline-block max-w-[92%] whitespace-pre-line rounded-xl bg-black/50 px-4 py-2 text-[15.5px] font-medium leading-snug text-white backdrop-blur-sm"
+              >
+                <ClassicEmojiText text={d.caption} emojiStyle={emojiStyle} />
+              </div>
+            ) : null}
+          </div>
+        ) : (
+          <div className="relative z-10 flex flex-1 items-center justify-center px-8 text-center">
+            <p
+              style={{
+                fontSize: scaledFontPx(25, fontScale),
+                lineHeight: scaledFontPx(34, fontScale),
+              }}
+              className="whitespace-pre-line text-[25px] font-semibold leading-[34px] tracking-tight text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.28)]"
+            >
+              <ClassicEmojiText
+                text={d.caption || "Status WhatsApp"}
+                emojiStyle={emojiStyle}
+              />
+            </p>
+          </div>
+        )}
+
+        {/* Bottom WhatsApp Reply Bar */}
+        <div className="relative z-10 flex flex-col items-center gap-1.5 px-4 pb-4 pt-2">
+          <ChevronUp className="h-4 w-4 text-white/85" />
+          <div className="rounded-full bg-black/35 px-5 py-1.5 text-[12.5px] font-semibold text-white/95 backdrop-blur-sm">
+            Balas
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (skin === "bereal_dual") {
     return (
@@ -591,8 +711,11 @@ function StoryCanvasBody({
         </div>
 
         {d.caption && (
-          <div className="mt-2.5 px-1 text-center text-[13.5px] font-medium text-zinc-100">
-            {d.caption}
+          <div
+            style={{ fontSize: scaledFontPx(13.5, fontScale) }}
+            className="mt-2.5 px-1 text-center text-[13.5px] font-medium text-zinc-100"
+          >
+            <ClassicEmojiText text={d.caption} emojiStyle={emojiStyle} />
           </div>
         )}
       </div>
@@ -682,7 +805,10 @@ function StoryCanvasBody({
 
   // Default: ig_story
   return (
-    <div className="relative flex flex-1 flex-col justify-between overflow-hidden bg-gradient-to-br from-slate-800 via-zinc-900 to-black text-white">
+    <div
+      style={{ background: mainImg ? "#09090B" : preset.gradient }}
+      className="relative flex flex-1 flex-col justify-between overflow-hidden text-white"
+    >
       {mainImg && (
         <img
           src={mainImg}
@@ -734,13 +860,19 @@ function StoryCanvasBody({
       {/* Center overlay caption / sticker */}
       <div className="relative z-10 flex flex-1 flex-col items-center justify-center px-6 text-center">
         {d.stickerText && (
-          <div className="mb-3 rounded-xl bg-white px-4 py-2 text-[13px] font-bold text-black shadow-lg">
-            {d.stickerText}
+          <div
+            style={{ fontSize: scaledFontPx(13, fontScale) }}
+            className="mb-3 rounded-xl bg-white px-4 py-2 text-[13px] font-bold text-black shadow-lg"
+          >
+            <ClassicEmojiText text={d.stickerText} emojiStyle={emojiStyle} />
           </div>
         )}
         {d.caption && (
-          <div className="rounded-xl bg-black/55 px-4 py-2.5 text-[16px] font-medium leading-snug text-white backdrop-blur-sm">
-            {d.caption}
+          <div
+            style={{ fontSize: scaledFontPx(16, fontScale) }}
+            className="rounded-xl bg-black/55 px-4 py-2.5 text-[16px] font-medium leading-snug text-white backdrop-blur-sm"
+          >
+            <ClassicEmojiText text={d.caption} emojiStyle={emojiStyle} />
           </div>
         )}
         {d.locationTag && (
@@ -767,10 +899,14 @@ function StoryNotesCanvasBody({
   skin,
   dark,
   docJson,
+  fontScale,
+  emojiStyle,
 }: {
   skin: string;
   dark: boolean;
   docJson: Record<string, any>;
+  fontScale: number;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   const d = extractStoryNotesDoc(docJson);
   const bg = dark ? "bg-black text-white" : "bg-white text-zinc-900";
@@ -798,9 +934,12 @@ function StoryNotesCanvasBody({
               className="relative flex w-[108px] shrink-0 flex-col items-center pt-10"
             >
               <div
+                style={{ fontSize: scaledFontPx(11, fontScale) }}
                 className={`absolute top-0 z-10 max-w-[114px] rounded-2xl px-3 py-1.5 text-center text-[11px] font-medium leading-tight ${bubbleBg}`}
               >
-                <div className="line-clamp-2">{n.note}</div>
+                <div className="line-clamp-2">
+                  <ClassicEmojiText text={n.note} emojiStyle={emojiStyle} />
+                </div>
                 {n.musicTitle && (
                   <div className="mt-0.5 flex items-center justify-center gap-1 truncate text-[9.5px] font-semibold text-emerald-500">
                     <Music className="h-2.5 w-2.5 shrink-0" />
@@ -838,12 +977,18 @@ function StoryNotesCanvasBody({
               </div>
             </div>
             <div
+              style={{ fontSize: scaledFontPx(14, fontScale) }}
               className={`mt-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium ${dark ? "bg-zinc-800" : "bg-zinc-100"}`}
             >
-              &ldquo;{d.targetNote}&rdquo;
+              &ldquo;<ClassicEmojiText text={d.targetNote} emojiStyle={emojiStyle} />&rdquo;
             </div>
-            <div className="mt-4 flex items-center gap-2 rounded-full border border-zinc-300/60 px-4 py-2.5 text-[13.5px]">
-              <span className="flex-1 font-medium">{d.replyText}</span>
+            <div
+              style={{ fontSize: scaledFontPx(13.5, fontScale) }}
+              className="mt-4 flex items-center gap-2 rounded-full border border-zinc-300/60 px-4 py-2.5 text-[13.5px]"
+            >
+              <span className="flex-1 font-medium">
+                <ClassicEmojiText text={d.replyText} emojiStyle={emojiStyle} />
+              </span>
               <span className="text-[12.5px] font-bold text-[#0095F6]">
                 Send
               </span>
@@ -879,9 +1024,13 @@ function StoryNotesCanvasBody({
 function LiveCanvasBody({
   skin,
   docJson,
+  fontScale,
+  emojiStyle,
 }: {
   skin: string;
   docJson: Record<string, any>;
+  fontScale: number;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   const d = extractLiveDoc(docJson);
   const mainImg = rewriteMediaForSameOriginCapture(d.mainMediaUrl);
@@ -986,10 +1135,13 @@ function LiveCanvasBody({
           {d.liveComments.slice(-6).map((c) => (
             <div
               key={c.id}
+              style={{ fontSize: scaledFontPx(12, fontScale) }}
               className="max-w-[84%] rounded-xl bg-black/45 px-2.5 py-1 text-[12px] leading-snug backdrop-blur-[2px]"
             >
               <span className="mr-1.5 font-bold text-sky-300">{c.author}</span>
-              <span className="text-white/95">{c.text}</span>
+              <span className="text-white/95">
+                <ClassicEmojiText text={c.text} emojiStyle={emojiStyle} />
+              </span>
             </div>
           ))}
         </div>
@@ -1014,15 +1166,108 @@ function InboxCanvasBody({
   skin,
   dark,
   docJson,
+  fontScale,
+  emojiStyle,
 }: {
   skin: string;
   dark: boolean;
   docJson: Record<string, any>;
+  fontScale: number;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   const d = extractInboxDoc(docJson);
   const bg = dark ? "bg-black text-white" : "bg-white text-zinc-900";
   const sub = dark ? "text-zinc-400" : "text-zinc-500";
   const border = dark ? "border-zinc-800" : "border-zinc-100";
+
+  if (skin === "x_dm_inbox") {
+    const xSub = dark ? "text-[#71767B]" : "text-[#536471]";
+    const xBorder = dark ? "border-[#2F3336]" : "border-[#EFF3F4]";
+    const xSearchBg = dark
+      ? "bg-[#202327] text-[#71767B]"
+      : "bg-[#EFF3F4] text-[#536471]";
+    return (
+      <div className={`relative flex flex-1 flex-col overflow-hidden ${bg}`}>
+        <div className="flex items-center justify-between px-4 py-3">
+          <div className="flex items-center gap-3">
+            <AvatarCircle name={d.ownerHandle} size={30} />
+            <span className="text-[18px] font-extrabold tracking-tight">
+              Messages
+            </span>
+          </div>
+          <Settings className="h-5 w-5 opacity-85" />
+        </div>
+
+        <div className="px-4 pb-3">
+          <div
+            className={`flex items-center justify-center gap-2 rounded-full px-3.5 py-2 text-[13px] ${xSearchBg}`}
+          >
+            <Search className="h-4 w-4" />
+            <span>{d.searchQuery || "Search Direct Messages"}</span>
+          </div>
+        </div>
+
+        <div className={`flex-1 divide-y ${xBorder} overflow-hidden`}>
+          {d.inboxRows.map((row) => {
+            const cleanHandle = row.handle
+              ? row.handle.startsWith("@")
+                ? row.handle
+                : `@${row.handle}`
+              : `@${row.name.toLowerCase().replace(/[^a-z0-9_]+/g, "") || "user"}`;
+            return (
+              <div
+                key={row.id}
+                className={`flex items-start gap-3 px-4 py-3 ${
+                  row.unreadCount > 0
+                    ? dark
+                      ? "bg-white/[0.03]"
+                      : "bg-[#F7F9F9]"
+                    : ""
+                }`}
+              >
+                <AvatarCircle src={row.avatarUrl} name={row.name} size={44} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-1 text-[13.5px]">
+                      <span className="truncate font-bold">{row.name}</span>
+                      {row.verified ? (
+                        <ClassicVerifiedBadge tier="blue" size={13} />
+                      ) : null}
+                      <span className={`truncate text-[12.5px] ${xSub}`}>
+                        {cleanHandle}
+                      </span>
+                    </div>
+                    <span className={`shrink-0 text-[12px] ${xSub}`}>
+                      · {row.timeText}
+                    </span>
+                  </div>
+                  <p
+                    style={{ fontSize: scaledFontPx(13, fontScale) }}
+                    className={`mt-0.5 line-clamp-2 text-[13px] leading-snug ${
+                      row.unreadCount > 0
+                        ? dark
+                          ? "font-medium text-white"
+                          : "font-medium text-[#0F1419]"
+                        : xSub
+                    }`}
+                  >
+                    <ClassicEmojiText text={row.preview} emojiStyle={emojiStyle} />
+                  </p>
+                </div>
+                {row.unreadCount > 0 ? (
+                  <span className="mt-2 h-2.5 w-2.5 shrink-0 rounded-full bg-[#1D9BF0]" />
+                ) : null}
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="absolute bottom-4 right-4 flex h-12 w-12 items-center justify-center rounded-full bg-[#1D9BF0] text-white shadow-lg">
+          <Mail className="h-5 w-5" />
+        </div>
+      </div>
+    );
+  }
 
   if (skin === "ig_inbox") {
     return (
@@ -1065,14 +1310,17 @@ function InboxCanvasBody({
               />
               <div className="min-w-0 flex-1">
                 <div
+                  style={{ fontSize: scaledFontPx(13.5, fontScale) }}
                   className={`truncate text-[13.5px] ${row.unreadCount > 0 ? "font-bold" : "font-medium"}`}
                 >
                   {row.name}
                 </div>
                 <div
+                  style={{ fontSize: scaledFontPx(12.5, fontScale) }}
                   className={`truncate text-[12.5px] ${row.unreadCount > 0 ? (dark ? "text-white font-semibold" : "text-zinc-900 font-semibold") : sub}`}
                 >
-                  {row.preview} · {row.timeText}
+                  <ClassicEmojiText text={row.preview} emojiStyle={emojiStyle} /> ·{" "}
+                  {row.timeText}
                 </div>
               </div>
               {row.unreadCount > 0 && (
@@ -1127,8 +1375,11 @@ function InboxCanvasBody({
                   <ChevronRight className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <p className={`line-clamp-2 text-[12.5px] leading-snug ${sub}`}>
-                {row.preview}
+              <p
+                style={{ fontSize: scaledFontPx(12.5, fontScale) }}
+                className={`line-clamp-2 text-[12.5px] leading-snug ${sub}`}
+              >
+                <ClassicEmojiText text={row.preview} emojiStyle={emojiStyle} />
               </p>
             </div>
           </div>
@@ -1142,10 +1393,14 @@ function CorpoCanvasBody({
   skin,
   dark,
   docJson,
+  fontScale,
+  emojiStyle,
 }: {
   skin: string;
   dark: boolean;
   docJson: Record<string, any>;
+  fontScale: number;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   const d = extractCorpoDoc(docJson);
   const bg = dark ? "bg-zinc-950 text-zinc-100" : "bg-white text-zinc-900";
@@ -1195,8 +1450,11 @@ function CorpoCanvasBody({
                   <div className={`text-[11px] ${sub}`}>{msg.senderEmail}</div>
                 </div>
               </div>
-              <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed">
-                {msg.body}
+              <p
+                style={{ fontSize: scaledFontPx(13, fontScale) }}
+                className="mt-2 whitespace-pre-line text-[13px] leading-relaxed"
+              >
+                <ClassicEmojiText text={msg.body} emojiStyle={emojiStyle} />
               </p>
               {msg.attachmentName && (
                 <div
@@ -1230,7 +1488,12 @@ function CorpoCanvasBody({
 
       <div className="px-4 pt-3.5 pb-2">
         <div className="flex items-start justify-between gap-2">
-          <h3 className="text-[17px] font-bold leading-snug">{d.subject}</h3>
+          <h3
+            style={{ fontSize: scaledFontPx(17, fontScale) }}
+            className="text-[17px] font-bold leading-snug"
+          >
+            {d.subject}
+          </h3>
           <Star className={`mt-1 h-4 w-4 shrink-0 ${sub}`} />
         </div>
         {d.labelTag && (
@@ -1261,8 +1524,11 @@ function CorpoCanvasBody({
                 </div>
               </div>
             </div>
-            <p className="mt-2.5 whitespace-pre-line text-[13px] leading-relaxed">
-              {em.body}
+            <p
+              style={{ fontSize: scaledFontPx(13, fontScale) }}
+              className="mt-2.5 whitespace-pre-line text-[13px] leading-relaxed"
+            >
+              <ClassicEmojiText text={em.body} emojiStyle={emojiStyle} />
             </p>
             {em.attachmentName && (
               <div
@@ -1304,6 +1570,7 @@ export const ClassicFase6SlideCanvas: React.FC<
   watermarkText,
   slideNumber,
   docJson,
+  defaultEmojiStyle,
   canvasRef,
   scale = 1,
 }) => {
@@ -1316,12 +1583,18 @@ export const ClassicFase6SlideCanvas: React.FC<
     safeSkin === "tiktok_live" ||
     safeSkin === "ig_live" ||
     safeSkin === "bereal_dual" ||
-    safeSkin === "story_views";
+    safeSkin === "story_views" ||
+    safeSkin === "wa_status" ||
+    safeSkin === "ig_story";
   const ratio: ClassicAspectRatio =
     aspectRatio ||
     (inferredMode === "story" || inferredMode === "live" ? "9:16" : "4:5");
   const dims = getClassicCanvasDimensions(ratio);
   const showStatusBar = docJson?.showStatusBar !== false;
+  const fontScale = clampClassicFontScale(docJson?.fontScale);
+  const emojiStyle = normalizeClassicEmojiStyle(
+    docJson?.emojiStyle ?? defaultEmojiStyle,
+  );
   // Disclaimer fiksi Altverse wajib selalu tampil pada setiap slide Fase 6.
 
   return (
@@ -1361,26 +1634,42 @@ export const ClassicFase6SlideCanvas: React.FC<
             skin={safeSkin}
             dark={dark}
             docJson={docJson || {}}
+            fontScale={fontScale}
+            emojiStyle={emojiStyle}
           />
         )}
         {inferredMode === "story" && (
-          <StoryCanvasBody skin={safeSkin} docJson={docJson || {}} />
+          <StoryCanvasBody
+            skin={safeSkin}
+            docJson={docJson || {}}
+            fontScale={fontScale}
+            emojiStyle={emojiStyle}
+          />
         )}
         {inferredMode === "story_notes" && (
           <StoryNotesCanvasBody
             skin={safeSkin}
             dark={dark}
             docJson={docJson || {}}
+            fontScale={fontScale}
+            emojiStyle={emojiStyle}
           />
         )}
         {inferredMode === "live" && (
-          <LiveCanvasBody skin={safeSkin} docJson={docJson || {}} />
+          <LiveCanvasBody
+            skin={safeSkin}
+            docJson={docJson || {}}
+            fontScale={fontScale}
+            emojiStyle={emojiStyle}
+          />
         )}
         {inferredMode === "inbox" && (
           <InboxCanvasBody
             skin={safeSkin}
             dark={dark}
             docJson={docJson || {}}
+            fontScale={fontScale}
+            emojiStyle={emojiStyle}
           />
         )}
         {inferredMode === "corpo" && (
@@ -1388,12 +1677,15 @@ export const ClassicFase6SlideCanvas: React.FC<
             skin={safeSkin}
             dark={dark}
             docJson={docJson || {}}
+            fontScale={fontScale}
+            emojiStyle={emojiStyle}
           />
         )}
 
         <ClassicSlideWatermark
           watermarkText={docJson?.watermarkText || watermarkText}
           slideNumber={slideNumber}
+          hideWatermark={docJson?.showWatermark === false}
           className={
             dark ? "bg-black/75 text-zinc-400" : "bg-zinc-50/90 text-zinc-500"
           }
