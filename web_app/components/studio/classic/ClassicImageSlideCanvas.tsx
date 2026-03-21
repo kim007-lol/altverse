@@ -134,6 +134,7 @@ export const ClassicImageSlideCanvas: React.FC<
             <ClassicSlideWatermark
               watermarkText={rawWatermark}
               slideNumber={slideNumber}
+              hideWatermark={docJson?.showWatermark === false}
             />
           </div>
         </div>
@@ -217,6 +218,7 @@ export const ClassicImageSlideCanvas: React.FC<
           <ClassicSlideWatermark
             watermarkText={rawWatermark}
             slideNumber={slideNumber}
+            hideWatermark={docJson?.showWatermark === false}
           />
         </div>
       );
@@ -277,6 +279,7 @@ export const ClassicImageSlideCanvas: React.FC<
           <ClassicSlideWatermark
             watermarkText={rawWatermark}
             slideNumber={slideNumber}
+            hideWatermark={docJson?.showWatermark === false}
           />
         </div>
       </div>
