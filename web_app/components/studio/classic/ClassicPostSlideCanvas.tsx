@@ -20,9 +20,11 @@ import {
   CLASSIC_FONT_FAMILY,
   CLASSIC_SAFE_INSET,
   getClassicCanvasDimensions,
+  rewriteMediaForSameOriginCapture,
   type ClassicAspectRatio,
 } from "@/lib/classic-render-engine";
 import {
+  clampClassicFontScale,
   resolvePanelParticipant,
   STATUS_BAR_PRESETS,
   type ClassicCastMember,
@@ -35,6 +37,10 @@ import {
   type ClassicPostPalette,
 } from "@/lib/classic-post-logic";
 import {
+  normalizeClassicEmojiStyle,
+  type ClassicEmojiStyle,
+} from "@/lib/classic-emoji";
+import {
   ClassicAvatar,
   ClassicSlideWatermark,
   ClassicStatusBar,
@@ -42,6 +48,7 @@ import {
   HighlightedSocialText,
   ScaledSlideWrapper,
 } from "./classic-canvas-chrome";
+import { ClassicEmojiText } from "./ClassicEmojiText";
 
 export interface ClassicPostSlideCanvasProps {
   skin: string;
@@ -51,6 +58,7 @@ export interface ClassicPostSlideCanvasProps {
   slideNumber?: number;
   cast: ClassicCastMember[];
   docJson: ClassicPanelDocJson;
+  defaultEmojiStyle?: ClassicEmojiStyle;
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
 }
@@ -135,11 +143,13 @@ function QuoteCard({
   author,
   body,
   time,
+  emojiStyle,
 }: {
   palette: ClassicPostPalette;
   author: ClassicCastMember;
   body: string;
   time?: string;
+  emojiStyle: ClassicEmojiStyle;
 }) {
   return (
     <div
@@ -158,7 +168,11 @@ function QuoteCard({
         </span>
       </div>
       <p className="mt-1.5 whitespace-pre-line text-[13.5px] leading-[18.5px]">
-        <HighlightedSocialText text={body} accentColor={palette.accent} />
+        <HighlightedSocialText
+          text={body}
+          accentColor={palette.accent}
+          emojiStyle={emojiStyle}
+        />
       </p>
     </div>
   );
@@ -172,6 +186,7 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
   slideNumber,
   cast,
   docJson,
+  defaultEmojiStyle,
   canvasRef,
   scale = 1,
 }) => {
@@ -187,6 +202,12 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
     ? resolvePanelParticipant(cast, post.quotePost.authorId, overrides)
     : null;
   const finalWatermark = String(docJson.watermarkText ?? watermarkText ?? "");
+  const fontScale = clampClassicFontScale(docJson.fontScale);
+  const emojiStyle = normalizeClassicEmojiStyle(
+    docJson.emojiStyle ?? defaultEmojiStyle,
+  );
+  const scaledPx = (basePx: number): string | undefined =>
+    fontScale === 1 ? undefined : `${Math.round(basePx * fontScale * 100) / 100}px`;
 
   const renderTikTok = () => (
     <div
@@ -235,7 +256,9 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                   <span className="font-semibold text-white/90">
                     {repAuthor.display_name}
                   </span>{" "}
-                  <span className="text-white/80">{rep.text}</span>
+                  <span className="text-white/80">
+                    <ClassicEmojiText text={rep.text} emojiStyle={emojiStyle} />
+                  </span>
                 </div>
               </div>
             );
@@ -250,8 +273,18 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
             <ClassicVerifiedBadge tier={author.verified_tier} size={14} />
           </div>
           {post.text ? (
-            <p className="whitespace-pre-line text-[14px] leading-[19px] text-white/95">
-              <HighlightedSocialText text={post.text} accentColor="#25F4EE" />
+            <p
+              style={{
+                fontSize: scaledPx(14),
+                lineHeight: scaledPx(19),
+              }}
+              className="whitespace-pre-line text-[14px] leading-[19px] text-white/95"
+            >
+              <HighlightedSocialText
+                text={post.text}
+                accentColor="#25F4EE"
+                emojiStyle={emojiStyle}
+              />
             </p>
           ) : null}
           {post.musicTitle ? (
@@ -344,6 +377,7 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
           <HighlightedSocialText
             text={post.text}
             accentColor={palette.accent}
+            emojiStyle={emojiStyle}
           />
         </p>
       ) : null}
@@ -367,6 +401,7 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                 <HighlightedSocialText
                   text={rep.text}
                   accentColor={palette.accent}
+                  emojiStyle={emojiStyle}
                 />
               </p>
             );
@@ -406,10 +441,17 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
         </div>
 
         {post.text ? (
-          <p className="mt-2.5 whitespace-pre-line text-[15px] leading-[20.5px]">
+          <p
+            style={{
+              fontSize: scaledPx(15),
+              lineHeight: scaledPx(20.5),
+            }}
+            className="mt-2.5 whitespace-pre-line text-[15px] leading-[20.5px]"
+          >
             <HighlightedSocialText
               text={post.text}
               accentColor={palette.accent}
+              emojiStyle={emojiStyle}
             />
           </p>
         ) : null}
@@ -422,6 +464,7 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
             author={quoteAuthor}
             body={post.quotePost.body}
             time={post.quotePost.time}
+            emojiStyle={emojiStyle}
           />
         ) : null}
 
@@ -460,6 +503,7 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                   <HighlightedSocialText
                     text={rep.text}
                     accentColor={palette.accent}
+                    emojiStyle={emojiStyle}
                   />
                 </p>
               </div>
@@ -510,10 +554,17 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
               </div>
 
               {post.text ? (
-                <p className="mt-2 whitespace-pre-line text-[15.5px] leading-[21.5px]">
+                <p
+                  style={{
+                    fontSize: scaledPx(15.5),
+                    lineHeight: scaledPx(21.5),
+                  }}
+                  className="mt-2 whitespace-pre-line text-[15.5px] leading-[21.5px]"
+                >
                   <HighlightedSocialText
                     text={post.text}
                     accentColor={palette.accent}
+                    emojiStyle={emojiStyle}
                   />
                 </p>
               ) : null}
@@ -529,6 +580,7 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                   author={quoteAuthor}
                   body={post.quotePost.body}
                   time={post.quotePost.time}
+                  emojiStyle={emojiStyle}
                 />
               ) : null}
 
@@ -602,12 +654,179 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                   <HighlightedSocialText
                     text={rep.text}
                     accentColor={palette.accent}
+                    emojiStyle={emojiStyle}
                   />
                 </p>
               </div>
             </div>
           );
         })}
+      </div>
+    );
+  };
+
+  const renderXHome = () => {
+    const items =
+      post.feedPosts.length > 0
+        ? post.feedPosts
+        : [
+            {
+              id: "fallback_1",
+              authorId: post.contactId,
+              text:
+                post.text ||
+                "Baru turun dari lobi dan langsung hujan deras. Ada yang masih di gedung?",
+              time: post.time || "4m",
+              likes: post.metrics.likes,
+              reposts: post.metrics.reposts,
+              comments: post.metrics.comments,
+              views: post.metrics.views,
+            },
+          ];
+
+    return (
+      <div className="flex flex-1 flex-col overflow-hidden">
+        {/* X Home Top App Bar */}
+        <div className="flex items-center justify-between py-2">
+          <ClassicAvatar participant={author} size={28} />
+          <span className="text-[19px] font-black leading-none">𝕏</span>
+          <div className="w-7" />
+        </div>
+
+        {/* For you / Following Tabs */}
+        <div
+          style={{ borderColor: palette.border }}
+          className="grid grid-cols-2 border-b text-center text-[13px] font-bold"
+        >
+          <div className="flex justify-center py-2">
+            <span
+              style={{
+                borderBottomColor:
+                  post.tab === "for_you" ? palette.accent : "transparent",
+                color: post.tab === "for_you" ? palette.text : palette.subText,
+              }}
+              className="border-b-[3px] pb-1.5"
+            >
+              For you
+            </span>
+          </div>
+          <div className="flex justify-center py-2">
+            <span
+              style={{
+                borderBottomColor:
+                  post.tab === "following" ? palette.accent : "transparent",
+                color:
+                  post.tab === "following" ? palette.text : palette.subText,
+              }}
+              className="border-b-[3px] pb-1.5"
+            >
+              Following
+            </span>
+          </div>
+        </div>
+
+        {/* Multi-post timeline feed */}
+        <div
+          style={{ borderColor: palette.border }}
+          className="flex-1 divide-y overflow-hidden"
+        >
+          {items.slice(0, 6).map((fp) => {
+            const fpAuthor = resolvePanelParticipant(
+              cast,
+              fp.authorId,
+              overrides,
+            );
+            const displayName = fp.authorName || fpAuthor.display_name;
+            const handle = (
+              fp.handle ||
+              fpAuthor.handle ||
+              fpAuthor.char_key
+            ).replace(/^@/, "");
+            const safeImg = rewriteMediaForSameOriginCapture(fp.imageUrl);
+            return (
+              <article
+                key={fp.id}
+                style={{ borderColor: palette.border }}
+                className="flex items-start gap-2.5 py-2.5"
+              >
+                <ClassicAvatar participant={fpAuthor} size={36} />
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center justify-between gap-1">
+                    <div className="flex min-w-0 items-center gap-1 text-[13px]">
+                      <span className="truncate font-bold">{displayName}</span>
+                      <ClassicVerifiedBadge
+                        tier={fpAuthor.verified_tier}
+                        size={13}
+                      />
+                      <span
+                        style={{ color: palette.subText }}
+                        className="truncate text-[12px]"
+                      >
+                        @{handle} · {fp.time}
+                      </span>
+                    </div>
+                    <MoreHorizontal
+                      style={{ color: palette.subText }}
+                      className="h-3.5 w-3.5 shrink-0 opacity-70"
+                    />
+                  </div>
+
+                  {fp.text ? (
+                    <p
+                      style={{
+                        fontSize: scaledPx(13.5),
+                        lineHeight: scaledPx(18.5),
+                      }}
+                      className="mt-1 whitespace-pre-line text-[13.5px] leading-[18.5px]"
+                    >
+                      <HighlightedSocialText
+                        text={fp.text}
+                        accentColor={palette.accent}
+                        emojiStyle={emojiStyle}
+                      />
+                    </p>
+                  ) : null}
+
+                  {safeImg ? (
+                    <div
+                      style={{ borderColor: palette.border }}
+                      className="mt-2 overflow-hidden rounded-xl border"
+                    >
+                      <img
+                        src={safeImg}
+                        alt={displayName}
+                        crossOrigin="anonymous"
+                        className="h-[110px] w-full object-cover"
+                      />
+                    </div>
+                  ) : null}
+
+                  <div
+                    style={{ color: palette.subText }}
+                    className="mt-2 flex items-center justify-between pr-4 text-[11px]"
+                  >
+                    <span className="inline-flex items-center gap-1">
+                      <MessageCircle className="h-3.5 w-3.5" />
+                      {fp.comments}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Repeat2 className="h-3.5 w-3.5" />
+                      {fp.reposts}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <Heart className="h-3.5 w-3.5" />
+                      {fp.likes}
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <BarChart2 className="h-3.5 w-3.5" />
+                      {fp.views}
+                    </span>
+                  </div>
+                </div>
+              </article>
+            );
+          })}
+        </div>
       </div>
     );
   };
@@ -632,18 +851,21 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
         style={{ padding: `0 ${CLASSIC_SAFE_INSET}px` }}
         className="flex flex-1 flex-col overflow-hidden"
       >
-        {skinKey === "tiktok_post"
-          ? renderTikTok()
-          : skinKey === "instagram"
-            ? renderInstagram()
-            : skinKey === "facebook"
-              ? renderFacebook()
-              : renderTwitterOrThreads()}
+        {skinKey === "x_home"
+          ? renderXHome()
+          : skinKey === "tiktok_post"
+            ? renderTikTok()
+            : skinKey === "instagram"
+              ? renderInstagram()
+              : skinKey === "facebook"
+                ? renderFacebook()
+                : renderTwitterOrThreads()}
       </div>
 
       <ClassicSlideWatermark
         watermarkText={finalWatermark}
         slideNumber={slideNumber}
+        hideWatermark={docJson?.showWatermark === false}
       />
     </div>
   );
