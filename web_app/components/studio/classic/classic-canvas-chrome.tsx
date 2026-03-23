@@ -13,6 +13,8 @@ import type {
   ClassicStatusBarConfig,
 } from "@/lib/classic-studio-logic";
 import { parseSocialTextTokens } from "@/lib/classic-post-logic";
+import type { ClassicEmojiStyle } from "@/lib/classic-emoji";
+import { ClassicEmojiText } from "./ClassicEmojiText";
 
 export function ClassicStatusBar({
   statusBar,
@@ -171,9 +173,11 @@ export function ClassicVerifiedBadge({
 export function HighlightedSocialText({
   text,
   accentColor = "#1D9BF0",
+  emojiStyle = "native",
 }: {
   text: string;
   accentColor?: string;
+  emojiStyle?: ClassicEmojiStyle;
 }) {
   const tokens = parseSocialTextTokens(text);
   return (
@@ -184,7 +188,9 @@ export function HighlightedSocialText({
             {tok.text}
           </span>
         ) : (
-          <React.Fragment key={i}>{tok.text}</React.Fragment>
+          <React.Fragment key={i}>
+            <ClassicEmojiText text={tok.text} emojiStyle={emojiStyle} />
+          </React.Fragment>
         ),
       )}
     </>
@@ -194,12 +200,24 @@ export function HighlightedSocialText({
 export function ClassicSlideWatermark({
   watermarkText,
   slideNumber,
+  hideWatermark = false,
   className = "",
 }: {
   watermarkText?: string;
   slideNumber?: number;
+  hideWatermark?: boolean;
   className?: string;
 }) {
+  if (hideWatermark) {
+    return (
+      <div
+        style={{ padding: `6px ${CLASSIC_SAFE_INSET}px 12px` }}
+        className={`flex flex-col gap-1 ${className}`}
+      >
+        <div className="mx-auto h-1 w-28 rounded-full bg-current opacity-20" />
+      </div>
+    );
+  }
   const clamped = clampWatermarkText(watermarkText);
   const hasCustomAuthor =
     Boolean(watermarkText?.trim()) && clamped !== CLASSIC_DEFAULT_WATERMARK;
