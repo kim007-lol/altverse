@@ -266,9 +266,11 @@ export function DetailEditor({
 export function CastEditor({
   document: doc,
   onChange,
+  onOpenCastImport,
 }: {
   document: ModernDocument;
   onChange: (d: ModernDocument) => void;
+  onOpenCastImport?: () => void;
 }) {
   const people = characterList(doc.phone);
   const change = (list: ModernRecord[]) =>
@@ -282,21 +284,32 @@ export function CastEditor({
             Pilih pemilik HP, lawan bicara utama, dan tokoh lainnya.
           </p>
         </div>
-        <button
-          className={s.primary}
-          onClick={() =>
-            change([
-              ...people,
-              {
-                id: modernId("character"),
-                name: "Tokoh baru",
-                role: people.length ? "person" : "owner",
-              },
-            ])
-          }
-        >
-          + Karakter
-        </button>
+        <div className={s.actions}>
+          {onOpenCastImport ? (
+            <button
+              type="button"
+              className={s.button}
+              onClick={onOpenCastImport}
+            >
+              Ambil Tokoh dari Universe / Seri Lain
+            </button>
+          ) : null}
+          <button
+            className={s.primary}
+            onClick={() =>
+              change([
+                ...people,
+                {
+                  id: modernId("character"),
+                  name: "Tokoh baru",
+                  role: people.length ? "person" : "owner",
+                },
+              ])
+            }
+          >
+            + Karakter
+          </button>
+        </div>
       </div>
       {!people.length && (
         <div className={s.empty}>
