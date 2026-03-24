@@ -169,6 +169,7 @@ export function MoveButtons({
         disabled={index === 0}
         onClick={() => onMove(index - 1)}
         aria-label={"Naikkan " + name}
+        title={"Naikkan " + name}
       >
         <ArrowUp size={16} />
       </button>
@@ -177,6 +178,7 @@ export function MoveButtons({
         disabled={index === length - 1}
         onClick={() => onMove(index + 1)}
         aria-label={"Turunkan " + name}
+        title={"Turunkan " + name}
       >
         <ArrowDown size={16} />
       </button>
@@ -184,6 +186,7 @@ export function MoveButtons({
         className={s.icon}
         onClick={onDelete}
         aria-label={"Hapus " + name}
+        title={"Hapus " + name}
       >
         <Trash2 size={16} />
       </button>
