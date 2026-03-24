@@ -19,23 +19,36 @@
   position: sticky;
   top: 0;
   z-index: 10;
-  background: #0d0f14;
+  background: var(--cs-surface);
+  color: var(--cs-text);
   padding: 10px;
-  border: 1px solid #ffffff18;
+  border: 1px solid var(--cs-border);
   border-radius: 14px;
 }
 .toolbarButton {
-  background: #ffffff0c;
-  border: 1px solid #ffffff20;
+  background: var(--cs-surface-elevated);
+  border: 1px solid var(--cs-border-strong);
   min-height: 44px;
   padding: 10px 14px;
   border-radius: 11px;
-  color: #f1f5f9;
+  color: var(--cs-text);
   cursor: pointer;
   font-size: 12px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.toolbarButton:hover:not(:disabled) {
+  background: var(--cs-hover);
+  border-color: var(--cs-accent-border);
+}
+.toolbarButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 .toolbarButton[aria-pressed="true"] {
-  background: #4338ca;
+  background: var(--cs-accent);
+  border-color: var(--cs-accent);
+  color: #ffffff;
 }
 .previewArea {
   display: flex;
@@ -56,13 +69,14 @@
   position: fixed;
   inset: 80px auto 20px 16px;
   width: min(380px, calc(100vw - 32px));
-  background: #151822;
-  border: 1px solid #ffffff25;
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  border: 1px solid var(--cs-border-strong);
   border-radius: 18px;
   padding: 18px;
   overflow: auto;
   z-index: 45;
-  box-shadow: 0 15px 80px #0009;
+  box-shadow: var(--cs-shadow);
 }
 .drawer[hidden] {
   display: none;
@@ -75,9 +89,9 @@
   position: sticky;
   top: -18px;
   padding: 12px 0;
-  background: #151822;
+  background: var(--cs-surface);
   z-index: 2;
-  color: white;
+  color: var(--cs-text-strong);
   font-size: 14px;
   font-weight: 700;
 }
@@ -97,7 +111,7 @@
 .backdrop {
   position: fixed;
   inset: 0;
-  background: #0007;
+  background: var(--cs-backdrop);
   border: 0;
   z-index: 40;
   cursor: default;
@@ -105,9 +119,9 @@
 .recovery {
   padding: 18px;
   margin: 16px;
-  border: 1px solid #f59e0b66;
-  background: #422a16;
-  color: #ffedd5;
+  border: 1px solid var(--cs-warn-border);
+  background: var(--cs-warn-bg);
+  color: var(--cs-warn-text);
   border-radius: 14px;
   font-size: 13px;
   line-height: 1.7;
@@ -116,10 +130,10 @@
   min-height: 44px;
   margin: 8px 8px 0 0;
   padding: 10px 14px;
-  background: #ffffff12;
-  border: 1px solid #ffffff33;
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-border-strong);
   border-radius: 10px;
-  color: inherit;
+  color: var(--cs-text);
   cursor: pointer;
 }
 .messageTools {
@@ -147,11 +161,11 @@
 }
 .progressError {
   font-size: 12px;
-  color: #fda4af;
+  color: var(--cs-danger-text);
   margin: 8px 18px;
 }
 .previewCaption {
-  color: #94a3b8;
+  color: var(--cs-text-muted);
   font-size: 11px;
   text-align: center;
 }
@@ -160,11 +174,12 @@
   font-size: 12px;
 }
 .pending {
-  border: 1px solid #f59e0b66;
+  border: 1px solid var(--cs-warn-border);
+  background: var(--cs-warn-bg);
   padding: 12px;
   border-radius: 10px;
   font-size: 12px;
-  color: #fcd34d;
+  color: var(--cs-warn-text);
 }
 @media (max-width: 800px) {
   .workspace {
@@ -178,11 +193,11 @@
   .composerArea {
     position: static;
     z-index: auto;
-    background: #12151e;
-    border: 1px solid #ffffff25;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-border-strong);
     border-radius: 18px;
     padding: 10px;
-    box-shadow: 0 -8px 35px #0005;
+    box-shadow: var(--cs-shadow);
   }
   .composerArea > section {
     padding: 10px !important;
@@ -241,8 +256,12 @@
   }
 }
 @media (prefers-reduced-motion: reduce) {
-  .workspace * {
+  .workspace *,
+  .workspaceToolbar *,
+  .headerActions * {
     scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
   }
 }
 
@@ -270,32 +289,38 @@
   top: 50px;
   width: 260px;
   padding: 12px;
-  border: 1px solid #ffffff25;
-  background: #151822;
+  border: 1px solid var(--cs-border-strong);
+  background: var(--cs-surface);
+  color: var(--cs-text);
   border-radius: 14px;
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  box-shadow: 0 10px 35px #0008;
+  box-shadow: var(--cs-shadow);
   z-index: 50;
 }
 @media (max-width: 800px) {
   .headerActions {
-    gap: 5px;
+    gap: 6px;
   }
   .headerActions > button {
-    padding: 8px !important;
-    min-height: 36px;
-    font-size: 10px !important;
+    padding: 8px 10px !important;
+    min-height: 44px;
+    font-size: 11px !important;
   }
   .headerActions summary {
-    padding: 8px;
-    font-size: 10px;
-    min-height: 36px;
+    padding: 8px 12px;
+    font-size: 11px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
   }
   .workspaceToolbar {
     flex-wrap: nowrap;
     overflow-x: auto;
+  }
+  .workspaceToolbar > * {
+    flex: none;
   }
   .workspaceToolbar strong {
     width: auto;
@@ -303,21 +328,22 @@
   }
   .workspaceToolbar button {
     flex: none;
-    min-height: 40px;
-    font-size: 10px;
+    min-height: 44px;
+    font-size: 11px;
   }
   .composerArea {
-    gap: 7px;
+    gap: 8px;
   }
   .composerArea > section {
-    max-height: 180px;
-    overflow: auto;
+    max-height: none;
+    overflow: visible;
   }
   .composerForm textarea {
-    height: 58px;
+    height: 68px;
+    font-size: 16px !important;
   }
   .composerForm {
-    max-height: min(42dvh, 340px);
-    overflow: auto;
+    max-height: none;
+    overflow: visible;
   }
 }
