@@ -137,11 +137,12 @@ export function FlowMap({
                       {e.label && (
                         <text
                           x={x1 + 5}
-                          y={y1 + 18 + i * 12}
+                          y={y1 + 18 + i * 13}
                           fill="var(--m-muted)"
-                          fontSize="9"
+                          fontSize="9.5"
                         >
-                          {e.label.slice(0, 22)}
+                          <title>{e.label}</title>
+                          {e.label.length > 36 ? e.label.slice(0, 35) + "…" : e.label}
                         </text>
                       )}
                     </g>
@@ -156,6 +157,13 @@ export function FlowMap({
                   key={node.id}
                   className={s.mapNode}
                   aria-pressed={selected === node.id}
+                  title={
+                    node.choices?.length
+                      ? `${node.label}: ${node.choices
+                          .map((c: ModernRecord, idx: number) => `${idx + 1}. ${c.text || "..."}`)
+                          .join(" | ")}`
+                      : node.label
+                  }
                   style={{ left: p.x, top: p.y }}
                   onClick={() => !node.isEnding && onSelect(node.id)}
                 >
