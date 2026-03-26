@@ -15,6 +15,8 @@ export function useModernDocument(
 ) {
   const [document, setDocument] = useState<ModernDocument | null>(null);
   const [revision, setRevision] = useState(0);
+  const [savedSceneCount, setSavedSceneCount] = useState(0);
+  const [episodeStatus, setEpisodeStatus] = useState<string>("draft");
   const [seriesId, setSeriesId] = useState(0);
   const [title, setTitle] = useState("");
   const [status, setStatus] = useState("Memuat draf...");
@@ -93,6 +95,8 @@ export function useModernDocument(
         const rev = Number(res.data.revision || 0);
         revisionRef.current = rev;
         setRevision(rev);
+        setSavedSceneCount(Array.isArray(d.script?.flow?.scenes) ? d.script.flow.scenes.length : 0);
+        setEpisodeStatus(String(ep.data?.episode?.status || ep.data?.status || res.data?.status || "draft").toLowerCase());
         saved.current = modernSnapshot(d);
         current.current = d;
         setDocument(d);
@@ -184,6 +188,7 @@ export function useModernDocument(
       const confirmed = normalizeModernDocument(remote.data.document);
       revisionRef.current = nextRevision;
       setRevision(revisionRef.current);
+      setSavedSceneCount(Array.isArray(confirmed.script?.flow?.scenes) ? confirmed.script.flow.scenes.length : 0);
       saved.current = modernSnapshot(confirmed);
       if (modernSnapshot(current.current!) === snapshot) {
         current.current = confirmed;
@@ -282,6 +287,7 @@ export function useModernDocument(
     revisionRef.current = nextRevision;
     setRevision(revisionRef.current);
     const d = normalizeModernDocument(res.data.document);
+    setSavedSceneCount(Array.isArray(d.script?.flow?.scenes) ? d.script.flow.scenes.length : 0);
     saved.current = modernSnapshot(d);
     if (!useLocal) {
       current.current = d;
@@ -327,6 +333,7 @@ export function useModernDocument(
     const next = normalizeModernDocument(response.data.document), nextRevision = Number(response.data.revision);
     if (!Number.isSafeInteger(nextRevision) || nextRevision < revisionRef.current) { setConflict(true); return false; }
     current.current = next; saved.current = modernSnapshot(next); revisionRef.current = nextRevision;
+    setSavedSceneCount(Array.isArray(next.script?.flow?.scenes) ? next.script.flow.scenes.length : 0);
     setDocument(next); setRevision(nextRevision); setHistory([]); setFuture([]); setError("");
     localStorage.removeItem(key); setStatus("Draf AI terkonfirmasi di akun; pembatalan tersedia melalui Teman AI"); return true;
   };
@@ -335,6 +342,9 @@ export function useModernDocument(
     change,
     save,
     revision,
+    savedSceneCount,
+    episodeStatus,
+    setEpisodeStatus,
     title,
     seriesId,
     status,
