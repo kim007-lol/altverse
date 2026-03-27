@@ -117,6 +117,40 @@ test('Google BFF differentiates login from registration and forwards verified bo
   assert.deepEqual(calls[1].body, { id_token: 'fixture-google', signup: false });
 });
 
+test('neither signup path treats missing, false, or truthy non-boolean consent as acceptance', async () => {
+  for (const [routeFile, google] of [['register', false], ['login', true]]) {
+    const calls = [];
+    const route = proxyHarness(async (url, init) => {
+      calls.push({ url, body: JSON.parse(init.body) });
+      return Response.json({ success: true });
+    }, `../app/api/auth/${routeFile}/route.ts`);
+    for (const field of ['tos_accepted', 'age_confirmed']) {
+      for (const invalid of [undefined, false, null, 'true', 1]) {
+        const body = { tos_accepted: true, age_confirmed: true, [field]: invalid,
+          ...(google ? { signup: true, id_token: 'fixture-only' } : {}) };
+        const response = await route.POST(new NextRequest(`https://altverse.invalid/api/auth/${routeFile}`, {
+          method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+        }));
+        assert.equal(response.status, 422);
+      }
+    }
+    assert.equal(calls.length, 0, 'rejected consent must not reach account creation');
+  }
+});
+
+test('logout clears cookies even when upstream revocation times out', async () => {
+  const route = proxyHarness(async (_url, init) => {
+    assert.ok(init.signal instanceof AbortSignal);
+    throw new DOMException('fixture timeout', 'TimeoutError');
+  }, '../app/api/auth/logout/route.ts');
+  const response = await route.POST(new NextRequest('https://altverse.invalid/api/auth/logout', {
+    method: 'POST', headers: { cookie: 'altverse_access_token=fixture-access' },
+  }));
+  assert.equal(response.status, 200);
+  assert.equal(response.cookies.get('altverse_access_token')?.maxAge, 0);
+  assert.equal(response.cookies.get('altverse_refresh_token')?.maxAge, 0);
+});
+
 test('private AI JSON and upstream JSON errors cannot become cacheable BFF responses', async () => {
   for (const status of [200, 401, 403, 422, 503]) {
     const payload = { success: status === 200, data: { private_story: 'fixture' } };
