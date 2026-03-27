@@ -1,4 +1,6 @@
 import { formatApiErrorMessage } from "./error-helper";
+import { getActiveLocale, translateServerMessage } from "./i18n";
+import { useLanguageStore } from "./language-store";
 import {
   applyMediaFallbackOnError,
   BoundedLRUMap,
@@ -33,22 +35,36 @@ const freshCache = new BoundedLRUMap<CacheEntry>(200);
 const staleCache = new BoundedLRUMap<CacheEntry>(400);
 let cacheEpoch = 0;
 let sessionEpoch = 0;
-const inflightGets = new Map<string, { epoch: number; requestId: object; promise: Promise<ApiResponse<any>> }>();
+const inflightGets = new Map<
+  string,
+  { epoch: number; requestId: object; promise: Promise<ApiResponse<any>> }
+>();
+
+function currentRequestLocale(): "en" | "id" {
+  try {
+    const stateLocale = useLanguageStore?.getState?.()?.locale;
+    if (stateLocale === "id" || stateLocale === "en") return stateLocale;
+  } catch {
+    // ignore
+  }
+  return getActiveLocale();
+}
 
 function buildCacheKey(
   endpoint: string,
   params?: Record<string, string | number | boolean | undefined | null>
 ): string {
   const clean = endpoint.replace(/^\/+/, "");
-  if (!params) return clean;
+  const locale = currentRequestLocale();
+  if (!params) return `${locale}:${clean}`;
   const entries = Object.entries(params)
     .filter(([, v]) => v !== undefined && v !== null && v !== "")
     .sort(([a], [b]) => a.localeCompare(b));
-  if (entries.length === 0) return clean;
+  if (entries.length === 0) return `${locale}:${clean}`;
   const qs = entries
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
     .join("&");
-  return `${clean}?${qs}`;
+  return `${locale}:${clean}?${qs}`;
 }
 
 export function buildProxyUrl(
@@ -87,7 +103,8 @@ export function invalidateApiCache(prefix?: string) {
   }
   const clean = prefix.replace(/^\/+/, "");
   for (const key of freshCache.keys()) {
-    if (key.startsWith(clean)) {
+    const stripped = key.replace(/^(?:en|id):/, "");
+    if (stripped.startsWith(clean)) {
       freshCache.delete(key);
     }
   }
@@ -112,20 +129,26 @@ async function parseFetchResponse<T = any>(resp: Response): Promise<ApiResponse<
   const success = resp.ok && json?.success !== false;
   const payload =
     json && typeof json === "object" && "data" in json ? json.data : json;
+  const locale = currentRequestLocale();
 
   let message =
     (json && typeof json === "object" && (json.message || json.error)) ||
     (resp.ok ? "OK" : `HTTP ${statusCode}`);
 
-  // Format error bila gagal
   if (!success) {
-    message = formatApiErrorMessage({ raw: json, data: payload, message, statusCode });
+    message = formatApiErrorMessage(
+      { raw: json, data: payload, message, statusCode },
+      undefined,
+      locale
+    );
   }
+
+  const translated = translateServerMessage(String(message), locale) || String(message);
 
   return {
     success,
     statusCode,
-    message: String(message),
+    message: translated,
     data: payload as T,
     raw: json,
   };
@@ -156,11 +179,15 @@ export async function apiGet<T = any>(
 
   const requestId = {};
   const promise = (async () => {
+    const locale = currentRequestLocale();
     try {
       const url = buildProxyUrl(endpoint, params);
       const resp = await fetch(url, {
         method: "GET",
         credentials: "same-origin",
+        headers: {
+          "Accept-Language": locale,
+        },
       });
       const parsed = await parseFetchResponse<T>(resp);
       if (session !== sessionEpoch) return changedSession<T>();
@@ -173,15 +200,19 @@ export async function apiGet<T = any>(
     } catch {
       if (session !== sessionEpoch) return changedSession<T>();
       const fallback = staleCache.get(key);
-      if (fallback && options?.allowStaleFallback !== false) return fallback.response as ApiResponse<T>;
+      if (fallback && options?.allowStaleFallback !== false) {
+        return fallback.response as ApiResponse<T>;
+      }
       return {
         success: false,
         statusCode: 0,
-        message: "Gagal memuat data dari jaringan",
+        message: translateServerMessage("Gagal memuat data dari jaringan", locale),
         data: null as unknown as T,
       };
     } finally {
-      if (inflightGets.get(inflightKey)?.requestId === requestId) inflightGets.delete(inflightKey);
+      if (inflightGets.get(inflightKey)?.requestId === requestId) {
+        inflightGets.delete(inflightKey);
+      }
     }
   })();
 
@@ -190,9 +221,14 @@ export async function apiGet<T = any>(
 }
 
 function changedSession<T>(): ApiResponse<T> {
+  const locale = currentRequestLocale();
   return {
-    success: false, statusCode: 401,
-    message: "Sesi telah berubah. Muat ulang dengan akun yang sedang aktif.",
+    success: false,
+    statusCode: 401,
+    message: translateServerMessage(
+      "Sesi telah berubah. Muat ulang dengan akun yang sedang aktif.",
+      locale
+    ),
     data: null as T,
   };
 }
@@ -203,10 +239,13 @@ export async function apiMutate<T = any>(
   body?: any
 ): Promise<ApiResponse<T>> {
   const session = sessionEpoch;
+  const locale = currentRequestLocale();
   try {
     const url = buildProxyUrl(endpoint);
     const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {
+      "Accept-Language": locale,
+    };
     if (!isFormData && body !== undefined) {
       headers["Content-Type"] = "application/json";
     }
@@ -233,7 +272,7 @@ export async function apiMutate<T = any>(
     return {
       success: false,
       statusCode: 0,
-      message: "Koneksi gagal saat mengirim perubahan",
+      message: translateServerMessage("Koneksi gagal saat mengirim perubahan", locale),
       data: null as unknown as T,
     };
   }
@@ -290,4 +329,3 @@ export function parseJsonSafe<T = any>(input: any, fallback: T): T {
   }
   return fallback;
 }
-
