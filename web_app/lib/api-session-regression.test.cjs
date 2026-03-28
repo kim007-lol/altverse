@@ -26,16 +26,41 @@ function modules() {
         return imports[name];
       },
       fetch: () => { const item = deferred(); queue.push(item); return item.promise; },
-      URLSearchParams, FormData, console, process: { env: {} }, ...extra,
+      URLSearchParams, FormData, AbortSignal, console, process: { env: {} }, ...extra,
     });
     return loaded.exports;
   }
+  const i18nStub = {
+    getActiveLocale: () => "en",
+    translateServerMessage: (msg) => msg || "",
+    getDictionary: () => ({
+      nav: {
+        switchRoleFailed: "Failed to switch role",
+        sessionChangedReload: "Session changed. Please reload before switching roles.",
+        switchedToAuthorRole: "Switched to Author Studio Mode",
+        switchedToReaderRole: "Switched to Reader Mode",
+        switchRoleServerError: "Could not reach the server while switching roles",
+      },
+    }),
+  };
+  const langStoreStub = {
+    useLanguageStore: {
+      getState: () => ({
+        locale: "en",
+        syncFromUserPreference: () => {},
+      }),
+    },
+  };
   const api = evaluate("api-client.ts", {
     "./error-helper": { formatApiErrorMessage: () => "Periksa isian." },
+    "./i18n": i18nStub,
+    "./language-store": langStoreStub,
     "./proxy-security": { BoundedLRUMap: class extends Map { constructor() { super(); } } },
   });
   const auth = evaluate("auth-store.ts", {
     "./api-client": api,
+    "./i18n": i18nStub,
+    "./language-store": langStoreStub,
     zustand: { create: (create) => {
       let state;
       state = create((patch) => { state = { ...state, ...patch }; }, () => state);
@@ -107,6 +132,30 @@ test("late profile refresh cannot replace a newly selected account", async () =>
   auth.getState().setUser({ id: 2, role: "author" });
   queue[0].resolve(response({ user: { id: 1, role: "author" } }));
   await refresh;
+  assert.equal(auth.getState().user.id, 2);
+});
+
+test("confirmed deletion clears private session locally without another logout request", async () => {
+  const { api, auth, queue } = modules();
+  auth.getState().setUser({ id: 1, role: "author" });
+  const read = api.apiGet("author/series");
+  queue[0].resolve(response([{ id: 5 }]));
+  await read;
+  const logout = auth.getState().logout({ localOnly: true });
+  assert.equal(auth.getState().user, null);
+  assert.equal(auth.getState().activeMode, "reader");
+  assert.equal(api.getCached("author/series"), null);
+  assert.equal(queue.length, 1, "successful DELETE already cleared server cookies");
+  await logout;
+});
+
+test("a late logout response cannot erase a newer account", async () => {
+  const { auth, queue } = modules();
+  auth.getState().setUser({ id: 1, role: "author" });
+  const logout = auth.getState().logout();
+  auth.getState().setUser({ id: 2, role: "reader" });
+  queue[0].resolve(response({}));
+  await logout;
   assert.equal(auth.getState().user.id, 2);
 });
 
