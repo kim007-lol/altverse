@@ -41,6 +41,8 @@ export type ClassicCategoryId =
   | "live"
   | "inbox"
   | "corpo"
+  | "dating"
+  | "search"
   | "image";
 
 export interface ClassicSkinDefinition {
@@ -67,6 +69,8 @@ export const CLASSIC_PANEL_CATEGORIES: {
   { id: "live", label: "Live Stream", description: "TikTok Live (Solo / PK Co-Host + Gift) & Instagram Live" },
   { id: "inbox", label: "Daftar Inbox", description: "Daftar Pesan Masuk iMessage, IG DM Ring, TikTok Inbox" },
   { id: "corpo", label: "Kantor / Corpo", description: "Thread Email Gmail & Obrolan Kerja Microsoft Teams" },
+  { id: "dating", label: "Kencan / Bumble", description: "Bumble Kartu Swipe & Match" },
+  { id: "search", label: "Pencarian Web", description: "Halaman Pencarian Google & Autocomplete" },
 ];
 
 export const CLASSIC_SKINS: ClassicSkinDefinition[] = [
@@ -127,6 +131,15 @@ export const CLASSIC_SKINS: ClassicSkinDefinition[] = [
   { id: "upload_image", label: "Upload Foto Langsung", category: "narration", legacyType: "image", badge: "Foto" },
   { id: "photo_collage", label: "Kolase Foto (2-4 Grid)", category: "narration", legacyType: "image", badge: "Kolase" },
   { id: "cover_title", label: "Kartu Judul / Cover Part", category: "narration", legacyType: "image", badge: "Cover" },
+  // 12. Phase 7 skins (WhatsApp Status, Bumble suite, X suite, Google Search)
+  { id: "wa_status", label: "Status WhatsApp", category: "story", legacyType: "tweet", badge: "WA Status" },
+  { id: "bumble_swipe", label: "Bumble Kartu Swipe", category: "dating", legacyType: "tweet", badge: "Bumble" },
+  { id: "bumble_match", label: "Bumble It's a Match", category: "dating", legacyType: "tweet", badge: "Match" },
+  { id: "bumble_chat", label: "Bumble Chat", category: "chat", legacyType: "chat", badge: "Bumble" },
+  { id: "x_dm", label: "X / Twitter DM", category: "chat", legacyType: "chat", badge: "X DM" },
+  { id: "x_dm_inbox", label: "Kotak Masuk DM X", category: "inbox", legacyType: "chat", badge: "X Inbox" },
+  { id: "x_home", label: "Beranda X (Multi-Post)", category: "post", legacyType: "tweet", badge: "X Home" },
+  { id: "google_search", label: "Pencarian Google", category: "search", legacyType: "narasi", badge: "Google" },
 ];
 
 export interface ClassicNotificationBanner {
