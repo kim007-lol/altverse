@@ -58,6 +58,7 @@ export const CLASSIC_FASE6_SKINS: readonly ClassicFase6SkinMeta[] = [
   { id: "tiktok_profile", mode: "profile", label: "Profil TikTok", defaultAspectRatio: "4:5" },
 
   { id: "ig_story", mode: "story", label: "Instagram Story + Music Card", defaultAspectRatio: "9:16" },
+  { id: "wa_status", mode: "story", label: "Status WhatsApp", defaultAspectRatio: "9:16" },
   { id: "bereal_dual", mode: "story", label: "BeReal Dual Camera", defaultAspectRatio: "9:16" },
   { id: "story_views", mode: "story", label: "Daftar Penonton Story (Views)", defaultAspectRatio: "9:16" },
 
@@ -69,6 +70,7 @@ export const CLASSIC_FASE6_SKINS: readonly ClassicFase6SkinMeta[] = [
 
   { id: "imessage_inbox", mode: "inbox", label: "Kotak Masuk iMessage", defaultAspectRatio: "4:5" },
   { id: "ig_inbox", mode: "inbox", label: "Kotak Masuk Instagram DM", defaultAspectRatio: "4:5" },
+  { id: "x_dm_inbox", mode: "inbox", label: "Kotak Masuk DM X", defaultAspectRatio: "4:5" },
 
   { id: "gmail_thread", mode: "corpo", label: "Email Thread (Gmail)", defaultAspectRatio: "4:5" },
   { id: "teams_work_chat", mode: "corpo", label: "Work Chat (Microsoft Teams)", defaultAspectRatio: "4:5" },
@@ -231,6 +233,75 @@ export function extractProfileDoc(docJson: Record<string, any> | undefined): Cla
   };
 }
 
+export type ClassicStoryBgPresetId =
+  | "senja"
+  | "fajar"
+  | "malam"
+  | "laut"
+  | "mawar"
+  | "abu";
+
+export interface ClassicStoryBgPreset {
+  id: ClassicStoryBgPresetId;
+  label: string;
+  labelEn: string;
+  gradient: string;
+  swatch: string;
+}
+
+export const CLASSIC_STORY_BG_PRESETS: readonly ClassicStoryBgPreset[] = [
+  {
+    id: "senja",
+    label: "Senja",
+    labelEn: "Dusk",
+    gradient: "linear-gradient(155deg, #EA580C 0%, #B91C1C 48%, #3B122C 100%)",
+    swatch: "#EA580C",
+  },
+  {
+    id: "fajar",
+    label: "Fajar",
+    labelEn: "Dawn",
+    gradient: "linear-gradient(155deg, #F59E0B 0%, #FB7185 52%, #7C2D12 100%)",
+    swatch: "#F59E0B",
+  },
+  {
+    id: "malam",
+    label: "Malam",
+    labelEn: "Night",
+    gradient: "linear-gradient(155deg, #0F172A 0%, #1E293B 55%, #090D16 100%)",
+    swatch: "#1E293B",
+  },
+  {
+    id: "laut",
+    label: "Laut",
+    labelEn: "Ocean",
+    gradient: "linear-gradient(155deg, #0E7490 0%, #155E75 50%, #0C2D48 100%)",
+    swatch: "#0E7490",
+  },
+  {
+    id: "mawar",
+    label: "Mawar",
+    labelEn: "Rose",
+    gradient: "linear-gradient(155deg, #BE185D 0%, #881337 55%, #3B0A1E 100%)",
+    swatch: "#BE185D",
+  },
+  {
+    id: "abu",
+    label: "Abu",
+    labelEn: "Slate",
+    gradient: "linear-gradient(155deg, #52525B 0%, #27272A 55%, #18181B 100%)",
+    swatch: "#52525B",
+  },
+] as const;
+
+export function getStoryBgPreset(raw?: string | null): ClassicStoryBgPreset {
+  const key = (raw || "").trim().toLowerCase();
+  return (
+    CLASSIC_STORY_BG_PRESETS.find((p) => p.id === key) ??
+    CLASSIC_STORY_BG_PRESETS[2]
+  );
+}
+
 export interface Fase6StoryViewerItem {
   id: string;
   name: string;
@@ -246,9 +317,11 @@ export interface ClassicStoryDoc {
   displayName: string;
   avatarUrl: string;
   timeAgo: string;
+  timeText: string;
   mediaUrl: string;
   frontCameraUrl: string;
   caption: string;
+  bgPreset: ClassicStoryBgPresetId;
   stickerText: string;
   musicTitle: string;
   musicArtist: string;
@@ -271,15 +344,30 @@ export function extractStoryDoc(docJson: Record<string, any> | undefined): Class
       }))
     : [];
 
+  const resolvedName =
+    sanitizeFase6Text(d.displayName ?? d.authorName ?? "kaipratama", 48) ||
+    "kaipratama";
+  const resolvedTime = sanitizeFase6Text(
+    d.timeText ?? d.timeAgo ?? "14m",
+    32,
+  );
+  const resolvedCaption = sanitizeFase6Text(
+    d.caption ?? d.text ?? "Hujan di Sudirman, belum bisa pulang.",
+    260,
+  );
+  const resolvedBgPreset = getStoryBgPreset(d.bgPreset).id;
+
   return {
     characterId: typeof d.characterId === "number" ? d.characterId : undefined,
     characterKey: sanitizeFase6Text(d.characterKey, 64),
-    displayName: sanitizeFase6Text(d.displayName ?? "kaipratama", 48) || "kaipratama",
+    displayName: resolvedName,
     avatarUrl: sanitizeFase6MediaUrl(d.avatarUrl),
-    timeAgo: sanitizeFase6Text(d.timeAgo ?? "14m", 24),
+    timeAgo: resolvedTime,
+    timeText: resolvedTime,
     mediaUrl: sanitizeFase6MediaUrl(d.mediaUrl),
     frontCameraUrl: sanitizeFase6MediaUrl(d.frontCameraUrl),
-    caption: sanitizeFase6Text(d.caption ?? "Hujan di Sudirman, belum bisa pulang.", 260),
+    caption: resolvedCaption,
+    bgPreset: resolvedBgPreset,
     stickerText: sanitizeFase6Text(d.stickerText, 120),
     musicTitle: sanitizeFase6Text(d.musicTitle ?? "Lantas", 64),
     musicArtist: sanitizeFase6Text(d.musicArtist ?? "Juicy Luicy", 64),
@@ -533,17 +621,25 @@ export function createStarterFase6Panel(
       pinnedText: "Jangan percaya semua yang kelihatan baik-baik saja di timeline.",
     };
   } else if (mode === "story") {
+    const isWaStatus = skin === "wa_status";
     docJson = {
       ...docJson,
       characterId: (first as any)?.id,
       characterKey: first?.char_key || "",
       displayName: p1Name,
       avatarUrl: p1Avatar,
-      timeAgo: "14m",
-      caption: skin === "bereal_dual" ? "Terjebak lembur bareng orang yang salah." : "Hujan belum berhenti dari tadi sore.",
-      musicTitle: "Lantas",
-      musicArtist: "Juicy Luicy",
-      locationTag: "Sudirman, Jakarta",
+      timeAgo: isWaStatus ? "Hari ini, 23:12" : "14m",
+      timeText: isWaStatus ? "Hari ini, 23:12" : "14m",
+      bgPreset: isWaStatus ? "senja" : "malam",
+      caption:
+        skin === "bereal_dual"
+          ? "Terjebak lembur bareng orang yang salah."
+          : isWaStatus
+            ? "Kadang diam jauh lebih jujur daripada menjelaskan."
+            : "Hujan belum berhenti dari tadi sore.",
+      musicTitle: isWaStatus ? "" : "Lantas",
+      musicArtist: isWaStatus ? "" : "Juicy Luicy",
+      locationTag: isWaStatus ? "" : "Sudirman, Jakarta",
       closeFriends: skin === "ig_story",
       viewCount: "84",
       viewers: [
@@ -957,15 +1053,40 @@ export function buildPromoCaption(input: PromoCaptionInput): string {
   ].join("\n");
 }
 
+import {
+  CLASSIC_EXPORT_PRESETS,
+  buildClassicExportFilename,
+  buildEpisodePromoCopy,
+  chunkSlidesForPlatform,
+  type ClassicExportFilenameInput,
+  type ClassicExportPreset,
+  type ClassicExportPresetId,
+  type EpisodePromoCopyInput,
+} from "./classic-export-helpers.ts";
+
+export {
+  CLASSIC_EXPORT_PRESETS,
+  buildClassicExportFilename,
+  buildEpisodePromoCopy,
+  chunkSlidesForPlatform,
+  type ClassicExportFilenameInput,
+  type ClassicExportPreset,
+  type ClassicExportPresetId,
+  type EpisodePromoCopyInput,
+};
+
 export interface PromoSlideFileInput {
   index: number;
   mimeType: string;
   blob: Blob;
+  filename?: string;
 }
 
 export async function buildPromoPackZip(options: {
   seriesTitle: string;
   episodeTitle: string;
+  episodeNumber?: number | string;
+  useCleanFilenames?: boolean;
   watermarkText?: string;
   hashtags?: string[];
   slides: PromoSlideFileInput[];
@@ -979,7 +1100,17 @@ export async function buildPromoPackZip(options: {
       : slide.mimeType.includes("jpeg") || slide.mimeType.includes("jpg")
         ? "jpg"
         : "png";
-    const fileName = `slide-${String(slide.index).padStart(2, "0")}.${ext}`;
+    const fileName =
+      slide.filename ||
+      (options.useCleanFilenames
+        ? buildClassicExportFilename({
+            slideIndex: slide.index,
+            episodeNumber: options.episodeNumber,
+            episodeTitle: options.episodeTitle,
+            seriesTitle: options.seriesTitle,
+            ext,
+          })
+        : `slide-${String(slide.index).padStart(2, "0")}.${ext}`);
     zip.file(fileName, await slide.blob.arrayBuffer());
   }
 
