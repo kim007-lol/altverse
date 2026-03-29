@@ -167,7 +167,8 @@ describe("classic contract & render engine foundation (Task 0.3)", () => {
       new URL("../components/reader/ClassicCarouselReader.tsx", import.meta.url),
       "utf8"
     );
-    assert.ok(readerSrc.includes("reader/bookmarks/panels?series_id="));
+    assert.ok(!readerSrc.includes("reader/bookmarks/panels?series_id="));
+    assert.ok(readerSrc.includes('useState<ClassicReadMode>("horizontal")'));
     assert.ok(!readerSrc.includes("useRef<number>(Date.now())"));
 
     const masterlistSrc = readFileSync(
