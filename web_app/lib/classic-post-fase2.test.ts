@@ -30,13 +30,38 @@ const sampleCast: ClassicCastMember[] = [
 ];
 
 describe("Fase 2 Social Post Logic", () => {
-  it("supports all 5 canonical post skins and normalizes legacy aliases & banned skins", () => {
+  it("supports all 6 canonical post skins (including x_home) and normalizes legacy aliases & banned skins", () => {
     const ids = CLASSIC_POST_SKINS.map((s) => s.id);
-    assert.deepEqual(ids, ["twitter", "threads_post", "instagram", "facebook", "tiktok_post"]);
+    assert.deepEqual(ids, ["twitter", "threads_post", "instagram", "facebook", "tiktok_post", "x_home"]);
     assert.equal(normalizePostSkin("twitter_x"), "twitter");
     assert.equal(normalizePostSkin("ig_post"), "instagram");
+    assert.equal(normalizePostSkin("x_home"), "x_home");
     assert.equal(normalizePostSkin("bank_transfer"), "twitter");
     assert.equal(normalizePostSkin("unknown_skin"), "twitter");
+  });
+
+  it("creates x_home starter with multi-post timeline and caps feedPosts at 6", () => {
+    const panel = createStarterPostPanel(sampleCast, "x_home", "4:5");
+    assert.equal(panel.mode, "post");
+    assert.equal(panel.skin, "x_home");
+    const doc = extractPostDoc(panel.doc_json);
+    assert.equal(doc.tab, "for_you");
+    assert.ok(doc.feedPosts.length >= 2 && doc.feedPosts.length <= 6);
+
+    const capped = extractPostDoc({
+      tab: "following",
+      feedPosts: Array.from({ length: 10 }, (_, i) => ({
+        id: `fp_${i}`,
+        authorId: "c_mark",
+        text: `Post ${i}`,
+        time: `${i + 1}m`,
+        imageUrl: i === 0 ? "javascript:alert(1)" : "classic/post.webp",
+      })),
+    });
+    assert.equal(capped.tab, "following");
+    assert.equal(capped.feedPosts.length, 6);
+    assert.equal(capped.feedPosts[0].imageUrl, undefined);
+    assert.equal(capped.feedPosts[1].imageUrl, "/api/images/classic/post.webp");
   });
 
   it("formats social metrics compactly into K and M cleanly", () => {
