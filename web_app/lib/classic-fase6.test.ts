@@ -25,16 +25,16 @@ import {
   savePanelAsSeriesTemplate,
 } from "./classic-fase6-logic.ts";
 
-test("Fase 6 registry covers all 14 contract skins across 6 modes and blocks forgery skins", () => {
+test("Fase 6 registry covers all 16 contract skins across 6 modes and blocks forgery skins", () => {
   assert.equal(CLASSIC_FASE6_MODE_META.length, 6);
-  assert.equal(CLASSIC_FASE6_SKINS.length, 14);
+  assert.equal(CLASSIC_FASE6_SKINS.length, 16);
 
   const expectedByMode: Record<string, string[]> = {
     profile: ["x_profile", "ig_profile", "tiktok_profile"],
-    story: ["ig_story", "bereal_dual", "story_views"],
+    story: ["ig_story", "wa_status", "bereal_dual", "story_views"],
     story_notes: ["ig_note", "ig_note_reply"],
     live: ["tiktok_live", "ig_live"],
-    inbox: ["imessage_inbox", "ig_inbox"],
+    inbox: ["imessage_inbox", "ig_inbox", "x_dm_inbox"],
     corpo: ["gmail_thread", "teams_work_chat"],
   };
 
