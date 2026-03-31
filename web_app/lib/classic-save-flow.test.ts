@@ -30,6 +30,8 @@ function fixture(initial: ClassicPanelRecord[] = []) {
   let failSettings = false;
   let failDelete = false;
   let mismatch = false;
+  let mismatchContent = false;
+  let renders = 0;
   const known = new Set(initial.map((p) => p.panel_uid!));
   const deps: ClassicSaveDependencies = {
     settings: async () => ({
@@ -59,6 +61,7 @@ function fixture(initial: ClassicPanelRecord[] = []) {
       return { success: true };
     },
     render: async (p) => {
+      renders++;
       if (failRender) throw new Error("render failed");
       const result = {
         ...p,
@@ -70,7 +73,7 @@ function fixture(initial: ClassicPanelRecord[] = []) {
       rows = rows.map((x) => (x.panel_uid === p.panel_uid ? result : x));
       return result;
     },
-    read: async () => (mismatch ? [] : rows),
+    read: async () => (mismatch ? [] : mismatchContent ? rows.map((p,index)=>index===0?{...p,doc_json:{...p.doc_json,caption:"Unexpected server edit"}}:p) : rows),
     checkpoint: (p) => {
       local = p;
     },
@@ -87,12 +90,14 @@ function fixture(initial: ClassicPanelRecord[] = []) {
     get creates() {
       return creates;
     },
+    get renders() { return renders; },
     setFailSave: (v: number) => (failSave = v),
     setFailReorder: (v: boolean) => (failReorder = v),
     setFailRender: (v: boolean) => (failRender = v),
     setFailSettings: (v: boolean) => (failSettings = v),
     setFailDelete: (v: boolean) => (failDelete = v),
     setMismatch: (v: boolean) => (mismatch = v),
+    setMismatchContent: (v: boolean) => (mismatchContent = v),
   };
 }
 test("confirmed Quick Upload UID is updated instead of creating another record", async () => {
@@ -192,4 +197,48 @@ test("episode ratio overrides story panels and preserves content", () => {
   assert.equal(locked.doc_json.caption, "Keep me");
   assert.equal(locked.needs_rerender, true);
   assert.equal(p.aspect_ratio, "9:16");
+});
+
+test("native AI save confirms document content and order without rendering or clearing stale images",async()=>{
+  const one=panel("one","first"),two=panel("two","second"),f=fixture([one,two]);
+  one.doc_json.messages=[{id:"m1",senderId:"me",isMe:true,text:"Saved author text"}];
+  const confirmed=await saveClassicEpisode([two,one],f.known,"4:5",f.deps,{render:false});
+  assert.equal(f.renders,0);assert.deepEqual(confirmed.map(p=>p.panel_uid),["second","first"]);
+  assert.equal(confirmed[1].doc_json.messages?.[0].text,"Saved author text");
+  assert.ok(confirmed.every(p=>p.needs_rerender&&p.render_status==="stale"));assert.deepEqual(f.local,confirmed);
+  assert.deepEqual([...f.known],["second","first"]);
+  const rendered=await saveClassicEpisode(confirmed,f.known,"4:5",f.deps);
+  assert.equal(f.renders,2);assert.ok(rendered.every(p=>p.render_status==="rendered"&&!p.needs_rerender));
+});
+
+test("native document-only save rejects mismatched read-back and retains recoverable checkpoint",async()=>{
+  const f=fixture();f.setMismatchContent(true);
+  await assert.rejects(saveClassicEpisode([panel("one")],f.known,"4:5",f.deps,{render:false}),/belum cocok/);
+  assert.equal(f.renders,0);assert.equal(f.local[0].panel_uid,"server-1");assert.ok(f.local[0].needs_rerender);
+  f.setMismatchContent(false);await saveClassicEpisode(f.local,f.known,"4:5",f.deps,{render:false});
+  assert.equal(f.creates,1);assert.equal(f.renders,0);
+});
+
+test("native document-only partial save retains stable IDs and retries only the missing panel",async()=>{
+  const f=fixture();f.setFailSave(1);
+  await assert.rejects(saveClassicEpisode([panel("one"),panel("two")],f.known,"4:5",f.deps,{render:false}));
+  assert.equal(f.local[0].panel_uid,"server-1");assert.equal(f.creates,1);assert.equal(f.renders,0);
+  f.setFailSave(0);await saveClassicEpisode(f.local,f.known,"4:5",f.deps,{render:false});
+  assert.equal(f.creates,2);assert.equal(f.rows.length,2);assert.equal(f.renders,0);
+});
+
+test("read-back comparison ignores JSON property ordering while preserving every author value",async()=>{
+  const f=fixture();const read=f.deps.read;f.deps.read=async()=>{const rows=await read();return rows?.map(p=>({...p,doc_json:Object.fromEntries(Object.entries(p.doc_json).reverse())}))||null;};
+  const confirmed=await saveClassicEpisode([panel("one")],f.known,"4:5",f.deps,{render:false});
+  assert.equal(confirmed.length,1);assert.equal(f.renders,0);
+});
+
+test("document-only read-back accepts API-injected matching metadata but rejects inconsistent values",async()=>{
+  const f=fixture(),save=f.deps.save;
+  f.deps.save=async p=>save({...p,doc_json:{...p.doc_json,theme:p.theme,aspectRatio:p.aspect_ratio}});
+  const source=panel("one");source.doc_json.messages=[{id:"m",isMe:true,text:"Keep exactly this text"}];
+  const confirmed=await saveClassicEpisode([source],f.known,"4:5",f.deps,{render:false});
+  assert.equal(f.renders,0);assert.equal(confirmed[0].doc_json.theme,"light");assert.equal(confirmed[0].doc_json.messages?.[0].text,"Keep exactly this text");
+  const read=f.deps.read;f.deps.read=async()=>{const rows=await read();return rows?.map(p=>({...p,doc_json:{...p.doc_json,theme:"dark"}}))||null;};
+  await assert.rejects(saveClassicEpisode(confirmed,f.known,"4:5",f.deps,{render:false}),/belum cocok/);
 });
