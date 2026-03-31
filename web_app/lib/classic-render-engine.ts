@@ -177,6 +177,14 @@ export const CLASSIC_CHAT_PALETTES: Record<
     light: { bg: "#BACEE0", headerBg: "#A9BDCE", meBubble: "#FEE500", meText: "#191919", otherBubble: "#FFFFFF", otherText: "#191919", subText: "#475569" },
     dark: { bg: "#1A1D21", headerBg: "#22262B", meBubble: "#FEE500", meText: "#191919", otherBubble: "#2C3035", otherText: "#F1F5F9", subText: "#9CA3AF" },
   },
+  bumble_chat: {
+    light: { bg: "#FFFFFF", headerBg: "#FFC629", meBubble: "#FFC629", meText: "#1A1A1A", otherBubble: "#F3F4F6", otherText: "#1A1A1A", subText: "#52525B" },
+    dark: { bg: "#121214", headerBg: "#241E0F", meBubble: "#FFC629", meText: "#1A1A1A", otherBubble: "#262626", otherText: "#F4F4F5", subText: "#A1A1AA" },
+  },
+  x_dm: {
+    light: { bg: "#FFFFFF", headerBg: "#FFFFFF", meBubble: "#1D9BF0", meText: "#FFFFFF", otherBubble: "#EFF3F4", otherText: "#0F1419", subText: "#536471" },
+    dark: { bg: "#000000", headerBg: "#000000", meBubble: "#1D9BF0", meText: "#FFFFFF", otherBubble: "#2F3336", otherText: "#E7E9EA", subText: "#71767B" },
+  },
 };
 
 export function getClassicCanvasDimensions(
@@ -279,7 +287,11 @@ export function rewriteMediaForSameOriginCapture(raw?: string | null): string {
   }
 
   if (trimmed.includes("..")) return "";
-  if (trimmed.startsWith("/api/images/") || trimmed.startsWith("/fonts/")) {
+  if (
+    trimmed.startsWith("/api/images/") ||
+    trimmed.startsWith("/fonts/") ||
+    trimmed.startsWith("/emoji/")
+  ) {
     return trimmed;
   }
 
