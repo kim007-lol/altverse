@@ -40,11 +40,24 @@ export interface ClassicSaveDependencies {
   read(): Promise<ClassicPanelRecord[] | null>;
   checkpoint(panels: ClassicPanelRecord[]): void;
 }
+function confirmedDraftContent(panels: ClassicPanelRecord[]): string {
+  const stable = (value: unknown): unknown => Array.isArray(value)
+    ? value.map(stable)
+    : value !== null && typeof value === "object"
+      ? Object.fromEntries(Object.entries(value).sort(([a],[b]) => a.localeCompare(b)).map(([key,item]) => [key,stable(item)]))
+      : value;
+  // The API writes these two fields into doc_json as well as panel metadata.
+  // Drop only matching duplicates; authored values and inconsistent metadata
+  // must still fail confirmation.
+  const normalized=panels.map(panel=>({...panel,doc_json:Object.fromEntries(Object.entries(panel.doc_json).filter(([key,value])=>!(key==="theme"&&value===panel.theme||key==="aspectRatio"&&value===panel.aspect_ratio)))}));
+  return JSON.stringify(stable(JSON.parse(classicDraftContent(normalized))));
+}
 export async function saveClassicEpisode(
   panels: ClassicPanelRecord[],
   known: Set<string>,
   ratio: ClassicAspectRatio,
   deps: ClassicSaveDependencies,
+  options: { render?: boolean } = {},
 ): Promise<ClassicPanelRecord[]> {
   const settings = await deps.settings();
   if (!settings.success)
@@ -91,7 +104,7 @@ export async function saveClassicEpisode(
   const reordered = await deps.reorder(order);
   if (!reordered.success)
     throw new Error(friendlyModernError(reordered,"Urutan slide belum tersimpan. Coba simpan lagi."));
-  const dirty = findDirtyPanels(working);
+  const dirty = options.render === false ? [] : findDirtyPanels(working);
   for (let i = 0; i < dirty.length; i++) {
     const panel = dirty[i];
     const uploaded = await deps.render(panel, i, dirty.length);
@@ -106,7 +119,8 @@ export async function saveClassicEpisode(
     !confirmed ||
     confirmed.length !== working.length ||
     confirmed.some((p, i) => p.panel_uid !== order[i]) ||
-    findDirtyPanels(confirmed).length
+    confirmedDraftContent(confirmed) !== confirmedDraftContent(working) ||
+    (options.render !== false && findDirtyPanels(confirmed).length)
   )
     throw new Error(
       "Hasil simpan belum cocok saat dibuka kembali. Draf perangkat tetap tersedia.",
