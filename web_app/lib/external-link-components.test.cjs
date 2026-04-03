@@ -3,6 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const ts = require('typescript');
+const { translationFixture } = require('../tests/fixtures/translation.cjs');
 const root = path.resolve(__dirname, '..');
 function compile(file, modules) {
   const exports = {};
@@ -44,6 +45,7 @@ function harness(file, overrides = {}) {
     'lucide-react': new Proxy({}, { get: (_, name) => String(name) }),
     '@/lib/api-client': services,
     '@/lib/theme-store': { useThemeStore: (select) => select({ tokens: {} }) },
+    '@/lib/use-translation': { useTranslation: () => translationFixture('id') },
     './episode-music-panel': { EpisodeMusicPanel: 'music-panel' },
     'next/navigation': { useParams: () => ({ id: '50', seriesId: '50', episodeId: '77' }), useRouter: () => ({ push() {}, back() {} }) },
     'next/link': { __esModule: true, default: 'Link' },
@@ -57,6 +59,7 @@ function harness(file, overrides = {}) {
     '@/components/reader/modern-phone-player': { ModernPhonePlayer: 'ModernPhonePlayer' },
     '@/components/reader/classic-au-renderer': { ClassicAuRenderer: 'ClassicAuRenderer' },
     '@/components/reader/ClassicCarouselReader': { ClassicCarouselReader: 'ClassicCarouselReader' },
+    '@/components/reader/episode-comment-drawer': { EpisodeCommentDrawer: 'EpisodeCommentDrawer' },
     '@/components/reader/modern-external-wrapper': { ModernExternalWrapper: 'ModernExternalWrapper' },
     '@/components/reader/episode-background-music': { EpisodeBackgroundMusic: 'EpisodeBackgroundMusic' },
   };
