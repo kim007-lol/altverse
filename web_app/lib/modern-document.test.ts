@@ -368,3 +368,73 @@ test("ending ranges and threshold have deterministic precedence", () => {
 });
 
 test('shared Go Flutter Web fixture is preserved and playable',()=>{const raw=JSON.parse(readFileSync(new URL('../../contracts/modern-studio-fixture.json',import.meta.url),'utf8'));const d=normalizeModernDocument(raw);assert.equal(d.phone.device.start_minute,0);assert.equal(d.phone.apps.mail.messages[0].id,'mail1');assert.equal(d.phone.apps.voice.memos[0].transcript,'Bring tickets');assert.equal(d.meta_extension.preserved,true);assert.deepEqual(d.script.future_script,{retain:['a','b']});let st=initialModernFlow(d);st=stepModernFlow(d,stepModernFlow(d,stepModernFlow(d,st)));st=chooseModernFlow(d,st,1);st=stepModernFlow(d,st);assert.equal(resolvedModernEnding(d,st)?.title,'At the station');assert.deepEqual(normalizeModernDocument(JSON.parse(JSON.stringify(d))),d);});
+
+test("Q13-05 choice reply deduplicates identical owner echo in responses and target scene", () => {
+  const d = normalizeModernDocument({
+    phone: {
+      format_version: 2,
+      characters: {
+        owner: { id: "rani", name: "Rani", role: "owner" },
+        companion: { id: "dimas", name: "Dimas", role: "companion" },
+      },
+    },
+    script: {
+      format_version: 2,
+      flow: {
+        start: "c1",
+        scenes: [
+          {
+            id: "c1",
+            type: "choice",
+            text: "Apa keputusanmu?",
+            choices: [
+              {
+                text: "Cek pesan lama dulu",
+                to: "s2",
+                responses: [
+                  { sender: "me", text: "Cek pesan lama dulu" },
+                  { sender: "them", text: "Oke, hati-hati." },
+                ],
+              },
+              {
+                text: "Langsung berangkat",
+                to: "s3",
+                responses: [],
+              },
+            ],
+          },
+          {
+            id: "s2",
+            type: "chat",
+            messages: [{ sender: "them", text: "Sudah ketemu?" }],
+          },
+          {
+            id: "s3",
+            type: "chat",
+            messages: [
+              { sender: "rani", text: "Langsung berangkat" },
+              { sender: "dimas", text: "Aku tunggu di depan." },
+            ],
+          },
+        ],
+      },
+    },
+  });
+  // Branch 0: leading duplicate owner response is stripped cleanly
+  let st = stepModernFlow(d, initialModernFlow(d));
+  st = chooseModernFlow(d, st, 0, "Cek pesan lama dulu");
+  st = stepModernFlow(d, st);
+  assert.deepEqual(
+    st.history.map((h) => h.text),
+    ["Apa keputusanmu?", "Cek pesan lama dulu", "Oke, hati-hati."],
+  );
+  // Branch 1: leading duplicate owner message in target scene is skipped cleanly
+  let st2 = stepModernFlow(d, initialModernFlow(d));
+  st2 = chooseModernFlow(d, st2, 1, "Langsung berangkat");
+  st2 = stepModernFlow(d, st2); // enter s3
+  st2 = stepModernFlow(d, st2); // skips duplicate "Langsung berangkat", emits Dimas line
+  assert.deepEqual(
+    st2.history.map((h) => h.text),
+    ["Apa keputusanmu?", "Langsung berangkat", "Aku tunggu di depan."],
+  );
+});
