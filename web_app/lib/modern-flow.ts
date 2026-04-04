@@ -231,6 +231,32 @@ function enterScene(
     ending_id: terminal ? next.ending_id || next.target || next.id : "",
   };
 }
+export function isModernOwnerSender(
+  doc: ModernDocument,
+  sender: unknown,
+): boolean {
+  if (typeof sender !== "string") return false;
+  const s = sender.trim();
+  if (!s) return false;
+  if (s === "me" || s === "self" || s === "owner") return true;
+  const ownerId = doc.phone?.characters?.owner?.id;
+  return Boolean(ownerId && s === ownerId);
+}
+function isDuplicateChoiceEcho(
+  doc: ModernDocument,
+  history: ModernRecord[],
+  candidate: ModernRecord | undefined,
+): boolean {
+  if (!candidate || hasModernText(candidate.media_url)) return false;
+  const prev = history.at(-1);
+  if (!prev || typeof prev.id !== "string" || !prev.id.endsWith(":choice")) {
+    return false;
+  }
+  if (!isModernOwnerSender(doc, candidate.sender)) return false;
+  const prevText = String(prev.text ?? "").trim().toLowerCase();
+  const nextText = String(candidate.text ?? "").trim().toLowerCase();
+  return Boolean(prevText && nextText && prevText === nextText);
+}
 export function stepModernFlow(
   doc: ModernDocument,
   state: ModernFlowState,
@@ -240,10 +266,20 @@ export function stepModernFlow(
   if (!scene) return { ...state, finished: true };
   if (state.pending_target !== null) {
     if (state.responses.length) {
-      const [line, ...remaining] = state.responses;
+      let remaining = state.responses;
+      while (
+        remaining.length > 0 &&
+        isDuplicateChoiceEcho(doc, state.history, remaining[0])
+      ) {
+        remaining = remaining.slice(1);
+      }
+      if (!remaining.length) {
+        return enterScene(doc, { ...state, responses: [] }, state.pending_target);
+      }
+      const [line, ...rest] = remaining;
       return {
         ...state,
-        responses: remaining,
+        responses: rest,
         history: [
           ...state.history,
           {
@@ -259,17 +295,24 @@ export function stepModernFlow(
   }
   const messages = sceneMessages(scene);
   if (state.message_index < messages.length) {
-    const line = messages[state.message_index];
+    let idx = state.message_index;
+    if (idx === 0 && isDuplicateChoiceEcho(doc, state.history, messages[0])) {
+      idx += 1;
+      if (idx >= messages.length) {
+        return stepModernFlow(doc, { ...state, message_index: idx });
+      }
+    }
+    const line = messages[idx];
     return {
       ...state,
-      message_index: state.message_index + 1,
+      message_index: idx + 1,
       history: [
         ...state.history,
         {
           ...line,
           scene_id: scene.id,
           contact: scene.contact,
-          id: scene.id + ":" + state.message_index,
+          id: scene.id + ":" + idx,
         },
       ],
     };
@@ -318,29 +361,62 @@ export function chooseModernFlow(
     state.message_index < sceneMessages(scene).length
   )
     return state;
-  const responses = Array.isArray(option.responses)
+  const sentText = replyText?.trim() || option.text;
+  const rawResponses = Array.isArray(option.responses)
     ? option.responses.map((line: ModernRecord, i: number) =>
         i === 0 && line.delay_ms === undefined && option.delay_ms
           ? { ...line, delay_ms: option.delay_ms }
           : line,
       )
     : [];
+  const nextHistory = [
+    ...state.history,
+    {
+      text: sentText,
+      sender: "me",
+      id: scene.id + ":choice",
+      scene_id: scene.id,
+    },
+  ];
+  const responses =
+    rawResponses.length > 0 &&
+    isDuplicateChoiceEcho(doc, nextHistory, rawResponses[0])
+      ? rawResponses.slice(1)
+      : rawResponses;
   return {
     ...state,
     points: state.points + Number(option.point || 0),
     choices: { ...state.choices, [scene.id]: index },
     pending_target: option.to || "",
     responses,
-    history: [
-      ...state.history,
-      {
-        text: replyText?.trim() || option.text,
-        sender: "me",
-        id: scene.id + ":choice",
-        scene_id: scene.id,
-      },
-    ],
+    history: nextHistory,
   };
+}
+export function resolveUnlockedNoteContent(
+  doc: ModernDocument,
+  scene: ModernRecord | null | undefined,
+): { title: string; body: string } {
+  if (!scene) return { title: "Catatan terbuka", body: "" };
+  const rawNotes = doc.phone?.apps?.notes;
+  const noteList: ModernRecord[] = Array.isArray(rawNotes) ? rawNotes : [];
+  const noteKey = String(scene.note_id ?? "").trim();
+  const linked = noteKey
+    ? noteList.find((item) => String(item?.id ?? "").trim() === noteKey)
+    : undefined;
+  const title =
+    [scene.title, linked?.title].find(hasModernText)?.trim() ||
+    "Catatan terbuka";
+  const body =
+    [
+      scene.note_text,
+      linked?.body,
+      linked?.text,
+      linked?.content,
+      scene.text,
+    ]
+      .find(hasModernText)
+      ?.trim() || "";
+  return { title, body };
 }
 export function acceptModernGate(
   doc: ModernDocument,
@@ -362,5 +438,28 @@ export function acceptModernGate(
     return state;
   if (["write_note", "post_on_x", "mail"].includes(scene.type) && !value.trim())
     return state;
-  return { ...state, gate_accepted: [...state.gate_accepted, scene.id] };
+  let history = state.history;
+  if (scene.type === "note_unlock") {
+    const unlocked = resolveUnlockedNoteContent(doc, scene);
+    const entryId = scene.id + ":note_unlock";
+    if (unlocked.body && !history.some((item) => item.id === entryId)) {
+      history = [
+        ...history,
+        {
+          id: entryId,
+          scene_id: scene.id,
+          sender: scene.contact || "them",
+          contact: scene.contact,
+          kind: "note_unlock",
+          title: unlocked.title,
+          text: unlocked.body,
+        },
+      ];
+    }
+  }
+  return {
+    ...state,
+    history,
+    gate_accepted: [...state.gate_accepted, scene.id],
+  };
 }
