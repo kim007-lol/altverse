@@ -1,4 +1,4 @@
-import{test}from'node:test';import assert from'node:assert/strict';import{modernIssues,friendlyModernError,isAuthorProRestrictionMessage}from'./modern-feedback.ts';import{normalizeModernDocument}from'./modern-document.ts';
+import{test}from'node:test';import assert from'node:assert/strict';import{modernIssues,friendlyModernError,isAuthorProRestrictionMessage}from'./modern-feedback.ts';import{normalizeModernDocument}from'./modern-document.ts';import{acceptModernGate,initialModernFlow}from'./modern-flow.ts';
 test('draft permits unfinished graph while publish points to its precise scene and target field',()=>{const d=normalizeModernDocument({phone:{format_version:2,device:{}},script:{format_version:2,flow:{start:'c',scenes:[{id:'c',type:'choice',title:'Pintu',choices:[{text:'Masuk',to:''}]}]}}});assert.deepEqual(modernIssues(d),[]);const issue=modernIssues(d,true).find(i=>i.path.endsWith('.to'))!;assert.equal(issue.sceneId,'c');assert.equal(issue.step,2);assert.equal(issue.label,'Tujuan pilihan');assert.ok(issue.message.includes('Pintu'));});
 test('invalid PIN maps to Detail step exact field without leaking technical schema terms',()=>{const d=normalizeModernDocument({phone:{format_version:2,device:{passcode:'ab12'}},script:{format_version:2}});const issue=modernIssues(d)[0];assert.equal(issue.path,'phone.device.passcode');assert.equal(issue.step,0);assert.equal(issue.message,'PIN cerita harus berisi 4 sampai 8 angka.');});
 test('photo and empty chat publish failures include author action',()=>{const d=normalizeModernDocument({phone:{format_version:2},script:{format_version:2,flow:{scenes:[{id:'a',type:'chat',title:'Pembuka',messages:[],next:'b'},{id:'b',type:'send_photo',title:'Label lemari'}]}}});assert.equal(modernIssues(d,true).length,2);assert.ok(modernIssues(d,true).some(x=>x.action==='Pilih foto'));});
@@ -65,6 +65,71 @@ test("known Author Pro restrictions show upgrade action while unrelated access e
     "Audio panggilan telepon kustom memerlukan akun Author Pro.",
     "Penjadwalan rilis episode otomatis khusus untuk akun Author Pro.",
     "Ekspor laporan CSV analitik khusus untuk akun Author Pro.",
+    "Free accounts are limited to 15 scenes per AU Modern episode. Activate Author Pro for unlimited scenes.",
+    "Free accounts are limited to 3 episodes per AU Modern series. Activate Author Pro for unlimited episodes.",
+    "Custom phone call audio requires an Author Pro account. View Author Pro plans to upgrade.",
   ]) assert.equal(isAuthorProRestrictionMessage(message), true, message);
+  assert.equal(
+    friendlyModernError({
+      statusCode: 403,
+      message: "Free accounts are limited to 15 scenes per AU Modern episode. Activate Author Pro for unlimited scenes.",
+    }),
+    "Free accounts are limited to 15 scenes per AU Modern episode. Activate Author Pro for unlimited scenes.",
+  );
   assert.equal(isAuthorProRestrictionMessage("Seri ini bukan milik Anda."), false);
+});
+
+test("Q12-05 warns when an ending or scene is placed after a terminal blackout", () => {
+  const d = normalizeModernDocument({
+    phone: { format_version: 2 },
+    script: {
+      format_version: 2,
+      flow: {
+        start: "s1",
+        scenes: [
+          { id: "s1", type: "chat", title: "Pembuka", messages: [{ sender: "me", text: "Halo" }], next: "s2" },
+          { id: "s2", type: "blackout", title: "Layar padam", text: "Gelap" },
+          { id: "s3", type: "ending", title: "Akhir: Pesan Pertama", text: "Tamat" },
+        ],
+      },
+    },
+  });
+  const issues = modernIssues(d, true);
+  const orphan = issues.find((i) => i.path === "script.flow.scenes.s3.unreachable");
+  assert.ok(orphan, "expected unreachable issue for ending placed after blackout");
+  assert.equal(orphan.sceneId, "s3");
+  assert.match(orphan.message, /Layar padam/);
+});
+
+test("Q12-06 note_unlock appends unlocked note text into visible flow history", () => {
+  const d = normalizeModernDocument({
+    phone: {
+      format_version: 2,
+      apps: { notes: [{ id: "n1", title: "Catatan Dimas", body: "Temui aku di stasiun jam 8." }] },
+    },
+    script: {
+      format_version: 2,
+      flow: {
+        start: "nu1",
+        scenes: [
+          {
+            id: "nu1",
+            type: "note_unlock",
+            title: "Catatan terkunci Dimas",
+            note_id: "n1",
+            passcode: "pesanpertama",
+            note_text: "Isi rahasia catatan Dimas.",
+          },
+        ],
+      },
+    },
+  });
+  const flow = initialModernFlow(d);
+  assert.equal(acceptModernGate(d, flow, "salah"), flow);
+  const unlocked = acceptModernGate(d, flow, "pesanpertama");
+  assert.ok(unlocked.gate_accepted.includes("nu1"));
+  const noteBubble = unlocked.history.find((h) => h.id === "nu1:note_unlock");
+  assert.ok(noteBubble, "expected unlocked note bubble in history");
+  assert.equal(noteBubble.kind, "note_unlock");
+  assert.equal(noteBubble.text, "Isi rahasia catatan Dimas.");
 });
