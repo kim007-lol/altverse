@@ -12,7 +12,7 @@ export interface ModernIssue {
 }
 
 export function isAuthorProRestrictionMessage(message: string): boolean {
-  return /^(?:Akun gratis dibatasi\b|Akun Free Author hanya\b|Audio panggilan telepon kustom memerlukan akun Author Pro\b|Aplikasi chat kedua memerlukan akun Author Pro\b|Penjadwalan rilis episode otomatis khusus\b|Rentang analitik 30 dan 90 hari khusus\b|Ekspor laporan CSV analitik khusus\b)/i.test(message.trim());
+  return /^(?:Akun gratis dibatasi\b|Akun Free Author hanya\b|Audio panggilan telepon kustom memerlukan akun Author Pro\b|Aplikasi chat kedua memerlukan akun Author Pro\b|Penjadwalan rilis episode otomatis khusus\b|Rentang analitik 30 dan 90 hari khusus\b|Ekspor laporan CSV analitik khusus\b|Free accounts are limited to\b|Free Author accounts\b|Custom phone call audio requires\b|A second chat app requires\b|Automatic episode release scheduling is exclusive to Author Pro\b|30-day and 90-day analytics ranges are exclusive to Author Pro\b|Analytics CSV report export is exclusive to Author Pro\b)/i.test(message.trim());
 }
 
 export function modernIssues(doc: ModernDocument, forPublish = false): ModernIssue[] {
@@ -97,6 +97,66 @@ export function modernIssues(doc: ModernDocument, forPublish = false): ModernIss
       push("transcript", name + " belum berisi dialog atau media panggilan. Isi transkrip atau tambahkan audio atau video.", "Isi transkrip", "Transkrip / balasan bila panggilan ditolak");
     }
   }
+
+  // Detect scenes orphaned after a terminal scene (blackout or ending) so authors
+  // never accidentally publish an ending that readers can never reach.
+  if (scenes.length > 1) {
+    const byId = new Map<string, { scene: ModernRecord; index: number }>();
+    scenes.forEach((sc, idx) => {
+      if (hasModernText(sc.id)) byId.set(sc.id, { scene: sc, index: idx });
+    });
+    const startId = hasModernText(flow?.start) && byId.has(flow.start) ? flow.start : scenes[0]?.id;
+    const reachable = new Set<string>();
+    const queue: string[] = startId && byId.has(startId) ? [startId] : [];
+    const terminalBlockers: Array<{ id: string; index: number; name: string }> = [];
+    while (queue.length > 0) {
+      const id = queue.shift()!;
+      if (reachable.has(id)) continue;
+      const entry = byId.get(id);
+      if (!entry) continue;
+      reachable.add(id);
+      const sc = entry.scene;
+      const type = sc.type || sc.scene_type || "chat";
+      if (["ending", "blackout"].includes(type)) {
+        const blockerName = hasModernText(sc.title) ? sc.title.trim() : "Adegan " + (entry.index + 1);
+        terminalBlockers.push({ id, index: entry.index, name: blockerName });
+        continue;
+      }
+      const choices = Array.isArray(sc.choices) ? sc.choices : [];
+      if (["choice", "reply_choices"].includes(type) || choices.length > 0) {
+        for (const ch of choices) {
+          if (hasModernText(ch?.to) && byId.has(ch.to) && !reachable.has(ch.to)) {
+            queue.push(ch.to);
+          }
+        }
+      } else if (hasModernText(sc.next)) {
+        if (byId.has(sc.next) && !reachable.has(sc.next)) queue.push(sc.next);
+      } else {
+        const nextSequential = scenes[entry.index + 1];
+        if (nextSequential && hasModernText(nextSequential.id) && !reachable.has(nextSequential.id)) {
+          queue.push(nextSequential.id);
+        }
+      }
+    }
+    if (terminalBlockers.length > 0) {
+      for (const [index, scene] of scenes.entries()) {
+        if (!hasModernText(scene.id) || reachable.has(scene.id)) continue;
+        const precedingBlocker = [...terminalBlockers]
+          .reverse()
+          .find((b) => b.index < index);
+        if (!precedingBlocker) continue;
+        const name = hasModernText(scene.title) ? scene.title.trim() : "Adegan " + (index + 1);
+        add(
+          "script.flow.scenes." + scene.id + ".unreachable",
+          2,
+          name + " tidak akan pernah tampil karena berada sesudah adegan penutup (" + precedingBlocker.name + "). Pindahkan sebelum " + precedingBlocker.name + " atau sambungkan dari pilihan lain.",
+          "Atur urutan adegan",
+          scene.id,
+          "Urutan adegan",
+        );
+      }
+    }
+  }
   return out;
 }
 
@@ -113,12 +173,12 @@ export function friendlyModernError(
   if (status >= 500) return "Layanan sedang kesulitan menyimpan. Draf di perangkat tetap aman. Coba lagi beberapa saat lagi.";
   if (status >= 400 && status < 500) {
     const message = formatApiErrorMessage(error);
-    if (status === 403 && (isAuthorProRestrictionMessage(message) || /^(?:Akun (?:Free|gratis) hanya |[^.]+ (?:memerlukan|khusus untuk) akun Author Pro\b)/i.test(message)) && !looksTechnical(message)) {
+    if (status === 403 && (isAuthorProRestrictionMessage(message) || /^(?:Akun (?:Free|gratis) hanya |[^.]+ (?:memerlukan|khusus untuk) akun Author Pro\b|Free (?:Author )?accounts\b|[^.]+ (?:requires|is exclusive to|are exclusive to) (?:an )?Author Pro\b)/i.test(message)) && !looksTechnical(message)) {
       return message;
     }
     if (status === 403) return "Akun ini belum dapat menyimpan perubahan tersebut. Periksa akses atau batas paket, lalu coba lagi.";
     if (status === 422) {
-      if (!looksTechnical(message) && /^(?:Alur cerita|Pengaturan ponsel|Draf|Dokumen|Kode buka|Adegan|Pilihan|Isi minimal|Tautan|Gunakan tautan|Jumlah|Data cerita|Masih ada|Ada isian)\b/i.test(message)) return message;
+      if (!looksTechnical(message) && /^(?:Alur cerita|Pengaturan ponsel|Draf|Dokumen|Kode buka|Adegan|Pilihan|Isi minimal|Tautan|Gunakan tautan|Jumlah|Data cerita|Masih ada|Ada isian|Story|Phone|Passcode|Draft|Document|Scene|Option|Choice|Every|Opening|Invalid|Maximum|Minimum|Panel|Template|Character|Slide|Series|App|Weather|Home|Dock|Music|External|Duplicate|Select|Choose|Paste|AI|Some fields|This )\b/i.test(message)) return message;
       return "Ada isian yang perlu diperiksa. Lihat penanda pada langkah penulisan, perbaiki, lalu simpan lagi.";
     }
   }
