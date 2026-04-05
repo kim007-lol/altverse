@@ -18,12 +18,23 @@ test("parseWebNotificationData handles object and serialized JSON string", () =>
   assert.deepEqual(parseWebNotificationData("not-json"), {});
 });
 
-test("resolveWebNotificationTarget maps reader, author, and admin backlinks", () => {
+test("resolveWebNotificationTarget maps reader, author, and admin backlinks in en default and id", () => {
   assert.deepEqual(
     resolveWebNotificationTarget({
       type: "new_episode",
       data: { series_id: 5, episode_id: 11 },
     }),
+    { href: "/read/5/11", label: "Read Episode" }
+  );
+  assert.deepEqual(
+    resolveWebNotificationTarget(
+      {
+        type: "new_episode",
+        data: { series_id: 5, episode_id: 11 },
+      },
+      "reader",
+      "id"
+    ),
     { href: "/read/5/11", label: "Baca Episode" }
   );
   assert.deepEqual(
@@ -31,42 +42,42 @@ test("resolveWebNotificationTarget maps reader, author, and admin backlinks", ()
       type: "new_series",
       data: { series_id: 9, author_id: 42 },
     }),
-    { href: "/series/9", label: "Baca Series" }
+    { href: "/series/9", label: "Read Series" }
   );
   assert.deepEqual(
     resolveWebNotificationTarget({
       type: "new_follower",
       data: { follower_id: 10 },
     }),
-    { href: "/u/10", label: "Lihat Profil" }
+    { href: "/u/10", label: "View Profile" }
   );
   assert.deepEqual(
     resolveWebNotificationTarget({
       type: "announcement",
       data: { category: "withdrawal_processed" },
     }),
-    { href: "/author/withdrawals", label: "Lihat Penarikan" }
+    { href: "/author/withdrawals", label: "View Withdrawals" }
   );
   assert.deepEqual(
     resolveWebNotificationTarget({
       type: "announcement",
       data: { action_url: "/author/42" },
     }),
-    { href: "/author-profile/42", label: "Lihat Author" }
+    { href: "/author-profile/42", label: "View Author" }
   );
   assert.deepEqual(
     resolveWebNotificationTarget({
       type: "announcement",
       data: { action_url: "https://altverse.web.id/series/senja-kampus/2?panel=pan-a" },
     }),
-    { href: "/series/senja-kampus/2?panel=pan-a", label: "Baca Episode" }
+    { href: "/series/senja-kampus/2?panel=pan-a", label: "Read Episode" }
   );
   assert.deepEqual(
     resolveWebNotificationTarget({
       type: "announcement",
       data: { action_url: "https://altverse.web.id/series/5/episodes/11?panel=p1" },
     }),
-    { href: "/series/5/11?panel=p1", label: "Baca Episode" }
+    { href: "/series/5/11?panel=p1", label: "Read Episode" }
   );
   assert.equal(
     resolveWebNotificationTarget({
