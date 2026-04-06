@@ -2,6 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import translationFixtures from "../tests/fixtures/translation.cjs";
+import * as badgeTierVisuals from "./badge-tier-visuals.ts";
+import { translateServerMessage } from "./i18n/index.ts";
 import { isUploadedProofUrl, paymentRemainingSeconds, formatPaymentCountdown, QRIS_MERCHANT_NAME, QRIS_NMID } from "./qris-helper.ts";
 
 // Execute the actual TSX event handlers without a DOM or additional dependencies.
@@ -36,11 +39,15 @@ function harness(file: string, overrides: Record<string, any> = {}) {
   const modules: Record<string, any> = {
     react,
     "react/jsx-runtime": { jsx, jsxs: jsx, Fragment: "fragment" },
+    "next/link": { default: "a" },
     "lucide-react": new Proxy({}, { get: (_, name) => String(name) }),
     sonner: { toast: { error: (m: string) => errors.push(m), info() {}, success() {} } },
     "@/lib/api-client": services,
     "@/lib/auth-store": { useAuthStore: () => ({ user: { name: "Tester" }, refreshProfile: async () => {} }) },
     "@/lib/theme-store": { useThemeStore: (select: any) => select({ tokens: {} }) },
+    "@/lib/use-translation": { useTranslation: () => translationFixtures.translationFixture("id") },
+    "@/lib/badge-tier-visuals": badgeTierVisuals,
+    "@/lib/i18n": { translateServerMessage },
     "@/lib/qris-helper": { generateDynamicQris: () => "unchanged-payload", formatRupiah: String, isUploadedProofUrl, paymentRemainingSeconds, formatPaymentCountdown, QRIS_MERCHANT_NAME, QRIS_NMID },
     "@/components/layout/app-shell": { AppShell: "shell" },
     "@/components/shared/qris-payment-modal": { QrisPaymentModal: "payment-modal" },
