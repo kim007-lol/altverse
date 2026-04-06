@@ -1,6 +1,7 @@
 "use client";
 
 import { create } from "zustand";
+import { getDictionary, type Locale } from "./i18n";
 
 export type ThemePresetId = "inkPaper" | "midnightInk" | "popPanel";
 export type ThemeBrightness = "light" | "dark";
@@ -13,32 +14,34 @@ export interface ThemePresetMeta {
   defaultBrightness: ThemeBrightness;
 }
 
-export const THEME_PRESETS: ThemePresetMeta[] = [
-  {
-    id: "popPanel",
-    label: "Beige Pop Editorial",
-    tagline: "Hangat, tegas & Gen-Z friendly",
-    description:
-      "Palet Linen Cream (#FAF0E6), Warm Bisque (#FFF0DB), dan Latte (#D9B99B) dengan garis Neo-Brutalist proporsional.",
-    defaultBrightness: "light",
-  },
-  {
-    id: "inkPaper",
-    label: "Ink & Paper",
-    tagline: "Klasik & sastra",
-    description:
-      "Kertas buku krem tua, aksen terakota, dan tipografi serif editorial seperti membaca novel cetak.",
-    defaultBrightness: "light",
-  },
-  {
-    id: "midnightInk",
-    label: "Obsidian Espresso",
-    tagline: "Gelap hangat & sinematik",
-    description:
-      "Hitam arang kopi pekat tanpa bias warna ungu, nyaman untuk maraton baca AU di malam hari.",
-    defaultBrightness: "dark",
-  },
-];
+export function getThemePresets(locale?: Locale): ThemePresetMeta[] {
+  const t = getDictionary(locale).themes;
+  return [
+    {
+      id: "popPanel",
+      label: "Beige Pop Editorial",
+      tagline: t.popPanelTagline,
+      description: t.popPanelDesc,
+      defaultBrightness: "light",
+    },
+    {
+      id: "inkPaper",
+      label: "Ink & Paper",
+      tagline: t.inkPaperTagline,
+      description: t.inkPaperDesc,
+      defaultBrightness: "light",
+    },
+    {
+      id: "midnightInk",
+      label: "Obsidian Espresso",
+      tagline: t.midnightInkTagline,
+      description: t.midnightInkDesc,
+      defaultBrightness: "dark",
+    },
+  ];
+}
+
+export const THEME_PRESETS: ThemePresetMeta[] = getThemePresets("en");
 
 export const PRESET_ACCENT_COLORS = [
   { name: "Latte Beige", hex: "#D9B99B" },
