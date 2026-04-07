@@ -30,6 +30,14 @@ type RateBucket = {
 const ipRateMap = new Map<string, RateBucket>();
 const authIpRateMap = new Map<string, RateBucket>();
 
+function isIndonesianRequest(req: NextRequest): boolean {
+  const raw =
+    req.headers.get("accept-language") ||
+    req.cookies.get("altverse_lang")?.value ||
+    "en";
+  return raw.trim().toLowerCase().startsWith("id");
+}
+
 function getClientIp(req: NextRequest): string {
   const cfIp = req.headers.get("cf-connecting-ip");
   if (cfIp) {
@@ -70,6 +78,7 @@ function checkEdgeRateLimit(
 export function middleware(req: NextRequest) {
   const { pathname, search } = req.nextUrl;
   const lowerPath = pathname.toLowerCase();
+  const isId = isIndonesianRequest(req);
 
   // 1. Block path probes and null-byte injections
   if (
@@ -78,7 +87,12 @@ export function middleware(req: NextRequest) {
     search.includes("%00")
   ) {
     return NextResponse.json(
-      { success: false, message: "Akses ditolak oleh sistem keamanan" },
+      {
+        success: false,
+        message: isId
+          ? "Akses ditolak oleh sistem keamanan"
+          : "Access denied by security policy",
+      },
       { status: 403 }
     );
   }
@@ -87,7 +101,12 @@ export function middleware(req: NextRequest) {
   const ua = (req.headers.get("user-agent") ?? "").toLowerCase();
   if (BLOCKED_UA_SIGNATURES.some((sig) => ua.includes(sig))) {
     return NextResponse.json(
-      { success: false, message: "Scanner terdeteksi dan diblokir" },
+      {
+        success: false,
+        message: isId
+          ? "Scanner terdeteksi dan diblokir"
+          : "Automated scanner detected and blocked",
+      },
       { status: 403 }
     );
   }
@@ -105,7 +124,12 @@ export function middleware(req: NextRequest) {
       secFetchSite !== "none"
     ) {
       return NextResponse.json(
-        { success: false, message: "Cross-site request ditolak (CSRF Guard)" },
+        {
+          success: false,
+          message: isId
+            ? "Cross-site request ditolak (CSRF Guard)"
+            : "Cross-site request rejected (CSRF Guard)",
+        },
         { status: 403 }
       );
     }
@@ -116,13 +140,23 @@ export function middleware(req: NextRequest) {
         const originHost = new URL(origin).host;
         if (originHost !== host) {
           return NextResponse.json(
-            { success: false, message: "Origin tidak cocok (CSRF Guard)" },
+            {
+              success: false,
+              message: isId
+                ? "Origin tidak cocok (CSRF Guard)"
+                : "Origin mismatch (CSRF Guard)",
+            },
             { status: 403 }
           );
         }
       } catch {
         return NextResponse.json(
-          { success: false, message: "Header Origin tidak valid" },
+          {
+            success: false,
+            message: isId
+              ? "Header Origin tidak valid"
+              : "Invalid Origin header",
+          },
           { status: 403 }
         );
       }
@@ -141,7 +175,9 @@ export function middleware(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: `Terlalu banyak percobaan. Silakan tunggu ${check.retryAfterSec} detik.`,
+          message: isId
+            ? `Terlalu banyak percobaan. Silakan tunggu ${check.retryAfterSec} detik.`
+            : `Too many attempts. Please wait ${check.retryAfterSec} seconds.`,
           retry_after_seconds: check.retryAfterSec,
         },
         {
@@ -151,12 +187,14 @@ export function middleware(req: NextRequest) {
       );
     }
   } else if (pathname.startsWith("/api/") && !pathname.startsWith("/api/images/")) {
-    const check = checkEdgeRateLimit(ipRateMap, ip, 240, 60_000);
+    const check = checkEdgeRateLimit(ipRateMap, ip, 600, 60_000);
     if (!check.allowed) {
       return NextResponse.json(
         {
           success: false,
-          message: `Terlalu banyak permintaan. Silakan tunggu ${check.retryAfterSec} detik.`,
+          message: isId
+            ? `Terlalu banyak permintaan. Silakan tunggu ${check.retryAfterSec} detik.`
+            : `Too many requests. Please wait ${check.retryAfterSec} seconds.`,
           retry_after_seconds: check.retryAfterSec,
         },
         {
@@ -173,4 +211,3 @@ export function middleware(req: NextRequest) {
 export const config = {
   matcher: ["/((?!_next/static|_next/image|favicon.ico).*)"],
 };
-
