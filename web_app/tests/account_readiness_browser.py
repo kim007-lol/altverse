@@ -70,7 +70,7 @@ def run(browser, user=None):
         delete.click()
         page.wait_for_url(BASE + "/")
         assert [call[:2] for call in seen if call[0] == "DELETE"] == [("DELETE", "/api/proxy/auth/account")]
-        assert any(call[:2] == ("POST", "/api/auth/logout") for call in seen)
+        assert not any(call[:2] == ("POST", "/api/auth/logout") for call in seen)
     assert not page_errors, page_errors
     context.close()
 
