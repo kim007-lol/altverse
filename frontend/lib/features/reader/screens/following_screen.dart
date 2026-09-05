@@ -72,7 +72,7 @@ class _FollowingScreenState extends State<FollowingScreen> with SingleTickerProv
     try {
       final res = await ApiService.post(ApiEndpoints.followToggle(userId), body: {});
       if (res.success && mounted) {
-        final data = res.data;
+        final data = res.payload;
         final isNowFollowing = data['following'] ?? false;
         if (!isNowFollowing) {
           // Unfollowed — remove by id (not index, which may have shifted)
