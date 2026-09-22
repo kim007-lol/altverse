@@ -57,10 +57,10 @@ type Comment struct {
 	UpdatedAt time.Time  `gorm:"autoUpdateTime"            json:"updated_at"`
 	DeletedAt *time.Time `gorm:"index"                     json:"deleted_at,omitempty"`
 
-	User    User      `gorm:"foreignKey:UserID"    json:"user,omitempty"`
-	Episode Episode   `gorm:"foreignKey:EpisodeID" json:"-"`
-	Parent  *Comment  `gorm:"foreignKey:ParentID"  json:"parent,omitempty"`
-	Replies []Comment `gorm:"foreignKey:ParentID"  json:"replies,omitempty"`
+	User    User          `gorm:"foreignKey:UserID"    json:"user,omitempty"`
+	Episode Episode       `gorm:"foreignKey:EpisodeID" json:"-"`
+	Parent  *Comment      `gorm:"foreignKey:ParentID"  json:"parent,omitempty"`
+	Replies []Comment     `gorm:"foreignKey:ParentID"  json:"replies,omitempty"`
 	Likes   []CommentLike `gorm:"foreignKey:CommentID" json:"-"`
 }
 
@@ -91,3 +91,24 @@ type Report struct {
 }
 
 func (Report) TableName() string { return "soc_reports" }
+
+type Collection struct {
+	ID          uint64    `gorm:"primaryKey;autoIncrement"   json:"id"`
+	UserID      uint64    `gorm:"not null;index"             json:"user_id"`
+	Name        string    `gorm:"type:varchar(255);not null" json:"name"`
+	Description *string   `gorm:"type:text"                  json:"description"`
+	CreatedAt   time.Time `gorm:"autoCreateTime"             json:"created_at"`
+	UpdatedAt   time.Time `gorm:"autoUpdateTime"             json:"updated_at"`
+
+	Series []Series `gorm:"many2many:soc_collection_series;joinForeignKey:CollectionID;joinReferences:SeriesID" json:"series,omitempty"`
+}
+
+func (Collection) TableName() string { return "soc_collections" }
+
+type CollectionSeries struct {
+	CollectionID uint64    `gorm:"primaryKey;not null;index" json:"collection_id"`
+	SeriesID     uint64    `gorm:"primaryKey;not null;index" json:"series_id"`
+	CreatedAt    time.Time `gorm:"autoCreateTime"            json:"created_at"`
+}
+
+func (CollectionSeries) TableName() string { return "soc_collection_series" }

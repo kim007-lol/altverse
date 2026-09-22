@@ -18,11 +18,11 @@ type ReadingHistory struct {
 func (ReadingHistory) TableName() string { return "trc_reading_histories" }
 
 type ViewLog struct {
-	ID        uint64     `gorm:"primaryKey;autoIncrement"   json:"id"`
-	EpisodeID uint64     `gorm:"not null;index"             json:"episode_id"`
-	UserID    *uint64    `gorm:"index"                      json:"user_id"`
-	IPAddress *string    `gorm:"type:varchar(45)"           json:"ip_address"`
-	ViewedAt  time.Time  `gorm:"not null;default:now();index" json:"viewed_at"`
+	ID        uint64    `gorm:"primaryKey;autoIncrement"   json:"id"`
+	EpisodeID uint64    `gorm:"not null;index"             json:"episode_id"`
+	UserID    *uint64   `gorm:"index"                      json:"user_id"`
+	IPAddress *string   `gorm:"type:varchar(45)"           json:"ip_address"`
+	ViewedAt  time.Time `gorm:"not null;default:now();index" json:"viewed_at"`
 
 	Episode Episode `gorm:"foreignKey:EpisodeID" json:"-"`
 	User    *User   `gorm:"foreignKey:UserID"    json:"user,omitempty"`
