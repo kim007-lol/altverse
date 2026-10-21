@@ -54,13 +54,13 @@ func (s *socialService) Follow(followerID, followedID uint64) error {
 		return errorhandler.NewInternalError("")
 	}
 	if already {
-		return errorhandler.NewConflict("already following")
+		return errorhandler.NewConflict("Kamu sudah mengikuti pengguna ini.")
 	}
 	if err := s.socialRepo.Follow(followerID, followedID); err != nil {
 		// A concurrent double-tap can slip past the pre-check; the unique
 		// constraint then surfaces as a clean 409 rather than a 500.
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return errorhandler.NewConflict("already following")
+			return errorhandler.NewConflict("Kamu sudah mengikuti pengguna ini.")
 		}
 		return errorhandler.NewInternalError("")
 	}
@@ -105,11 +105,11 @@ func (s *socialService) Bookmark(userID, seriesID uint64) error {
 		return errorhandler.NewInternalError("")
 	}
 	if already {
-		return errorhandler.NewConflict("already bookmarked")
+		return errorhandler.NewConflict("Series ini sudah ada di bookmark kamu.")
 	}
 	if err := s.socialRepo.Bookmark(userID, seriesID); err != nil {
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return errorhandler.NewConflict("already bookmarked")
+			return errorhandler.NewConflict("Series ini sudah ada di bookmark kamu.")
 		}
 		return errorhandler.NewInternalError("")
 	}
@@ -179,7 +179,7 @@ func (s *socialService) CreateComment(userID uint64, input CreateCommentInput) (
 	if input.ParentID != nil {
 		parent, err := s.socialRepo.FindCommentByID(*input.ParentID)
 		if err != nil {
-			return nil, errorhandler.NewNotFound("parent comment not found")
+			return nil, errorhandler.NewNotFound("Komentar yang kamu balas tidak ditemukan.")
 		}
 		// Only one level of nesting allowed
 		if parent.ParentID != nil {
@@ -202,10 +202,10 @@ func (s *socialService) CreateComment(userID uint64, input CreateCommentInput) (
 func (s *socialService) DeleteComment(commentID, userID uint64) error {
 	comment, err := s.socialRepo.FindCommentByID(commentID)
 	if err != nil {
-		return errorhandler.NewNotFound("comment not found")
+		return errorhandler.NewNotFound("Komentar tidak ditemukan.")
 	}
 	if comment.UserID != userID {
-		return errorhandler.NewForbidden("cannot delete another user's comment")
+		return errorhandler.NewForbidden("Kamu hanya bisa menghapus komentar milikmu sendiri.")
 	}
 	return s.socialRepo.DeleteComment(commentID)
 }

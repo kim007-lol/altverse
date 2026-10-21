@@ -23,7 +23,7 @@ func NewLeaderboardService(gamRepo repositories.GamificationRepository) Leaderbo
 func (s *leaderboardService) GetActiveSeason() (*models.Season, error) {
 	season, err := s.gamRepo.GetActiveSeason()
 	if err != nil {
-		return nil, errorhandler.NewNotFound("no active season")
+		return nil, errorhandler.NewNotFound("Belum ada musim yang berjalan.")
 	}
 	return season, nil
 }
@@ -35,7 +35,7 @@ func (s *leaderboardService) GetLeaderboard(seasonID uint64, page, perPage int) 
 func (s *leaderboardService) GetCurrentLeaderboard(page, perPage int) ([]models.SeasonXP, int64, error) {
 	season, err := s.gamRepo.GetActiveSeason()
 	if err != nil {
-		return nil, 0, errorhandler.NewNotFound("no active season")
+		return nil, 0, errorhandler.NewNotFound("Belum ada musim yang berjalan.")
 	}
 	return s.gamRepo.GetSeasonLeaderboard(season.ID, page, perPage)
 }

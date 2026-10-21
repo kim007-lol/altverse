@@ -43,14 +43,14 @@ func NewNotFound(msg string) *AppError {
 
 func NewUnauthorized(msg string) *AppError {
 	if msg == "" {
-		msg = "Unauthorized"
+		msg = "Sesi kamu sudah berakhir. Silakan masuk lagi."
 	}
 	return &AppError{Code: 401, Message: msg, Err: ErrUnauthorized}
 }
 
 func NewForbidden(msg string) *AppError {
 	if msg == "" {
-		msg = "You don't have permission to perform this action"
+		msg = "Kamu tidak punya izin untuk melakukan tindakan ini."
 	}
 	return &AppError{Code: 403, Message: msg, Err: ErrForbidden}
 }
@@ -71,5 +71,18 @@ func NewInternalError(msg string) *AppError {
 }
 
 func NewInsufficientCoin() *AppError {
-	return &AppError{Code: 402, Message: "Insufficient coins to complete this action", Err: ErrInsufficientCoin}
+	return &AppError{Code: 402, Message: "Koin kamu tidak cukup untuk tindakan ini.", Err: ErrInsufficientCoin}
+}
+
+// NewValidation untuk input yang gagal validasi bentuk (HTTP 422), bukan sekadar
+// bad request — klien Flutter membedakan keduanya lewat status code.
+func NewValidation(msg string) *AppError {
+	if msg == "" {
+		msg = "Validation failed"
+	}
+	return &AppError{Code: 422, Message: msg, Err: ErrValidation}
+}
+
+func NewServiceUnavailable(msg string) *AppError {
+	return &AppError{Code: 503, Message: msg, Err: ErrInternalServer}
 }

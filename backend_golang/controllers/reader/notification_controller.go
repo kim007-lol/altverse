@@ -1,10 +1,12 @@
 package reader
 
 import (
+	"encoding/json"
 	"strconv"
 
 	"aureader/backend/controllers"
 	"aureader/backend/dto"
+	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/services"
@@ -24,7 +26,7 @@ func NewNotificationController(notifSvc services.NotificationService) *Notificat
 func (h *NotificationController) List(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	page, perPage := controllers.PaginationParams(c)
-	items, unread, total, err := h.notifSvc.List(userID, page, perPage)
+	items, unread, total, err := h.notifSvc.List(userID, c.Query("role"), page, perPage)
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
@@ -71,6 +73,8 @@ func (h *NotificationController) MarkAllRead(c *gin.Context) {
 	helper.NoContent(c, "All notifications marked as read")
 }
 
+// GetPreferences membalas peta datar {tipe: aktif} karena itulah bentuk yang
+// dibaca layar pengaturan notifikasi di klien.
 func (h *NotificationController) GetPreferences(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	prefs, err := h.notifSvc.GetPreferences(userID)
@@ -78,32 +82,25 @@ func (h *NotificationController) GetPreferences(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Preferences fetched", gin.H{"preferences": prefs})
+
+	flat := make(gin.H, len(prefs))
+	for _, p := range prefs {
+		flat[p.Type] = p.Enabled
+	}
+	helper.OK(c, "Preferences fetched", flat)
 }
 
 func (h *NotificationController) UpdatePreferences(c *gin.Context) {
-	var req dto.UpdatePreferencesRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+	body, err := c.GetRawData()
+	if err != nil {
+		helper.UnprocessableEntity(c, gin.H{"preferences": "Format pengaturan tidak dikenali."})
 		return
 	}
 
-	updates := make([]services.PreferenceUpdate, 0, len(req.Preferences))
-	for _, p := range req.Preferences {
-		u := services.PreferenceUpdate{
-			Type:    p.Type,
-			Enabled: *p.Enabled,
-			// Default the optional channels to the master toggle when omitted.
-			PushEnabled:  *p.Enabled,
-			EmailEnabled: false,
-		}
-		if p.PushEnabled != nil {
-			u.PushEnabled = *p.PushEnabled
-		}
-		if p.EmailEnabled != nil {
-			u.EmailEnabled = *p.EmailEnabled
-		}
-		updates = append(updates, u)
+	updates, err := parsePreferenceUpdates(body)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
 	}
 
 	userID := uint64(middleware.GetUserID(c))
@@ -112,6 +109,59 @@ func (h *NotificationController) UpdatePreferences(c *gin.Context) {
 		return
 	}
 	helper.OK(c, "Preferences updated", nil)
+}
+
+// parsePreferenceUpdates menerima dua bentuk body: struktur
+// {"preferences":[{"type":..,"enabled":..}]} atau peta datar
+// {"new_comment":true, ...} yang dikirim layar pengaturan Flutter. Body sudah
+// dibaca lebih dulu supaya bisa dicoba ke dua bentuk tanpa kehilangan isinya.
+func parsePreferenceUpdates(body []byte) ([]services.PreferenceUpdate, error) {
+	var structured dto.UpdatePreferencesRequest
+	if err := json.Unmarshal(body, &structured); err == nil && len(structured.Preferences) > 0 {
+		updates := make([]services.PreferenceUpdate, 0, len(structured.Preferences))
+		for _, p := range structured.Preferences {
+			if p.Enabled == nil || !services.IsKnownNotificationType(p.Type) {
+				continue
+			}
+			u := services.PreferenceUpdate{
+				Type:        p.Type,
+				Enabled:     *p.Enabled,
+				PushEnabled: *p.Enabled,
+			}
+			if p.PushEnabled != nil {
+				u.PushEnabled = *p.PushEnabled
+			}
+			if p.EmailEnabled != nil {
+				u.EmailEnabled = *p.EmailEnabled
+			}
+			updates = append(updates, u)
+		}
+		if len(updates) > 0 {
+			return updates, nil
+		}
+	}
+
+	var flat map[string]any
+	if err := json.Unmarshal(body, &flat); err != nil {
+		return nil, errorhandler.NewValidation("Format pengaturan notifikasi tidak dikenali.")
+	}
+
+	updates := make([]services.PreferenceUpdate, 0, len(flat))
+	for k, v := range flat {
+		enabled, ok := v.(bool)
+		if !ok || !services.IsKnownNotificationType(k) {
+			continue
+		}
+		updates = append(updates, services.PreferenceUpdate{
+			Type:        k,
+			Enabled:     enabled,
+			PushEnabled: enabled,
+		})
+	}
+	if len(updates) == 0 {
+		return nil, errorhandler.NewValidation("Tidak ada pengaturan notifikasi yang bisa disimpan.")
+	}
+	return updates, nil
 }
 
 func (h *NotificationController) Cleanup(c *gin.Context) {
