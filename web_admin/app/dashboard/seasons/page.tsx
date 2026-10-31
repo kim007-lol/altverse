@@ -4,13 +4,15 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { apiErrorMessage } from "@/lib/utils";
 import { Plus, StopCircle, Trophy } from "lucide-react";
 
 interface Season {
@@ -25,6 +27,7 @@ export default function SeasonsPage() {
   const [viewSeason, setViewSeason] = useState<Season | null>(null);
   const [form, setForm] = useState({ name: "", start_date: "", end_date: "" });
   const [pendingEndId, setPendingEndId] = useState<number | null>(null);
+  const [confirmEnd, setConfirmEnd] = useState<Season | null>(null);
 
   const seasonsQ = useQuery<{ data: Season[] }>({
     queryKey: ["admin-seasons"],
@@ -51,7 +54,7 @@ export default function SeasonsPage() {
       setCreating(false);
       setForm({ name: "", start_date: "", end_date: "" });
     },
-    onError: () => toast.error("Failed to create season"),
+    onError: (err) => toast.error(apiErrorMessage(err, "Failed to create season")),
   });
 
   const endMut = useMutation({
@@ -60,8 +63,13 @@ export default function SeasonsPage() {
       toast.success("Season ended");
       qc.invalidateQueries({ queryKey: ["admin-seasons"] });
       setPendingEndId(null);
+      setConfirmEnd(null);
     },
-    onError: () => { toast.error("Failed to end season"); setPendingEndId(null); },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Failed to end season"));
+      setPendingEndId(null);
+      setConfirmEnd(null);
+    },
   });
 
   const seasons = seasonsQ.data?.data ?? [];
@@ -102,7 +110,7 @@ export default function SeasonsPage() {
                     <Button
                       size="sm" variant="outline"
                       className="gap-1 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                      onClick={() => endMut.mutate(s.id)}
+                      onClick={() => setConfirmEnd(s)}
                       disabled={pendingEndId === s.id}
                     >
                       <StopCircle size={13} /> End
@@ -137,10 +145,16 @@ export default function SeasonsPage() {
                   onChange={(e) => setForm((f) => ({ ...f, end_date: e.target.value }))} />
               </div>
             </div>
+            <p className="text-xs text-muted-foreground">
+              Creating a season deactivates the currently active one.
+            </p>
           </div>
           <DialogFooter>
             <Button variant="ghost" onClick={() => setCreating(false)}>Cancel</Button>
-            <Button onClick={() => createMut.mutate()} disabled={createMut.isPending || !form.name || !form.start_date || !form.end_date}>
+            <Button
+              onClick={() => createMut.mutate()}
+              disabled={createMut.isPending || !form.name || !form.start_date || !form.end_date || form.end_date < form.start_date}
+            >
               {createMut.isPending ? "Creating…" : "Create Season"}
             </Button>
           </DialogFooter>
@@ -172,6 +186,19 @@ export default function SeasonsPage() {
           </div>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmEnd}
+        onOpenChange={(o) => { if (!o && !endMut.isPending) setConfirmEnd(null); }}
+        title="End this season?"
+        description={`“${confirmEnd?.name}” will be marked inactive and its end date set to today. This cannot be undone.`}
+        confirmLabel="Yes, end season"
+        destructive
+        isPending={endMut.isPending}
+        onConfirm={() => {
+          if (confirmEnd) endMut.mutate(confirmEnd.id);
+        }}
+      />
     </div>
   );
 }

@@ -6,15 +6,18 @@ import (
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/models"
+	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/repositories"
 )
 
 // AccessInfo describes a reader's relationship to a single episode, used by the
 // reader read endpoint to decide whether to serve full pages or a locked preview.
 type AccessInfo struct {
-	IsPremium bool // episode costs coins
-	IsOwn     bool // the requesting user is the series author
-	Unlocked  bool // the reader has already paid for this episode
+	IsPremium bool   // episode costs coins
+	IsOwn     bool   // the requesting user is the series author
+	Unlocked  bool   // the reader has already paid for this episode
+	Status    string // episode status: published/draft/scheduled
+	SeriesID  uint64 // series the episode belongs to
 	CoinPrice int
 }
 
@@ -41,6 +44,7 @@ type unlockService struct {
 	seriesRepo  repositories.SeriesRepository
 	userRepo    repositories.UserRepository
 	notifSvc    NotificationService
+	activitySvc ActivityService
 }
 
 func NewUnlockService(
@@ -49,6 +53,7 @@ func NewUnlockService(
 	seriesRepo repositories.SeriesRepository,
 	userRepo repositories.UserRepository,
 	notifSvc NotificationService,
+	activitySvc ActivityService,
 ) UnlockService {
 	return &unlockService{
 		unlockRepo:  unlockRepo,
@@ -56,22 +61,25 @@ func NewUnlockService(
 		seriesRepo:  seriesRepo,
 		userRepo:    userRepo,
 		notifSvc:    notifSvc,
+		activitySvc: activitySvc,
 	}
 }
 
 func (s *unlockService) GetAccess(userID, episodeID uint64) (*AccessInfo, error) {
 	ep, err := s.episodeRepo.FindByID(episodeID)
 	if err != nil {
-		return nil, errorhandler.NewNotFound("episode not found")
+		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
 	}
 	series, err := s.seriesRepo.FindByID(ep.SeriesID)
 	if err != nil {
-		return nil, errorhandler.NewNotFound("series not found")
+		return nil, errorhandler.NewNotFound("Series tidak ditemukan.")
 	}
 
 	info := &AccessInfo{
 		IsPremium: ep.PriceCoins > 0,
 		IsOwn:     series.AuthorID == userID,
+		Status:    ep.Status,
+		SeriesID:  ep.SeriesID,
 		CoinPrice: ep.PriceCoins,
 	}
 	// Only a paying reader needs an unlock lookup; owners and free episodes skip it.
@@ -88,7 +96,7 @@ func (s *unlockService) GetAccess(userID, episodeID uint64) (*AccessInfo, error)
 func (s *unlockService) Unlock(userID, episodeID uint64) (*UnlockResult, error) {
 	ep, err := s.episodeRepo.FindByID(episodeID)
 	if err != nil {
-		return nil, errorhandler.NewNotFound("episode not found")
+		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
 	}
 	if ep.PriceCoins <= 0 {
 		return nil, errorhandler.NewBadRequest("this episode is free")
@@ -96,7 +104,7 @@ func (s *unlockService) Unlock(userID, episodeID uint64) (*UnlockResult, error) 
 
 	series, err := s.seriesRepo.FindByID(ep.SeriesID)
 	if err != nil {
-		return nil, errorhandler.NewNotFound("series not found")
+		return nil, errorhandler.NewNotFound("Series tidak ditemukan.")
 	}
 	if series.AuthorID == userID {
 		return nil, errorhandler.NewBadRequest("you cannot unlock your own episode")
@@ -105,7 +113,7 @@ func (s *unlockService) Unlock(userID, episodeID uint64) (*UnlockResult, error) 
 	if err := s.unlockRepo.Unlock(userID, episodeID, series.AuthorID, ep.PriceCoins); err != nil {
 		switch {
 		case errors.Is(err, repositories.ErrAlreadyUnlocked):
-			return nil, errorhandler.NewConflict("episode already unlocked")
+			return nil, errorhandler.NewConflict("Episode ini sudah kamu buka.")
 		case errors.Is(err, repositories.ErrInsufficientCoins):
 			return nil, errorhandler.NewInsufficientCoin()
 		default:
@@ -114,6 +122,10 @@ func (s *unlockService) Unlock(userID, episodeID uint64) (*UnlockResult, error) 
 	}
 
 	s.notifyAuthor(series.AuthorID, userID, ep)
+	if s.activitySvc != nil {
+		authorCoins := ep.PriceCoins * platformsettings.RoyaltyPercent() / 100
+		s.activitySvc.RecordSupport(userID, series.AuthorID, ep.PriceCoins, authorCoins)
+	}
 
 	remaining := 0
 	if reader, err := s.userRepo.FindByID(userID); err == nil {

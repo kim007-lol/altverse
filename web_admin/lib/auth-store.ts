@@ -10,26 +10,38 @@ interface AdminUser {
 interface AuthState {
   user: AdminUser | null;
   token: string | null;
-  setAuth: (user: AdminUser, token: string) => void;
+  // hydrated flips to true once localStorage has been read, so route guards can
+  // wait instead of redirecting during the first client paint.
+  hydrated: boolean;
+  setAuth: (user: AdminUser, token: string, refreshToken?: string) => void;
   clearAuth: () => void;
+  setHydrated: () => void;
   isAdmin: () => boolean;
 }
 
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   token: null,
+  hydrated: false,
 
-  setAuth: (user, token) => {
+  setAuth: (user, token, refreshToken) => {
     localStorage.setItem("admin_token", token);
     localStorage.setItem("admin_user", JSON.stringify(user));
+    // Refresh token dipakai interceptor untuk memperpanjang sesi 15 menit.
+    if (refreshToken) {
+      localStorage.setItem("admin_refresh_token", refreshToken);
+    }
     set({ user, token });
   },
 
   clearAuth: () => {
     localStorage.removeItem("admin_token");
+    localStorage.removeItem("admin_refresh_token");
     localStorage.removeItem("admin_user");
     set({ user: null, token: null });
   },
+
+  setHydrated: () => set({ hydrated: true }),
 
   isAdmin: () => get().user?.role === "admin",
 }));
@@ -47,4 +59,5 @@ export function rehydrateAuth() {
       // stale data — ignore
     }
   }
+  useAuthStore.setState({ hydrated: true });
 }

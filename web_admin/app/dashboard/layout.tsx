@@ -7,15 +7,17 @@ import { Sidebar } from "@/components/shared/sidebar";
 
 export default function DashboardLayout({ children }: { children: React.ReactNode }) {
   const router = useRouter();
-  const { user } = useAuthStore();
+  const { user, hydrated } = useAuthStore();
 
   useEffect(() => {
-    if (!user || user.role !== "admin") {
+    if (hydrated && (!user || user.role !== "admin")) {
       router.replace("/login");
     }
-  }, [user, router]);
+  }, [hydrated, user, router]);
 
-  if (!user) return null;
+  // Wait for localStorage rehydration before deciding; redirecting on the
+  // first paint used to bounce authenticated admins back to /login on refresh.
+  if (!hydrated || !user) return null;
 
   return (
     <div className="flex h-screen overflow-hidden">

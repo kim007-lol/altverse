@@ -1,24 +1,23 @@
 @echo off
 echo ========================================
-echo   AU Reader V2 - Starting Backend
+echo   AU Reader V2 - Starting Backend (Go)
 echo ========================================
 echo.
 
-cd backend
+cd /d "%~dp0backend_golang"
+if not exist .env (
+    echo .env belum ada. Menyalin .env.example ke .env...
+    copy /Y .env.example .env >nul
+    echo.
+    echo Sesuaikan kredensial database/Redis di backend_golang\.env,
+    echo lalu jalankan script ini lagi.
+    pause
+    exit /b 1
+)
 
-echo [1/3] Checking PHP version...
-php --version
+echo Backend akan tersedia di http://localhost:8080
+echo Tekan Ctrl+C untuk berhenti.
 echo.
 
-echo [2/3] Checking database connection...
-php artisan migrate:status
-echo.
-
-echo [3/3] Starting Laravel development server...
-echo Backend will be available at: http://localhost:8000
-echo Press Ctrl+C to stop the server
-echo.
-
-php artisan serve
-
+go run ./cmd/main.go
 pause

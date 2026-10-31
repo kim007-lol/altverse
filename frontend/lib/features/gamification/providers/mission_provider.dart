@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/utils/user_message.dart';
 import '../models/mission.dart';
 
 class MissionProvider extends ChangeNotifier {
@@ -11,7 +12,7 @@ class MissionProvider extends ChangeNotifier {
   List<Mission> get missions => _missions;
   List<Mission> get dailyMissions => _missions.where((m) => m.type == 'daily').toList();
   List<Mission> get weeklyMissions => _missions.where((m) => m.type == 'weekly').toList();
-  List<Mission> get onceMissions => _missions.where((m) => m.type == 'once').toList();
+  List<Mission> get onceMissions => _missions.where((m) => m.type == 'onetime').toList();
   
   bool get isLoading => _isLoading;
   String? get error => _error;
@@ -24,19 +25,19 @@ class MissionProvider extends ChangeNotifier {
     try {
       final response = await ApiService.get(ApiEndpoints.missions);
       if (response.success && response.data != null) {
-        final data = response.data;
+        final data = response.payload;
         if (data is Map && data['missions'] is List) {
           _missions = (data['missions'] as List).map((m) => Mission.fromJson(m)).toList();
         } else if (data is List) {
           _missions = data.map((m) => Mission.fromJson(m)).toList();
         } else {
-          _error = 'Unexpected response format';
+          _error = kGenericErrorMessage;
         }
       } else {
-        _error = response.message;
+        _error = userMessage(response, fallback: 'Gagal memuat misi. Coba lagi ya.');
       }
     } catch (e) {
-      _error = 'Failed to load missions: $e';
+      _error = errorMessage(e, fallback: 'Gagal memuat misi. Coba lagi ya.');
     } finally {
       _isLoading = false;
       notifyListeners();
@@ -63,7 +64,7 @@ class MissionProvider extends ChangeNotifier {
       final response = await ApiService.post(ApiEndpoints.claimAllMissions);
       if (response.success) {
         await fetchMissions(); // Refresh mission states
-        return response.data as Map<String, dynamic>?;
+        return response.payload as Map<String, dynamic>?;
       }
       return null;
     } catch (e) {

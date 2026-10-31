@@ -12,6 +12,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { apiErrorMessage } from "@/lib/utils";
 import { CheckCircle } from "lucide-react";
 
 interface Withdrawal {
@@ -24,12 +26,27 @@ function formatIDR(n: number) {
   return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", maximumFractionDigits: 0 }).format(n);
 }
 
+// Backend rows keep raw statuses (pending/success/failed); the API accepts
+// aliases on the filter (rejected → failed). Map both for display.
+const STATUS_LABEL: Record<string, string> = {
+  pending: "Processing",
+  success: "Approved",
+  failed: "Rejected",
+};
+
+const STATUS_VARIANT: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
+  pending: "destructive",
+  success: "default",
+  failed: "secondary",
+};
+
 export default function WithdrawalsPage() {
   const qc = useQueryClient();
   const [page, setPage] = useState(1);
   const [statusFilter, setStatusFilter] = useState("pending");
   const [processing, setProcessing] = useState<Withdrawal | null>(null);
   const [adminNote, setAdminNote] = useState("");
+  const [confirmAction, setConfirmAction] = useState<"success" | "rejected" | null>(null);
 
   const { data, isLoading } = useQuery<{ data: Withdrawal[]; meta: { total: number; last_page: number; page: number } }>({
     queryKey: ["admin-withdrawals", page, statusFilter],
@@ -47,16 +64,19 @@ export default function WithdrawalsPage() {
     onSuccess: () => {
       toast.success("Withdrawal processed");
       qc.invalidateQueries({ queryKey: ["admin-withdrawals"] });
+      setConfirmAction(null);
       setProcessing(null);
       setAdminNote("");
     },
-    onError: () => toast.error("Failed to process withdrawal"),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Failed to process withdrawal"));
+      // Tutup konfirmasi agar aksi yang sama tidak terkirim ulang tanpa sengaja;
+      // dialog proses tetap terbuka supaya admin bisa mencoba lagi.
+      setConfirmAction(null);
+    },
   });
 
   const withdrawals = data?.data ?? [];
-  const statusVariant: Record<string, "default" | "secondary" | "destructive" | "outline"> = {
-    pending: "destructive", success: "default", rejected: "secondary",
-  };
 
   return (
     <div className="space-y-4">
@@ -114,7 +134,9 @@ export default function WithdrawalsPage() {
                         <p className="text-xs text-muted-foreground">{w.account_name}</p>
                       </td>
                       <td className="px-4 py-3">
-                        <Badge variant={statusVariant[w.status] ?? "outline"}>{w.status}</Badge>
+                        <Badge variant={STATUS_VARIANT[w.status] ?? "outline"}>
+                          {STATUS_LABEL[w.status] ?? w.status}
+                        </Badge>
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground max-w-[140px] truncate">
                         {w.notes ?? "—"}
@@ -176,19 +198,37 @@ export default function WithdrawalsPage() {
               variant="outline"
               className="text-destructive hover:bg-destructive/10"
               disabled={processMut.isPending}
-              onClick={() => processMut.mutate({ id: processing!.id, status: "rejected", note: adminNote })}
+              onClick={() => setConfirmAction("rejected")}
             >
               Reject
             </Button>
             <Button
               disabled={processMut.isPending}
-              onClick={() => processMut.mutate({ id: processing!.id, status: "success", note: adminNote })}
+              onClick={() => setConfirmAction("success")}
             >
               Approve
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <ConfirmDialog
+        open={!!confirmAction}
+        onOpenChange={(o) => { if (!o && !processMut.isPending) setConfirmAction(null); }}
+        title={confirmAction === "success" ? "Approve withdrawal?" : "Reject withdrawal?"}
+        description={
+          confirmAction === "success"
+            ? `This confirms that ${formatIDR(processing?.amount_idr ?? 0)} has been transferred to ${processing?.account_name} (${processing?.account_number}). The request will be marked as Approved.`
+            : `Rejecting will return ${formatIDR(processing?.amount_idr ?? 0)} to ${processing?.author_name}'s balance. The request will be marked as Rejected.`
+        }
+        confirmLabel={confirmAction === "success" ? "Yes, approve" : "Yes, reject"}
+        destructive={confirmAction === "rejected"}
+        isPending={processMut.isPending}
+        onConfirm={() => {
+          if (!processing || !confirmAction) return;
+          processMut.mutate({ id: processing.id, status: confirmAction, note: adminNote });
+        }}
+      />
     </div>
   );
 }

@@ -13,6 +13,31 @@ import (
 	"gorm.io/gorm"
 )
 
+// cappedBuffer menyimpan maksimal max byte tanpa pernah menggagalkan pembacaan
+// body oleh handler. Buffer biasa yang dipotong akan merusak JSON binding.
+type cappedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *cappedBuffer) Write(p []byte) (int, error) {
+	if remaining := b.max - b.buf.Len(); remaining > 0 {
+		if len(p) <= remaining {
+			b.buf.Write(p)
+		} else {
+			b.buf.Write(p[:remaining])
+		}
+	}
+	return len(p), nil
+}
+
+// teeReadCloser meneruskan isi body ke handler sambil menyalin sebagian ke
+// buffer audit, dan tetap meneruskan Close ke body asli.
+type teeReadCloser struct {
+	io.Reader
+	io.Closer
+}
+
 // AdminAudit logs every non-GET admin action after the handler completes.
 // It reads the authenticated user from the JWT (set by Auth middleware) and
 // persists a row to adm_audit_logs. Failures are silent — audit must not
@@ -25,12 +50,13 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 			return
 		}
 
-		// Capture request body for the detail field (limit 1 KB to avoid bloat).
-		var bodySnippet string
+		// Salin body untuk audit tanpa memotong body yang dibaca handler.
+		snippet := &cappedBuffer{max: 1024}
 		if c.Request.Body != nil {
-			bodyBytes, _ := io.ReadAll(io.LimitReader(c.Request.Body, 1024))
-			c.Request.Body = io.NopCloser(bytes.NewBuffer(bodyBytes))
-			bodySnippet = string(bodyBytes)
+			c.Request.Body = &teeReadCloser{
+				Reader: io.TeeReader(c.Request.Body, snippet),
+				Closer: c.Request.Body,
+			}
 		}
 
 		c.Next() // run the actual handler
@@ -39,6 +65,7 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 		if adminID == 0 {
 			return
 		}
+		bodySnippet := snippet.buf.String()
 
 		// Derive a human-readable action from method + path.
 		action := deriveAction(c.Request.Method, c.FullPath())
@@ -63,16 +90,36 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 	}
 }
 
+// adminResource mengambil segmen setelah /api/v1/admin, mis. "users" atau
+// "withdrawals". Path lengkapnya adalah api/v1/admin/<resource>/..., sehingga
+// parts[2] selalu "admin" dan bukan nama resource.
+func adminResource(parts []string) string {
+	if len(parts) >= 4 && parts[0] == "api" && parts[1] == "v1" && parts[2] == "admin" {
+		return parts[3]
+	}
+	if len(parts) >= 4 {
+		return parts[3]
+	}
+	if len(parts) >= 3 {
+		return parts[2]
+	}
+	return "resource"
+}
+
 func deriveAction(method, path string) string {
 	parts := strings.Split(strings.Trim(path, "/"), "/")
-	resource := "resource"
-	if len(parts) >= 3 {
-		resource = parts[2] // e.g. "users", "reports", "withdrawals"
+	resource := adminResource(parts)
+	// Aksi khusus yang lebih deskriptif daripada "create_*".
+	if last := parts[len(parts)-1]; last != "" && last[0] != ':' {
+		switch last {
+		case "process", "approve", "reject", "ban", "unban", "publish", "claim":
+			return last + "_" + resource
+		}
 	}
 	switch method {
 	case http.MethodPost:
 		return fmt.Sprintf("create_%s", resource)
-	case http.MethodPut:
+	case http.MethodPut, http.MethodPatch:
 		return fmt.Sprintf("update_%s", resource)
 	case http.MethodDelete:
 		return fmt.Sprintf("delete_%s", resource)
@@ -83,9 +130,7 @@ func deriveAction(method, path string) string {
 
 func extractTarget(fullPath string, c *gin.Context) (targetType, targetID string) {
 	parts := strings.Split(strings.Trim(fullPath, "/"), "/")
-	if len(parts) >= 3 {
-		targetType = parts[2] // e.g. "users"
-	}
+	targetType = adminResource(parts)
 	// Try common param names.
 	for _, param := range []string{"id", "userId", "reportId", "seasonId"} {
 		if v := c.Param(param); v != "" {
