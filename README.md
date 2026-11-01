@@ -1,431 +1,175 @@
 # AU Reader V2
 
-A modern webtoon/comic reading platform with gamification features, built with Laravel 12 and Flutter.
+Platform baca webtoon/komik dengan sistem coin, gamifikasi (misi, badge, XP,
+season), aplikasi Flutter untuk reader/author, dan panel admin Next.js.
 
-## 🚀 Features
+> Dokumen lama di root repo (`BUG_REPORT.md`, `TODO.md`, `MISSIONS_*.md`, dll.)
+> berasal dari era backend Laravel dan **tidak lagi menjadi acuan**. Sumber
+> kebenaran ada di kode `backend_golang/`, `frontend/`, dan `web_admin/`.
 
-### Reader Features
-- Browse and discover series (FYP algorithm)
-- Read episodes with smooth page navigation
-- Bookmark and collect favorite series
-- Follow authors
-- Comment and like episodes
-- Mission system with XP and rewards
-- Daily login rewards
-- Leaderboard (XP, Supporters, Authors)
-- Episode unlock with coins
-- Search with filters and history
+## Stack
 
-### Author Features
-- Create and manage series
-- Upload episodes with page editor
-- Analytics dashboard (views, engagement, retention)
-- Earnings tracking
-- Author tier progression
-- Follower management
-- CSV export for analytics
+| Bagian | Teknologi |
+| --- | --- |
+| API | Go 1.25, Gin, GORM + PostgreSQL (pgx), Redis |
+| Storage | Cloudflare R2 (S3-compatible), image proxy bawaan |
+| Pembayaran | Midtrans Snap + webhook bertanda tangan |
+| Aplikasi | Flutter (provider, go_router, http, just_audio) |
+| Admin | Next.js 16, React 19, TanStack Query, Zustand, Tailwind v4 |
 
-### Gamification
-- 18 Missions (4 daily, 5 weekly, 9 one-time)
-- 25 Badges (reader, author, follower, spend-based)
-- XP and Level system
-- Season-based leaderboards
-- Coin economy
-- Tip system
+## Struktur
 
-## 📋 Requirements
-
-### Backend
-- PHP 8.3+
-- Composer 2.x
-- PostgreSQL 14+ (or MySQL 8+)
-- Redis (optional, for caching)
-- Node.js 18+ (for asset compilation)
-
-### Frontend
-- Flutter 3.41+
-- Dart 3.11+
-- Android Studio / VS Code
-- Chrome (for web development)
-
-### PHP Extensions Required
-- PDO
-- pdo_pgsql (or pdo_mysql)
-- mbstring
-- openssl
-- tokenizer
-- xml
-- ctype
-- json
-- bcmath
-- fileinfo
-
-## 🛠️ Installation
-
-### Quick Setup (Windows)
-
-1. **Run Setup Script**
-   ```bash
-   SETUP_PROJECT.bat
-   ```
-
-2. **Configure Environment**
-   - Copy `backend/.env.example` to `backend/.env`
-   - Update database credentials
-   - Update storage credentials (R2/S3)
-
-3. **Run Migrations**
-   ```bash
-   cd backend
-   php artisan migrate
-   php artisan db:seed
-   ```
-
-4. **Start Backend**
-   ```bash
-   START_BACKEND.bat
-   ```
-   Backend will be available at: http://localhost:8000
-
-5. **Start Frontend**
-   ```bash
-   START_FRONTEND.bat
-   ```
-   Choose your platform (Chrome/Windows/Android)
-
-### Manual Setup
-
-#### Backend Setup
-
-```bash
-# Install dependencies
-cd backend
-composer install
-
-# Configure environment
-cp .env.example .env
-php artisan key:generate
-
-# Setup database
-php artisan migrate
-php artisan db:seed
-
-# Start server
-php artisan serve
+```
+backend_golang/   # API Go: cmd, config, controllers, services, repositories,
+                  # models, migrations/*.sql, pkg/{r2,cache,midtrans,platformsettings}
+frontend/         # Aplikasi Flutter (core/ + features/)
+web_admin/        # Panel admin Next.js (app/dashboard/*)
 ```
 
-#### Frontend Setup
+## Kebutuhan
+
+- Go 1.25+
+- PostgreSQL 14+
+- Redis 7+ (dipakai cache/rate limit/WebSocket)
+- Flutter 3.41+ / Dart 3.11+
+- Node.js 20+ dan npm
+- Opsional: kredensial Cloudflare R2 dan Midtrans
+
+## 1. Backend (port 8080)
 
 ```bash
-# Install dependencies
+cd backend_golang
+cp .env.example .env      # sesuaikan DB, Redis, JWT, R2, Midtrans
+```
+
+Buat database (default `au_reader_go`), lalu terapkan migrasi SQL **berurutan**.
+Tidak ada migration runner bawaan; gunakan `psql` atau `golang-migrate`:
+
+```bash
+# Linux/macOS/Git Bash
+for f in migrations/*.up.sql; do psql "$DATABASE_URL" -f "$f" || break; done
+```
+
+```powershell
+# PowerShell
+Get-ChildItem migrations\*.up.sql | Sort-Object Name | ForEach-Object {
+  psql $env:DATABASE_URL -f $_.FullName
+}
+```
+
+Beberapa tabel/kolom terbaru (`adm_audit_logs`, `soc_collections`,
+`trx_withdrawals.coins`, `gam_user_badges.is_pinned`) juga disinkronkan lewat
+`AutoMigrate` saat server pertama kali dijalankan.
+
+Jalankan API:
+
+```bash
+go run ./cmd/main.go
+```
+
+Lalu seed data awal (idempoten, aman diulang):
+
+```bash
+go run ./cmd/seed/main.go
+```
+
+Seed membuat:
+
+- Admin default `admin@aureader.com` / `Admin@1234`
+  (override dengan `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`).
+- 8 misi aktif yang cocok dengan kode activity backend (daily + weekly).
+- 9 badge dengan kondisi yang benar-benar dievaluasi `badge_service.go`.
+- Season aktif 30 hari, hanya jika belum ada season aktif.
+
+Helper Windows: `START_BACKEND.bat` (menyalin `.env.example` bila `.env` belum
+ada) dan `SETUP_PROJECT.bat` untuk menyiapkan dependensi ketiga bagian.
+
+## 2. Aplikasi Flutter
+
+```bash
 cd frontend
 flutter pub get
-
-# Run on Chrome
-flutter run -d chrome
-
-# Run on Windows
-flutter run -d windows
-
-# Run on Android
 flutter run
 ```
 
-## 📁 Project Structure
+`frontend/.env` (atau `.env.example`) menentukan alamat API:
 
-```
-AU_Reader_V2/
-├── backend/                    # Laravel 12 Backend
-│   ├── app/
-│   │   ├── Console/           # Artisan commands
-│   │   ├── Events/            # Event classes
-│   │   ├── Http/
-│   │   │   ├── Controllers/   # API controllers
-│   │   │   ├── Middleware/    # Custom middleware
-│   │   │   ├── Requests/      # Form requests (validation)
-│   │   │   └── Responses/     # API response helpers
-│   │   ├── Jobs/              # Queue jobs
-│   │   ├── Models/            # Eloquent models
-│   │   ├── Providers/         # Service providers
-│   │   └── Services/          # Business logic services
-│   ├── config/                # Configuration files
-│   ├── database/
-│   │   ├── migrations/        # Database migrations
-│   │   └── seeders/           # Database seeders
-│   ├── routes/
-│   │   └── api.php           # API routes
-│   └── storage/              # File storage
-│
-├── frontend/                  # Flutter Frontend
-│   ├── lib/
-│   │   ├── core/
-│   │   │   ├── constants/    # API endpoints, constants
-│   │   │   ├── routing/      # App routing
-│   │   │   ├── services/     # API service, auth service
-│   │   │   └── theme/        # App theme (clean design)
-│   │   ├── features/
-│   │   │   ├── auth/         # Authentication screens
-│   │   │   ├── reader/       # Reader features
-│   │   │   ├── author/       # Author features
-│   │   │   ├── gamification/ # Missions, badges, leaderboard
-│   │   │   └── shared/       # Shared features
-│   │   └── shared/
-│   │       └── widgets/      # Reusable widgets
-│   └── pubspec.yaml          # Flutter dependencies
-│
-├── SETUP_PROJECT.bat          # Setup script
-├── START_BACKEND.bat          # Start backend server
-├── START_FRONTEND.bat         # Start frontend app
-├── RUN_TESTS.bat             # Run tests
-└── README.md                 # This file
+```dotenv
+# Emulator Android
+API_BASE_URL=http://10.0.2.2:8080/api/v1
+API_IMAGE_URL=http://10.0.2.2:8080
+
+# Desktop / emulator iOS / HP fisik via WiFi
+# API_BASE_URL=http://127.0.0.1:8080/api/v1
+# API_BASE_URL=http://<IP_LAN_PC>:8080/api/v1
 ```
 
-## 🎨 Design System
+Fallback di kode juga memakai port **8080**. Login sebagai reader untuk melihat
+misi; role author memiliki dashboard author.
 
-### Clean Design Principles
-- ✅ No emoji
-- ✅ No weird icons (only clean outline icons)
-- ✅ No weird fonts (system fonts with proper weights)
-- ✅ Clean color palette (black, gray, blue)
-- ✅ Subtle borders (1px)
-- ✅ Consistent spacing
-- ✅ Clear typography hierarchy
-- ✅ Professional and minimal
+## 3. Panel admin
 
-### Color Palette
-- Primary: `#1A1A1A` (Deep Black)
-- Secondary: `#6B6B6B` (Medium Gray)
-- Accent: `#2196F3` (Clean Blue)
-- Background: `#FAFAFA` (Off-white)
-- Surface: `#FFFFFF` (Pure White)
-- Error: `#E53935` (Clean Red)
-- Success: `#43A047` (Clean Green)
-
-## 🔌 API Documentation
-
-### Base URL
-```
-http://localhost:8000/api/v1
-```
-
-### Authentication
-All authenticated endpoints require Bearer token:
-```
-Authorization: Bearer {token}
-```
-
-### Key Endpoints
-
-#### Authentication
-- `POST /auth/register` - Register new user
-- `POST /auth/login` - Login
-- `POST /auth/logout` - Logout
-- `GET /auth/me` - Get current user
-- `PUT /auth/profile` - Update profile
-- `POST /auth/switch-role` - Switch between reader/author
-
-#### Reader
-- `GET /reader/fyp` - For You Page
-- `GET /reader/search` - Search series
-- `GET /reader/series/{id}` - Series detail
-- `GET /reader/series/{seriesId}/episodes/{episodeId}` - Read episode
-- `POST /reader/bookmarks/{seriesId}/toggle` - Toggle bookmark
-- `POST /reader/follow/{userId}/toggle` - Toggle follow
-
-#### Author
-- `GET /author/dashboard` - Author dashboard
-- `GET /author/series` - List my series
-- `POST /author/series` - Create series
-- `POST /author/series/{seriesId}/episodes` - Create episode
-- `POST /author/episodes/{episodeId}/publish` - Publish episode
-- `GET /author/analytics/overview` - Analytics overview
-
-#### Gamification
-- `GET /missions` - List missions
-- `POST /missions/{missionId}/claim` - Claim mission reward
-- `GET /wallet/badges` - List badges
-- `GET /leaderboard/overview` - Leaderboard overview
-
-For complete API documentation, see `API_DOCUMENTATION.md`
-
-## 🧪 Testing
-
-### Backend Tests
 ```bash
-cd backend
-php artisan test
+cd web_admin
+npm install
+cp .env.example .env.local   # NEXT_PUBLIC_API_URL=http://127.0.0.1:8080/api/v1
+npm run dev
 ```
 
-### Frontend Tests
+Buka `http://localhost:3000`, login dengan akun admin hasil seed. Access token
+berlaku 15 menit dan di-refresh otomatis oleh axios interceptor; refresh token
+berlaku 7 hari dan dicabut saat logout.
+
+## Konfigurasi penting
+
+- **Port**: backend default `8080` (`APP_PORT`). Jangan tertukar dengan port
+  Flutter/admin.
+- **Midtrans**: top-up memanggil Snap API dan membutuhkan `MIDTRANS_SERVER_KEY`.
+  Tanpa key, endpoint top-up membalas 503 (tidak lagi mengembalikan URL palsu).
+  Webhook `/webhooks/midtrans` memverifikasi signature SHA512 dan menolak
+  notifikasi bila server key kosong.
+- **R2**: bila kredensial kosong, upload/avatar/banner membalas 503 dan image
+  proxy nonaktif; fitur baca tetap berjalan.
+- **Platform settings** (`sys_settings.platform_settings`): minimum penarikan,
+  fee platform, kurs coin→IDR, dan batas tip harian dibaca jalur uang. Mode
+  maintenance **ditegakkan**: request pembaca dibalas 503, sementara panel
+  admin, auth, webhook Midtrans, `/health`, dan WebSocket tetap terbuka agar
+  admin bisa mematikan mode ini dan pembayaran berjalan tetap settle.
+- **Aturan uang ke aplikasi**: `GET /wallet` ikut mengirim `coin_to_idr_rate`,
+  `min_withdrawal_coins`, `min_withdrawal_idr`, `platform_fee_percent` dan
+  `max_tips_per_day`. Flutter membacanya lewat `core/utils/money_rules.dart`
+  (fallback 80 / 1.000 coin / 20%, diuji di `frontend/test/money_rules_test.dart`)
+  sehingga angka di layar tidak lagi asumsi.
+- **Role**: `reader`, `author`, `admin`. Endpoint `/admin/*` dijaga role admin.
+
+## Build & test
+
 ```bash
+# Backend
+cd backend_golang
+go build ./...
+go test ./...
+
+# Flutter
 cd frontend
+flutter analyze
 flutter test
+
+# Admin
+cd web_admin
+npm run lint
+npm run build
 ```
 
-### Run All Tests
-```bash
-RUN_TESTS.bat
-```
+## Catatan keamanan
 
-## 📊 Database
-
-### Migrations
-```bash
-cd backend
-php artisan migrate
-```
-
-### Seeders
-```bash
-php artisan db:seed
-```
-
-### Reset Database
-```bash
-php artisan migrate:fresh --seed
-```
-
-## 🔧 Configuration
-
-### Backend Configuration
-
-Edit `backend/.env`:
-
-```env
-# App
-APP_NAME="AU Reader"
-APP_URL=http://localhost:8000
-
-# Database
-DB_CONNECTION=pgsql
-DB_HOST=127.0.0.1
-DB_PORT=5432
-DB_DATABASE=au_reader
-DB_USERNAME=postgres
-DB_PASSWORD=your_password
-
-# Storage (R2/S3)
-AWS_ACCESS_KEY_ID=your_access_key
-AWS_SECRET_ACCESS_KEY=your_secret_key
-AWS_BUCKET=your_bucket
-AWS_URL=your_public_url
-AWS_ENDPOINT=your_endpoint
-```
-
-### Frontend Configuration
-
-Edit `frontend/lib/core/constants/api_constants.dart`:
-
-```dart
-static const String baseUrl = 'http://localhost:8000/api/v1';
-```
-
-## 📈 Performance
-
-### Backend Optimizations
-- 40+ composite database indexes
-- Query optimization with eager loading
-- Caching for leaderboards (5min TTL)
-- Atomic transactions for financial operations
-- Row-level locking for race condition prevention
-
-### Frontend Optimizations
-- Cached network images
-- Lazy loading for lists
-- Pagination for all data
-- Optimized image compression
-- Efficient state management
-
-## 🚀 Deployment
-
-### Backend Deployment
-1. Set `APP_ENV=production` in `.env`
-2. Set `APP_DEBUG=false`
-3. Run `php artisan config:cache`
-4. Run `php artisan route:cache`
-5. Run `php artisan view:cache`
-6. Setup queue worker: `php artisan queue:work`
-7. Setup scheduler: Add to cron `* * * * * php artisan schedule:run`
-
-### Frontend Deployment
-
-#### Web
-```bash
-flutter build web
-```
-
-#### Android
-```bash
-flutter build apk --release
-```
-
-#### Windows
-```bash
-flutter build windows --release
-```
-
-## 📝 Development Notes
-
-### Backend
-- Laravel 12 with PHP 8.3
-- PostgreSQL for database
-- Sanctum for authentication
-- Redis for caching (optional)
-- R2/S3 for file storage
-
-### Frontend
-- Flutter 3.41 with Dart 3.11
-- Provider for state management
-- go_router for navigation
-- http for API calls
-- cached_network_image for images
-
-## 🐛 Troubleshooting
-
-### Backend Issues
-
-**Database connection error**
-- Check database credentials in `.env`
-- Ensure PostgreSQL is running
-- Run `php artisan migrate:status`
-
-**Storage error**
-- Check R2/S3 credentials in `.env`
-- Verify bucket permissions
-- Test with `php artisan storage:link`
-
-### Frontend Issues
-
-**API connection error**
-- Check backend is running on http://localhost:8000
-- Verify API base URL in `api_constants.dart`
-- Check CORS configuration in backend
-
-**Build error**
-- Run `flutter clean`
-- Run `flutter pub get`
-- Check Flutter version: `flutter --version`
-
-## 📚 Additional Resources
-
-- [Laravel Documentation](https://laravel.com/docs)
-- [Flutter Documentation](https://flutter.dev/docs)
-- [API Test Guide](API_TEST_GUIDE.md)
-- [Complete API Test Report](COMPLETE_API_TEST_REPORT.md)
-- [Development Roadmap](DEVELOPMENT_ROADMAP.md)
-
-## 👥 Team
-
-- Backend: Laravel 12 + PostgreSQL
-- Frontend: Flutter 3.41
-- Design: Clean & Minimal
-
-## 📄 License
-
-Private Project - All Rights Reserved
-
----
-
-**Last Updated**: 2026-04-25
-
-For questions or issues, please check the documentation files or create an issue.
+- Jangan commit file `.env` berisi kredensial. `frontend/.env` sudah dilepas
+  dari index git (`git rm --cached`), tetap ada di disk untuk pengembangan
+  lokal, dan diabaikan `.gitignore`. Jangan `git add -f` file itu.
+- Semua endpoint uang (top-up, withdrawal, unlock, tip) memakai transaksi
+  atomik/idempoten di backend. Batas tip harian dihitung **di dalam** transaksi
+  dengan advisory lock per pengirim, jadi dua request serentak tidak bisa
+  melampaui batas. Jangan menambah penulisan saldo di luar service transaksi.
+- Pekerjaan latar (broadcast, notifikasi tip, penghitung view, subscriber Redis
+  WebSocket) dijalankan lewat `helper.SafeGo` agar panic tidak menjatuhkan
+  proses API. Jangan memakai `go func()` telanjang di jalur request.
