@@ -1,10 +1,23 @@
 package repositories
 
 import (
+	"errors"
+	"time"
+
 	"aureader/backend/models"
 
 	"gorm.io/gorm"
 )
+
+// ErrTipRecipientNotAuthor menandakan target tip bukan user ber-role author.
+var ErrTipRecipientNotAuthor = errors.New("recipient is not an author")
+
+// ErrTipDailyLimit menandakan pengirim sudah mencapai batas tip harian.
+var ErrTipDailyLimit = errors.New("tip daily limit reached")
+
+// tipDailyCapLockBase memisahkan advisory lock batas tip dari pemakaian lock
+// lain di masa depan; kunci efektif = base + user id.
+const tipDailyCapLockBase int64 = 4_200_000_000_000
 
 type TransactionRepository interface {
 	CreateTransaction(tx *models.Transaction) error
@@ -19,12 +32,22 @@ type TransactionRepository interface {
 	CreateWithdrawal(w *models.Withdrawal) error
 	FindWithdrawalsByUserID(userID uint64, page, perPage int) ([]models.Withdrawal, int64, error)
 	UpdateWithdrawal(w *models.Withdrawal) error
+	// HoldAndCreateWithdrawal menahan `coins` dari saldo user lalu menyimpan
+	// pengajuan, keduanya dalam satu transaksi. Returns false bila saldo kurang
+	// (tidak ada baris yang diubah), sehingga penarikan tanpa saldo ditolak.
+	HoldAndCreateWithdrawal(w *models.Withdrawal, coins int) (held bool, err error)
 	// ProcessWithdrawal atomically transitions a pending withdrawal to its final
 	// state. Returns false when the row was not pending (already processed), so
-	// callers can reject double-processing instead of paying out twice.
+	// callers can reject double-processing instead of paying out twice. Penarikan
+	// yang ditolak mengembalikan coin yang ditahan.
 	ProcessWithdrawal(id uint64, approved bool, notes string) (processed bool, err error)
 	FindWithdrawalByID(id uint64) (*models.Withdrawal, error)
 	FindPendingWithdrawals(page, perPage int) ([]models.Withdrawal, int64, error)
+	// TransferTip memindahkan coin dari sender ke author dalam satu transaksi:
+	// cek batas harian (atomik per pengirim), debit bersyarat (saldo cukup), cek
+	// role penerima, kredit, dan dua baris ledger. Returns false when the sender
+	// balance is insufficient; ErrTipDailyLimit when the daily cap is reached.
+	TransferTip(fromUserID, toUserID uint64, coins int, referenceID, description string, maxTipsPerDay int, since time.Time) (bool, error)
 }
 
 type transactionRepository struct{ db *gorm.DB }
@@ -32,6 +55,14 @@ type transactionRepository struct{ db *gorm.DB }
 func NewTransactionRepository(db *gorm.DB) TransactionRepository {
 	return &transactionRepository{db: db}
 }
+
+// Urutan daftar ledger/penarikan yang bisa di-offset. created_at saja tidak
+// cukup karena dua baris bisa punya timestamp identik (batch, transaksi dalam
+// satu detik yang sama); id (primary key BIGSERIAL) menutupnya.
+const (
+	ledgerNewestFirstOrder = "created_at DESC, id DESC"
+	queueOldestFirstOrder  = "created_at ASC, id ASC"
+)
 
 func (r *transactionRepository) CreateTransaction(tx *models.Transaction) error {
 	return r.db.Create(tx).Error
@@ -45,7 +76,7 @@ func (r *transactionRepository) FindTransactionsByUserID(userID uint64, page, pe
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Order("created_at DESC").Offset(offset).Limit(perPage).Find(&txs).Error
+	err := q.Order(ledgerNewestFirstOrder).Offset(offset).Limit(perPage).Find(&txs).Error
 	return txs, total, err
 }
 
@@ -113,6 +144,27 @@ func (r *transactionRepository) CreateWithdrawal(w *models.Withdrawal) error {
 	return r.db.Create(w).Error
 }
 
+// HoldAndCreateWithdrawal menahan coin dari saldo dan menyimpan pengajuan dalam
+// satu transaksi. Update bersyarat (coins >= ?) yang membuatnya aman dari race:
+// dua pengajuan bersamaan tidak bisa menahan saldo yang sama dua kali.
+func (r *transactionRepository) HoldAndCreateWithdrawal(w *models.Withdrawal, coins int) (bool, error) {
+	held := false
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		res := tx.Model(&models.User{}).
+			Where("id = ? AND coins >= ?", w.UserID, coins).
+			UpdateColumn("coins", gorm.Expr("coins - ?", coins))
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil // saldo tidak cukup — tidak ada yang diubah
+		}
+		held = true
+		return tx.Create(w).Error
+	})
+	return held, err
+}
+
 func (r *transactionRepository) FindWithdrawalsByUserID(userID uint64, page, perPage int) ([]models.Withdrawal, int64, error) {
 	var withdrawals []models.Withdrawal
 	var total int64
@@ -121,7 +173,7 @@ func (r *transactionRepository) FindWithdrawalsByUserID(userID uint64, page, per
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Order("created_at DESC").Offset(offset).Limit(perPage).Find(&withdrawals).Error
+	err := q.Order(ledgerNewestFirstOrder).Offset(offset).Limit(perPage).Find(&withdrawals).Error
 	return withdrawals, total, err
 }
 
@@ -141,15 +193,36 @@ func (r *transactionRepository) ProcessWithdrawal(id uint64, approved bool, note
 	if notes != "" {
 		updates["notes"] = notes
 	}
-	// Conditional transition: only a still-pending row is updated, so a second
-	// call (double-click / retry) affects zero rows and is reported as not processed.
-	res := r.db.Model(&models.Withdrawal{}).
-		Where("id = ? AND status = 'pending'", id).
-		Updates(updates)
-	if res.Error != nil {
-		return false, res.Error
-	}
-	return res.RowsAffected == 1, nil
+	processed := false
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		// Conditional transition: only a still-pending row is updated, so a second
+		// call (double-click / retry) affects zero rows and is not processed again.
+		res := tx.Model(&models.Withdrawal{}).
+			Where("id = ? AND status = 'pending'", id).
+			Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected != 1 {
+			return nil
+		}
+		processed = true
+
+		// Ditolak → kembalikan coin yang ditahan saat pengajuan. Dilakukan di
+		// transaksi yang sama supaya status dan saldo tidak pernah terpisah.
+		if !approved {
+			var w models.Withdrawal
+			if err := tx.Select("user_id", "coins").First(&w, id).Error; err != nil {
+				return err
+			}
+			if w.Coins > 0 {
+				return tx.Model(&models.User{}).Where("id = ?", w.UserID).
+					UpdateColumn("coins", gorm.Expr("coins + ?", w.Coins)).Error
+			}
+		}
+		return nil
+	})
+	return processed, err
 }
 
 func (r *transactionRepository) FindWithdrawalByID(id uint64) (*models.Withdrawal, error) {
@@ -166,6 +239,95 @@ func (r *transactionRepository) FindPendingWithdrawals(page, perPage int) ([]mod
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Preload("User").Order("created_at ASC").Offset(offset).Limit(perPage).Find(&withdrawals).Error
+	err := q.Preload("User").Order(queueOldestFirstOrder).Offset(offset).Limit(perPage).Find(&withdrawals).Error
 	return withdrawals, total, err
+}
+
+// TransferTip menjalankan pemindahan coin tip secara atomik. Batas harian
+// dihitung di dalam transaksi setelah mengambil advisory lock per pengirim,
+// sehingga dua tip bersamaan tidak bisa sama-sama lolos pada tip terakhir.
+// Debit memakai klausa `coins >= ?` sehingga saldo tidak pernah negatif, dan
+// kegagalan di tengah proses (mis. kredit author error) akan membatalkan
+// seluruh transaksi — tidak ada saldo yang hangus.
+func (r *transactionRepository) TransferTip(fromUserID, toUserID uint64, coins int, referenceID, description string, maxTipsPerDay int, since time.Time) (bool, error) {
+	transferred := false
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		// Hitung-lalu-tulis batas harian harus diserialisasi per pengirim.
+		// Advisory lock transaksional berlaku lintas instance aplikasi dan
+		// dilepas otomatis saat commit/rollback.
+		if maxTipsPerDay > 0 {
+			lockKey := tipDailyCapLockBase + int64(fromUserID)
+			if err := tx.Exec("SELECT pg_advisory_xact_lock(?)", lockKey).Error; err != nil {
+				return err
+			}
+			var tipsToday int64
+			if err := tx.Model(&models.Transaction{}).
+				Where("user_id = ? AND type = 'purchase' AND reference_id LIKE 'TIP-%' AND created_at >= ?",
+					fromUserID, since).
+				Count(&tipsToday).Error; err != nil {
+				return err
+			}
+			if tipsToday >= int64(maxTipsPerDay) {
+				return ErrTipDailyLimit
+			}
+		}
+
+		var recipient struct {
+			Role string `gorm:"column:role"`
+		}
+		if err := tx.Raw(
+			"SELECT role FROM usr_users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+			toUserID,
+		).Scan(&recipient).Error; err != nil {
+			return err
+		}
+		if recipient.Role == "" {
+			return gorm.ErrRecordNotFound
+		}
+		if recipient.Role != "author" {
+			return ErrTipRecipientNotAuthor
+		}
+
+		res := tx.Model(&models.User{}).
+			Where("id = ? AND deleted_at IS NULL AND coins >= ?", fromUserID, coins).
+			UpdateColumn("coins", gorm.Expr("coins - ?", coins))
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil // saldo tidak cukup — transaksi tidak mengubah apa pun
+		}
+
+		if err := tx.Model(&models.User{}).
+			Where("id = ? AND deleted_at IS NULL", toUserID).
+			UpdateColumn("coins", gorm.Expr("coins + ?", coins)).Error; err != nil {
+			return err
+		}
+
+		ref := referenceID
+		sentDesc := description
+		receivedDesc := description
+		if err := tx.Create(&models.Transaction{
+			UserID:      fromUserID,
+			Type:        "purchase",
+			Coins:       -coins,
+			ReferenceID: &ref,
+			Description: &sentDesc,
+		}).Error; err != nil {
+			return err
+		}
+		if err := tx.Create(&models.Transaction{
+			UserID:      toUserID,
+			Type:        "reward",
+			Coins:       coins,
+			ReferenceID: &ref,
+			Description: &receivedDesc,
+		}).Error; err != nil {
+			return err
+		}
+
+		transferred = true
+		return nil
+	})
+	return transferred, err
 }

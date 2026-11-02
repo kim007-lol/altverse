@@ -4,6 +4,7 @@ import (
 	"errors"
 
 	"aureader/backend/models"
+	"aureader/backend/pkg/platformsettings"
 
 	"gorm.io/gorm"
 )
@@ -13,10 +14,6 @@ var (
 	ErrInsufficientCoins = errors.New("insufficient coins")
 	ErrAlreadyUnlocked   = errors.New("episode already unlocked")
 )
-
-// authorRoyaltyPercent is the share of an unlock price credited to the author;
-// the remainder is the platform fee.
-const authorRoyaltyPercent = 80
 
 type EpisodeUnlockRepository interface {
 	IsUnlocked(userID, episodeID uint64) (bool, error)
@@ -47,7 +44,10 @@ func (r *episodeUnlockRepository) ListByUser(userID uint64, page, perPage int) (
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Preload("Episode").Order("created_at DESC").Offset(offset).Limit(perPage).Find(&unlocks).Error
+	// Tiebreaker `id DESC` dibutuhkan: beberapa unlock bisa punya created_at
+	// identik (pembelian batch), tanpa itu urutan baris antar halaman bisa
+	// berubah dan OFFSET/LIMIT kehilangan/duplikasi data.
+	err := q.Preload("Episode").Order(ledgerNewestFirstOrder).Offset(offset).Limit(perPage).Find(&unlocks).Error
 	return unlocks, total, err
 }
 
@@ -74,8 +74,9 @@ func (r *episodeUnlockRepository) Unlock(userID, episodeID, authorID uint64, pri
 			return ErrInsufficientCoins
 		}
 
-		// 3. Credit the author their royalty share.
-		authorShare := priceCoins * authorRoyaltyPercent / 100
+		// 3. Credit the author their royalty share. Persentase dibaca dari
+		//    platform settings (fee platform = 100% - royalti).
+		authorShare := priceCoins * platformsettings.RoyaltyPercent() / 100
 		if authorShare > 0 {
 			if err := tx.Model(&models.User{}).Where("id = ?", authorID).
 				UpdateColumn("coins", gorm.Expr("coins + ?", authorShare)).Error; err != nil {

@@ -32,7 +32,10 @@ func (h *AuditController) ListAuditLogs(c *gin.Context) {
 	query.Count(&total)
 
 	var logs []models.AuditLog
-	query.Order("created_at DESC").
+	// `id DESC` menutup ORDER BY: banyak audit log bisa dibuat dalam timestamp
+	// yang sama (satu request batch), tanpa tiebreak unik halaman bisa tumpang
+	// tindih atau kehilangan baris.
+	query.Order("created_at DESC, id DESC").
 		Offset((page - 1) * perPage).Limit(perPage).
 		Find(&logs)
 

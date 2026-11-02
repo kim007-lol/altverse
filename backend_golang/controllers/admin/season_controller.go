@@ -22,7 +22,8 @@ func (h *SeasonController) ListSeasons(c *gin.Context) {
 	h.db.Model(&models.Season{}).Count(&total)
 
 	var seasons []models.Season
-	h.db.Order("start_date DESC").
+	// start_date bisa sama untuk dua musim, jadi id menjadi tiebreaker unik.
+	h.db.Order("start_date DESC, id DESC").
 		Offset((page - 1) * perPage).Limit(perPage).
 		Find(&seasons)
 
@@ -38,7 +39,7 @@ func (h *SeasonController) CreateSeason(c *gin.Context) {
 		EndDate   string `json:"end_date"   binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
 
@@ -53,16 +54,24 @@ func (h *SeasonController) CreateSeason(c *gin.Context) {
 		return
 	}
 
-	// Deactivate any currently active season.
-	h.db.Model(&models.Season{}).Where("is_active = true").Update("is_active", false)
-
+	// Deactivate the current season and create the new one in a single
+	// transaction: a failed insert must not leave the platform without an
+	// active season.
 	season := models.Season{
 		Name:      req.Name,
 		StartDate: start,
 		EndDate:   end,
 		IsActive:  true,
 	}
-	if err := h.db.Create(&season).Error; err != nil {
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Season{}).
+			Where("is_active = true").
+			Update("is_active", false).Error; err != nil {
+			return err
+		}
+		return tx.Create(&season).Error
+	})
+	if err != nil {
 		helper.InternalError(c, "Failed to create season")
 		return
 	}
@@ -100,13 +109,16 @@ func (h *SeasonController) GetSeasonLeaderboard(c *gin.Context) {
 	}
 
 	var rows []row
+	// ORDER BY ditutup dengan sx.user_id ASC agar urutan baris deterministik
+	// saat ada pengguna dengan XP identik. RANK() window sengaja TIDAK diberi
+	// tiebreaker: dua pengguna dengan XP sama memang harus berbagi peringkat.
 	h.db.Raw(`
 		SELECT sx.user_id, u.name, u.avatar_url, sx.xp,
 		       RANK() OVER (ORDER BY sx.xp DESC) AS rank
 		FROM gam_season_xp sx
 		JOIN usr_users u ON u.id = sx.user_id
 		WHERE sx.season_id = ? AND u.deleted_at IS NULL
-		ORDER BY sx.xp DESC LIMIT 50
+		ORDER BY sx.xp DESC, sx.user_id ASC LIMIT 50
 	`, seasonID).Scan(&rows)
 
 	helper.OK(c, "Season leaderboard fetched", gin.H{"data": rows})

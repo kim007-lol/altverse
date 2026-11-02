@@ -1,9 +1,13 @@
 package helper
 
 import (
+	"errors"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"github.com/gin-gonic/gin"
+	"github.com/go-playground/validator/v10"
 )
 
 // ─── Response structs ──────────────────────────────────────────────────────
@@ -133,19 +137,132 @@ func Conflict(c *gin.Context, message string) {
 }
 
 // UnprocessableEntity sends a 422 response with validation errors.
+// `errs` boleh berupa error hasil ShouldBindJSON, string, atau map. Apa pun
+// bentuknya, field `errors` selalu keluar sebagai map[field][]pesan karena
+// klien membaca errors.values.first — string mentah bikin klien gagal parse.
 func UnprocessableEntity(c *gin.Context, errs interface{}) {
 	c.JSON(http.StatusUnprocessableEntity, Response{
 		Success: false,
 		Message: "Validation failed",
-		Errors:  errs,
+		Errors:  normalizeErrors(errs),
 	})
 }
 
-// TooManyRequests sends a 429 response.
-func TooManyRequests(c *gin.Context) {
+func normalizeErrors(errs interface{}) map[string][]string {
+	switch v := errs.(type) {
+	case nil:
+		return map[string][]string{"message": {"Validation failed"}}
+	case map[string][]string:
+		return v
+	case gin.H:
+		// gin.H adalah tipe terdefinisi, jadi harus dikonversi eksplisit sebelum
+		// jatuh ke case map[string]interface{} di bawah.
+		return normalizeErrors(map[string]interface{}(v))
+	case map[string]string:
+		out := make(map[string][]string, len(v))
+		for field, msg := range v {
+			out[field] = errorMessages(msg)
+		}
+		return out
+	case map[string]interface{}:
+		out := make(map[string][]string, len(v))
+		for field, msg := range v {
+			out[field] = errorMessages(msg)
+		}
+		return out
+	case validator.ValidationErrors:
+		out := make(map[string][]string, len(v))
+		for _, fe := range v {
+			field := toSnake(fe.Field())
+			out[field] = append(out[field], validationMessage(fe))
+		}
+		return out
+	case error:
+		var ve validator.ValidationErrors
+		if errors.As(v, &ve) {
+			return normalizeErrors(ve)
+		}
+		return map[string][]string{"message": {v.Error()}}
+	case string:
+		return map[string][]string{"message": {v}}
+	default:
+		return map[string][]string{"message": {fmt.Sprint(v)}}
+	}
+}
+
+// errorMessages meratakan satu nilai errors — string, []string, atau list
+// campuran — menjadi []string. Tanpa ini, map[string]interface{} jatuh ke
+// branch default dan penulis melihat "map[image_path:...]" (sintaks Go) di UI.
+func errorMessages(raw interface{}) []string {
+	switch t := raw.(type) {
+	case string:
+		if t == "" {
+			return []string{"nilai tidak valid"}
+		}
+		return []string{t}
+	case []string:
+		if len(t) > 0 {
+			return t
+		}
+	case []interface{}:
+		out := make([]string, 0, len(t))
+		for _, item := range t {
+			out = append(out, fmt.Sprint(item))
+		}
+		if len(out) > 0 {
+			return out
+		}
+	}
+	return []string{fmt.Sprint(raw)}
+}
+
+func validationMessage(fe validator.FieldError) string {
+	field := toSnake(fe.Field())
+	switch fe.Tag() {
+	case "required":
+		return field + " wajib diisi"
+	case "email":
+		return field + " harus berupa email yang valid"
+	case "min":
+		return field + " minimal " + fe.Param() + " karakter/nilai"
+	case "max":
+		return field + " maksimal " + fe.Param() + " karakter/nilai"
+	case "oneof":
+		return field + " harus salah satu dari: " + fe.Param()
+	case "eqfield":
+		return field + " tidak sama dengan " + toSnake(fe.Param())
+	default:
+		return field + " tidak valid (" + fe.Tag() + ")"
+	}
+}
+
+// toSnake mengubah nama field Go (PenName) jadi nama JSON (pen_name).
+func toSnake(s string) string {
+	var b strings.Builder
+	for i, r := range s {
+		if r >= 'A' && r <= 'Z' {
+			if i > 0 {
+				b.WriteByte('_')
+			}
+			r += 'a' - 'A'
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// TooManyRequests sends a 429 response. Retry-After ikut dikirim di header dan
+// body: tanpa angka itu klien hanya bisa menebak, dan percobaan ulang buta
+// justru memperpanjang masa blokir reader di IP yang sama.
+func TooManyRequests(c *gin.Context, retryAfterSeconds int) {
+	if retryAfterSeconds <= 0 {
+		retryAfterSeconds = 60
+	}
+	c.Header("Retry-After", fmt.Sprintf("%d", retryAfterSeconds))
 	c.JSON(http.StatusTooManyRequests, Response{
 		Success: false,
-		Message: "Too many requests, please slow down",
+		Message: fmt.Sprintf("Terlalu banyak permintaan. Tunggu %d detik lalu coba lagi.", retryAfterSeconds),
+		Data:    map[string]int{"retry_after_seconds": retryAfterSeconds},
 	})
 }
 

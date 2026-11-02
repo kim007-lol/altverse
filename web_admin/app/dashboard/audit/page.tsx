@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { useDebouncedValue } from "@/lib/use-debounced-value";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -26,11 +27,16 @@ export default function AuditPage() {
   const [actionFilter, setActionFilter] = useState("");
   const [page, setPage] = useState(1);
 
+  // Filter audit di-match di sisi server, jadi dulu setiap karakter yang
+  // diketik memicu query terpisah. queryKey memakai nilai yang sudah mengendap,
+  // sementara input tetap terikat ke `actionFilter` supaya tidak terasa lag.
+  const debouncedAction = useDebouncedValue(actionFilter);
+
   const { data, isLoading } = useQuery<{ data: AuditLog[]; meta: { total: number; last_page: number; page: number } }>({
-    queryKey: ["audit-logs", actionFilter, page],
+    queryKey: ["audit-logs", debouncedAction, page],
     queryFn: async () => {
       const params = new URLSearchParams({ page: String(page), per_page: "25" });
-      if (actionFilter) params.set("action", actionFilter);
+      if (debouncedAction) params.set("action", debouncedAction);
       const { data } = await api.get(`/admin/audit-logs?${params}`);
       return data;
     },
@@ -77,6 +83,7 @@ export default function AuditPage() {
                     <th className="px-4 py-2.5">Admin</th>
                     <th className="px-4 py-2.5">Action</th>
                     <th className="px-4 py-2.5">Target</th>
+                    <th className="px-4 py-2.5">Detail</th>
                     <th className="px-4 py-2.5">Status</th>
                     <th className="px-4 py-2.5">IP</th>
                     <th className="px-4 py-2.5">Time</th>
@@ -95,6 +102,18 @@ export default function AuditPage() {
                       <td className="px-4 py-3 text-muted-foreground">
                         {log.target_type && <span className="capitalize">{log.target_type}</span>}
                         {log.target_id && <span className="ml-1 font-mono text-xs">#{log.target_id}</span>}
+                      </td>
+                      <td className="max-w-[18rem] px-4 py-3">
+                        {log.detail ? (
+                          <code
+                            title={log.detail}
+                            className="block truncate rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground"
+                          >
+                            {log.detail}
+                          </code>
+                        ) : (
+                          <span className="text-xs text-muted-foreground">—</span>
+                        )}
                       </td>
                       <td className="px-4 py-3">
                         <Badge variant={statusVariant(log.status_code)}>{log.status_code}</Badge>
