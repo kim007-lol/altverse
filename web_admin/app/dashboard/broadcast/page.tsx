@@ -10,18 +10,21 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
+import { ConfirmDialog } from "@/components/shared/confirm-dialog";
+import { apiErrorMessage } from "@/lib/utils";
 import { Megaphone, Send } from "lucide-react";
 
 const TEMPLATES = [
-  { label: "Maintenance Notice", title: "🔧 Scheduled Maintenance", body: "We will be performing maintenance on {DATE}. The app may be temporarily unavailable." },
-  { label: "New Feature", title: "✨ New Feature Available", body: "We've just shipped something new! Open the app to check it out." },
-  { label: "Season Start", title: "🏆 New Season Has Started!", body: "A new season has begun. Earn XP, support your favorite authors, and climb the leaderboard!" },
-  { label: "Season End", title: "🎉 Season Has Ended!", body: "The season is over. Check the leaderboard to see the final rankings and your rewards." },
+  { label: "Maintenance Notice", title: "Scheduled Maintenance", body: "We will be performing maintenance on {DATE}. The app may be temporarily unavailable." },
+  { label: "New Feature", title: "New Feature Available", body: "We've just shipped something new! Open the app to check it out." },
+  { label: "Season Start", title: "New Season Has Started!", body: "A new season has begun. Earn XP, support your favorite authors, and climb the leaderboard!" },
+  { label: "Season End", title: "Season Has Ended!", body: "The season is over. Check the leaderboard to see the final rankings and your rewards." },
 ];
 
 export default function BroadcastPage() {
   const [form, setForm] = useState({ title: "", body: "", type: "announcement", target: "all" });
   const [sent, setSent] = useState<{ queued: number; target: string } | null>(null);
+  const [confirming, setConfirming] = useState(false);
 
   const sendMut = useMutation({
     mutationFn: () => api.post("/admin/broadcast", form),
@@ -29,8 +32,12 @@ export default function BroadcastPage() {
       toast.success(`Broadcast queued for ${data.data.queued} users`);
       setSent(data.data);
       setForm((f) => ({ ...f, title: "", body: "" }));
+      setConfirming(false);
     },
-    onError: () => toast.error("Failed to send broadcast"),
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Failed to send broadcast"));
+      setConfirming(false);
+    },
   });
 
   function applyTemplate(t: typeof TEMPLATES[0]) {
@@ -116,7 +123,7 @@ export default function BroadcastPage() {
               Sending to: <Badge variant="outline" className="ml-1 capitalize">{form.target}</Badge>
             </div>
             <Button
-              onClick={() => sendMut.mutate()}
+              onClick={() => setConfirming(true)}
               disabled={sendMut.isPending || !form.title || !form.body}
               className="gap-2"
             >
@@ -131,10 +138,25 @@ export default function BroadcastPage() {
       {sent && (
         <Card className="border-green-500/30 bg-green-50 dark:bg-green-950/20">
           <CardContent className="py-3 text-sm text-green-700 dark:text-green-400">
-            ✓ Last broadcast queued for <strong>{sent.queued}</strong> {sent.target} users.
+            Last broadcast queued for <strong>{sent.queued}</strong> {sent.target} users.
           </CardContent>
         </Card>
       )}
+
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={(o) => { if (!o && !sendMut.isPending) setConfirming(false); }}
+        title="Send this broadcast?"
+        description={
+          <>
+            “{form.title}” will be sent as an in-app notification to <strong>{form.target === "all" ? "all users" : `${form.target} users`}</strong>.
+            Users who disabled this notification type will not receive it. This cannot be undone.
+          </>
+        }
+        confirmLabel="Yes, send broadcast"
+        isPending={sendMut.isPending}
+        onConfirm={() => sendMut.mutate()}
+      />
     </div>
   );
 }

@@ -28,9 +28,10 @@ type DailyXPLog struct {
 func (DailyXPLog) TableName() string { return "gam_daily_xp_logs" }
 
 type Badge struct {
-	ID             uint64    `gorm:"primaryKey;autoIncrement"          json:"id"`
-	Name           string    `gorm:"type:varchar(255);not null;uniqueIndex" json:"name"`
-	Slug           string    `gorm:"type:varchar(255);not null;uniqueIndex" json:"slug"`
+	ID uint64 `gorm:"primaryKey;autoIncrement"          json:"id"`
+	// UNIQUE constraint kolom di migrasi SQL → tag `unique` (lihat User.Email).
+	Name           string    `gorm:"type:varchar(255);not null;unique" json:"name"`
+	Slug           string    `gorm:"type:varchar(255);not null;unique" json:"slug"`
 	Description    *string   `gorm:"type:text"                         json:"description"`
 	IconURL        *string   `gorm:"type:varchar(512)"                 json:"icon_url"`
 	ConditionType  string    `gorm:"type:varchar(100);not null"        json:"condition_type"`
@@ -44,6 +45,8 @@ type UserBadge struct {
 	UserID   uint64    `gorm:"primaryKey;not null" json:"user_id"`
 	BadgeID  uint64    `gorm:"primaryKey;not null" json:"badge_id"`
 	EarnedAt time.Time `gorm:"autoCreateTime"      json:"earned_at"`
+	// IsPinned menandai badge yang ditampilkan di profil. Maksimal satu per user.
+	IsPinned bool `gorm:"not null;default:false" json:"is_pinned"`
 
 	User  User  `gorm:"foreignKey:UserID"  json:"user,omitempty"`
 	Badge Badge `gorm:"foreignKey:BadgeID" json:"badge,omitempty"`
@@ -126,10 +129,10 @@ type SeasonSupporter struct {
 func (SeasonSupporter) TableName() string { return "gam_season_supporters" }
 
 type SeasonAuthorEarning struct {
-	AuthorID     uint64  `gorm:"primaryKey;not null"    json:"author_id"`
-	SeasonID     uint64  `gorm:"primaryKey;not null"    json:"season_id"`
-	CoinsEarned  int     `gorm:"not null;default:0"     json:"coins_earned"`
-	RupiahEarned float64 `gorm:"type:numeric(15,2);not null;default:0" json:"rupiah_earned"`
+	AuthorID     uint64    `gorm:"primaryKey;not null"    json:"author_id"`
+	SeasonID     uint64    `gorm:"primaryKey;not null"    json:"season_id"`
+	CoinsEarned  int       `gorm:"not null;default:0"     json:"coins_earned"`
+	RupiahEarned float64   `gorm:"type:numeric(15,2);not null;default:0" json:"rupiah_earned"`
 	CreatedAt    time.Time `gorm:"autoCreateTime"       json:"created_at"`
 	UpdatedAt    time.Time `gorm:"autoUpdateTime"       json:"updated_at"`
 

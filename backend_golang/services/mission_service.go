@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"fmt"
 	"time"
 
 	"aureader/backend/errorhandler"
@@ -19,6 +20,20 @@ var activityMissionMap = map[string][]string{
 	"like_episode": {"daily_like_5"},
 	"follow":       {"weekly_follow_5"},
 	"bookmark":     {"weekly_bookmark_5"},
+}
+
+// IsKnownMissionCode melaporkan apakah activityMissionMap akan pernah menaikkan
+// progres misi dengan condition_type tersebut. Seeder memakai ini agar salah
+// ketik kode tidak menghasilkan misi yang mustahil diselesaikan.
+func IsKnownMissionCode(code string) bool {
+	for _, codes := range activityMissionMap {
+		for _, known := range codes {
+			if known == code {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 type MissionStatus struct {
@@ -52,37 +67,65 @@ type missionService struct {
 	gamRepo  repositories.GamificationRepository
 	userRepo repositories.UserRepository
 	xpSvc    XPService
+	defs     *definitionsCache
+	notifSvc NotificationService
 }
 
-func NewMissionService(gamRepo repositories.GamificationRepository, userRepo repositories.UserRepository, xpSvc XPService) MissionService {
-	return &missionService{gamRepo: gamRepo, userRepo: userRepo, xpSvc: xpSvc}
+// NewMissionService membangun layanan misi. notifSvc opsional (argumen kelima,
+// lihat optionalNotifier) dan menghasilkan notifikasi mission_complete untuk
+// setiap klaim yang benar-benar berhasil.
+func NewMissionService(
+	gamRepo repositories.GamificationRepository,
+	userRepo repositories.UserRepository,
+	xpSvc XPService,
+	defs *definitionsCache,
+	notifSvc ...NotificationService,
+) MissionService {
+	return &missionService{
+		gamRepo:  gamRepo,
+		userRepo: userRepo,
+		xpSvc:    xpSvc,
+		defs:     defs,
+		notifSvc: optionalNotifier(notifSvc),
+	}
 }
 
+// GetUserMissions membaca status seluruh misi aktif untuk satu user.
+//
+// Versi lama memanggil GetUserMission per misi (1 + N query). Sekarang definisi
+// misi diambil dari cache dan seluruh baris progres user diambil sekali, lalu
+// dipetakan per mission_id — total dua query, dan hanya satu saat cache hangat.
 func (s *missionService) GetUserMissions(userID uint64) ([]MissionStatus, error) {
-	missions, err := s.gamRepo.GetActiveMissions()
+	missions, err := s.defs.activeMissions()
 	if err != nil {
 		return nil, err
 	}
 
-	today := time.Now().Format("2006-01-02")
-	weekStart := weekStartDate()
+	rows, err := s.gamRepo.GetUserMissionRows(userID)
+	if err != nil {
+		return nil, err
+	}
+	byMission := make(map[uint64]*models.UserMission, len(rows))
+	for i := range rows {
+		byMission[rows[i].MissionID] = &rows[i]
+	}
+
+	today := jakartaDate(time.Now())
+	weekStart := jakartaWeekStart(time.Now())
 
 	result := make([]MissionStatus, 0, len(missions))
 	for _, m := range missions {
-		um, err := s.gamRepo.GetUserMission(userID, m.ID)
-		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
-			continue
-		}
+		um := byMission[m.ID]
 
 		progress := 0
 		var completedAt, claimedAt *time.Time
 
 		if um != nil {
-			// Reset stale progress for daily/weekly missions
+			// Reset stale progress for daily/weekly missions (batas hari WIB).
 			needsReset := false
-			if m.Type == "daily" && um.UpdatedAt.Format("2006-01-02") != today {
+			if m.Type == "daily" && jakartaDate(um.UpdatedAt) != today {
 				needsReset = true
-			} else if m.Type == "weekly" && um.UpdatedAt.Format("2006-01-02") < weekStart {
+			} else if m.Type == "weekly" && jakartaDate(um.UpdatedAt) < weekStart {
 				needsReset = true
 			}
 
@@ -131,25 +174,19 @@ func (s *missionService) TrackActivity(userID uint64, activity string) {
 	}
 }
 
+// trackByCode menaikkan progres satu misi berdasar condition_type.
+//
+// Definisi misi diambil dari cache (dulu GetActiveMissions per kode, dan satu
+// aksi user bisa memicu dua kode), sisanya tetap satu baca + satu tulis supaya
+// read-modify-write progres tidak kehilangan kenaikan.
 func (s *missionService) trackByCode(userID uint64, code string, increment int) {
-	missions, err := s.gamRepo.GetActiveMissions()
-	if err != nil {
+	mission, ok := s.defs.missionByCode(code)
+	if !ok || mission == nil {
 		return
 	}
 
-	var mission *models.Mission
-	for i := range missions {
-		if missions[i].ConditionType == code {
-			mission = &missions[i]
-			break
-		}
-	}
-	if mission == nil {
-		return
-	}
-
-	today := time.Now().Format("2006-01-02")
-	weekStart := weekStartDate()
+	today := jakartaDate(time.Now())
+	weekStart := jakartaWeekStart(time.Now())
 
 	um, err := s.gamRepo.GetUserMission(userID, mission.ID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -168,12 +205,12 @@ func (s *missionService) trackByCode(userID uint64, code string, increment int) 
 		return
 	}
 
-	// Reset if stale
-	if mission.Type == "daily" && um.UpdatedAt.Format("2006-01-02") != today {
+	// Reset if stale (batas hari/minggu WIB)
+	if mission.Type == "daily" && jakartaDate(um.UpdatedAt) != today {
 		um.Progress = 0
 		um.CompletedAt = nil
 		um.ClaimedAt = nil
-	} else if mission.Type == "weekly" && um.UpdatedAt.Format("2006-01-02") < weekStart {
+	} else if mission.Type == "weekly" && jakartaDate(um.UpdatedAt) < weekStart {
 		um.Progress = 0
 		um.CompletedAt = nil
 		um.ClaimedAt = nil
@@ -197,25 +234,18 @@ func (s *missionService) trackByCode(userID uint64, code string, increment int) 
 func (s *missionService) ClaimReward(userID uint64, missionID uint64) (*ClaimResult, error) {
 	um, err := s.gamRepo.GetUserMission(userID, missionID)
 	if err != nil {
-		return nil, errorhandler.NewNotFound("mission progress not found")
+		return nil, errorhandler.NewNotFound("Progres misi tidak ditemukan.")
 	}
 	if um.CompletedAt == nil {
 		return nil, errorhandler.NewBadRequest("mission not completed yet")
 	}
 	if um.ClaimedAt != nil {
-		return nil, errorhandler.NewConflict("reward already claimed")
+		return nil, errorhandler.NewConflict("Hadiah misi ini sudah kamu klaim.")
 	}
 
-	missions, _ := s.gamRepo.GetActiveMissions()
-	var mission *models.Mission
-	for i := range missions {
-		if missions[i].ID == missionID {
-			mission = &missions[i]
-			break
-		}
-	}
-	if mission == nil {
-		return nil, errorhandler.NewNotFound("mission not found")
+	mission, ok := s.defs.missionByID(missionID)
+	if !ok || mission == nil {
+		return nil, errorhandler.NewNotFound("Misi tidak ditemukan.")
 	}
 
 	// Atomic claim: only the winner of a double-claim race flips claimed_at,
@@ -225,7 +255,7 @@ func (s *missionService) ClaimReward(userID uint64, missionID uint64) (*ClaimRes
 		return nil, errorhandler.NewInternalError("failed to claim reward")
 	}
 	if !claimed {
-		return nil, errorhandler.NewConflict("reward already claimed")
+		return nil, errorhandler.NewConflict("Hadiah misi ini sudah kamu klaim.")
 	}
 
 	if mission.XPReward > 0 {
@@ -236,15 +266,42 @@ func (s *missionService) ClaimReward(userID uint64, missionID uint64) (*ClaimRes
 		_ = s.userRepo.AddCoins(userID, mission.CoinReward)
 	}
 
+	// mission_complete dikirim hanya di titik ini: flip atomik di atas sudah
+	// mengklaim barisnya. Klaim ulangan (atau klaim ganda bersamaan) keluar lewat
+	// claimed == false dengan 409 sebelum sampai sini, jadi notifikasinya tepat
+	// satu kali per misi yang selesai — termasuk saat ClaimAllMissions mengklaim
+	// banyak misi sekaligus (satu notifikasi per misi, sesuai preferensi UI).
+	s.notifyMissionComplete(userID, mission)
+
 	return &ClaimResult{XPReward: mission.XPReward, CoinReward: mission.CoinReward}, nil
 }
 
-func weekStartDate() string {
-	t := time.Now()
-	offset := int(t.Weekday())
-	if offset == 0 {
-		offset = 7
+// notifyMissionComplete menaikkan notifikasi mission_complete untuk pemilik misi.
+// Best-effort: kegagalan notifikasi tidak boleh membatalkan hadiah yang sudah
+// terlanjur diberikan, dan tidak mengubah hasil ClaimReward.
+func (s *missionService) notifyMissionComplete(userID uint64, mission *models.Mission) {
+	if s.notifSvc == nil || mission == nil {
+		return
 	}
-	start := t.AddDate(0, 0, -(offset - 1))
-	return start.Format("2006-01-02")
+	_, _ = s.notifSvc.Create(CreateNotificationInput{
+		UserID: userID,
+		Type:   "mission_complete",
+		Title:  fmt.Sprintf("Misi \"%s\" selesai!", mission.Title),
+		Body:   fmt.Sprintf("Kamu mendapat %d XP%s dari menyelesaikan misi \"%s\".", mission.XPReward, missionCoinSuffix(mission.CoinReward), mission.Title),
+		Data: map[string]any{
+			"mission_id": mission.ID,
+			"title":      mission.Title,
+			"coins":      mission.CoinReward,
+			"xp":         mission.XPReward,
+		},
+	})
+}
+
+// missionCoinSuffix menyesuaikan kalimat hadiah saat misi tidak memberi coin,
+// supaya body tidak pernah berbunyi "0 koin".
+func missionCoinSuffix(coins int) string {
+	if coins <= 0 {
+		return ""
+	}
+	return fmt.Sprintf(" dan %d koin", coins)
 }

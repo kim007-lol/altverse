@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useQueryClient } from "@tanstack/react-query";
 import { cn } from "@/lib/utils";
+import { api } from "@/lib/api";
 import { useAuthStore } from "@/lib/auth-store";
 import {
   LayoutDashboard,
@@ -36,10 +38,20 @@ const nav = [
 export function Sidebar() {
   const pathname = usePathname();
   const router = useRouter();
+  const qc = useQueryClient();
   const { user, clearAuth } = useAuthStore();
 
-  function handleLogout() {
+  async function handleLogout() {
+    // Tanpa body refresh token, backend mencabut SEMUA sesi user. Ini sengaja:
+    // mengirim token dari localStorage bisa basi bila interceptor baru saja
+    // merotasi token saat access token kedaluwarsa.
+    try {
+      await api.post("/auth/logout");
+    } catch {
+      // Offline/expired: sesi lokal tetap dibersihkan.
+    }
     clearAuth();
+    qc.clear();
     toast.success("Logged out");
     router.push("/login");
   }
@@ -48,7 +60,7 @@ export function Sidebar() {
     <aside className="flex h-screen w-60 flex-col border-r bg-card">
       {/* Brand */}
       <div className="flex h-16 items-center gap-2 border-b px-5">
-        <span className="text-xl">📚</span>
+        <BookOpen className="h-5 w-5 text-primary" />
         <span className="font-bold text-lg leading-tight">AU Reader<br />
           <span className="text-xs font-normal text-muted-foreground">Admin Panel</span>
         </span>

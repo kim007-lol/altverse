@@ -24,7 +24,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
     try {
       final res = await ApiService.get(ApiEndpoints.dailyStatus);
       if (res.success) {
-        final json = res.data;
+        final json = res.payload;
         if (mounted) {
           setState(() {
             _data = json;
@@ -43,14 +43,14 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
     try {
       final res = await ApiService.post(ApiEndpoints.dailyReward, body: {});
       if (res.success) {
-        final json = res.data;
+        final json = res.payload;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
               content: Text(
                 json['coins_earned'] > 0
-                    ? '🎉 +${json['coins_earned']} Coins & +${json['xp_earned']} XP (Streak: ${json['streak']})'
-                    : '🎉 +${json['xp_earned']} XP (Streak: ${json['streak']})',
+                    ? '+${json['coins_earned']} Coins & +${json['xp_earned']} XP (Streak: ${json['streak']})'
+                    : '+${json['xp_earned']} XP (Streak: ${json['streak']})',
               ),
               backgroundColor: Colors.green,
             ),
@@ -198,13 +198,24 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
                             color: Colors.amber.withAlpha(25),
                             borderRadius: BorderRadius.circular(10),
                           ),
-                          child: Text(
-                            '🔥 Streak: $streak',
-                            style: const TextStyle(
-                              fontSize: 12,
-                              fontWeight: FontWeight.bold,
-                              color: Colors.amber,
-                            ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              const Icon(
+                                Icons.local_fire_department_rounded,
+                                size: 14,
+                                color: Colors.amber,
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'Streak: $streak',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.amber,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -298,12 +309,12 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
                         ),
                         child: Text(
                           claimedToday
-                              ? '✅ Sudah Diklaim'
+                              ? 'Sudah Diklaim'
                               : (_isClaiming
                                     ? 'Claiming...'
                                     : isCoinDrop
-                                    ? '🎁 Klaim +$nextRewardCoins Coins & +$nextRewardXp XP'
-                                    : '🎁 Klaim +$nextRewardXp XP'),
+                                    ? 'Klaim +$nextRewardCoins Coins & +$nextRewardXp XP'
+                                    : 'Klaim +$nextRewardXp XP'),
                           style: const TextStyle(fontWeight: FontWeight.bold),
                         ),
                       ),

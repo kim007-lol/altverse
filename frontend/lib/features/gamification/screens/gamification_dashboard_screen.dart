@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/badge_visuals.dart';
+import '../../../core/utils/user_message.dart';
 
 class GamificationDashboardScreen extends StatefulWidget {
   const GamificationDashboardScreen({super.key});
@@ -30,12 +32,12 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
       final response = await ApiService.get(ApiEndpoints.gamificationDailyStatus);
       if (response.success && mounted) {
         setState(() {
-          _data = response.data;
+          _data = response.payload is Map<String, dynamic> ? response.payload : null;
           _isLoading = false;
         });
       } else if (mounted) {
         setState(() {
-          _error = response.message.isNotEmpty ? response.message : 'Gagal memuat status gamifikasi';
+          _error = userMessage(response, fallback: 'Gagal memuat status gamifikasi. Coba lagi ya.');
           _isLoading = false;
         });
       }
@@ -250,7 +252,7 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
 
   Widget _buildCapItem(dynamic item, ThemeData theme) {
     final label = item['label'] ?? '';
-    final icon = item['icon'] ?? '';
+    final visual = xpSourceVisual(item['source']?.toString());
     final earned = item['xp_earned'] ?? 0;
     final max = item['max_xp'] ?? 1;
     final actions = item['action_count'] ?? 0;
@@ -282,7 +284,7 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
         children: [
           Row(
             children: [
-              Text(icon, style: const TextStyle(fontSize: 20)),
+              Icon(visual.icon, size: 20, color: visual.color),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(

@@ -1,7 +1,8 @@
 import 'package:flutter/material.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/badge_visuals.dart';
+import '../../../core/widgets/loading_screen.dart';
 
 class BadgesScreen extends StatefulWidget {
   const BadgesScreen({super.key});
@@ -31,9 +32,9 @@ class _BadgesScreenState extends State<BadgesScreen> {
     try {
       final res = await ApiService.get(ApiEndpoints.badges);
       if (res.success && mounted) {
-        final body = res.data;
+        final body = res.payload;
         setState(() {
-          _earnedBadges = body['earned'] ?? [];
+          _earnedBadges = (body is Map ? body['earned'] : null) ?? [];
           _isLoading = false;
         });
       } else {
@@ -158,7 +159,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const LoadingScreen();
     }
 
     if (_hasError) {
@@ -248,6 +249,7 @@ class _BadgesScreenState extends State<BadgesScreen> {
                   itemBuilder: (context, i) {
                     final ub = _earnedBadges[i];
                     final badge = ub['badge'] ?? ub;
+                    final visual = badgeVisualFor(badge);
                     final isPinned = ub['is_pinned'] == true;
                     // Auto-pinned highest lifetime badge shouldn't have unpin button if condition_type == 'spend'.
                     // Wait, the backend limits pinning to 1 *custom* badge. So we can just allow toggling any badge that has a pin.
@@ -279,14 +281,15 @@ class _BadgesScreenState extends State<BadgesScreen> {
                                   color: Theme.of(context).primaryColor,
                                 ),
                               ),
-                            CachedNetworkImage(
-                              imageUrl: ApiService.getImageUrl(
-                                badge['icon_url'],
+                            Container(
+                              width: 52,
+                              height: 52,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: visual.color.withAlpha(28),
+                                border: Border.all(color: visual.color.withAlpha(120)),
                               ),
-                              width: 48,
-                              height: 48,
-                              errorWidget: (c, u, e) =>
-                                  const Icon(Icons.stars, size: 48),
+                              child: Icon(visual.icon, size: 28, color: visual.color),
                             ),
                             const SizedBox(height: 8),
                             Text(

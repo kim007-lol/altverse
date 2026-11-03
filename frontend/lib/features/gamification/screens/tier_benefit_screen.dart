@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/badge_visuals.dart';
 
 class TierBenefitScreen extends StatefulWidget {
   const TierBenefitScreen({super.key});
@@ -25,7 +26,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
       if (res.success) {
         if (mounted) {
           setState(() {
-            _data = res.data;
+            _data = res.payload;
             _isLoading = false;
           });
         }
@@ -93,7 +94,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
     List<String> benefits,
     ThemeData theme,
   ) {
-    final emoji = _tierEmoji(tier);
+    final visual = tierVisual(tier);
     final name = _capitalize(tier);
     final color = _tierColor(tier, theme);
 
@@ -111,7 +112,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
         children: [
           Row(
             children: [
-              Text(emoji, style: const TextStyle(fontSize: 36)),
+              Icon(visual.icon, size: 36, color: visual.color),
               const SizedBox(width: 12),
               Expanded(
                 child: Column(
@@ -158,13 +159,22 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                     color: color.withAlpha(20),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: color,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(_benefitIcon(b), size: 13, color: color),
+                      const SizedBox(width: 4),
+                      Flexible(
+                        child: Text(
+                          label,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: color,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }).toList(),
@@ -194,7 +204,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
       final idx = tierOrder.indexOf(tier);
       final isActive = idx <= currentIdx;
       final isCurrent = tier == currentTier;
-      final emoji = _tierEmoji(tier);
+      final visual = tierVisual(tier);
       final name = _capitalize(tier);
       final color = _tierColor(tier, theme);
       final benefits = List<String>.from(allBenefits[tier] ?? []);
@@ -215,7 +225,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
           children: [
             Row(
               children: [
-                Text(emoji, style: const TextStyle(fontSize: 24)),
+                Icon(visual.icon, size: 24, color: visual.color),
                 const SizedBox(width: 10),
                 Expanded(
                   child: Text(
@@ -236,13 +246,20 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
                       color: Colors.green.withAlpha(20),
                       borderRadius: BorderRadius.circular(8),
                     ),
-                    child: const Text(
-                      '✅ Unlocked',
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: Colors.green,
-                        fontWeight: FontWeight.w600,
-                      ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(Icons.check_circle, size: 12, color: Colors.green),
+                        SizedBox(width: 4),
+                        Text(
+                          'Unlocked',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: Colors.green,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
               ],
@@ -322,11 +339,14 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Text(
-                    label,
-                    style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                  Icon(_reqIcon(key), size: 12, color: Colors.grey[500]),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      label,
+                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                    ),
                   ),
                   Text(
                     '${_fmtNum(curNum)} / ${_fmtNum(reqNum)}',
@@ -356,14 +376,6 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
   }
 
   // ── Helpers ──
-  String _tierEmoji(String tier) => switch (tier) {
-    'popular' => '👑',
-    'diamond' => '💎',
-    'gold' => '🥇',
-    'silver' => '🥈',
-    _ => '🥉',
-  };
-
   Color _tierColor(String tier, ThemeData theme) => switch (tier) {
     'popular' => theme.primaryColor,
     'diamond' => Colors.lightBlue,
@@ -376,18 +388,33 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
       s.isEmpty ? s : s[0].toUpperCase() + s.substring(1);
 
   String _benefitLabel(String b) => switch (b) {
-    'can_customize_banner' => '🎨 Custom Banner',
-    'can_tip' => '💰 Tipping',
-    'is_verified' => '✅ Verified',
+    'can_customize_banner' => 'Custom Banner',
+    'can_tip' => 'Tipping',
+    'is_verified' => 'Verified',
     _ => b,
   };
 
+  IconData _benefitIcon(String b) => switch (b) {
+    'can_customize_banner' => Icons.palette_outlined,
+    'can_tip' => Icons.paid_outlined,
+    'is_verified' => Icons.verified_outlined,
+    _ => Icons.check_circle_outline,
+  };
+
   String _reqLabel(String key) => switch (key) {
-    'followers' => '👥 Followers',
-    'published_episodes' => '📖 Published Episodes',
-    'total_views' => '👁 Total Views',
-    'has_archived_series' => '📚 Completed Series',
+    'followers' => 'Followers',
+    'published_episodes' => 'Published Episodes',
+    'total_views' => 'Total Views',
+    'has_archived_series' => 'Completed Series',
     _ => key,
+  };
+
+  IconData _reqIcon(String key) => switch (key) {
+    'followers' => Icons.group_outlined,
+    'published_episodes' => Icons.menu_book_outlined,
+    'total_views' => Icons.visibility_outlined,
+    'has_archived_series' => Icons.library_books_outlined,
+    _ => Icons.rule_outlined,
   };
 
   String _fmtNum(double n) {

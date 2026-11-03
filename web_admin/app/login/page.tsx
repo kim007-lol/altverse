@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { BookOpen } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -24,13 +25,19 @@ export default function LoginPage() {
       const { data } = await api.post("/auth/login", { email, password });
       const user = data.data?.user ?? data.data;
       const token = data.data?.access_token ?? data.data?.token;
+      const refreshToken = data.data?.refresh_token;
+
+      if (!token) {
+        toast.error("Login response did not include a token.");
+        return;
+      }
 
       if (user?.role !== "admin") {
         toast.error("Access denied — admin accounts only.");
         return;
       }
 
-      setAuth(user, token);
+      setAuth(user, token, refreshToken);
       router.push("/dashboard");
     } catch (err: unknown) {
       const msg =
@@ -46,8 +53,8 @@ export default function LoginPage() {
     <div className="flex min-h-screen items-center justify-center bg-muted/40 px-4">
       <Card className="w-full max-w-sm shadow-lg">
         <CardHeader className="space-y-1 text-center">
-          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-2xl">
-            📚
+          <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
+            <BookOpen className="h-6 w-6 text-primary" />
           </div>
           <CardTitle className="text-2xl font-bold">AU Reader Admin</CardTitle>
           <p className="text-sm text-muted-foreground">Sign in to your admin account</p>
