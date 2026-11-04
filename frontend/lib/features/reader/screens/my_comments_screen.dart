@@ -38,15 +38,17 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
       final res = await ApiService.get('${ApiEndpoints.myComments}?page=$_currentPage');
 
       if (res.success) {
-        final bodyData = res.data;
-        final dataList = bodyData['data'] as List;
+        // Handler membungkus {data, meta} di dalam `data` envelope, jadi butuh
+        // satu level unwrap lewat payload.
+        final bodyData = res.payload;
+        final dataList = (bodyData is Map ? bodyData['data'] : null) as List? ?? [];
         setState(() {
           if (loadMore) {
             _comments.addAll(dataList);
           } else {
             _comments = dataList;
           }
-          _lastPage = (bodyData['meta'] as Map?)?['last_page'] ?? 1;
+          _lastPage = (bodyData is Map ? bodyData['meta'] as Map? : null)?['last_page'] ?? 1;
           _isLoading = false;
         });
       } else {
@@ -200,7 +202,7 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
                   ],
                 ),
                 const SizedBox(height: 12),
-                Text(comment['body'] ?? '', style: const TextStyle(height: 1.4, fontSize: 14)),
+                Text(comment['content'] ?? '', style: const TextStyle(height: 1.4, fontSize: 14)),
                 const SizedBox(height: 12),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,

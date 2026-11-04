@@ -2,7 +2,7 @@ class Mission {
   final int id;
   final String name;
   final String description;
-  final String type; // 'daily', 'weekly', 'once'
+  final String type; // 'daily', 'weekly', 'onetime'
   final int targetCount;
   final int xpReward;
   final int coinReward;
@@ -28,10 +28,10 @@ class Mission {
   factory Mission.fromJson(Map<String, dynamic> json) {
     return Mission(
       id: json['id'] ?? 0,
-      name: json['name'] ?? '',
+      name: json['title'] ?? json['name'] ?? '',
       description: json['description'] ?? '',
-      type: json['type'] ?? 'once',
-      targetCount: json['target_count'] ?? 1,
+      type: json['type'] ?? 'onetime',
+      targetCount: json['target'] ?? json['target_count'] ?? 1,
       xpReward: json['xp_reward'] ?? 0,
       coinReward: json['coin_reward'] ?? 0,
       progress: json['progress'] ?? 0,

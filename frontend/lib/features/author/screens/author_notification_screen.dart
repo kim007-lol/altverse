@@ -32,7 +32,7 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
       );
       if (!mounted) return;
       if (res.success) {
-        final json = res.data;
+        final json = res.payload ?? {};
         setState(() {
           _notifications = (json['data'] ?? []) as List;
           _unreadCount = json['unread_count'] ?? 0;

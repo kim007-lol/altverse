@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 
@@ -14,6 +15,7 @@ class MusicPlayerWidget extends StatefulWidget {
 
 class _MusicPlayerWidgetState extends State<MusicPlayerWidget> with SingleTickerProviderStateMixin {
   late AudioPlayer _player;
+  StreamSubscription<ProcessingState>? _stateSub;
   bool _isMuted = false;
   bool _hasError = false;
   bool _isLoading = true;
@@ -27,8 +29,8 @@ class _MusicPlayerWidgetState extends State<MusicPlayerWidget> with SingleTicker
 
   Future<void> _initAudio() async {
     try {
-      debugPrint('🎵 Initializing music player...');
-      debugPrint('🎵 Music URL: ${widget.musicUrl}');
+      debugPrint('Initializing music player...');
+      debugPrint('Music URL: ${widget.musicUrl}');
 
       // Set audio source and load
       await _player.setAudioSource(AudioSource.uri(Uri.parse(widget.musicUrl)));
@@ -37,21 +39,22 @@ class _MusicPlayerWidgetState extends State<MusicPlayerWidget> with SingleTicker
       await _player.setVolume(0.5);
       await _player.setLoopMode(LoopMode.one);
 
-      debugPrint('✅ Music loaded successfully');
+      debugPrint('Music loaded successfully');
 
       if (mounted) setState(() => _isLoading = false);
 
       // Auto-play
-      debugPrint('▶️ Starting autoplay...');
+      debugPrint('Starting autoplay...');
       await _player.play();
 
       if (mounted) {
-        debugPrint('✅ Music is now playing');
+        debugPrint('Music is now playing');
       }
 
       // Listen for processing state
-      _player.processingStateStream.listen((state) {
-        debugPrint('🎵 Processing state: $state');
+      _stateSub = _player.processingStateStream.listen((state) {
+        debugPrint('Processing state: $state');
+        if (!mounted) return;
         if (state == ProcessingState.completed) {
           // Loop back to start
           _player.seek(Duration.zero);
@@ -59,7 +62,7 @@ class _MusicPlayerWidgetState extends State<MusicPlayerWidget> with SingleTicker
         }
       });
     } catch (e, stackTrace) {
-      debugPrint('❌ Music player error: $e');
+      debugPrint('Music player error: $e');
       debugPrint('Stack trace: $stackTrace');
       if (mounted) {
         setState(() {
@@ -72,7 +75,8 @@ class _MusicPlayerWidgetState extends State<MusicPlayerWidget> with SingleTicker
 
   @override
   void dispose() {
-    debugPrint('🎵 Disposing music player');
+    debugPrint('Disposing music player');
+    _stateSub?.cancel();
     _player.dispose();
     super.dispose();
   }
@@ -80,15 +84,16 @@ class _MusicPlayerWidgetState extends State<MusicPlayerWidget> with SingleTicker
   void _toggleMute() async {
     try {
       if (_isMuted) {
-        debugPrint('🔊 Unmuting music');
+        debugPrint('Unmuting music');
         await _player.setVolume(0.5);
       } else {
-        debugPrint('🔇 Muting music');
+        debugPrint('Muting music');
         await _player.setVolume(0.0);
       }
+      if (!mounted) return;
       setState(() => _isMuted = !_isMuted);
     } catch (e) {
-      debugPrint('❌ Toggle mute error: $e');
+      debugPrint('Toggle mute error: $e');
     }
   }
 

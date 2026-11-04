@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
+	"strconv"
 	"time"
 
 	"aureader/backend/config"
@@ -13,9 +15,17 @@ import (
 
 var Client *redis.Client
 
-// Connect creates and validates a Redis client from config.
+// Connect creates and validates a high-concurrency Redis client from config.
+// Jika Redis sempat mengalami gangguan jaringan saat boot, server tetap hidup
+// (degraded mode dengan L1 in-memory cache) agar zero downtime terjaga.
 func Connect(cfg *config.Config) *redis.Client {
 	addr := fmt.Sprintf("%s:%s", cfg.RedisHost, cfg.RedisPort)
+	poolSize := 64
+	if raw := os.Getenv("REDIS_POOL_SIZE"); raw != "" {
+		if v, err := strconv.Atoi(raw); err == nil && v > 0 {
+			poolSize = v
+		}
+	}
 
 	client := redis.NewClient(&redis.Options{
 		Addr:         addr,
@@ -24,18 +34,20 @@ func Connect(cfg *config.Config) *redis.Client {
 		DialTimeout:  5 * time.Second,
 		ReadTimeout:  3 * time.Second,
 		WriteTimeout: 3 * time.Second,
-		PoolSize:     10,
-		MinIdleConns: 2,
+		PoolTimeout:  4 * time.Second,
+		PoolSize:     poolSize,
+		MinIdleConns: 8,
+		MaxRetries:   2,
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
 	defer cancel()
 
 	if err := client.Ping(ctx).Err(); err != nil {
-		log.Fatalf("[REDIS] Failed to connect: %v", err)
+		log.Printf("[REDIS] Warning — Redis belum merespons di %s (%v); berjalan dengan L1 memory fallback anti-downtime", addr, err)
+	} else {
+		log.Printf("[REDIS] Connected — %s db=%d poolSize=%d", addr, cfg.RedisDB, poolSize)
 	}
-
-	log.Printf("[REDIS] ✅ Connected — %s db=%d", addr, cfg.RedisDB)
 
 	Client = client
 	return client

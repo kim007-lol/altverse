@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
-import '../../../core/theme/app_theme.dart';
+import '../../../core/theme/badge_visuals.dart';
 
 class BadgeCollectionScreen extends StatefulWidget {
   const BadgeCollectionScreen({super.key});
@@ -35,7 +35,7 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
       final res = await ApiService.get(ApiEndpoints.badges);
       if (!mounted) return;
       if (res.success) {
-        final badges = (res.data['badges'] as List?) ?? [];
+        final badges = (res.payload['badges'] as List?) ?? [];
         final earned = badges.where((b) => b['earned_at'] != null).toList();
         final locked = badges.where((b) => b['earned_at'] == null).toList();
 
@@ -378,8 +378,8 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
   }
 
   Widget _buildBadgeCard(Map<String, dynamic> badge, ThemeData theme, {required bool isEarned}) {
-    final bColor = AppTheme.getColorFromHex(badge['color']);
-    final icon = badge['icon'] ?? '🏆';
+    final visual = badgeVisualFor(badge);
+    final bColor = visual.color;
     final isPinned = badge['is_pinned'] == true;
 
     return GestureDetector(
@@ -414,7 +414,7 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
                   Stack(
                     alignment: Alignment.center,
                     children: [
-                      Text(icon, style: TextStyle(fontSize: 40, color: isEarned ? null : Colors.grey[400])),
+                      Icon(visual.icon, size: 40, color: isEarned ? bColor : Colors.grey[400]),
                       if (!isEarned) Icon(Icons.lock, size: 24, color: Colors.grey[600]),
                     ],
                   ),
@@ -462,8 +462,8 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
 
   // ─── Badge Detail Sheet ───
   void _showBadgeDetail(Map<String, dynamic> badge, ThemeData theme, bool isEarned) {
-    final bColor = AppTheme.getColorFromHex(badge['color']);
-    final icon = badge['icon'] ?? '🏆';
+    final visual = badgeVisualFor(badge);
+    final bColor = visual.color;
     final isPinned = badge['is_pinned'] == true;
 
     // Check if this is a lifetime badge (auto-pinned, can't manual pin)
@@ -503,7 +503,7 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
-                    Text(icon, style: TextStyle(fontSize: 50, color: isEarned ? null : Colors.grey[400])),
+                    Icon(visual.icon, size: 50, color: isEarned ? bColor : Colors.grey[400]),
                     if (!isEarned) Icon(Icons.lock, size: 32, color: Colors.grey[600]),
                   ],
                 ),

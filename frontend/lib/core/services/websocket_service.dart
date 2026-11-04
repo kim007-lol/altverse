@@ -66,7 +66,7 @@ class WebSocketService {
 
       _isConnected = true;
       _reconnectAttempts = 0;
-      debugPrint('[WS] ✅ Connected');
+      debugPrint('[WS] Connected');
     } catch (e) {
       debugPrint('[WS] Connection failed: $e');
       _scheduleReconnect();
@@ -86,7 +86,7 @@ class WebSocketService {
       if (type == 'notification') {
         final notifData = data['data'] as Map<String, dynamic>?;
         if (notifData != null) {
-          debugPrint('[WS] 🔔 Notification received: ${notifData['title']}');
+          debugPrint('[WS] Notification received: ${notifData['title']}');
           _notificationController.add(notifData);
         }
       }
@@ -140,7 +140,7 @@ class WebSocketService {
     _channel = null;
     _isConnected = false;
     _reconnectAttempts = 0;
-    debugPrint('[WS] 👋 Disconnected');
+    debugPrint('[WS] Disconnected');
   }
 
   /// Dispose the service (call on app shutdown).

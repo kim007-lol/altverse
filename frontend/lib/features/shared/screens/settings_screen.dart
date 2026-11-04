@@ -1,7 +1,11 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
+import '../../reader/screens/design_theme_screen.dart';
 import '../../reader/screens/theme_color_screen.dart';
 
 class SettingsScreen extends StatefulWidget {
@@ -20,6 +24,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _missionAlerts = true;
   bool _togglingTheme = false;
 
+  /// Preferensi per tipe dari backend; dipakai agar toggle push global tidak
+  /// menimpa status enabled tiap tipe notifikasi.
+  Map<String, bool> _remotePrefs = {};
+
   @override
   void initState() {
     super.initState();
@@ -33,11 +41,75 @@ class _SettingsScreenState extends State<SettingsScreen> {
       _pushEnabled = prefs.getBool(_prefKeyPushNotif) ?? true;
       _missionAlerts = prefs.getBool(_prefKeyMissionAlert) ?? true;
     });
+
+    await _refreshRemotePrefs();
+    if (!mounted || !_remotePrefs.containsKey('mission_complete')) return;
+    final remoteMission = _remotePrefs['mission_complete']!;
+    setState(() => _missionAlerts = remoteMission);
+    await _setPref(_prefKeyMissionAlert, remoteMission);
+  }
+
+  Future<void> _refreshRemotePrefs() async {
+    try {
+      final response = await ApiService.get(ApiEndpoints.notificationPreferences);
+      final data = response.payload;
+      if (!response.success || data is! Map) return;
+      _remotePrefs = {
+        for (final entry in data.entries)
+          if (entry.value is bool) entry.key.toString(): entry.value as bool,
+      };
+    } catch (e) {
+      debugPrint('Notification prefs fetch failed: $e');
+    }
   }
 
   Future<void> _setPref(String key, bool value) async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(key, value);
+  }
+
+  /// Push global: kirim ulang semua tipe yang dikenal backend dengan
+  /// `enabled` tetap dan `push_enabled` sesuai toggle.
+  Future<void> _syncPushEnabled(bool enabled) async {
+    try {
+      if (_remotePrefs.isEmpty) await _refreshRemotePrefs();
+      if (_remotePrefs.isEmpty) return;
+      await ApiService.put(
+        ApiEndpoints.notificationPreferences,
+        body: {
+          'preferences': [
+            for (final entry in _remotePrefs.entries)
+              {
+                'type': entry.key,
+                'enabled': entry.value,
+                'push_enabled': enabled,
+              },
+          ],
+        },
+      );
+    } catch (e) {
+      debugPrint('Push preference sync failed: $e');
+    }
+  }
+
+  Future<void> _syncMissionAlert(bool enabled) async {
+    try {
+      await ApiService.put(
+        ApiEndpoints.notificationPreferences,
+        body: {
+          'preferences': [
+            {
+              'type': 'mission_complete',
+              'enabled': enabled,
+              'push_enabled': _pushEnabled,
+            },
+          ],
+        },
+      );
+      _remotePrefs['mission_complete'] = enabled;
+    } catch (e) {
+      debugPrint('Mission preference sync failed: $e');
+    }
   }
 
   Future<void> _toggleDarkMode(AuthProvider auth) async {
@@ -66,6 +138,17 @@ class _SettingsScreenState extends State<SettingsScreen> {
         children: [
           // ─── Appearance ───────────────────────────────
           _sectionHeader(theme, 'Appearance'),
+          _buildNavTile(
+            theme: theme,
+            icon: auth.designPreset.icon,
+            iconColor: theme.colorScheme.primary,
+            title: 'Tema Tampilan',
+            subtitle: '${auth.designPreset.label} • ${auth.designPreset.tagline}',
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const DesignThemeScreen()),
+            ),
+          ),
           _buildSwitchTile(
             theme: theme,
             icon: Icons.dark_mode_rounded,
@@ -78,7 +161,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
           _buildNavTile(
             theme: theme,
             icon: Icons.palette_rounded,
-            iconColor: Colors.purple[400]!,
+            iconColor: auth.primaryColor,
             title: 'Accent Color',
             subtitle: 'Customize app accent color',
             onTap: () => Navigator.push(
@@ -100,7 +183,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: _pushEnabled,
             onChanged: (val) {
               setState(() => _pushEnabled = val);
-              _setPref(_prefKeyPushNotif, val);
+              unawaited(_setPref(_prefKeyPushNotif, val));
+              unawaited(_syncPushEnabled(val));
             },
           ),
           _buildSwitchTile(
@@ -112,7 +196,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: _missionAlerts,
             onChanged: (val) {
               setState(() => _missionAlerts = val);
-              _setPref(_prefKeyMissionAlert, val);
+              unawaited(_setPref(_prefKeyMissionAlert, val));
+              unawaited(_syncMissionAlert(val));
             },
           ),
 

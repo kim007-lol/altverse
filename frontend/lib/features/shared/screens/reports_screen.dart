@@ -25,7 +25,7 @@ class _ReportsScreenState extends State<ReportsScreen> {
     try {
       final res = await ApiService.get(ApiEndpoints.reports);
       if (res.success && mounted) {
-        setState(() => _reports = res.data['data'] ?? []);
+        setState(() => _reports = res.payload['data'] ?? []);
       }
     } catch (_) {}
     if (mounted) setState(() => _isLoading = false);

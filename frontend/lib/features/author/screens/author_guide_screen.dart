@@ -1,5 +1,6 @@
 // author_guide_screen.dart
 import 'package:flutter/material.dart';
+import '../../../core/utils/money_rules.dart';
 
 class AuthorGuideScreen extends StatelessWidget {
   const AuthorGuideScreen({super.key});
@@ -130,7 +131,10 @@ class AuthorGuideScreen extends StatelessWidget {
               'Tier Menengah',
               const Color(0xFFC0C0C0),
               ['100+ Followers', '100+ Total Views'],
-              ['🎨 Banner Customization', 'Bisa customize banner profile'],
+              [
+                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
+                (Icons.brush_rounded, Colors.purple, 'Bisa customize banner profile'),
+              ],
             ),
             _buildTierCard(
               theme,
@@ -139,7 +143,11 @@ class AuthorGuideScreen extends StatelessWidget {
               'Tier Tinggi',
               const Color(0xFFFFD700),
               ['500+ Followers', '1,000+ Total Views'],
-              ['🎨 Banner Customization', '💰 Tipping Enabled', 'Reader bisa mengirim tip langsung'],
+              [
+                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
+                (Icons.paid_rounded, Colors.orange, 'Tipping Enabled'),
+                (Icons.volunteer_activism_rounded, Colors.deepOrange, 'Reader bisa mengirim tip langsung'),
+              ],
             ),
             _buildTierCard(
               theme,
@@ -149,11 +157,11 @@ class AuthorGuideScreen extends StatelessWidget {
               const Color(0xFFB9F2FF),
               ['2,000+ Followers', '5,000+ Total Views'],
               [
-                '🎨 Banner Customization',
-                '💰 Tipping Enabled',
-                'Reader bisa mengirim tip langsung',
-                '💎 Exclusive Diamond Border',
-                'Border kristal biru di profil Anda',
+                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
+                (Icons.paid_rounded, Colors.orange, 'Tipping Enabled'),
+                (Icons.volunteer_activism_rounded, Colors.deepOrange, 'Reader bisa mengirim tip langsung'),
+                (Icons.diamond_rounded, Colors.cyan, 'Exclusive Diamond Border'),
+                (Icons.border_style_rounded, Colors.blue, 'Border kristal biru di profil Anda'),
               ],
             ),
             _buildTierCard(
@@ -164,11 +172,11 @@ class AuthorGuideScreen extends StatelessWidget {
               Colors.blue[500]!,
               ['7,000+ Followers', '10,000+ Total Views'],
               [
-                '🎨 Banner Customization',
-                '💰 Tipping Enabled',
-                '✅ Verified Badge',
-                'Badge verifikasi resmi',
-                '⭐ Priority Placement (coming soon)',
+                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
+                (Icons.paid_rounded, Colors.orange, 'Tipping Enabled'),
+                (Icons.verified_rounded, Colors.blue, 'Verified Badge'),
+                (Icons.workspace_premium_rounded, Colors.indigo, 'Badge verifikasi resmi'),
+                (Icons.star_rounded, Colors.amber, 'Priority Placement (coming soon)'),
               ],
             ),
             const SizedBox(height: 32),
@@ -179,21 +187,24 @@ class AuthorGuideScreen extends StatelessWidget {
 
             _buildBenefitDetailCard(
               theme,
-              '🎨 Banner Customization',
+              Icons.palette_rounded,
+              'Banner Customization',
               'Silver+',
               'Upload gambar header custom di profile Anda untuk branding personal dan tampilan lebih profesional. Banner akan terlihat oleh semua pengunjung profile.',
               Colors.pink,
             ),
             _buildBenefitDetailCard(
               theme,
-              '💰 Tipping System',
+              Icons.paid_rounded,
+              'Tipping System',
               'Gold+',
               'Reader bisa mengirim tip (koin) langsung ke Anda sebagai bentuk apresiasi. Tip masuk langsung ke wallet dan bisa ditarik kapan saja.',
               Colors.orange,
             ),
             _buildBenefitDetailCard(
               theme,
-              '✅ Verified Badge',
+              Icons.verified_rounded,
+              'Verified Badge',
               'Popular',
               'Badge verifikasi resmi yang menunjukkan Anda adalah author terpercaya dan populer. Meningkatkan kredibilitas dan trust dari reader.',
               Colors.blue,
@@ -259,7 +270,7 @@ class AuthorGuideScreen extends StatelessWidget {
               theme,
               'Withdrawal',
               'Semua Tier',
-              'Tarik dana dari wallet ke rekening bank. Minimum withdrawal: 10,000 koin (≈ Rp 800,000).',
+              'Tarik dana dari wallet ke rekening bank. Minimum penarikan ${MoneyRules.current.minWithdrawalCoins} coin (≈ Rp ${MoneyRules.toRupiah(MoneyRules.current.minWithdrawalCoins)}), mengikuti pengaturan platform.',
               Icons.account_balance_wallet_outlined,
               Colors.green,
             ),
@@ -445,7 +456,7 @@ class AuthorGuideScreen extends StatelessWidget {
     String tierLevel,
     Color color,
     List<String> requirements,
-    List<String> benefits,
+    List<(IconData, Color, String)> benefits,
   ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 14),
@@ -514,10 +525,10 @@ class AuthorGuideScreen extends StatelessWidget {
                 padding: const EdgeInsets.only(bottom: 4),
                 child: Row(
                   children: [
-                    Icon(Icons.star, size: 16, color: Colors.amber),
+                    Icon(benefit.$1, size: 16, color: benefit.$2),
                     const SizedBox(width: 8),
                     Expanded(
-                      child: Text(benefit, style: TextStyle(fontSize: 13, color: Colors.grey[700])),
+                      child: Text(benefit.$3, style: TextStyle(fontSize: 13, color: Colors.grey[700])),
                     ),
                   ],
                 ),
@@ -529,7 +540,14 @@ class AuthorGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildBenefitDetailCard(ThemeData theme, String title, String tierRequired, String description, Color color) {
+  Widget _buildBenefitDetailCard(
+    ThemeData theme,
+    IconData icon,
+    String title,
+    String tierRequired,
+    String description,
+    Color color,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -543,6 +561,8 @@ class AuthorGuideScreen extends StatelessWidget {
         children: [
           Row(
             children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: 8),
               Text(
                 title,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),

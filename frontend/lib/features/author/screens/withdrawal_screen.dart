@@ -3,6 +3,9 @@ import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_constants.dart';
+import '../../../core/utils/money_rules.dart';
+import '../../../core/utils/user_message.dart';
+import 'author_pro_screen.dart';
 
 class WithdrawalScreen extends StatefulWidget {
   const WithdrawalScreen({super.key});
@@ -15,14 +18,32 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
   List<dynamic> _withdrawals = [];
   bool _isLoading = true;
 
-  // Exchange rate: 1 Coin = Rp 80 for Author cashout (80/20 split)
-  static const int exchangeRate = 80;
-  static const int minWithdrawal = 1000;
+  // Aturan uang diambil dari settings platform di backend lewat MoneyRules
+  // (GET /wallet). Nilai awal adalah fallback kanonik 80 / 1.000 / 20% yang
+  // sama dengan default server, jadi layar tetap masuk akal sebelum fetch selesai.
+  int _exchangeRate = MoneyRules.current.exchangeRate;
+  int _minWithdrawal = MoneyRules.current.minWithdrawalCoins;
+  int _feePercent = MoneyRules.current.withdrawalFeePercent;
+  bool _isPro = MoneyRules.current.isAuthorPro;
 
   @override
   void initState() {
     super.initState();
     _loadWithdrawals();
+    _loadMoneyRules();
+  }
+
+  /// Menyimpan aturan terbaru di state supaya UI ikut berubah bila admin
+  /// menyesuaikan kurs/minimum/fee.
+  Future<void> _loadMoneyRules() async {
+    final rules = await MoneyRules.refresh();
+    if (!mounted) return;
+    setState(() {
+      _exchangeRate = rules.exchangeRate;
+      _minWithdrawal = rules.minWithdrawalCoins;
+      _feePercent = rules.withdrawalFeePercent;
+      _isPro = rules.isAuthorPro;
+    });
   }
 
   Future<void> _loadWithdrawals() async {
@@ -35,6 +56,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
     } catch (_) {}
     setState(() => _isLoading = false);
   }
+
+  /// Rupiah bersih setelah potongan penarikan; harus sama dengan hitungan server.
+  int _netIdr(int coins) =>
+      (coins * _exchangeRate * (100 - _feePercent) / 100).round();
 
   String _formatNumber(dynamic number) {
     return number.toString().replaceAllMapped(
@@ -83,9 +108,9 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                   const SizedBox(height: 4),
                   Text('Saldo tersedia: ${_formatNumber(coins)} Coins', style: TextStyle(color: Colors.grey[600])),
                   const SizedBox(height: 4),
-                  Text('Minimum penarikan: $minWithdrawal Coins', style: const TextStyle(color: Colors.orange, fontSize: 12)),
+                  Text('Minimum penarikan: $_minWithdrawal Coins', style: const TextStyle(color: Colors.orange, fontSize: 12)),
                   const SizedBox(height: 4),
-                  Text('Kurs: 1 Coin = Rp $exchangeRate (Platform fee 20%)', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                  Text('Kurs: 1 Coin = Rp $_exchangeRate (${_isPro ? 'Author Pro, tanpa potongan' : 'Potongan platform $_feePercent%'})', style: const TextStyle(color: Colors.grey, fontSize: 12)),
                   const SizedBox(height: 20),
 
                   TextFormField(
@@ -93,7 +118,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
                       labelText: 'Jumlah Coin',
-                      hintText: 'Min. $minWithdrawal',
+                      hintText: 'Min. $_minWithdrawal',
                       prefixIcon: const Icon(Icons.monetization_on),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       suffixText: estimatedIdr > 0 ? '≈ Rp ${_formatNumber(estimatedIdr)}' : null,
@@ -101,13 +126,13 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                     validator: (v) {
                       if (v == null || v.isEmpty) return 'Wajib diisi';
                       final amount = int.tryParse(v) ?? 0;
-                      if (amount < minWithdrawal) return 'Minimum $minWithdrawal Coins';
+                      if (amount < _minWithdrawal) return 'Minimum $_minWithdrawal Coins';
                       if (amount > coins) return 'Saldo tidak cukup';
                       return null;
                     },
                     onChanged: (v) {
                       final amount = int.tryParse(v) ?? 0;
-                      setModalState(() => estimatedIdr = amount * exchangeRate);
+                      setModalState(() => estimatedIdr = _netIdr(amount));
                     },
                   ),
                   const SizedBox(height: 12),
@@ -147,26 +172,83 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                   ),
                   const SizedBox(height: 20),
 
-                  if (estimatedIdr > 0)
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(16),
-                      decoration: BoxDecoration(
-                        color: Colors.green.withValues(alpha: 0.1),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: Colors.green.withValues(alpha: 0.3)),
-                      ),
-                      child: Column(
-                        children: [
-                          const Text('Anda akan menerima', style: TextStyle(color: Colors.grey)),
-                          const SizedBox(height: 4),
-                          Text(
-                            'Rp ${_formatNumber(estimatedIdr)}',
-                            style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: Colors.green),
+                  if (estimatedIdr > 0) ...[
+                    Builder(
+                      builder: (_) {
+                        final rawCoins = int.tryParse(amountController.text) ?? 0;
+                        final grossIdr = rawCoins * _exchangeRate;
+                        final feeIdr = grossIdr - estimatedIdr;
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.all(16),
+                          decoration: BoxDecoration(
+                            color: Colors.green.withValues(alpha: 0.1),
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: Colors.green.withValues(alpha: 0.3),
+                            ),
                           ),
-                        ],
-                      ),
+                          child: Column(
+                            children: [
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  const Text(
+                                    'Nilai Bruto',
+                                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                                  ),
+                                  Text(
+                                    'Rp ${_formatNumber(grossIdr)}',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Row(
+                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                children: [
+                                  Text(
+                                    _isPro
+                                        ? 'Potongan Platform (Author Pro 0%)'
+                                        : 'Potongan Platform ($_feePercent%)',
+                                    style: const TextStyle(
+                                      fontSize: 12,
+                                      color: Colors.grey,
+                                    ),
+                                  ),
+                                  Text(
+                                    '- Rp ${_formatNumber(feeIdr)}',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w600,
+                                      color: _isPro ? Colors.green : Colors.orange,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const Divider(height: 16),
+                              const Text(
+                                'Dana Bersih Diterima',
+                                style: TextStyle(color: Colors.grey, fontSize: 12),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Rp ${_formatNumber(estimatedIdr)}',
+                                style: const TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.bold,
+                                  color: Colors.green,
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
                     ),
+                  ],
                   const SizedBox(height: 16),
 
                   SizedBox(
@@ -195,7 +277,14 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
           ),
         ),
       ),
-    );
+    ).whenComplete(() {
+      // Controller dibuat lokal untuk dialog ini. Tanpa dispose, setiap kali
+      // dialog dibuka ada 4 objek teks yang tertinggal di memori.
+      amountController.dispose();
+      bankNameController.dispose();
+      bankAccountController.dispose();
+      bankHolderController.dispose();
+    });
   }
 
   Future<void> _submitWithdrawal(
@@ -235,14 +324,14 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
         _loadWithdrawals();
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(response.message), backgroundColor: Colors.red),
+          SnackBar(content: Text(userMessage(response)), backgroundColor: Colors.red),
         );
       }
     } catch (e) {
       if (mounted) {
         Navigator.pop(context);
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(errorMessage(e)), backgroundColor: Colors.red),
         );
       }
     }
@@ -257,8 +346,8 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Penarikan Dana')),
       floatingActionButton: FloatingActionButton.extended(
-        onPressed: coins >= minWithdrawal ? _showWithdrawDialog : null,
-        backgroundColor: coins >= minWithdrawal ? Colors.green : Colors.grey,
+        onPressed: coins >= _minWithdrawal ? _showWithdrawDialog : null,
+        backgroundColor: coins >= _minWithdrawal ? Colors.green : Colors.grey,
         icon: const Icon(Icons.account_balance_wallet),
         label: const Text('Tarik Dana'),
       ),
@@ -267,6 +356,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
           : RefreshIndicator(
               onRefresh: () async {
                 await context.read<AuthProvider>().refreshProfile();
+                await _loadMoneyRules();
                 await _loadWithdrawals();
               },
               child: ListView(
@@ -316,7 +406,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
-                            'Setara Rp ${_formatNumber(coins * exchangeRate)}',
+                            'Setara Rp ${_formatNumber(_netIdr(coins))}',
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                           ),
                         ),
@@ -324,7 +414,60 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                     ),
                   ),
 
-                  if (coins < minWithdrawal) ...[
+                  const SizedBox(height: 12),
+                  InkWell(
+                    borderRadius: BorderRadius.circular(12),
+                    onTap: () async {
+                      await Navigator.push(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => const AuthorProScreen(),
+                        ),
+                      );
+                      _loadMoneyRules();
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: (_isPro ? Colors.green : Colors.amber)
+                            .withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(
+                          color: (_isPro ? Colors.green : Colors.amber.shade700)
+                              .withValues(alpha: 0.45),
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            Icons.workspace_premium_rounded,
+                            color: _isPro
+                                ? Colors.green.shade700
+                                : Colors.amber.shade800,
+                            size: 22,
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _isPro
+                                  ? 'Author Pro Aktif: Royalti episode 100% dan bebas potongan penarikan (0%). Ketuk untuk detail durasi.'
+                                  : 'Akun Free dikenakan potongan $_feePercent% saat tarik dana. Ketuk di sini untuk Upgrade ke Author Pro (Potongan 0% via QRIS himstore).',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: FontWeight.w600,
+                                color: theme.textTheme.bodyMedium?.color,
+                              ),
+                            ),
+                          ),
+                          const Icon(Icons.chevron_right_rounded, size: 20),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  if (coins < _minWithdrawal) ...[
                     const SizedBox(height: 12),
                     Container(
                       padding: const EdgeInsets.all(12),
@@ -339,7 +482,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Minimum penarikan $minWithdrawal Coins. Kamu butuh ${minWithdrawal - coins} Coins lagi.',
+                              'Minimum penarikan $_minWithdrawal Coins. Kamu butuh ${_minWithdrawal - coins} Coins lagi.',
                               style: const TextStyle(color: Colors.orange, fontSize: 13),
                             ),
                           ),
@@ -406,10 +549,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
             const SizedBox(height: 8),
             Text('Rp ${_formatNumber(w['amount_idr'])}', style: TextStyle(color: Colors.grey[600])),
             Text('${w['bank_name']} - ${w['bank_account_number']}', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
-            if (w['admin_notes'] != null && w['admin_notes'].toString().isNotEmpty)
+            if (w['notes'] != null && w['notes'].toString().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('Note: ${w['admin_notes']}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                child: Text('Note: ${w['notes']}', style: const TextStyle(color: Colors.red, fontSize: 12)),
               ),
           ],
         ),

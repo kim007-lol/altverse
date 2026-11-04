@@ -2,8 +2,10 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
 
-/// Shown after first login/register when user needs to pick their initial role.
+/// Ditampilkan setelah login/register pertama jika pengguna perlu memilih peran awal.
 class RoleChoiceScreen extends StatefulWidget {
   const RoleChoiceScreen({super.key});
 
@@ -47,135 +49,103 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
         if (ok) context.go('/home');
       }
     } else {
-      // Author → go to onboarding screen
+      // Author → masuk ke layar onboarding author
       if (mounted) context.go('/author-onboarding');
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       body: SafeArea(
         child: FadeTransition(
           opacity: _fadeAnim,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28),
+            padding: const EdgeInsets.symmetric(horizontal: 24),
             child: Column(
               children: [
                 const Spacer(flex: 2),
 
-                // Header
-                Icon(
-                  Icons.auto_stories_rounded,
-                  size: 56,
-                  color: theme.primaryColor,
+                // Icon Box Header
+                Center(
+                  child: PopPanel(
+                    color: tokens.accentSecondary,
+                    borderRadius: 20,
+                    padding: const EdgeInsets.all(18),
+                    shadowOffset: const Offset(4, 4),
+                    child: Icon(
+                      Icons.auto_stories_rounded,
+                      size: 42,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
                 ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Pilih Mode Anda',
-                  style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold),
+                const SizedBox(height: 20),
+
+                Text(
+                  'Pilih Petualanganmu',
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 26,
+                    color: tokens.textPrimary,
+                    letterSpacing: -0.5,
+                  ),
+                  textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Anda bisa membuat kedua profil kapan saja\nmelalui Switch Profile.',
+                  'Kamu bebas beralih antara Reader dan Author kapan saja lewat menu Profil.',
                   textAlign: TextAlign.center,
                   style: TextStyle(
+                    fontFamily: AppTheme.bodyFontFamily,
                     fontSize: 13,
-                    color: Colors.grey[500],
-                    height: 1.5,
+                    color: tokens.textSecondary,
+                    height: 1.45,
                   ),
                 ),
 
                 const Spacer(),
 
                 // Reader Card
-                _RoleCard(
+                _RoleChoiceTile(
                   icon: Icons.menu_book_rounded,
-                  title: 'Reader',
+                  title: 'Reader (Pembaca)',
                   subtitle:
-                      'Baca, ikuti, dan dukung author favoritmu. Kumpulkan XP & badge dari misi harian.',
-                  color: theme.primaryColor,
+                      'Jelajahi ribuan kisah AU favorit, dukung kreator, kumpulkan koin & badge dari misi harian.',
                   isSelected: _selected == 'reader',
+                  tokens: tokens,
                   onTap: () => setState(() => _selected = 'reader'),
                 ),
 
-                const SizedBox(height: 14),
+                const SizedBox(height: 16),
 
                 // Author Card
-                _RoleCard(
-                  icon: Icons.edit_document,
-                  title: 'Author',
+                _RoleChoiceTile(
+                  icon: Icons.draw_rounded,
+                  title: 'Author (Kreator)',
                   subtitle:
-                      'Buat & publish series, monetisasi karyamu, dan bangun fanbase. Wajib isi Pen Name.',
-                  color: Colors.amber[700]!,
+                      'Publikasikan karya komikmu, bangun komunitas pembaca setia, dan raih apresiasi serta dukungan dari setiap pembaca setia.',
                   isSelected: _selected == 'author',
+                  tokens: tokens,
                   onTap: () => setState(() => _selected = 'author'),
                 ),
 
-                const SizedBox(height: 6),
-                if (_selected == 'author')
-                  Padding(
-                    padding: const EdgeInsets.only(top: 4),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Icon(
-                          Icons.info_outline,
-                          size: 14,
-                          color: Colors.amber[700],
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          'Anda harus melengkapi Pen Name terlebih dahulu.',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: Colors.amber[700],
-                            fontWeight: FontWeight.w500,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-
-                const Spacer(),
+                const Spacer(flex: 2),
 
                 // Continue Button
-                SizedBox(
-                  width: double.infinity,
-                  height: 50,
-                  child: ElevatedButton(
-                    onPressed: _selected != null && !_isLoading
-                        ? _continue
-                        : null,
-                    style: ElevatedButton.styleFrom(
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                      ),
-                      elevation: 0,
-                    ),
-                    child: _isLoading
-                        ? SizedBox(
-                            width: 22,
-                            height: 22,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: theme.scaffoldBackgroundColor,
-                            ),
-                          )
-                        : const Text(
-                            'Lanjutkan',
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                  ),
+                PopButton(
+                  onPressed: _selected != null && !_isLoading ? _continue : null,
+                  isLoading: _isLoading,
+                  text: 'Lanjutkan Sekarang',
+                  icon: Icons.arrow_forward_rounded,
+                  height: 52,
                 ),
 
-                const SizedBox(height: 32),
+                const SizedBox(height: 28),
               ],
             ),
           ),
@@ -185,20 +155,20 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
   }
 }
 
-class _RoleCard extends StatelessWidget {
+class _RoleChoiceTile extends StatelessWidget {
   final IconData icon;
   final String title;
   final String subtitle;
-  final Color color;
   final bool isSelected;
+  final AppThemeTokens tokens;
   final VoidCallback onTap;
 
-  const _RoleCard({
+  const _RoleChoiceTile({
     required this.icon,
     required this.title,
     required this.subtitle,
-    required this.color,
     required this.isSelected,
+    required this.tokens,
     required this.onTap,
   });
 
@@ -207,25 +177,39 @@ class _RoleCard extends StatelessWidget {
     return GestureDetector(
       onTap: onTap,
       child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
+        duration: const Duration(milliseconds: 150),
         padding: const EdgeInsets.all(18),
         decoration: BoxDecoration(
-          color: isSelected ? color.withAlpha(15) : Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(18),
+          color: isSelected ? tokens.accentSecondary.withAlpha(50) : tokens.surface,
+          borderRadius: BorderRadius.circular(tokens.cardRadius),
           border: Border.all(
-            color: isSelected ? color : Colors.grey.withAlpha(30),
-            width: isSelected ? 2 : 1,
+            color: isSelected ? tokens.accent : tokens.border,
+            width: isSelected ? tokens.borderWidth + 0.8 : tokens.borderWidth,
           ),
+          boxShadow: (isSelected && tokens.hardShadow)
+              ? [
+                  BoxShadow(
+                    color: tokens.border,
+                    offset: const Offset(3.5, 3.5),
+                    blurRadius: 0,
+                  )
+                ]
+              : null,
         ),
         child: Row(
           children: [
             Container(
               padding: const EdgeInsets.all(12),
               decoration: BoxDecoration(
-                color: color.withAlpha(isSelected ? 30 : 15),
+                color: isSelected ? tokens.accent : tokens.surfaceAlt,
                 shape: BoxShape.circle,
+                border: Border.all(color: tokens.border, width: tokens.borderWidth),
               ),
-              child: Icon(icon, color: color, size: 28),
+              child: Icon(
+                icon,
+                color: isSelected ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,
+                size: 26,
+              ),
             ),
             const SizedBox(width: 16),
             Expanded(
@@ -235,43 +219,42 @@ class _RoleCard extends StatelessWidget {
                   Text(
                     title,
                     style: TextStyle(
-                      fontSize: 17,
-                      fontWeight: FontWeight.bold,
-                      color: isSelected ? color : Theme.of(context).textTheme.bodyLarge?.color,
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 16,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
                     ),
                   ),
                   const SizedBox(height: 4),
                   Text(
                     subtitle,
                     style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 12,
-                      color: Colors.grey[500],
-                      height: 1.4,
+                      color: tokens.textSecondary,
+                      height: 1.35,
                     ),
                   ),
                 ],
               ),
             ),
+            const SizedBox(width: 10),
             Container(
               width: 22,
               height: 22,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: isSelected ? color : Colors.grey[400]!,
-                  width: 2,
+                  color: isSelected ? tokens.accent : tokens.border.withAlpha(100),
+                  width: tokens.borderWidth,
                 ),
+                color: isSelected ? tokens.accent : Colors.transparent,
               ),
               child: isSelected
-                  ? Center(
-                      child: Container(
-                        width: 12,
-                        height: 12,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: color,
-                        ),
-                      ),
+                  ? Icon(
+                      Icons.check,
+                      size: 14,
+                      color: AppTheme.onColor(tokens.accent),
                     )
                   : null,
             ),

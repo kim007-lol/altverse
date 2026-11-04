@@ -134,10 +134,10 @@ class ReaderGuideScreen extends StatelessWidget {
             const SizedBox(height: 16),
 
             // XP Activities
-            _buildXpActivityCard(theme, '💬 Comment', '5 XP', 'Max 50 XP/day (10 comments)', Colors.blue),
-            _buildXpActivityCard(theme, '❤️ Like Received', '2 XP', 'Max 40 XP/day (20 likes)', Colors.pink),
-            _buildXpActivityCard(theme, '🚪 Daily Login', '5 XP', 'Once per day', Colors.green),
-            _buildXpActivityCard(theme, '📖 Read Episode', '3 XP', 'Max 30 XP/day (10 episodes)', Colors.purple),
+            _buildXpActivityCard(theme, Icons.chat_bubble_outline_rounded, 'Comment', '5 XP', 'Max 50 XP/day (10 comments)', Colors.blue),
+            _buildXpActivityCard(theme, Icons.favorite_border_rounded, 'Like Received', '2 XP', 'Max 40 XP/day (20 likes)', Colors.pink),
+            _buildXpActivityCard(theme, Icons.door_front_door_outlined, 'Daily Login', '5 XP', 'Once per day', Colors.green),
+            _buildXpActivityCard(theme, Icons.menu_book_rounded, 'Read Episode', '3 XP', 'Max 30 XP/day (10 episodes)', Colors.purple),
 
             const SizedBox(height: 16),
             _buildInfoCard(
@@ -155,43 +155,46 @@ class ReaderGuideScreen extends StatelessWidget {
 
             _buildMissionTypeCard(
               theme,
-              '📅 Daily Missions',
+              Icons.today_rounded,
+              'Daily Missions',
               'Reset setiap hari 00:00',
               [
-                '🚪 Daily Login → 10 XP',
-                '📖 Read 5 episodes → 25 XP',
-                '💬 Comment 3 times → 20 XP',
-                '❤️ Like 5 episodes → 15 XP',
+                'Daily Login → 10 XP',
+                'Read 5 episodes → 25 XP',
+                'Comment 3 times → 20 XP',
+                'Like 5 episodes → 15 XP',
               ],
               'Total: 70 XP/day',
               Colors.blue,
             ),
             _buildMissionTypeCard(
               theme,
-              '📆 Weekly Missions',
+              Icons.date_range_rounded,
+              'Weekly Missions',
               'Reset setiap Senin 00:00',
               [
-                '📚 Read 25 episodes → 150 XP',
-                '💬 Comment 15 times → 100 XP',
-                '👥 Follow 5 authors → 50 XP',
-                '🔖 Bookmark 5 series → 50 XP',
-                '🔥 Login 7 days streak → 200 XP',
+                'Read 25 episodes → 150 XP',
+                'Comment 15 times → 100 XP',
+                'Follow 5 authors → 50 XP',
+                'Bookmark 5 series → 50 XP',
+                'Login 7 days streak → 200 XP',
               ],
               'Total: 550 XP/week',
               Colors.indigo,
             ),
             _buildMissionTypeCard(
               theme,
-              '🏆 Lifetime Missions',
+              Icons.emoji_events_rounded,
+              'Lifetime Missions',
               'One-time achievements',
               [
-                '📖 Read 100 episodes → 500 XP + 50 coins',
-                '📖 Read 500 episodes → 1000 XP + 250 coins',
-                '📖 Read 1000 episodes → 3000 XP + 1000 coins',
-                '💬 Comment 100 times → 400 XP + 100 coins',
-                '👥 Follow 50 authors → 300 XP + 100 coins',
-                '🔖 Bookmark 50 series → 300 XP + 100 coins',
-                '💰 Spend 500 coins → 500 XP + 200 coins',
+                'Read 100 episodes → 500 XP + 50 coins',
+                'Read 500 episodes → 1000 XP + 250 coins',
+                'Read 1000 episodes → 3000 XP + 1000 coins',
+                'Comment 100 times → 400 XP + 100 coins',
+                'Follow 50 authors → 300 XP + 100 coins',
+                'Bookmark 50 series → 300 XP + 100 coins',
+                'Spend 500 coins → 500 XP + 200 coins',
               ],
               'Total: 6,000 XP + 1,800 coins',
               Colors.purple,
@@ -202,33 +205,33 @@ class ReaderGuideScreen extends StatelessWidget {
             _buildSectionTitle('Badge Collection', Icons.military_tech_outlined, Colors.purple, key: _badgeKey),
             const SizedBox(height: 12),
 
-            _buildBadgeCategoryCard(theme, '📖 Reader Badges', [
-              '📚 Bookworm (10 chapters)',
-              '📕 Avid Reader (50 chapters)',
-              '📗 Scholar (100 chapters)',
-              '🏆 Completionist (finish 1 AU)',
-              '🏃 Marathoner (finish 10 AU)',
-              '🔖 Collector (first bookmark)',
+            _buildBadgeCategoryCard(theme, Icons.menu_book_rounded, 'Reader Badges', [
+              'Bookworm (10 chapters)',
+              'Avid Reader (50 chapters)',
+              'Scholar (100 chapters)',
+              'Completionist (finish 1 AU)',
+              'Marathoner (finish 10 AU)',
+              'Collector (first bookmark)',
             ], Colors.blue),
-            _buildBadgeCategoryCard(theme, '💬 Social Badges', [
-              '💬 Vocal Reader (first comment)',
-              '👫 Social Butterfly (follow 5 authors)',
-              '🌐 Networker (follow 20 authors)',
-              '🔥 Consistent (7 days streak)',
+            _buildBadgeCategoryCard(theme, Icons.chat_bubble_outline_rounded, 'Social Badges', [
+              'Vocal Reader (first comment)',
+              'Social Butterfly (follow 5 authors)',
+              'Networker (follow 20 authors)',
+              'Consistent (7 days streak)',
             ], Colors.green),
-            _buildBadgeCategoryCard(theme, '💎 Supporter Badges', [
-              '🥈 Perak Supporter (500 coins)',
-              '🥇 Emas Supporter (1000 coins)',
-              '💎 Diamond Supporter (2000 coins)',
-              '💠 Platinum Supporter (5000 coins)',
-              '👑 Legendary Supporter (10000 coins)',
+            _buildBadgeCategoryCard(theme, Icons.diamond_outlined, 'Supporter Badges', [
+              'Perak Supporter (500 coins)',
+              'Emas Supporter (1000 coins)',
+              'Diamond Supporter (2000 coins)',
+              'Platinum Supporter (5000 coins)',
+              'Legendary Supporter (10000 coins)',
             ], Colors.amber),
-            _buildBadgeCategoryCard(theme, '⭐ Author Badges', [
-              '✍️ Debut Author (first AU)',
-              '⭐ Rising Star (AU 1000 views)',
-              '🔥 Trending Author (AU 10K views)',
-              '👥 Influencer (100 followers)',
-              '📚 Storyteller (complete 1 AU)',
+            _buildBadgeCategoryCard(theme, Icons.star_outline_rounded, 'Author Badges', [
+              'Debut Author (first AU)',
+              'Rising Star (AU 1000 views)',
+              'Trending Author (AU 10K views)',
+              'Influencer (100 followers)',
+              'Storyteller (complete 1 AU)',
             ], Colors.orange),
             const SizedBox(height: 32),
 
@@ -243,21 +246,24 @@ class ReaderGuideScreen extends StatelessWidget {
 
             _buildLeaderboardCard(
               theme,
-              '🌟 Global XP',
+              Icons.stars_rounded,
+              'Global XP',
               'Ranking berdasarkan total XP dalam season',
               'Top 5 dapat coins: #1: 50, #2: 40, #3: 30, #4: 20, #5: 10',
               Colors.orange,
             ),
             _buildLeaderboardCard(
               theme,
-              '💰 Top Supporters',
+              Icons.monetization_on_outlined,
+              'Top Supporters',
               'Ranking berdasarkan coins spent dalam season',
               'Top 3 dapat recognition badges',
               Colors.green,
             ),
             _buildLeaderboardCard(
               theme,
-              '👨‍💼 Top Authors',
+              Icons.people_alt_outlined,
+              'Top Authors',
               'Ranking berdasarkan coins earned dalam season',
               'Top 3 dapat recognition badges',
               Colors.blue,
@@ -267,7 +273,7 @@ class ReaderGuideScreen extends StatelessWidget {
             _buildInfoCard(
               theme,
               'Season Rewards',
-              'Top 5 Global XP: 🥇 50 coins, 🥈 40 coins, 🥉 30 coins, #4: 20 coins, #5: 10 coins. Top 3 Supporter & Author dapat recognition badges.',
+              'Top 5 Global XP: #1: 50 coins, #2: 40 coins, #3: 30 coins, #4: 20 coins, #5: 10 coins. Top 3 Supporter & Author dapat recognition badges.',
               Icons.card_giftcard,
               Colors.amber,
             ),
@@ -312,11 +318,11 @@ class ReaderGuideScreen extends StatelessWidget {
             ),
             const SizedBox(height: 16),
 
-            _buildSupporterLevelCard(theme, '🌱 Supporter', '10+ coins', 'Weight: 0', Colors.grey),
-            _buildSupporterLevelCard(theme, '🥉 Bronze', '100+ coins', 'Weight: 5', Color(0xFFCD7F32)),
-            _buildSupporterLevelCard(theme, '🥈 Silver', '500+ coins', 'Weight: 10', Color(0xFFC0C0C0)),
-            _buildSupporterLevelCard(theme, '🥇 Gold', '2,000+ coins', 'Weight: 20', Color(0xFFFFD700)),
-            _buildSupporterLevelCard(theme, '💎 Diamond', '5,000+ coins', 'Weight: 40', Color(0xFF00E5FF)),
+            _buildSupporterLevelCard(theme, Icons.eco_rounded, 'Supporter', '10+ coins', 'Weight: 0', Colors.grey),
+            _buildSupporterLevelCard(theme, Icons.emoji_events_rounded, 'Bronze', '100+ coins', 'Weight: 5', Color(0xFFCD7F32)),
+            _buildSupporterLevelCard(theme, Icons.emoji_events_rounded, 'Silver', '500+ coins', 'Weight: 10', Color(0xFFC0C0C0)),
+            _buildSupporterLevelCard(theme, Icons.emoji_events_rounded, 'Gold', '2,000+ coins', 'Weight: 20', Color(0xFFFFD700)),
+            _buildSupporterLevelCard(theme, Icons.diamond_rounded, 'Diamond', '5,000+ coins', 'Weight: 40', Color(0xFF00E5FF)),
 
             const SizedBox(height: 16),
             _buildInfoCard(
@@ -343,21 +349,24 @@ class ReaderGuideScreen extends StatelessWidget {
 
             _buildSeasonInfoCard(
               theme,
-              '📅 Duration',
+              Icons.calendar_today_rounded,
+              'Duration',
               '90 days (3 months)',
               'Season otomatis rotate setelah berakhir',
               Colors.blue,
             ),
             _buildSeasonInfoCard(
               theme,
-              '🏆 Rewards',
+              Icons.emoji_events_rounded,
+              'Rewards',
               'Top 5 XP: 10-50 coins',
               'Top 3 Supporter & Author: Recognition badges',
               Colors.green,
             ),
             _buildSeasonInfoCard(
               theme,
-              '🔄 Rotation',
+              Icons.autorenew_rounded,
+              'Rotation',
               'Automatic',
               'Season baru dimulai setelah season lama berakhir',
               Colors.orange,
@@ -408,13 +417,14 @@ class ReaderGuideScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _buildCoinMethodRow('💰 Top-Up', 'Beli coins dengan real money (Rp 10K - 100K)', Colors.green),
+                  _buildCoinMethodRow(Icons.account_balance_wallet_outlined, 'Top-Up', 'Beli coins dengan real money (Rp 10K - 100K)', Colors.green),
                   _buildCoinMethodRow(
-                    '🎯 Complete Missions',
+                    Icons.gps_fixed_rounded,
+                    'Complete Missions',
                     'Lifetime missions memberikan coin rewards',
                     Colors.green,
                   ),
-                  _buildCoinMethodRow('🏆 Season Rewards', 'Top 5 XP dapat 10-50 coins per season', Colors.green),
+                  _buildCoinMethodRow(Icons.emoji_events_rounded, 'Season Rewards', 'Top 5 XP dapat 10-50 coins per season', Colors.green),
                 ],
               ),
             ),
@@ -442,8 +452,8 @@ class ReaderGuideScreen extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 12),
-                  _buildCoinMethodRow('🔓 Unlock Episodes', 'Baca premium episodes (harga varies)', Colors.orange),
-                  _buildCoinMethodRow('💝 Send Tips', 'Support author favorit (min 10 coins)', Colors.orange),
+                  _buildCoinMethodRow(Icons.lock_open_rounded, 'Unlock Episodes', 'Baca premium episodes (harga varies)', Colors.orange),
+                  _buildCoinMethodRow(Icons.volunteer_activism_outlined, 'Send Tips', 'Support author favorit (min 10 coins)', Colors.orange),
                 ],
               ),
             ),
@@ -453,7 +463,7 @@ class ReaderGuideScreen extends StatelessWidget {
             _buildInfoCard(
               theme,
               'Top-Up Packages',
-              '💵 Basic: Rp 10K → 100 coins\n💵 Standard: Rp 25K → 260 coins (+10 bonus)\n💵 Premium: Rp 50K → 550 coins (+50 bonus)\n💵 Whale: Rp 100K → 1,150 coins (+150 bonus)',
+              'Basic: Rp 10K → 100 coins\nStandard: Rp 25K → 260 coins (+10 bonus)\nPremium: Rp 50K → 550 coins (+50 bonus)\nWhale: Rp 100K → 1,150 coins (+150 bonus)',
               Icons.shopping_cart_outlined,
               Colors.blue,
             ),
@@ -464,19 +474,19 @@ class ReaderGuideScreen extends StatelessWidget {
             const SizedBox(height: 12),
 
             _buildTipsCard(theme, 'Daily Routine', [
-              '✅ Login setiap hari (maintain streak untuk bonus XP)',
-              '✅ Claim daily reward (streak × 10 XP)',
-              '✅ Complete all daily missions (70 XP total)',
-              '✅ Read 10 episodes (30 XP cap)',
-              '✅ Comment 10 times (50 XP cap)',
-              '✅ Engage dengan community untuk like received',
+              'Login setiap hari (maintain streak untuk bonus XP)',
+              'Claim daily reward (streak × 10 XP)',
+              'Complete all daily missions (70 XP total)',
+              'Read 10 episodes (30 XP cap)',
+              'Comment 10 times (50 XP cap)',
+              'Engage dengan community untuk like received',
             ], Colors.teal),
             _buildTipsCard(theme, 'Weekly Goals', [
-              '✅ Complete all daily missions setiap hari (70 × 7 = 490 XP)',
-              '✅ Complete all weekly missions (550 XP total)',
-              '✅ Maintain login streak untuk bonus XP',
-              '✅ Collect new badges dari achievements',
-              '✅ Aim for leaderboard top 100',
+              'Complete all daily missions setiap hari (70 × 7 = 490 XP)',
+              'Complete all weekly missions (550 XP total)',
+              'Maintain login streak untuk bonus XP',
+              'Collect new badges dari achievements',
+              'Aim for leaderboard top 100',
             ], Colors.indigo),
             const SizedBox(height: 32),
 
@@ -656,7 +666,14 @@ class ReaderGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildXpActivityCard(ThemeData theme, String activity, String xp, String limit, Color color) {
+  Widget _buildXpActivityCard(
+    ThemeData theme,
+    IconData icon,
+    String activity,
+    String xp,
+    String limit,
+    Color color,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(14),
@@ -680,7 +697,15 @@ class ReaderGuideScreen extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(activity, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                Row(
+                  children: [
+                    Icon(icon, size: 18, color: color),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(activity, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 2),
                 Text(limit, style: TextStyle(fontSize: 11, color: Colors.grey[600])),
               ],
@@ -693,6 +718,7 @@ class ReaderGuideScreen extends StatelessWidget {
 
   Widget _buildMissionTypeCard(
     ThemeData theme,
+    IconData icon,
     String title,
     String subtitle,
     List<String> missions,
@@ -712,9 +738,13 @@ class ReaderGuideScreen extends StatelessWidget {
         children: [
           Row(
             children: [
-              Text(
-                title,
-                style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
+                ),
               ),
             ],
           ),
@@ -749,7 +779,7 @@ class ReaderGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildBadgeCategoryCard(ThemeData theme, String title, List<String> badges, Color color) {
+  Widget _buildBadgeCategoryCard(ThemeData theme, IconData icon, String title, List<String> badges, Color color) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -761,9 +791,17 @@ class ReaderGuideScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color),
+          Row(
+            children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: color),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 10),
           ...badges.map(
@@ -785,7 +823,14 @@ class ReaderGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildLeaderboardCard(ThemeData theme, String title, String description, String reward, Color color) {
+  Widget _buildLeaderboardCard(
+    ThemeData theme,
+    IconData icon,
+    String title,
+    String description,
+    String reward,
+    Color color,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -797,9 +842,17 @@ class ReaderGuideScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            title,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
+          Row(
+            children: [
+              Icon(icon, size: 20, color: color),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(description, style: TextStyle(fontSize: 13, color: Colors.grey[700])),
@@ -884,7 +937,16 @@ class ReaderGuideScreen extends StatelessWidget {
           ...tips.map(
             (tip) => Padding(
               padding: const EdgeInsets.only(bottom: 6),
-              child: Text(tip, style: TextStyle(fontSize: 13, color: Colors.grey[700], height: 1.4)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.check_circle_outline, size: 16, color: color),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(tip, style: TextStyle(fontSize: 13, color: Colors.grey[700], height: 1.4)),
+                  ),
+                ],
+              ),
             ),
           ),
         ],
@@ -924,7 +986,14 @@ class ReaderGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSupporterLevelCard(ThemeData theme, String level, String requirement, String benefit, Color color) {
+  Widget _buildSupporterLevelCard(
+    ThemeData theme,
+    IconData icon,
+    String level,
+    String requirement,
+    String benefit,
+    Color color,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(14),
@@ -938,7 +1007,14 @@ class ReaderGuideScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-            child: Text(level, style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 6),
+                Text(level, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+              ],
+            ),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -959,7 +1035,14 @@ class ReaderGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildSeasonInfoCard(ThemeData theme, String title, String value, String description, Color color) {
+  Widget _buildSeasonInfoCard(
+    ThemeData theme,
+    IconData icon,
+    String title,
+    String value,
+    String description,
+    Color color,
+  ) {
     return Container(
       margin: const EdgeInsets.only(bottom: 12),
       padding: const EdgeInsets.all(16),
@@ -974,7 +1057,7 @@ class ReaderGuideScreen extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(8),
             decoration: BoxDecoration(color: color.withValues(alpha: 0.15), borderRadius: BorderRadius.circular(8)),
-            child: Icon(Icons.check_circle, color: color, size: 20),
+            child: Icon(icon, color: color, size: 20),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1000,13 +1083,13 @@ class ReaderGuideScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildCoinMethodRow(String method, String description, Color color) {
+  Widget _buildCoinMethodRow(IconData icon, String method, String description, Color color) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.circle, size: 8, color: color),
+          Icon(icon, size: 16, color: color),
           const SizedBox(width: 8),
           Expanded(
             child: Column(

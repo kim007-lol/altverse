@@ -2,7 +2,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/image_service.dart';
+import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
 import 'episode_management_screen.dart';
 
 class CreateSeriesScreen extends StatefulWidget {
@@ -19,6 +22,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   final _sourceCtrl = TextEditingController();
   String _selectedGenre = '';
   String _selectedAgeRating = 'all';
+  String _selectedAuType = 'classic';
   File? _coverFile;
   bool _isUploading = false;
   String? _errorMessage;
@@ -48,10 +52,21 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   }
 
   Future<void> _pickCover() async {
-    final file = await ImageService.pickAndCompress();
-    if (file != null) {
-      setState(() => _coverFile = file);
+    final file = await ImageService.pickForUpload();
+    if (file == null) return;
+
+    final limits = UploadLimits.current;
+    if (!limits.canSend(false, file.lengthSync())) {
+      setState(() => _errorMessage =
+          'Cover terlalu besar (maks ${ImageService.formatFileSize(limits.ingestImageBytes)}). '
+          'Pilih file lain atau ekspor ulang dengan resolusi lebih kecil.');
+      return;
     }
+
+    setState(() {
+      _coverFile = file;
+      _errorMessage = null;
+    });
   }
 
   Future<void> _submit() async {
@@ -79,6 +94,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
         'description': _synopsisCtrl.text.trim(),
         'genre': _selectedGenre,
         'age_rating': _selectedAgeRating,
+        'au_type': _selectedAuType,
       };
       if (_sourceCtrl.text.trim().isNotEmpty) {
         fields['source_url'] = _sourceCtrl.text.trim();
@@ -95,25 +111,23 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
         files: files,
       );
 
-      final body = response.data;
+      final body = response.payload;
 
       if (response.success) {
         final seriesId = body['id'];
         final seriesTitle = _titleCtrl.text.trim();
 
-        // Disable tombol segera agar tidak bisa diklik lagi
         setState(() => _isUploading = true);
 
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
-              content: Text('Series berhasil dibuat! Lanjut tambah episode 🎉'),
+              content: Text('Series berhasil dibuat! Lanjut tambah episode'),
               backgroundColor: Colors.green,
             ),
           );
 
           if (seriesId != null) {
-            // Gunakan pushReplacement agar user tidak bisa kembali ke halaman create
             Navigator.of(context).pushReplacement(
               MaterialPageRoute(
                 builder: (_) => EpisodeManagementScreen(
@@ -123,7 +137,6 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               ),
             );
           } else {
-            // Fallback: kembali ke halaman sebelumnya
             if (widget.onBack != null) {
               widget.onBack!();
             } else {
@@ -132,9 +145,15 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
           }
         }
       } else {
-        setState(
-          () => _errorMessage = body['message'] ?? 'Gagal membuat Series',
-        );
+        final envelope = response.data;
+        final serverMessage = envelope is Map ? envelope['message'] : null;
+        setState(() {
+          _errorMessage = (serverMessage is String &&
+                  serverMessage.isNotEmpty &&
+                  serverMessage != 'Success')
+              ? serverMessage
+              : 'Gagal membuat Series. Coba lagi ya.';
+        });
       }
     } catch (e) {
       setState(
@@ -148,69 +167,66 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       body: SafeArea(
         child: SingleChildScrollView(
-          padding: const EdgeInsets.all(20),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              // Header
               Row(
                 children: [
-                  IconButton(
-                    icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
-                    onPressed: widget.onBack ?? () => Navigator.pop(context),
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints(),
+                  PopPanel(
+                    onTap: widget.onBack ?? () => Navigator.pop(context),
+                    padding: const EdgeInsets.all(8),
+                    borderRadius: tokens.buttonRadius,
+                    shadowOffset: const Offset(2, 2),
+                    backgroundColor: tokens.surface,
+                    child: Icon(
+                      Icons.arrow_back_rounded,
+                      color: tokens.textPrimary,
+                      size: 20,
+                    ),
                   ),
-                  const SizedBox(width: 16),
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text(
-                        'Buat Series',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.bold,
-                        ),
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        'Share your story with the world',
-                        style: TextStyle(fontSize: 13, color: Colors.grey[500]),
-                      ),
-                    ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: PopSectionTitle(
+                      title: 'Buat Series',
+                      subtitle: 'Bagikan ceritamu kepada ribuan pembaca AU',
+                    ),
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // ─── Error Message ───
               if (_errorMessage != null) ...[
-                Container(
+                PopPanel(
                   padding: const EdgeInsets.all(12),
-                  decoration: BoxDecoration(
-                    color: Colors.red[50],
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.red[200]!),
-                  ),
+                  borderRadius: tokens.cardRadius,
+                  shadowOffset: const Offset(2, 2),
+                  backgroundColor: const Color(0xFFFFEBEE),
+                  borderColor: Colors.red[700]!,
                   child: Row(
                     children: [
                       Icon(
-                        Icons.error_outline,
-                        color: Colors.red[400],
-                        size: 18,
+                        Icons.error_outline_rounded,
+                        color: Colors.red[700],
+                        size: 20,
                       ),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           _errorMessage!,
                           style: TextStyle(
-                            color: Colors.red[700],
-                            fontSize: 13,
+                            fontFamily: tokens.fontFamily,
+                            color: Colors.red[900],
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                       ),
@@ -224,235 +240,311 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               Center(
                 child: GestureDetector(
                   onTap: _pickCover,
-                  child: Container(
-                    height: 200,
-                    width: 140,
-                    decoration: BoxDecoration(
-                      color: theme.primaryColor.withAlpha(15),
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(
-                        color: theme.primaryColor.withAlpha(40),
-                        width: 2,
+                  child: PopPanel(
+                    padding: EdgeInsets.zero,
+                    borderRadius: tokens.cardRadius,
+                    shadowOffset: const Offset(3, 3),
+                    backgroundColor: tokens.surface,
+                    child: Container(
+                      height: 210,
+                      width: 150,
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(tokens.cardRadius - 1),
+                        image: _coverFile != null
+                            ? DecorationImage(
+                                image: FileImage(_coverFile!),
+                                fit: BoxFit.cover,
+                              )
+                            : null,
                       ),
-                      image: _coverFile != null
-                          ? DecorationImage(
-                              image: FileImage(_coverFile!),
-                              fit: BoxFit.cover,
+                      child: _coverFile == null
+                          ? Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                Container(
+                                  padding: const EdgeInsets.all(12),
+                                  decoration: BoxDecoration(
+                                    color: tokens.accent.withValues(alpha: 0.15),
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: tokens.border,
+                                      width: 1.5,
+                                    ),
+                                  ),
+                                  child: Icon(
+                                    Icons.add_photo_alternate_outlined,
+                                    size: 32,
+                                    color: tokens.accent,
+                                  ),
+                                ),
+                                const SizedBox(height: 10),
+                                Text(
+                                  'Upload Cover',
+                                  style: TextStyle(
+                                    fontFamily: tokens.displayFamily,
+                                    fontSize: 13,
+                                    color: tokens.textPrimary,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  'Auto-compressed',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    color: tokens.textSecondary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ],
                             )
-                          : null,
-                    ),
-                    child: _coverFile == null
-                        ? Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(
-                                Icons.add_photo_alternate_outlined,
-                                size: 40,
-                                color: theme.primaryColor,
-                              ),
-                              const SizedBox(height: 8),
-                              Text(
-                                'Upload Cover',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: theme.primaryColor,
-                                  fontWeight: FontWeight.w600,
+                          : Align(
+                              alignment: Alignment.bottomRight,
+                              child: Container(
+                                margin: const EdgeInsets.all(6),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 3,
                                 ),
-                              ),
-                              const SizedBox(height: 4),
-                              Text(
-                                'Auto-compressed',
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.grey[400],
+                                decoration: BoxDecoration(
+                                  color: Colors.black87,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: Colors.white24,
+                                    width: 1,
+                                  ),
                                 ),
-                              ),
-                            ],
-                          )
-                        : Align(
-                            alignment: Alignment.bottomRight,
-                            child: Container(
-                              margin: const EdgeInsets.all(6),
-                              padding: const EdgeInsets.all(4),
-                              decoration: BoxDecoration(
-                                color: Colors.black54,
-                                borderRadius: BorderRadius.circular(8),
-                              ),
-                              child: Text(
-                                ImageService.formatFileSize(
-                                  _coverFile!.lengthSync(),
-                                ),
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 10,
+                                child: Text(
+                                  ImageService.formatFileSize(
+                                    _coverFile!.lengthSync(),
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
+                    ),
                   ),
                 ),
               ),
               const SizedBox(height: 24),
 
+              // ─── Format Gate (AU Klasik vs AU Modern) ───
+              _label('Pilih Format Cerita AU *', tokens),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: _formatOptionCard(
+                      keyName: 'classic',
+                      title: 'AU Klasik',
+                      subtitle: 'Thread X, Chat WA, Narasi & Upload Gambar',
+                      icon: Icons.forum_outlined,
+                      tokens: tokens,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: _formatOptionCard(
+                      keyName: 'modern',
+                      title: 'AU Modern',
+                      subtitle: 'Simulasi HP Interaktif (Lockscreen, IG, Call)',
+                      icon: Icons.smartphone_rounded,
+                      tokens: tokens,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
               // ─── Title ───
-              _label('Judul Series *'),
+              _label('Judul Series *', tokens),
               const SizedBox(height: 8),
               _inputField(
                 controller: _titleCtrl,
                 hint: 'Judul cerita series kamu',
+                tokens: tokens,
               ),
               const SizedBox(height: 20),
 
               // ─── Genre ───
-              _label('Genre *'),
+              _label('Genre *', tokens),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
-                runSpacing: 6,
+                runSpacing: 8,
                 children: _genres.map((genre) {
                   final selected = _selectedGenre == genre.toLowerCase();
-                  return ChoiceChip(
-                    label: Text(
-                      genre,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: selected ? Colors.white : theme.primaryColor,
+                  return GestureDetector(
+                    onTap: () {
+                      setState(() => _selectedGenre = genre.toLowerCase());
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected ? tokens.accent : tokens.surface,
+                        borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                        border: Border.all(
+                          color: tokens.border,
+                          width: tokens.borderWidth,
+                        ),
+                        boxShadow: selected
+                            ? [
+                                BoxShadow(
+                                  color: tokens.border,
+                                  offset: const Offset(2, 2),
+                                  blurRadius: 0,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Text(
+                        genre,
+                        style: TextStyle(
+                          fontFamily: tokens.fontFamily,
+                          fontSize: 12,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w600,
+                          color: selected ? Colors.white : tokens.textPrimary,
+                        ),
                       ),
                     ),
-                    selected: selected,
-                    selectedColor: theme.primaryColor,
-                    backgroundColor: theme.primaryColor.withAlpha(15),
-                    checkmarkColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    side: BorderSide.none,
-                    onSelected: (val) {
-                      if (val) {
-                        setState(() => _selectedGenre = genre.toLowerCase());
-                      }
-                    },
                   );
                 }).toList(),
               ),
               const SizedBox(height: 20),
 
               // ─── Age Rating ───
-              _label('Age Rating *'),
+              _label('Age Rating *', tokens),
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
                 children: _ageRatings.map((rating) {
                   final selected = _selectedAgeRating == rating;
-                  return ChoiceChip(
-                    label: Text(
-                      rating,
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: selected ? Colors.white : theme.primaryColor,
+                  return GestureDetector(
+                    onTap: () {
+                      setState(() => _selectedAgeRating = rating);
+                    },
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: selected ? tokens.accent : tokens.surface,
+                        borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                        border: Border.all(
+                          color: tokens.border,
+                          width: tokens.borderWidth,
+                        ),
+                        boxShadow: selected
+                            ? [
+                                BoxShadow(
+                                  color: tokens.border,
+                                  offset: const Offset(2, 2),
+                                  blurRadius: 0,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: Text(
+                        rating,
+                        style: TextStyle(
+                          fontFamily: tokens.fontFamily,
+                          fontSize: 12,
+                          fontWeight:
+                              selected ? FontWeight.w700 : FontWeight.w600,
+                          color: selected ? Colors.white : tokens.textPrimary,
+                        ),
                       ),
                     ),
-                    selected: selected,
-                    selectedColor: theme.primaryColor,
-                    backgroundColor: theme.primaryColor.withAlpha(15),
-                    checkmarkColor: Colors.white,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                    side: BorderSide.none,
-                    onSelected: (val) {
-                      if (val) setState(() => _selectedAgeRating = rating);
-                    },
                   );
                 }).toList(),
               ),
               const SizedBox(height: 20),
 
               // ─── Synopsis ───
-              _label('Sinopsis *'),
+              _label('Sinopsis *', tokens),
               const SizedBox(height: 8),
-              TextFormField(
-                controller: _synopsisCtrl,
-                maxLines: 5,
-                decoration: InputDecoration(
-                  hintText: 'Tulis sinopsis cerita...',
-                  hintStyle: TextStyle(color: Colors.grey[400], fontSize: 13),
-                  filled: true,
-                  fillColor: Theme.of(context).cardColor,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(12),
-                    borderSide: BorderSide.none,
+              PopPanel(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                borderRadius: tokens.inputRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: TextFormField(
+                  controller: _synopsisCtrl,
+                  maxLines: 5,
+                  style: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontSize: 13,
+                    color: tokens.textPrimary,
                   ),
-                  contentPadding: const EdgeInsets.all(16),
+                  decoration: InputDecoration(
+                    hintText: 'Tulis sinopsis cerita yang memikat pembaca...',
+                    hintStyle: TextStyle(
+                      fontFamily: tokens.fontFamily,
+                      color: tokens.textSecondary,
+                      fontSize: 13,
+                    ),
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 8),
+                  ),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
 
               // ─── Optional Source URL ───
-              Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Theme.of(context).cardColor,
-                  borderRadius: BorderRadius.circular(16),
-                ),
+              PopPanel(
+                padding: const EdgeInsets.all(14),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.link, color: Colors.grey[600], size: 18),
+                        Icon(Icons.link_rounded, color: tokens.textSecondary, size: 18),
                         const SizedBox(width: 8),
                         Text(
-                          'Optional Links',
+                          'Tautan Eksternal (Opsional)',
                           style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontSize: 14,
-                            color: Colors.grey[700],
+                            fontFamily: tokens.displayFamily,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 13,
+                            color: tokens.textPrimary,
                           ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 12),
-                    _label('Link Novel Sumber'),
+                    const SizedBox(height: 10),
+                    _label('Link Novel Sumber', tokens),
                     const SizedBox(height: 6),
                     _inputField(
                       controller: _sourceCtrl,
-                      hint: 'Wattpad / Google Docs / Medium URL',
+                      hint: 'Wattpad / Google Docs / Twitter AU URL',
+                      tokens: tokens,
                     ),
                   ],
                 ),
               ),
-              const SizedBox(height: 32),
+              const SizedBox(height: 28),
 
               // ─── Submit Button ───
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    elevation: 0,
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(16),
-                    ),
-                  ),
-                  onPressed: _isUploading ? null : _submit,
-                  child: _isUploading
-                      ? SizedBox(
-                          height: 20,
-                          width: 20,
-                          child: CircularProgressIndicator(
-                            color: theme.scaffoldBackgroundColor,
-                            strokeWidth: 2,
-                          ),
-                        )
-                      : const Text(
-                          'Create Series',
-                          style: TextStyle(
-                            fontWeight: FontWeight.bold,
-                            fontSize: 15,
-                          ),
-                        ),
-                ),
+              PopButton(
+                label: 'Buat Series',
+                icon: Icons.create_rounded,
+                isPrimary: true,
+                isLoading: _isUploading,
+                onPressed: _isUploading ? null : _submit,
               ),
               const SizedBox(height: 24),
             ],
@@ -462,31 +554,103 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
     );
   }
 
-  Widget _label(String text) => Text(
-    text,
-    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 12),
-  );
+  Widget _label(String text, AppThemeTokens tokens) => Text(
+        text,
+        style: TextStyle(
+          fontFamily: tokens.displayFamily,
+          fontWeight: FontWeight.w700,
+          fontSize: 13,
+          color: tokens.textPrimary,
+        ),
+      );
+
+  Widget _formatOptionCard({
+    required String keyName,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required AppThemeTokens tokens,
+  }) {
+    final selected = _selectedAuType == keyName;
+    return GestureDetector(
+      onTap: () => setState(() => _selectedAuType = keyName),
+      child: PopPanel(
+        padding: const EdgeInsets.all(12),
+        borderRadius: tokens.cardRadius,
+        shadowOffset: selected ? const Offset(3, 3) : const Offset(1.5, 1.5),
+        backgroundColor:
+            selected ? tokens.accent.withValues(alpha: 0.14) : tokens.surface,
+        borderColor: selected ? tokens.accent : tokens.border,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  icon,
+                  size: 18,
+                  color: selected ? tokens.accent : tokens.textSecondary,
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 13,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, size: 16, color: tokens.accent),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              subtitle,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.3,
+                color: tokens.textSecondary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 
   Widget _inputField({
     required TextEditingController controller,
     required String hint,
+    required AppThemeTokens tokens,
     ValueChanged<String>? onChanged,
   }) {
-    return TextFormField(
-      controller: controller,
-      onChanged: onChanged,
-      decoration: InputDecoration(
-        hintText: hint,
-        hintStyle: TextStyle(color: Colors.grey[400], fontSize: 13),
-        filled: true,
-        fillColor: Theme.of(context).cardColor,
-        border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide.none,
+    return PopPanel(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+      borderRadius: tokens.inputRadius,
+      shadowOffset: const Offset(2, 2),
+      backgroundColor: tokens.surface,
+      child: TextFormField(
+        controller: controller,
+        onChanged: onChanged,
+        style: TextStyle(
+          fontFamily: tokens.fontFamily,
+          fontSize: 13,
+          color: tokens.textPrimary,
         ),
-        contentPadding: const EdgeInsets.symmetric(
-          horizontal: 16,
-          vertical: 14,
+        decoration: InputDecoration(
+          hintText: hint,
+          hintStyle: TextStyle(
+            fontFamily: tokens.fontFamily,
+            color: tokens.textSecondary,
+            fontSize: 13,
+          ),
+          border: InputBorder.none,
+          isDense: true,
+          contentPadding: const EdgeInsets.symmetric(vertical: 12),
         ),
       ),
     );

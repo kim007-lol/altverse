@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/badge_visuals.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../screens/reader_profile_screen.dart';
 import '../screens/author_profile_screen.dart';
@@ -298,7 +299,17 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                 child: CircleAvatar(
                                   radius: 18,
                                   backgroundImage: avatarUrl != null
-                                      ? CachedNetworkImageProvider(avatarUrl)
+                                      ? ResizeImage(
+                                          CachedNetworkImageProvider(avatarUrl),
+                                          // Avatar 36 dp; bitmap profil aslinya
+                                          // bisa 512-1024 px. Lebar saja yang
+                                          // dibatasi supaya rasio aspek aman.
+                                          width: (36 *
+                                                  MediaQuery.devicePixelRatioOf(
+                                                    context,
+                                                  ))
+                                              .ceil(),
+                                        )
                                       : null,
                                   child: avatarUrl == null
                                       ? const Icon(Icons.person, size: 20)
@@ -330,19 +341,15 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                         if (pinnedBadges.isNotEmpty)
                                           const SizedBox(width: 6),
                                         ...pinnedBadges.take(2).map((b) {
+                                          final visual = badgeVisualFor(b);
                                           return Padding(
                                             padding: const EdgeInsets.only(
                                               right: 4.0,
                                             ),
-                                            child: CachedNetworkImage(
-                                              imageUrl: ApiService.getImageUrl(
-                                                b['icon_url'],
-                                              ),
-                                              width: 16,
-                                              height: 16,
-                                              errorWidget:
-                                                  (context, url, error) =>
-                                                      const SizedBox(),
+                                            child: Icon(
+                                              visual.icon,
+                                              size: 16,
+                                              color: visual.color,
                                             ),
                                           );
                                         }),
@@ -358,7 +365,7 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                     ),
                                     const SizedBox(height: 4),
                                     Text(
-                                      c['body'] ?? '',
+                                      c['content'] ?? '',
                                       style: const TextStyle(fontSize: 14),
                                     ),
                                     const SizedBox(height: 8),

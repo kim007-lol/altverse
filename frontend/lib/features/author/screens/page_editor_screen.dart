@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:file_picker/file_picker.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/image_service.dart';
+import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/utils/user_message.dart';
 
 class PageEditorScreen extends StatefulWidget {
   final int episodeId;
@@ -20,6 +22,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   final List<_PageItem> _pages = [];
   bool _isLoading = true;
   bool _isUploading = false;
+  bool _isSaving = false;
   String? _errorMessage;
 
   // Music state
@@ -46,7 +49,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     try {
       final response = await ApiService.get(ApiEndpoints.authorPages(widget.episodeId));
       if (response.success) {
-        final data = response.data;
+        final data = response.payload;
         if (data is List) {
           setState(() {
             _pages.clear();
@@ -70,26 +73,37 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       });
     } catch (e) {
       setState(() {
-        _errorMessage = 'Gagal memuat halaman: $e';
+        _errorMessage = errorMessage(e, fallback: 'Gagal memuat halaman. Coba lagi ya.');
         _isLoading = false;
       });
     }
   }
 
-  /// Upload images to R2 via presigned URL, then save metadata
+  /// Upload images through the backend, then save page metadata.
+  ///
+  /// Urutannya penting: file mentah dikirim apa adanya ke
+  /// POST /author/uploads/media, server yang sniff + batasi + kompresi sebelum
+  /// menulis ke R2, dan `path`/`stored_bytes` dari server-lah yang dicatat di
+  /// metadata halaman. Presigned PUT langsung ke bucket sudah dihapus karena
+  /// file yang lewat jalur itu tidak pernah terkompresi.
   Future<void> _addPages() async {
-    final remaining = 100 - _pages.length;
+    final limits = await UploadLimits.refresh();
+
+    final remaining = limits.maxPagesPerEpisode - _pages.length;
     if (remaining <= 0) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Maksimal 100 halaman per episode'), backgroundColor: Colors.orange),
+          SnackBar(
+            content: Text('Maksimal ${limits.maxPagesPerEpisode} halaman per episode'),
+            backgroundColor: Colors.orange,
+          ),
         );
       }
       return;
     }
 
-    final files = await ImageService.pickMultipleAndCompress(
-      maxImages: remaining.clamp(0, 20), // pick max 20 at a time
+    final files = await ImageService.pickMultipleForUpload(
+      maxImages: remaining.clamp(1, limits.maxPagesPerSelection),
     );
     if (files.isEmpty) return;
 
@@ -97,90 +111,94 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
 
     int successCount = 0;
     int failCount = 0;
+    int originalBytes = 0;
+    int storedBytes = 0;
+    String? lastError;
 
     for (final file in files) {
       try {
-        final fileName = file.path.split('/').last.split('\\').last;
-        final ext = fileName.split('.').last.toLowerCase();
-        final contentType = ext == 'png' ? 'image/png' : 'image/jpeg';
-
-        debugPrint('📤 Uploading: $fileName ($contentType)');
-
-        // 1. Request presigned URL from backend
-        final signedResponse = await ApiService.post(
-          ApiEndpoints.authorSignedUrl,
-          body: {'filename': fileName, 'type': contentType},
-        );
-
-        if (!signedResponse.success) {
-          debugPrint('❌ Failed to get signed URL: ${signedResponse.message}');
+        final upload = await ApiService.uploadMedia(file);
+        if (!upload.success) {
+          lastError = upload.message;
           failCount++;
           continue;
         }
 
-        final signedData = signedResponse.data;
-        final uploadUrl = signedData['upload_url'] as String;
-        final path = signedData['path'] as String;
-        final publicUrl = signedData['public_url'] as String;
-
-        debugPrint('✅ Got signed URL for: $path');
-
-        // 2. Upload directly to R2
-        final uploadResult = await ApiService.uploadToR2(uploadUrl, file, contentType: contentType);
-
-        if (!uploadResult.success) {
-          debugPrint('❌ Failed to upload to R2: ${uploadResult.message}');
+        final media = upload.payload;
+        final path = media is Map ? media['path'] as String? : null;
+        if (path == null || path.isEmpty) {
+          lastError = 'Server belum mengembalikan path file. Coba lagi ya.';
           failCount++;
           continue;
         }
 
-        debugPrint('✅ Uploaded to R2: $path');
+        final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
+        final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
+        final size = stored ?? file.lengthSync();
+        originalBytes += original ?? size;
+        storedBytes += size;
 
-        // 3. Save page metadata to backend
         final pageResponse = await ApiService.post(
           ApiEndpoints.authorPages(widget.episodeId),
-          body: {'image_path': path, 'file_size': file.lengthSync()},
+          body: {'image_path': path, 'file_size': size},
         );
 
-        if (pageResponse.success) {
-          final pageData = pageResponse.data;
-          final page = pageData['page'];
-          setState(() {
-            _pages.add(
-              _PageItem(
-                id: page['id'],
-                imagePath: path,
-                publicUrl: publicUrl,
-                pageOrder: page['page_order'] ?? _pages.length + 1,
-                fileSize: file.lengthSync(),
-              ),
-            );
-          });
-          successCount++;
-          debugPrint('✅ Page metadata saved: ${page['id']}');
-        } else {
-          debugPrint('❌ Failed to save metadata: ${pageResponse.message}');
+        if (!pageResponse.success) {
+          lastError = pageResponse.message;
           failCount++;
+          continue;
         }
+
+        final payload = pageResponse.payload;
+        final page = payload is Map ? payload['page'] : null;
+        if (page is! Map) {
+          lastError = 'Halaman tersimpan tapi datanya tidak terbaca. Muat ulang editor ya.';
+          failCount++;
+          continue;
+        }
+
+        setState(() {
+          _pages.add(
+            _PageItem(
+              id: page['id'],
+              imagePath: path,
+              publicUrl: ApiService.getImageUrl(path),
+              pageOrder: page['page_order'] ?? _pages.length + 1,
+              fileSize: size,
+            ),
+          );
+        });
+        successCount++;
       } catch (e) {
-        debugPrint('❌ Upload error: $e');
+        debugPrint('Upload error: $e');
+        lastError = errorMessage(e, fallback: 'Halaman gagal diunggah.');
         failCount++;
       }
     }
 
-    setState(() => _isUploading = false);
+    ImageService.cleanupTemp(files);
+    if (mounted) setState(() => _isUploading = false);
 
     if (mounted) {
       final total = successCount + failCount;
+      final String detail;
+      if (successCount > 0 && originalBytes > storedBytes && originalBytes > 0) {
+        final saved = (100 * (originalBytes - storedBytes) / originalBytes).round();
+        detail = ' · dikompresi $saved% (${ImageService.formatFileSize(originalBytes)} → '
+            '${ImageService.formatFileSize(storedBytes)})';
+      } else {
+        detail = '';
+      }
+
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
             successCount > 0
-                ? '$successCount/$total halaman berhasil diupload ke R2'
-                : 'Gagal upload halaman. Periksa koneksi dan coba lagi.',
+                ? '$successCount/$total halaman terunggah$detail'
+                : (lastError ?? 'Gagal mengunggah halaman. Periksa koneksi lalu coba lagi.'),
           ),
           backgroundColor: successCount > 0 ? Colors.green : Colors.red,
-          duration: const Duration(seconds: 3),
+          duration: const Duration(seconds: 4),
         ),
       );
     }
@@ -194,7 +212,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Halaman?'),
-        content: const Text('Halaman ini akan dihapus permanen dari R2.'),
+        content: const Text('Halaman ini dan file gambarnya ikut dihapus dari penyimpanan.'),
         actions: [
           TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
           TextButton(
@@ -281,7 +299,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                   const Text('Belum ada halaman'),
                   const SizedBox(height: 8),
                   Text(
-                    'Tap + untuk upload gambar langsung ke R2',
+                    'Tap + untuk menambah halaman — ukuran dan resolusi dirapikan otomatis',
                     style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                   ),
                   const SizedBox(height: 16),
@@ -353,25 +371,68 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
               const SizedBox(height: 12),
               // ─── Save Button ───
               ElevatedButton.icon(
-                icon: const Icon(Icons.check_circle_outline),
-                label: const Text('Selesai & Simpan', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                icon: _isSaving
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                      )
+                    : const Icon(Icons.check_circle_outline),
+                label: Text(
+                  _isSaving ? 'Menyimpan...' : 'Selesai & Simpan',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 52),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   elevation: 0,
                 ),
-                onPressed: () {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Halaman berhasil disimpan!'), backgroundColor: Colors.green),
-                  );
-                  Navigator.pop(context);
-                },
+                onPressed: _isSaving ? null : _saveAll,
               ),
             ],
           ),
         ),
       ),
     );
+  }
+
+  /// Menyimpan perubahan yang belum tersinkron: urutan halaman dan judul musik.
+  /// Metadata halaman diunggah per file, jadi tombol ini tidak mengunggah ulang.
+  Future<void> _saveAll() async {
+    if (_isSaving) return;
+    setState(() => _isSaving = true);
+    try {
+      if (!await _syncReorder()) {
+        throw Exception('Urutan halaman gagal disimpan.');
+      }
+
+      final musicTitle = _musicTitleCtrl.text.trim();
+      final hasMusic = _existingMusicPath != null && _existingMusicPath!.isNotEmpty;
+      if (hasMusic && musicTitle.isNotEmpty && musicTitle != _existingMusicTitle) {
+        final response = await ApiService.patch(
+          ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
+          body: {'music_title': musicTitle},
+        );
+        if (!response.success) {
+          throw Exception(response.message);
+        }
+        _existingMusicTitle = musicTitle;
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Perubahan berhasil disimpan'), backgroundColor: Colors.green),
+      );
+      Navigator.pop(context);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(errorMessage(e, fallback: 'Gagal menyimpan perubahan. Coba lagi ya.')), backgroundColor: Colors.red),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSaving = false);
+    }
   }
 
   void _onReorder(int oldIndex, int newIndex) {
@@ -390,16 +451,20 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     _syncReorder();
   }
 
-  Future<void> _syncReorder() async {
+  Future<bool> _syncReorder() async {
+    if (_pages.isEmpty) return true;
     try {
-      await ApiService.patch(
+      final response = await ApiService.patch(
         ApiEndpoints.authorPageReorder(widget.episodeId),
         body: {
           'pages': _pages.map((p) => {'id': p.id, 'order': p.pageOrder}).toList(),
         },
       );
+      if (!response.success) debugPrint('Reorder sync failed: ${response.message}');
+      return response.success;
     } catch (e) {
       debugPrint('Reorder sync error: $e');
+      return false;
     }
   }
 
@@ -408,8 +473,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   Future<void> _fetchEpisodeData() async {
     try {
       final response = await ApiService.get(ApiEndpoints.authorEpisodeUpdate(widget.episodeId));
-      if (response.success && response.data != null) {
-        final ep = response.data;
+      if (response.success && response.payload != null) {
+        final ep = response.payload;
         if (mounted) {
           setState(() {
             _existingMusicPath = ep['music_path'];
@@ -421,8 +486,27 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     } catch (_) {}
   }
 
+  /// Copy batas musik, memakai angka live dari /uploads/limits.
+  String _musicLimitHint(UploadLimits limits) {
+    final parts = <String>[
+      'Maks ${ImageService.formatFileSize(limits.maxAudioBytes)}',
+      limits.audioFormats.map((ext) => '.$ext').join(', '),
+    ];
+    if (limits.audioTranscodeReady) {
+      parts.add('server mengecilkan ke ${limits.audioBitrateKbps} kbps, durasi maks ${limits.audioMaxSeconds}s');
+    } else {
+      parts.add('server tidak men-transcode, siapkan file yang sudah kecil');
+    }
+    return parts.join(' · ');
+  }
+
   Future<void> _uploadMusic() async {
-    final result = await FilePicker.platform.pickFiles(type: FileType.custom, allowedExtensions: ['mp3']);
+    final limits = await UploadLimits.refresh();
+
+    final result = await FilePicker.platform.pickFiles(
+      type: FileType.custom,
+      allowedExtensions: limits.acceptedExtensions(audio: true),
+    );
     if (result == null || result.files.isEmpty) return;
 
     final pickedFile = result.files.first;
@@ -431,11 +515,18 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     final file = File(pickedFile.path!);
     final fileSize = file.lengthSync();
 
-    // Check 10MB limit
-    if (fileSize > 10 * 1024 * 1024) {
+    // Batas angka-angkanya milik admin dan dibaca dari server, bukan
+    // konstanta "10MB" yang dulu dobel di dua tempat.
+    if (!limits.canSend(true, fileSize)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('File terlalu besar. Maksimal 10MB.'), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              'File terlalu besar. Maks ${ImageService.formatFileSize(limits.ingestAudioBytes)} '
+              '(hasil akhir ${ImageService.formatFileSize(limits.maxAudioBytes)} setelah dikompresi).',
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
       return;
@@ -445,34 +536,30 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
 
     try {
       final fileName = pickedFile.name;
+      debugPrint('Uploading music: $fileName');
 
-      debugPrint('🎵 Uploading music: $fileName');
-
-      // 1. Get presigned URL
-      final signedResponse = await ApiService.post(
-        ApiEndpoints.authorSignedUrl,
-        body: {'filename': fileName, 'type': 'audio/mpeg'},
-      );
-      if (!signedResponse.success) {
-        throw Exception('Failed to get signed URL: ${signedResponse.message}');
+      // 1. Backend sniff + batasi + transcode, lalu tulis ke R2.
+      final upload = await ApiService.uploadMedia(file);
+      if (!upload.success) {
+        throw Exception(upload.message);
       }
 
-      final signedData = signedResponse.data;
-      final uploadUrl = signedData['upload_url'] as String;
-      final path = signedData['path'] as String;
-
-      debugPrint('✅ Got signed URL for music: $path');
-
-      // 2. Upload to R2
-      final uploadResult = await ApiService.uploadToR2(uploadUrl, file, contentType: 'audio/mpeg');
-      if (!uploadResult.success) {
-        throw Exception('Failed to upload to R2: ${uploadResult.message}');
+      final media = upload.payload;
+      final path = media is Map ? media['path'] as String? : null;
+      if (path == null || path.isEmpty) {
+        throw Exception('Server belum mengembalikan path musik. Coba lagi ya.');
       }
 
-      debugPrint('✅ Music uploaded to R2: $path');
+      final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
+      final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
+      if (stored != null && original != null && stored < original) {
+        final saved = (100 * (original - stored) / original).round();
+        debugPrint('Musik dikompresi $saved% (${ImageService.formatFileSize(original)} → '
+            '${ImageService.formatFileSize(stored)})');
+      }
 
-      // 3. Update episode with music metadata
-      final title = _musicTitleCtrl.text.isNotEmpty ? _musicTitleCtrl.text : fileName.replaceAll('.mp3', '');
+      // 2. Update episode dengan musik metadata
+      final title = _musicTitleCtrl.text.isNotEmpty ? _musicTitleCtrl.text : fileName.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '');
 
       final updateResponse = await ApiService.patch(
         ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
@@ -486,22 +573,22 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           _musicTitleCtrl.text = title;
         });
 
-        debugPrint('✅ Music metadata saved');
+        debugPrint('Music metadata saved');
 
         if (mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(const SnackBar(content: Text('Musik berhasil diupload! 🎵'), backgroundColor: Colors.green));
+          ).showSnackBar(const SnackBar(content: Text('Musik berhasil diupload!'), backgroundColor: Colors.green));
         }
       } else {
-        throw Exception('Failed to save metadata: ${updateResponse.message}');
+        throw Exception(updateResponse.message);
       }
     } catch (e) {
-      debugPrint('❌ Music upload error: $e');
+      debugPrint('Music upload error: $e');
       if (mounted) {
         ScaffoldMessenger.of(
           context,
-        ).showSnackBar(SnackBar(content: Text('Gagal upload musik: ${e.toString()}'), backgroundColor: Colors.red));
+        ).showSnackBar(SnackBar(content: Text(errorMessage(e, fallback: 'Gagal mengunggah musik. Coba lagi ya.')), backgroundColor: Colors.red));
       }
     } finally {
       if (mounted) setState(() => _isUploadingMusic = false);
@@ -512,7 +599,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     try {
       final response = await ApiService.patch(
         ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
-        body: {'music_path': null, 'music_title': null},
+        body: {'music_path': '', 'music_title': ''},
       );
       if (response.success) {
         setState(() {
@@ -544,7 +631,12 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
         children: [
           Row(
             children: [
-              const Text('🎵 ', style: TextStyle(fontSize: 16)),
+              Icon(
+                Icons.music_note_rounded,
+                size: 18,
+                color: theme.primaryColor,
+              ),
+              const SizedBox(width: 6),
               Text(
                 'Background Music',
                 style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: theme.textTheme.bodyLarge?.color),
@@ -607,7 +699,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                 icon: _isUploadingMusic
                     ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
                     : const Icon(Icons.upload_file, size: 18),
-                label: Text(_isUploadingMusic ? 'Uploading...' : 'Upload MP3', style: const TextStyle(fontSize: 13)),
+                label: Text(_isUploadingMusic ? 'Uploading...' : 'Upload Musik', style: const TextStyle(fontSize: 13)),
                 style: OutlinedButton.styleFrom(
                   padding: const EdgeInsets.symmetric(vertical: 10),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
@@ -615,7 +707,9 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
               ),
             ),
             const SizedBox(height: 4),
-            Text('Max 10MB, format .mp3', style: TextStyle(fontSize: 10, color: Colors.grey[500])),
+            // Batas + format ditampilkan apa adanya dari server supaya penulis
+            // tidak ditebus angka yang ternyata berbeda dengan validasi backend.
+            Text(_musicLimitHint(UploadLimits.current), style: TextStyle(fontSize: 10, color: Colors.grey[500])),
           ],
         ],
       ),
