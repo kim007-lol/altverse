@@ -1,0 +1,142 @@
+import { NextRequest, NextResponse } from "next/server";
+import {
+  ACCESS_COOKIE,
+  REFRESH_COOKIE,
+  getBackendBaseUrl,
+  refreshTokensFromBackend,
+  setAuthCookies,
+} from "@/lib/bff-cookies";
+
+async function handleProxy(
+  req: NextRequest,
+  context: { params: Promise<{ path: string[] }> }
+) {
+  const { path } = await context.params;
+  const joinedPath = (path ?? []).join("/");
+
+  // Prevent SSRF or path traversal
+  if (joinedPath.includes("..") || joinedPath.startsWith("/")) {
+    return NextResponse.json(
+      { success: false, message: "Path tidak valid" },
+      { status: 400 }
+    );
+  }
+
+  const backendUrl = getBackendBaseUrl();
+  const isTrackEndpoint =
+    joinedPath === "track/read" || joinedPath === "track/view";
+  const upstreamBase = isTrackEndpoint
+    ? `${backendUrl}/${joinedPath}`
+    : `${backendUrl}/api/v1/${joinedPath}`;
+  const targetUrl = `${upstreamBase}${req.nextUrl.search}`;
+
+  let accessToken = req.cookies.get(ACCESS_COOKIE)?.value;
+  const refreshToken = req.cookies.get(REFRESH_COOKIE)?.value;
+  let rotated: { accessToken: string; refreshToken?: string } | null = null;
+
+  if (!accessToken && refreshToken) {
+    rotated = await refreshTokensFromBackend(refreshToken);
+    accessToken = rotated?.accessToken;
+  }
+
+  const method = req.method.toUpperCase();
+  const contentType = req.headers.get("content-type") ?? "";
+  const isBodyMethod = !["GET", "HEAD"].includes(method);
+
+  // Buffer request body once so we can retry on 401 token refresh
+  const rawBody = isBodyMethod ? await req.arrayBuffer() : undefined;
+
+  const buildHeaders = (token?: string) => {
+    const h = new Headers();
+    if (contentType) h.set("Content-Type", contentType);
+    const accept = req.headers.get("accept");
+    if (accept) h.set("Accept", accept);
+    const xff = req.headers.get("x-forwarded-for");
+    if (xff) h.set("X-Forwarded-For", xff);
+    if (token) h.set("Authorization", `Bearer ${token}`);
+    return h;
+  };
+
+  try {
+    let upstreamResp = await fetch(targetUrl, {
+      method,
+      headers: buildHeaders(accessToken),
+      body: rawBody && rawBody.byteLength > 0 ? rawBody : undefined,
+      cache: "no-store",
+    });
+
+    if (upstreamResp.status === 401 && refreshToken && !rotated) {
+      rotated = await refreshTokensFromBackend(refreshToken);
+      if (rotated?.accessToken) {
+        accessToken = rotated.accessToken;
+        upstreamResp = await fetch(targetUrl, {
+          method,
+          headers: buildHeaders(accessToken),
+          body: rawBody && rawBody.byteLength > 0 ? rawBody : undefined,
+          cache: "no-store",
+        });
+      }
+    }
+
+    const respContentType =
+      upstreamResp.headers.get("content-type") ?? "application/json";
+    const respBytes = await upstreamResp.arrayBuffer();
+
+    // If response is JSON and happens to carry a fresh token (e.g. switch-role / profile), strip raw token
+    if (respContentType.includes("application/json")) {
+      const text = new TextDecoder().decode(respBytes);
+      try {
+        const parsed = JSON.parse(text);
+        const inner = parsed?.data;
+        if (inner && typeof inner === "object" && !Array.isArray(inner)) {
+          if (typeof inner.access_token === "string") {
+            rotated = {
+              accessToken: inner.access_token,
+              refreshToken:
+                typeof inner.refresh_token === "string"
+                  ? inner.refresh_token
+                  : rotated?.refreshToken,
+            };
+            delete inner.access_token;
+            delete inner.refresh_token;
+          }
+        }
+        const outRes = NextResponse.json(parsed, {
+          status: upstreamResp.status,
+        });
+        if (rotated?.accessToken) {
+          setAuthCookies(outRes, rotated.accessToken, rotated.refreshToken);
+        }
+        return outRes;
+      } catch {
+        // Fallback if non-standard JSON
+      }
+    }
+
+    const outHeaders = new Headers();
+    outHeaders.set("Content-Type", respContentType);
+    const disposition = upstreamResp.headers.get("content-disposition");
+    if (disposition) outHeaders.set("Content-Disposition", disposition);
+
+    const binaryRes = new NextResponse(respBytes, {
+      status: upstreamResp.status,
+      headers: outHeaders,
+    });
+    if (rotated?.accessToken) {
+      setAuthCookies(binaryRes, rotated.accessToken, rotated.refreshToken);
+    }
+    return binaryRes;
+  } catch {
+    return NextResponse.json(
+      { success: false, message: "Gagal terhubung ke server backend" },
+      { status: 502 }
+    );
+  }
+}
+
+export const GET = handleProxy;
+export const POST = handleProxy;
+export const PUT = handleProxy;
+export const PATCH = handleProxy;
+export const DELETE = handleProxy;
+

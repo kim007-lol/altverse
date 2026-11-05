@@ -4,6 +4,7 @@ import (
 	"time"
 
 	"aureader/backend/models"
+	"aureader/backend/pkg/platformsettings"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -20,18 +21,35 @@ type GamificationRepository interface {
 	GrantDailyXP(userID uint64, source string, amount, dailyCap int, date time.Time) (granted int, err error)
 	// AddUserXP atomically increments a user's cumulative XP and returns the new total.
 	AddUserXP(userID uint64, delta int) (newTotalXP int, err error)
-	SetUserLevel(userID uint64, level int) error
+	// SetUserLevel menulis level & total XP ke gam_user_xp sekaligus ke kolom
+	// denormalisasi usr_users.level/exp_points supaya profil dan leaderboard
+	// tidak pernah berbeda angka.
+	SetUserLevel(userID uint64, level, totalXP int) error
+	// GetCoinsSpent menghitung total coin yang benar-benar dibelanjakan user
+	// (unlock + tip) dari ledger, tanpa penyesuaian admin.
+	GetCoinsSpent(userID uint64) (int64, error)
 	// AddSeasonXP atomically increments a user's XP for the given season.
 	AddSeasonXP(userID, seasonID uint64, delta int) error
+	// AddSeasonSupport mencatat dukungan coin reader ke author pada musim aktif.
+	AddSeasonSupport(userID, authorID uint64, coins int) error
+	// AddSeasonAuthorEarnings mencatat pendapatan coin author pada musim aktif.
+	AddSeasonAuthorEarnings(authorID uint64, coins int) error
 	// Badges
 	GetAllBadges() ([]models.Badge, error)
 	GetBadgeBySlug(slug string) (*models.Badge, error)
 	GetUserBadges(userID uint64) ([]models.UserBadge, error)
 	HasBadge(userID, badgeID uint64) (bool, error)
+	// GetUserBadgeIDs adalah pengganti HasBadge satu-per-satu saat evaluator
+	// badge berjalan: satu query untuk seluruh badge milik user.
+	GetUserBadgeIDs(userID uint64) (map[uint64]bool, error)
 	AwardBadge(userID, badgeID uint64) error
 	// Missions
 	GetActiveMissions() ([]models.Mission, error)
 	GetUserMissions(userID uint64) ([]models.UserMission, error)
+	// GetUserMissionRows sama dengan GetUserMissions tetapi tanpa Preload
+	// Mission: evaluator misi sudah memegang definisi misi dari cache, jadi
+	// preload hanya membayar satu query tambahan tanpa dipakai.
+	GetUserMissionRows(userID uint64) ([]models.UserMission, error)
 	GetUserMission(userID, missionID uint64) (*models.UserMission, error)
 	UpsertUserMission(um *models.UserMission) error
 	UpdateUserMission(um *models.UserMission) error
@@ -144,9 +162,27 @@ func (r *gamificationRepository) AddUserXP(userID uint64, delta int) (int, error
 	return total, err
 }
 
-func (r *gamificationRepository) SetUserLevel(userID uint64, level int) error {
-	return r.db.Model(&models.UserXP{}).Where("user_id = ?", userID).
-		UpdateColumn("current_level", level).Error
+func (r *gamificationRepository) SetUserLevel(userID uint64, level, totalXP int) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.UserXP{}).Where("user_id = ?", userID).
+			UpdateColumn("current_level", level).Error; err != nil {
+			return err
+		}
+		// Kolom usr_users.level/exp_points adalah cache denormalisasi untuk
+		// profil; tanpa sinkronisasi ini badge/level di UI tertinggal.
+		return tx.Model(&models.User{}).Where("id = ?", userID).
+			Updates(map[string]any{"level": level, "exp_points": totalXP}).Error
+	})
+}
+
+func (r *gamificationRepository) GetCoinsSpent(userID uint64) (int64, error) {
+	var total int64
+	err := r.db.Raw(`
+		SELECT COALESCE(SUM(-coins), 0) FROM trx_transactions
+		WHERE user_id = ? AND type = 'purchase' AND coins < 0
+		  AND (reference_id IS NULL OR reference_id NOT LIKE 'ADM-%')`,
+		userID).Scan(&total).Error
+	return total, err
 }
 
 func (r *gamificationRepository) AddSeasonXP(userID, seasonID uint64, delta int) error {
@@ -156,6 +192,40 @@ func (r *gamificationRepository) AddSeasonXP(userID, seasonID uint64, delta int)
 		ON CONFLICT (user_id, season_id)
 		DO UPDATE SET xp = gam_season_xp.xp + EXCLUDED.xp, updated_at = NOW()`,
 		userID, seasonID, delta,
+	).Error
+}
+
+// AddSeasonSupport meng-upsert dukungan reader ke author pada musim aktif.
+// Tidak ada baris yang ditulis bila belum ada musim aktif.
+func (r *gamificationRepository) AddSeasonSupport(userID, authorID uint64, coins int) error {
+	if coins <= 0 {
+		return nil
+	}
+	return r.db.Exec(`
+		INSERT INTO gam_season_supporters (user_id, author_id, season_id, coins_spent, created_at, updated_at)
+		SELECT ?, ?, id, ?, NOW(), NOW() FROM gam_seasons WHERE is_active = true LIMIT 1
+		ON CONFLICT (user_id, author_id, season_id)
+		DO UPDATE SET coins_spent = gam_season_supporters.coins_spent + EXCLUDED.coins_spent, updated_at = NOW()`,
+		userID, authorID, coins,
+	).Error
+}
+
+// AddSeasonAuthorEarnings meng-upsert pendapatan author pada musim aktif.
+// Rupiah memakai kurs penarikan yang berlaku (platform settings), sama dengan
+// nilai yang dipakai wallet saat withdrawal.
+func (r *gamificationRepository) AddSeasonAuthorEarnings(authorID uint64, coins int) error {
+	if coins <= 0 {
+		return nil
+	}
+	rate := platformsettings.Current().CoinToIDRRate
+	return r.db.Exec(`
+		INSERT INTO gam_season_author_earnings (author_id, season_id, coins_earned, rupiah_earned, created_at, updated_at)
+		SELECT ?, id, ?, ?::int * ?, NOW(), NOW() FROM gam_seasons WHERE is_active = true LIMIT 1
+		ON CONFLICT (author_id, season_id)
+		DO UPDATE SET coins_earned = gam_season_author_earnings.coins_earned + EXCLUDED.coins_earned,
+		              rupiah_earned = gam_season_author_earnings.rupiah_earned + EXCLUDED.rupiah_earned,
+		              updated_at = NOW()`,
+		authorID, coins, coins, rate,
 	).Error
 }
 
@@ -186,6 +256,23 @@ func (r *gamificationRepository) HasBadge(userID, badgeID uint64) (bool, error) 
 	return count > 0, err
 }
 
+// GetUserBadgeIDs mengambil seluruh badge_id milik user dalam satu query.
+// Evaluator badge dulu memanggil HasBadge sebanyak jumlah badge (belasan query
+// per aksi user); sekarang satu.
+func (r *gamificationRepository) GetUserBadgeIDs(userID uint64) (map[uint64]bool, error) {
+	var ids []uint64
+	err := r.db.Model(&models.UserBadge{}).Where("user_id = ?", userID).
+		Pluck("badge_id", &ids).Error
+	if err != nil {
+		return nil, err
+	}
+	owned := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		owned[id] = true
+	}
+	return owned, nil
+}
+
 func (r *gamificationRepository) AwardBadge(userID, badgeID uint64) error {
 	return r.db.Clauses(clause.OnConflict{DoNothing: true}).
 		Create(&models.UserBadge{UserID: userID, BadgeID: badgeID}).Error
@@ -202,6 +289,15 @@ func (r *gamificationRepository) GetActiveMissions() ([]models.Mission, error) {
 func (r *gamificationRepository) GetUserMissions(userID uint64) ([]models.UserMission, error) {
 	var ums []models.UserMission
 	err := r.db.Preload("Mission").Where("user_id = ?", userID).Find(&ums).Error
+	return ums, err
+}
+
+// GetUserMissionRows membaca baris progres misi user tanpa preload definisi
+// misi (satu query, bukan dua). Dipakai oleh service yang sudah meng-cache
+// definisi misi.
+func (r *gamificationRepository) GetUserMissionRows(userID uint64) ([]models.UserMission, error) {
+	var ums []models.UserMission
+	err := r.db.Where("user_id = ?", userID).Find(&ums).Error
 	return ums, err
 }
 
@@ -243,14 +339,32 @@ func (r *gamificationRepository) UpsertSeasonXP(sxp *models.SeasonXP) error {
 	}).Create(sxp).Error
 }
 
+// seasonLeaderboardOrder adalah ORDER BY papan peringkat musim. XP tidak unik
+// (banyak reader bisa punya XP sama), jadi user_id — bagian dari primary key
+// (user_id, season_id) — ikut mengurutkan. Tanpa tiebreaker itu baris berpindah
+// posisi antar halaman dan reader yang sama muncul dua kali atau hilang.
+const seasonLeaderboardOrder = "xp DESC, user_id ASC"
+
 func (r *gamificationRepository) GetSeasonLeaderboard(seasonID uint64, page, perPage int) ([]models.SeasonXP, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 20
+	}
 	var entries []models.SeasonXP
-	var total int64
 	q := r.db.Model(&models.SeasonXP{}).Where("season_id = ?", seasonID)
-	if err := q.Count(&total).Error; err != nil {
+	offset := (page - 1) * perPage
+	err := q.Session(&gorm.Session{}).Preload("User").Order(seasonLeaderboardOrder).Offset(offset).Limit(perPage).Find(&entries).Error
+	if err != nil {
 		return nil, 0, err
 	}
-	offset := (page - 1) * perPage
-	err := q.Preload("User").Order("xp DESC").Offset(offset).Limit(perPage).Find(&entries).Error
-	return entries, total, err
+	if page == 1 && len(entries) < perPage {
+		return entries, int64(len(entries)), nil
+	}
+	var total int64
+	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return entries, int64(len(entries)), nil
+	}
+	return entries, total, nil
 }

@@ -1,10 +1,16 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
+	"strings"
+	"time"
 
+	"aureader/backend/controllers"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/models"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -12,16 +18,32 @@ import (
 )
 
 type CoinController struct {
-	db      *gorm.DB
-	userSvc services.UserService
+	db       *gorm.DB
+	userSvc  services.UserService
+	notifSvc services.NotificationService
 }
 
-func NewCoinController(db *gorm.DB, userSvc services.UserService) *CoinController {
-	return &CoinController{db: db, userSvc: userSvc}
+func NewCoinController(db *gorm.DB, userSvc services.UserService, notif ...services.NotificationService) *CoinController {
+	var ns services.NotificationService
+	if len(notif) > 0 {
+		ns = notif[0]
+	}
+	return &CoinController{db: db, userSvc: userSvc, notifSvc: ns}
 }
+
+// errAdminInsufficientCoins dikembalikan dari dalam transaksi supaya pesan 400
+// bisa dibedakan dari kegagalan database biasa.
+var errAdminInsufficientCoins = errors.New("insufficient coins to deduct")
+
+// errTopUpAlreadyProcessed menandakan pesanan top-up sudah berstatus success/failed.
+var errTopUpAlreadyProcessed = errors.New("top-up already processed")
 
 // AdjustCoins manually adds or deducts coins for a user.
 // Body: {amount: int (positive=add, negative=deduct), reason: string}
+//
+// Saldo dan catatan ledger ditulis dalam satu transaksi. Versi lama menulis
+// saldo tanpa cek error lalu menyisipkan ledger dengan kolom yang tidak ada
+// (status/coins_requested/notes), sehingga penyesuaian admin tidak tercatat.
 func (h *CoinController) AdjustCoins(c *gin.Context) {
 	userID := c.Param("id")
 
@@ -30,45 +52,104 @@ func (h *CoinController) AdjustCoins(c *gin.Context) {
 		Reason string `json:"reason"  binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
-
-	// Verify target user exists.
-	var targetCoins int
-	if err := h.db.Table("usr_users").Select("coins").Where("id = ? AND deleted_at IS NULL", userID).Scan(&targetCoins).Error; err != nil {
-		helper.NotFound(c, "user not found")
+	if req.Amount == 0 {
+		helper.BadRequest(c, "amount tidak boleh 0", nil)
 		return
 	}
 
 	adminID := uint64(middleware.GetUserID(c))
+	newBalance := 0
 
-	if req.Amount > 0 {
-		h.db.Exec("UPDATE usr_users SET coins = coins + ? WHERE id = ?", req.Amount, userID)
-	} else {
-		deduct := -req.Amount
-		if deduct > targetCoins {
-			helper.BadRequest(c, "insufficient coins to deduct", nil)
-			return
+	err := h.db.Transaction(func(tx *gorm.DB) error {
+		var target models.User
+		if err := tx.Select("id", "coins").
+			Where("id = ? AND deleted_at IS NULL", userID).
+			First(&target).Error; err != nil {
+			return err
 		}
-		h.db.Exec("UPDATE usr_users SET coins = coins - ? WHERE id = ?", deduct, userID)
+
+		if req.Amount < 0 {
+			deduct := -req.Amount
+			res := tx.Model(&models.User{}).
+				Where("id = ? AND deleted_at IS NULL AND coins >= ?", target.ID, deduct).
+				UpdateColumn("coins", gorm.Expr("coins - ?", deduct))
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errAdminInsufficientCoins
+			}
+		} else {
+			if err := tx.Model(&models.User{}).
+				Where("id = ? AND deleted_at IS NULL", target.ID).
+				UpdateColumn("coins", gorm.Expr("coins + ?", req.Amount)).Error; err != nil {
+				return err
+			}
+		}
+
+		// trx_transactions hanya punya kolom type/coins/amount_idr/reference_id/
+		// description. Nilai negatif menandakan pemotongan; enum yang tersedia
+		// adalah topup|purchase|withdrawal|refund|reward.
+		ref := fmt.Sprintf("ADM-%d-%d", adminID, time.Now().UnixNano())
+		note := fmt.Sprintf("Penyesuaian koin admin #%d: %s", adminID, req.Reason)
+		txType := "reward"
+		if req.Amount < 0 {
+			txType = "purchase"
+		}
+		if err := tx.Create(&models.Transaction{
+			UserID:      target.ID,
+			Type:        txType,
+			Coins:       req.Amount,
+			AmountIDR:   0,
+			ReferenceID: &ref,
+			Description: &note,
+		}).Error; err != nil {
+			return err
+		}
+
+		return tx.Raw("SELECT coins FROM usr_users WHERE id = ?", target.ID).
+			Scan(&newBalance).Error
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, errAdminInsufficientCoins):
+			helper.BadRequest(c, "saldo user tidak cukup untuk pemotongan ini", nil)
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			helper.NotFound(c, "user not found")
+		default:
+			helper.InternalError(c, "failed to adjust coins")
+		}
+		return
 	}
 
-	// Log the adjustment as a transaction record.
-	note := fmt.Sprintf("admin_id=%d reason=%s", adminID, req.Reason)
-	h.db.Exec(`INSERT INTO trx_transactions
-		(user_id, type, status, coins_requested, amount_idr, midtrans_order_id, payment_url, notes, created_at, updated_at)
-		VALUES (?, 'manual_adjustment', 'success', ?, 0, ?, '', ?, NOW(), NOW())`,
-		userID, req.Amount, fmt.Sprintf("ADM-%s", userID), note,
-	)
-
-	var newCoins int
-	h.db.Table("usr_users").Select("coins").Where("id = ?", userID).Scan(&newCoins)
+	if targetID, parseErr := strconv.ParseUint(userID, 10, 64); parseErr == nil && h.notifSvc != nil {
+		amt := req.Amount
+		bal := newBalance
+		reason := req.Reason
+		helper.SafeGo("admin-adjust-coins-notif", func() {
+			title := "Saldo Koin Ditambahkan"
+			body := fmt.Sprintf("Admin menambahkan +%d Koin ke akunmu (%s). Saldo saat ini: %d Koin.", amt, reason, bal)
+			if amt < 0 {
+				title = "Penyesuaian Saldo Koin"
+				body = fmt.Sprintf("Saldo koinmu disesuaikan %d Koin (%s). Saldo saat ini: %d Koin.", amt, reason, bal)
+			}
+			_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+				UserID: targetID,
+				Type:   "announcement",
+				Title:  title,
+				Body:   body,
+				Data:   map[string]any{"category": "coin_adjusted", "adjustment": amt, "new_total": bal},
+			})
+		})
+	}
 
 	helper.OK(c, "Coins adjusted", gin.H{
 		"user_id":    userID,
 		"adjustment": req.Amount,
-		"new_total":  newCoins,
+		"new_total":  newBalance,
 		"reason":     req.Reason,
 	})
 }
@@ -87,15 +168,239 @@ func (h *CoinController) GetCoinHistory(c *gin.Context) {
 		CreatedAt string  `gorm:"column:created_at"  json:"created_at"`
 	}
 
+	// Ledger tidak menyimpan status; semua baris di sini adalah mutasi yang
+	// sudah terjadi, jadi status dikembalikan sebagai "success" agar kontrak
+	// UI admin tetap sama.
+	// ORDER BY ditutup id DESC: dua entri ledger bisa berbagi timestamp yang
+	// sama, dan tanpa tiebreak unik "50 terbaru" bisa berbeda tiap refresh.
 	var rows []txRow
 	h.db.Raw(`
-		SELECT id, type, status, coins_requested AS coins, amount_idr,
-		       COALESCE(notes, '') AS notes,
-		       TO_CHAR(created_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
+		SELECT id, type, 'success' AS status, coins, amount_idr,
+		       COALESCE(description, '') AS notes,
+		       TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
 		FROM trx_transactions
 		WHERE user_id = ?
-		ORDER BY created_at DESC LIMIT 50
+		ORDER BY created_at DESC, id DESC LIMIT 50
 	`, userID).Scan(&rows)
 
 	helper.OK(c, "Coin history fetched", gin.H{"data": rows})
+}
+
+// ListTopUps returns QRIS / coin top-up orders for admin verification.
+// Query params: page, per_page, status (pending|success|failed), search (order_id/name/email)
+func (h *CoinController) ListTopUps(c *gin.Context) {
+	page, perPage := controllers.PaginationParams(c)
+	status := c.Query("status")
+	search := c.Query("search")
+
+	type topUpRow struct {
+		ID             uint64     `gorm:"column:id"               json:"id"`
+		UserID         uint64     `gorm:"column:user_id"          json:"user_id"`
+		UserName       string     `gorm:"column:user_name"        json:"user_name"`
+		UserEmail      string     `gorm:"column:user_email"       json:"user_email"`
+		OrderID        string     `gorm:"column:order_id"         json:"order_id"`
+		OrderType      string     `gorm:"column:order_type"       json:"order_type"`
+		ProDays        int        `gorm:"column:pro_days"         json:"pro_days"`
+		CoinsRequested int        `gorm:"column:coins_requested"  json:"coins_requested"`
+		AmountIDR      float64    `gorm:"column:amount_idr"       json:"amount_idr"`
+		ProofURL       *string    `gorm:"column:proof_url"        json:"proof_url"`
+		Status         string     `gorm:"column:status"           json:"status"`
+		PaidAt         *time.Time `gorm:"column:paid_at"          json:"paid_at"`
+		CreatedAt      time.Time  `gorm:"column:created_at"       json:"created_at"`
+	}
+
+	baseQuery := func() *gorm.DB {
+		q := h.db.Table("trx_top_ups t").
+			Joins("LEFT JOIN usr_users u ON u.id = t.user_id")
+
+		switch status {
+		case "pending", "success", "failed":
+			q = q.Where("t.status = ?", status)
+		}
+		if search != "" {
+			like := "%" + search + "%"
+			q = q.Where("t.midtrans_order_id ILIKE ? OR u.name ILIKE ? OR u.email ILIKE ?", like, like, like)
+		}
+		return q
+	}
+
+	var total int64
+	baseQuery().Count(&total)
+
+	var rows []topUpRow
+	baseQuery().
+		Select(`t.id, t.user_id, COALESCE(u.name, '') AS user_name, COALESCE(u.email, '') AS user_email,
+		        t.midtrans_order_id AS order_id,
+		        CASE WHEN t.midtrans_order_id LIKE 'PRO-%' THEN 'author_pro' ELSE 'coin' END AS order_type,
+		        CASE WHEN t.midtrans_order_id LIKE 'PRO-%' THEN t.coins_requested ELSE 0 END AS pro_days,
+		        t.coins_requested, t.amount_idr, t.payment_url AS proof_url,
+		        t.status, t.paid_at, t.created_at`).
+		Order("t.created_at DESC, t.id DESC").
+		Offset((page - 1) * perPage).Limit(perPage).
+		Scan(&rows)
+
+	helper.Paginated(c, "Top-ups fetched", rows, page, perPage, total)
+}
+
+// ProcessTopUp approves or rejects a pending QRIS order (Coin Top-Up or Author Pro) atomically.
+// POST /admin/topups/:id/process  Body: {"approved": true|false}
+func (h *CoinController) ProcessTopUp(c *gin.Context) {
+	topupID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid topup id", nil)
+		return
+	}
+
+	var req struct {
+		Approved bool `json:"approved"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		helper.UnprocessableEntity(c, err)
+		return
+	}
+
+	adminID := uint64(middleware.GetUserID(c))
+	var processedTopup models.TopUp
+
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		var topup models.TopUp
+		if err := tx.Where("id = ?", topupID).First(&topup).Error; err != nil {
+			return err
+		}
+		processedTopup = topup
+
+		if req.Approved {
+			txID := fmt.Sprintf("QRIS-ADM-%d-%d", adminID, time.Now().UnixNano())
+			res := tx.Model(&models.TopUp{}).
+				Where("id = ? AND status = 'pending'", topup.ID).
+				Updates(map[string]any{
+					"status":                  "success",
+					"midtrans_transaction_id": txID,
+					"paid_at":                 gorm.Expr("NOW()"),
+				})
+			if res.Error != nil {
+				return res.Error
+			}
+			if res.RowsAffected == 0 {
+				return errTopUpAlreadyProcessed
+			}
+
+			isAuthorProOrder := strings.HasPrefix(topup.MidtransOrderID, "PRO-")
+			if isAuthorProOrder {
+				proDays := topup.CoinsRequested
+				if proDays <= 0 {
+					proDays = 30
+				}
+				if err := tx.Exec(`
+					UPDATE usr_users
+					SET author_pro_until = CASE
+						WHEN author_pro_until IS NOT NULL AND author_pro_until > NOW()
+						THEN author_pro_until + (? * INTERVAL '1 day')
+						ELSE NOW() + (? * INTERVAL '1 day')
+					END
+					WHERE id = ?
+				`, proDays, proDays, topup.UserID).Error; err != nil {
+					return err
+				}
+
+				ref := topup.MidtransOrderID
+				desc := fmt.Sprintf("Langganan Author Pro (%d hari) disetujui admin (#%s)", proDays, topup.MidtransOrderID)
+				return tx.Create(&models.Transaction{
+					UserID:      topup.UserID,
+					Type:        "topup",
+					Coins:       0,
+					AmountIDR:   topup.AmountIDR,
+					ReferenceID: &ref,
+					Description: &desc,
+				}).Error
+			}
+
+			if err := tx.Model(&models.User{}).
+				Where("id = ?", topup.UserID).
+				UpdateColumn("coins", gorm.Expr("coins + ?", topup.CoinsRequested)).Error; err != nil {
+				return err
+			}
+
+			ref := topup.MidtransOrderID
+			desc := fmt.Sprintf("Top-up QRIS disetujui admin (#%s)", topup.MidtransOrderID)
+			return tx.Create(&models.Transaction{
+				UserID:      topup.UserID,
+				Type:        "topup",
+				Coins:       topup.CoinsRequested,
+				AmountIDR:   topup.AmountIDR,
+				ReferenceID: &ref,
+				Description: &desc,
+			}).Error
+		}
+
+		res := tx.Model(&models.TopUp{}).
+			Where("id = ? AND status = 'pending'", topup.ID).
+			Update("status", "failed")
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return errTopUpAlreadyProcessed
+		}
+		return nil
+	})
+	if err != nil {
+		switch {
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			helper.NotFound(c, "top-up order not found")
+		case errors.Is(err, errTopUpAlreadyProcessed):
+			helper.Conflict(c, "Pesanan top-up ini sudah diproses sebelumnya.")
+		default:
+			helper.InternalError(c, "failed to process top-up")
+		}
+		return
+	}
+
+	if h.notifSvc != nil && processedTopup.UserID > 0 {
+		tu := processedTopup
+		approved := req.Approved
+		helper.SafeGo("process-topup-notification", func() {
+			isPro := strings.HasPrefix(tu.MidtransOrderID, "PRO-")
+			if approved {
+				if isPro {
+					durLabel := fmt.Sprintf("%d hari", tu.CoinsRequested)
+					if tu.CoinsRequested >= 3650 {
+						durLabel = "Lifetime (Selamanya)"
+					}
+					_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+						UserID: tu.UserID,
+						Type:   "announcement",
+						Title:  "Author Pro Aktif!",
+						Body:   fmt.Sprintf("Pembayaran QRIS #%s berhasil diverifikasi. Langganan Author Pro (%s) kamu kini aktif!", tu.MidtransOrderID, durLabel),
+						Data:   map[string]any{"category": "author_pro_activated", "order_id": tu.MidtransOrderID, "days": tu.CoinsRequested},
+					})
+				} else {
+					_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+						UserID: tu.UserID,
+						Type:   "announcement",
+						Title:  "Top-Up Koin Berhasil!",
+						Body:   fmt.Sprintf("Pembayaran QRIS #%s telah disetujui. +%d Koin sudah masuk ke dompetmu!", tu.MidtransOrderID, tu.CoinsRequested),
+						Data:   map[string]any{"category": "topup_approved", "order_id": tu.MidtransOrderID, "coins": tu.CoinsRequested},
+					})
+				}
+			} else {
+				_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+					UserID: tu.UserID,
+					Type:   "announcement",
+					Title:  "Pembayaran QRIS Belum Dapat Diverifikasi",
+					Body:   fmt.Sprintf("Pesanan #%s ditolak karena bukti transfer belum sesuai. Silakan hubungi WhatsApp Admin 085755334065.", tu.MidtransOrderID),
+					Data:   map[string]any{"category": "topup_rejected", "order_id": tu.MidtransOrderID},
+				})
+			}
+		})
+	}
+
+	statusStr := "failed"
+	if req.Approved {
+		statusStr = "success"
+	}
+	helper.OK(c, "Top-up processed", gin.H{
+		"topup_id": topupID,
+		"status":   statusStr,
+	})
 }

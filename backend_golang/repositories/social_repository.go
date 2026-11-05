@@ -12,6 +12,15 @@ type SocialRepository interface {
 	IsFollowing(followerID, followedID uint64) (bool, error)
 	GetFollowers(userID uint64, page, perPage int) ([]models.Follow, int64, error)
 	GetFollowing(userID uint64, page, perPage int) ([]models.Follow, int64, error)
+	// CountFollowers / CountFollowing dipakai evaluator badge. GetFollowers
+	// juga mengembalikan halaman penuh lalu membuang isinya, padahal yang
+	// dibutuhkan hanya total — COUNT(*) jauh lebih murah.
+	CountFollowers(userID uint64) (int64, error)
+	CountFollowing(userID uint64) (int64, error)
+	// ListFollowerIDs mengembalikan seluruh follower_id dari satu author.
+	// Dipakai fan-out notifikasi new_episode: yang dibutuhkan hanya id para
+	// pengikut, bukan baris follow lengkap dengan preload user-nya.
+	ListFollowerIDs(followedID uint64) ([]uint64, error)
 	Bookmark(userID, seriesID uint64) error
 	Unbookmark(userID, seriesID uint64) error
 	IsBookmarked(userID, seriesID uint64) (bool, error)
@@ -52,6 +61,18 @@ func (r *socialRepository) IsFollowing(followerID, followedID uint64) (bool, err
 	return count > 0, err
 }
 
+// Order daftar bertingkat (offset/limit) harus selalu ditutup kolom unik.
+// created_at pada soc_follows/soc_bookmarks tidak unik — dua follow yang
+// terjadi di detik yang sama bisa berpindah posisi antar halaman, sehingga
+// primary key-nya (follower_id/followed_id/series_id) ikut dipakai sebagai
+// tiebreaker.
+const (
+	followerListOrder  = "created_at DESC, follower_id DESC"
+	followingListOrder = "created_at DESC, followed_id DESC"
+	bookmarkListOrder  = "created_at DESC, series_id DESC"
+	commentListOrder   = "is_pinned DESC, created_at ASC, id ASC"
+)
+
 func (r *socialRepository) GetFollowers(userID uint64, page, perPage int) ([]models.Follow, int64, error) {
 	var follows []models.Follow
 	var total int64
@@ -60,7 +81,9 @@ func (r *socialRepository) GetFollowers(userID uint64, page, perPage int) ([]mod
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Preload("Follower").Offset(offset).Limit(perPage).Find(&follows).Error
+	// Pengikut terbaru lebih dulu; sebelumnya tidak ada ORDER BY sama sekali,
+	// jadi urutan serah pada rencana eksekusi Postgres.
+	err := q.Preload("Follower").Order(followerListOrder).Offset(offset).Limit(perPage).Find(&follows).Error
 	return follows, total, err
 }
 
@@ -72,8 +95,35 @@ func (r *socialRepository) GetFollowing(userID uint64, page, perPage int) ([]mod
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Preload("Followed").Offset(offset).Limit(perPage).Find(&follows).Error
+	err := q.Preload("Followed").Order(followingListOrder).Offset(offset).Limit(perPage).Find(&follows).Error
 	return follows, total, err
+}
+
+// CountFollowers menghitung jumlah pengikut tanpa mengambil halaman penuh.
+// Evaluator badge hanya butuh angkanya.
+func (r *socialRepository) CountFollowers(userID uint64) (int64, error) {
+	var count int64
+	err := r.db.Model(&models.Follow{}).Where("followed_id = ?", userID).Count(&count).Error
+	return count, err
+}
+
+// CountFollowing menghitung jumlah akun yang diikuti user.
+func (r *socialRepository) CountFollowing(userID uint64) (int64, error) {
+	var count int64
+	err := r.db.Model(&models.Follow{}).Where("follower_id = ?", userID).Count(&count).Error
+	return count, err
+}
+
+// ListFollowerIDs men-proyeksi kolom follower_id saja (Pluck), tanpa preload
+// models.User: pengirim notifikasi hanya butuh id tujuan. ORDER BY eksplisit
+// ditutup kolom unik follower_id supaya urutan hasil deterministik.
+func (r *socialRepository) ListFollowerIDs(followedID uint64) ([]uint64, error) {
+	var ids []uint64
+	err := r.db.Model(&models.Follow{}).
+		Where("followed_id = ?", followedID).
+		Order("follower_id").
+		Pluck("follower_id", &ids).Error
+	return ids, err
 }
 
 func (r *socialRepository) Bookmark(userID, seriesID uint64) error {
@@ -93,15 +143,27 @@ func (r *socialRepository) IsBookmarked(userID, seriesID uint64) (bool, error) {
 }
 
 func (r *socialRepository) GetBookmarks(userID uint64, page, perPage int) ([]models.Bookmark, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 20
+	}
 	var bookmarks []models.Bookmark
-	var total int64
 	q := r.db.Model(&models.Bookmark{}).Where("user_id = ?", userID)
-	if err := q.Count(&total).Error; err != nil {
+	offset := (page - 1) * perPage
+	err := q.Session(&gorm.Session{}).Preload("Series").Order(bookmarkListOrder).Offset(offset).Limit(perPage).Find(&bookmarks).Error
+	if err != nil {
 		return nil, 0, err
 	}
-	offset := (page - 1) * perPage
-	err := q.Preload("Series").Offset(offset).Limit(perPage).Find(&bookmarks).Error
-	return bookmarks, total, err
+	if page == 1 && len(bookmarks) < perPage {
+		return bookmarks, int64(len(bookmarks)), nil
+	}
+	var total int64
+	if err := q.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+		return bookmarks, int64(len(bookmarks)), nil
+	}
+	return bookmarks, total, nil
 }
 
 func (r *socialRepository) LikeSeries(userID, seriesID uint64) error {
@@ -166,8 +228,15 @@ func (r *socialRepository) FindCommentsByEpisodeID(episodeID uint64, page, perPa
 		return nil, 0, err
 	}
 	offset := (page - 1) * perPage
-	err := q.Preload("User").Preload("Replies.User").
-		Order("is_pinned DESC, created_at ASC").Offset(offset).Limit(perPage).Find(&comments).Error
+	// Balasan juga diberi urutan eksplisit: Preload asosiasi tanpa ORDER BY
+	// mengembalikan balasan dalam urutan serah, sehingga thread bisa berubah
+	// posisi setiap kali halaman komentar dimuat ulang.
+	err := q.Preload("User").
+		Preload("Replies", func(db *gorm.DB) *gorm.DB {
+			return db.Order("created_at ASC, id ASC")
+		}).
+		Preload("Replies.User").
+		Order(commentListOrder).Offset(offset).Limit(perPage).Find(&comments).Error
 	return comments, total, err
 }
 

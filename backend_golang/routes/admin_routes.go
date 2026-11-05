@@ -20,6 +20,7 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.GET("/users", ctrl.AdminUser.ListUsers)
 	g.GET("/users/:id", ctrl.AdminUser.GetUserDetail)
 	g.POST("/users/:id/status", ctrl.AdminUser.UpdateUserStatus)
+	g.POST("/users/:id/author-pro", ctrl.AdminUser.UpdateAuthorPro)
 	g.POST("/users/:id/coins", ctrl.AdminCoin.AdjustCoins)
 	g.GET("/users/:id/coins/history", ctrl.AdminCoin.GetCoinHistory)
 
@@ -32,10 +33,12 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.GET("/reports", ctrl.AdminReport.ListReports)
 	g.POST("/reports/:id/resolve", ctrl.AdminReport.ResolveReport)
 
-	// Finance & withdrawals
+	// Finance, top-ups & withdrawals
 	g.GET("/finance", ctrl.AdminFinance.GetOverview)
 	g.GET("/finance/author-earnings", ctrl.AdminFinance.GetAuthorEarnings)
 	g.GET("/finance/top-spenders", ctrl.AdminFinance.GetTopSpenders)
+	g.GET("/topups", ctrl.AdminCoin.ListTopUps)
+	g.POST("/topups/:id/process", ctrl.AdminCoin.ProcessTopUp)
 	g.GET("/withdrawals", ctrl.AdminWd.ListWithdrawals)
 	g.POST("/withdrawals/:id/process", ctrl.AdminWd.Process)
 

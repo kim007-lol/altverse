@@ -23,6 +23,19 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    final cached = ApiService.getCached(ApiEndpoints.missions);
+    if (cached != null && cached.success) {
+      final body = cached.payload;
+      final List<dynamic> missions = body is List
+          ? body
+          : (body is Map && body['missions'] is List ? body['missions'] as List : const []);
+      if (missions.isNotEmpty) {
+        _dailyMissions = missions.where((m) => m['type'] == 'daily').toList();
+        _weeklyMissions = missions.where((m) => m['type'] == 'weekly').toList();
+        _onceMissions = missions.where((m) => m['type'] == 'onetime').toList();
+        _isLoading = false;
+      }
+    }
     _fetchMissions();
   }
 
@@ -33,8 +46,9 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
   }
 
   Future<void> _fetchMissions() async {
+    final hasAny = _dailyMissions.isNotEmpty || _weeklyMissions.isNotEmpty || _onceMissions.isNotEmpty;
     setState(() {
-      _isLoading = true;
+      if (!hasAny) _isLoading = true;
       _hasError = false;
     });
 
@@ -55,15 +69,16 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
 
         List<dynamic> missions = [];
 
-        if (res.data is List) {
-          missions = res.data as List;
+        final body = res.payload;
+        if (body is List) {
+          missions = body;
           debugPrint('Response is a direct list with ${missions.length} missions');
-        } else if (res.data is Map && res.data.containsKey('missions')) {
-          missions = res.data['missions'] as List;
+        } else if (body is Map && body['missions'] is List) {
+          missions = body['missions'] as List;
           debugPrint('Found ${missions.length} missions in data.missions');
         } else {
           debugPrint('ERROR: Unexpected response structure');
-          debugPrint('Available keys: ${res.data is Map ? res.data.keys.toList() : "N/A"}');
+          debugPrint('Available keys: ${body is Map ? body.keys.toList() : "N/A"}');
           if (mounted) {
             setState(() {
               _hasError = true;
@@ -75,7 +90,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
 
         final daily = missions.where((m) => m['type'] == 'daily').toList();
         final weekly = missions.where((m) => m['type'] == 'weekly').toList();
-        final once = missions.where((m) => m['type'] == 'once').toList();
+        final once = missions.where((m) => m['type'] == 'onetime').toList();
 
         debugPrint('Daily missions: ${daily.length}');
         debugPrint('Weekly missions: ${weekly.length}');
@@ -223,7 +238,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
           children: [
             _buildMissionList(_dailyMissions, 'daily'),
             _buildMissionList(_weeklyMissions, 'weekly'),
-            _buildMissionList(_onceMissions, 'once'),
+            _buildMissionList(_onceMissions, 'onetime'),
           ],
         ),
       ),
@@ -257,12 +272,12 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
 
   Widget _buildMissionCard(Map<String, dynamic> mission, String type) {
     final theme = Theme.of(context);
-    final name = mission['name'] ?? '';
+    final name = mission['title'] ?? mission['name'] ?? '';
     final description = mission['description'] ?? '';
     final xpReward = mission['xp_reward'] ?? 0;
     final coinReward = mission['coin_reward'] ?? 0;
     final progress = mission['progress'] ?? 0;
-    final targetCount = mission['target_count'] ?? 1;
+    final targetCount = mission['target'] ?? mission['target_count'] ?? 1;
     final isCompleted = mission['is_completed'] == true;
     final isClaimed = mission['is_claimed'] == true;
     final canClaim = mission['can_claim'] == true;
@@ -443,7 +458,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
         return Icons.today;
       case 'weekly':
         return Icons.calendar_month;
-      case 'once':
+      case 'onetime':
         return Icons.emoji_events;
       default:
         return Icons.star;

@@ -1,6 +1,8 @@
 # Environment
 .env
 .env.local
+firebase-service-account.json
+*service-account*.json
 
 # Build output
 /tmp/

@@ -17,15 +17,20 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
   @override
   void initState() {
     super.initState();
+    final cached = ApiService.getCached(ApiEndpoints.collections);
+    if (cached != null && cached.success && cached.payload is List) {
+      _collections = List<dynamic>.from(cached.payload as List);
+      _isLoading = false;
+    }
     _fetchCollections();
   }
 
   Future<void> _fetchCollections() async {
-    setState(() => _isLoading = true);
+    if (_collections.isEmpty && mounted) setState(() => _isLoading = true);
     try {
       final res = await ApiService.get(ApiEndpoints.collections);
       if (res.success && mounted) {
-        setState(() => _collections = res.data['data'] ?? []);
+        setState(() => _collections = res.payload ?? []);
       }
     } catch (_) {}
     if (mounted) setState(() => _isLoading = false);
@@ -223,7 +228,7 @@ class _CollectionDetailScreenState extends State<CollectionDetailScreen> {
     try {
       final res = await ApiService.get(ApiEndpoints.collectionDetail(widget.collectionId));
       if (res.success && mounted) {
-        setState(() => _collection = res.data['data'] ?? res.data);
+        setState(() => _collection = res.payload ?? {});
       }
     } catch (_) {}
     if (mounted) setState(() => _isLoading = false);

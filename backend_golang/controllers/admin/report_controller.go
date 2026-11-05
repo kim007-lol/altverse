@@ -1,86 +1,228 @@
 package admin
 
 import (
+	"errors"
+	"fmt"
 	"time"
 
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
+	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
 type ReportController struct {
-	db *gorm.DB
+	db       *gorm.DB
+	notifSvc services.NotificationService
 }
 
-func NewReportController(db *gorm.DB) *ReportController {
-	return &ReportController{db: db}
+func NewReportController(db *gorm.DB, notif ...services.NotificationService) *ReportController {
+	var ns services.NotificationService
+	if len(notif) > 0 {
+		ns = notif[0]
+	}
+	return &ReportController{db: db, notifSvc: ns}
 }
 
-// ListReports returns all community reports with reporter info.
+// ListReports returns all community reports with reporter info, target content preview, and target owner.
 // Query params: page, per_page, status (pending|resolved|dismissed)
 func (h *ReportController) ListReports(c *gin.Context) {
 	page, perPage := controllers.PaginationParams(c)
 	status := c.Query("status")
 
 	type reportRow struct {
-		ID           uint64    `gorm:"column:id"            json:"id"`
-		ReporterID   uint64    `gorm:"column:reporter_id"   json:"reporter_id"`
-		ReporterName string    `gorm:"column:reporter_name" json:"reporter_name"`
-		TargetType   string    `gorm:"column:target_type"   json:"target_type"`
-		TargetID     uint64    `gorm:"column:target_id"     json:"target_id"`
-		Reason       string    `gorm:"column:reason"        json:"reason"`
-		Status       string    `gorm:"column:status"        json:"status"`
-		CreatedAt    time.Time `gorm:"column:created_at"    json:"created_at"`
+		ID             uint64    `gorm:"column:id"               json:"id"`
+		ReporterID     uint64    `gorm:"column:reporter_id"      json:"reporter_id"`
+		ReporterName   string    `gorm:"column:reporter_name"    json:"reporter_name"`
+		TargetType     string    `gorm:"column:target_type"      json:"target_type"`
+		TargetID       uint64    `gorm:"column:target_id"        json:"target_id"`
+		TargetPreview  string    `gorm:"column:target_preview"   json:"target_preview"`
+		TargetUserID   uint64    `gorm:"column:target_user_id"   json:"target_user_id"`
+		TargetUserName string    `gorm:"column:target_user_name" json:"target_user_name"`
+		Reason         string    `gorm:"column:reason"           json:"reason"`
+		Status         string    `gorm:"column:status"           json:"status"`
+		CreatedAt      time.Time `gorm:"column:created_at"       json:"created_at"`
 	}
 
-	query := h.db.Table("soc_reports r").
-		Select("r.id, r.reporter_id, u.name AS reporter_name, r.target_type, r.target_id, r.reason, r.status, r.created_at").
-		Joins("LEFT JOIN usr_users u ON u.id = r.reporter_id")
-
-	if status != "" {
-		query = query.Where("r.status = ?", status)
+	baseQuery := func() *gorm.DB {
+		q := h.db.Table("soc_reports r").
+			Joins("LEFT JOIN usr_users u ON u.id = r.reporter_id")
+		if status != "" {
+			q = q.Where("r.status = ?", status)
+		}
+		return q
 	}
 
 	var total int64
-	countQ := h.db.Table("soc_reports")
-	if status != "" {
-		countQ = countQ.Where("status = ?", status)
-	}
-	countQ.Count(&total)
+	baseQuery().Count(&total)
 
 	var rows []reportRow
-	query.Order("r.created_at DESC").
+	// Tiebreaker unik `r.id DESC` mencegah report berpindah posisi antar halaman
+	// bila created_at-nya identik. Preview konten dan pemilik target diambil
+	// hanya untuk baris pada halaman aktif.
+	baseQuery().
+		Select(`r.id, r.reporter_id, COALESCE(u.name, 'User #' || r.reporter_id) AS reporter_name,
+		        r.target_type, r.target_id, r.reason, r.status, r.created_at,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT s.title || ' [' || s.status || CASE WHEN s.deleted_at IS NOT NULL THEN ' • TAKEDOWN' ELSE '' END || ']' FROM cnt_series s WHERE s.id = r.target_id), '[Series #' || r.target_id || ' tidak ditemukan]')
+		          WHEN 'episode' THEN COALESCE((SELECT 'Ep ' || e.episode_number || ': ' || e.title || ' (' || COALESCE(s.title, 'Series') || CASE WHEN e.deleted_at IS NOT NULL THEN ' • DIHAPUS' ELSE '' END || ')' FROM cnt_episodes e LEFT JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), '[Episode #' || r.target_id || ' tidak ditemukan]')
+		          WHEN 'comment' THEN COALESCE((SELECT '"' || LEFT(c.content, 180) || '"' FROM soc_comments c WHERE c.id = r.target_id), '[Komentar #' || r.target_id || ' sudah dihapus]')
+		          WHEN 'user' THEN COALESCE((SELECT u2.name || ' (' || u2.email || CASE WHEN u2.deleted_at IS NOT NULL THEN ' • BANNED' ELSE '' END || ')' FROM usr_users u2 WHERE u2.id = r.target_id), '[User #' || r.target_id || ' tidak ditemukan]')
+		          ELSE r.target_type || ' #' || r.target_id
+		        END AS target_preview,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT s.author_id FROM cnt_series s WHERE s.id = r.target_id), 0)
+		          WHEN 'episode' THEN COALESCE((SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), 0)
+		          WHEN 'comment' THEN COALESCE((SELECT c.user_id FROM soc_comments c WHERE c.id = r.target_id), 0)
+		          WHEN 'user' THEN r.target_id
+		          ELSE 0
+		        END AS target_user_id,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT u2.name FROM cnt_series s JOIN usr_users u2 ON u2.id = s.author_id WHERE s.id = r.target_id), '')
+		          WHEN 'episode' THEN COALESCE((SELECT u2.name FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id JOIN usr_users u2 ON u2.id = s.author_id WHERE e.id = r.target_id), '')
+		          WHEN 'comment' THEN COALESCE((SELECT u2.name FROM soc_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
+		          WHEN 'user' THEN COALESCE((SELECT u2.name FROM usr_users u2 WHERE u2.id = r.target_id), '')
+		          ELSE ''
+		        END AS target_user_name`).
+		Order("r.created_at DESC, r.id DESC").
 		Offset((page - 1) * perPage).Limit(perPage).
 		Scan(&rows)
 
 	helper.Paginated(c, "Reports fetched", rows, page, perPage, total)
 }
 
-// ResolveReport updates a report's status to resolved or dismissed.
-// Body: {"status": "resolved" | "dismissed"}
+// ResolveReport updates a report's status and optionally executes a real moderation
+// action ("delete_target" to remove/takedown the reported content, or "ban_user"
+// to suspend the offending account + revoke sessions + remove the content).
+// Body: {"status": "resolved" | "dismissed", "action"?: "none" | "delete_target" | "ban_user"}
 func (h *ReportController) ResolveReport(c *gin.Context) {
 	reportID := c.Param("id")
 
 	var body struct {
 		Status string `json:"status" binding:"required"`
+		Action string `json:"action"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
 	if body.Status != "resolved" && body.Status != "dismissed" {
 		helper.BadRequest(c, "status must be resolved or dismissed", nil)
 		return
 	}
-
-	result := h.db.Exec("UPDATE soc_reports SET status = ?, updated_at = ? WHERE id = ?",
-		body.Status, time.Now(), reportID)
-	if result.RowsAffected == 0 {
-		helper.NotFound(c, "report not found")
+	if body.Action != "" && body.Action != "none" && body.Action != "delete_target" && body.Action != "ban_user" {
+		helper.BadRequest(c, "action must be none, delete_target, or ban_user", nil)
 		return
 	}
 
-	helper.OK(c, "Report updated", gin.H{"report_id": reportID, "status": body.Status})
+	type repInfo struct {
+		ID         uint64 `gorm:"column:id"`
+		ReporterID uint64 `gorm:"column:reporter_id"`
+		TargetType string `gorm:"column:target_type"`
+		TargetID   uint64 `gorm:"column:target_id"`
+		Reason     string `gorm:"column:reason"`
+	}
+	var rep repInfo
+	var targetOwnerID uint64
+
+	err := h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Table("soc_reports").
+			Select("id, reporter_id, target_type, target_id, reason").
+			Where("id = ?", reportID).
+			Scan(&rep).Error; err != nil {
+			return err
+		}
+		if rep.ID == 0 {
+			return gorm.ErrRecordNotFound
+		}
+
+		// Cari pemilik konten bila diperlukan untuk tindakan moderasi atau notifikasi
+		switch rep.TargetType {
+		case "series":
+			_ = tx.Raw("SELECT author_id FROM cnt_series WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+		case "episode":
+			_ = tx.Raw("SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+		case "comment":
+			_ = tx.Raw("SELECT user_id FROM soc_comments WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+		case "user":
+			targetOwnerID = rep.TargetID
+		}
+
+		now := time.Now()
+		if body.Action == "delete_target" || body.Action == "ban_user" {
+			switch rep.TargetType {
+			case "series":
+				if err := tx.Exec("UPDATE cnt_series SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, rep.TargetID).Error; err != nil {
+					return err
+				}
+			case "episode":
+				if err := tx.Exec("UPDATE cnt_episodes SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, rep.TargetID).Error; err != nil {
+					return err
+				}
+			case "comment":
+				_ = tx.Exec("DELETE FROM soc_comment_likes WHERE comment_id = ?", rep.TargetID).Error
+				if err := tx.Exec("DELETE FROM soc_comments WHERE id = ? OR parent_id = ?", rep.TargetID, rep.TargetID).Error; err != nil {
+					return err
+				}
+			case "user":
+				if err := tx.Exec("UPDATE usr_users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, rep.TargetID).Error; err != nil {
+					return err
+				}
+				_ = tx.Exec("DELETE FROM usr_refresh_tokens WHERE user_id = ?", rep.TargetID).Error
+			}
+		}
+
+		if body.Action == "ban_user" && targetOwnerID > 0 {
+			if err := tx.Exec("UPDATE usr_users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, targetOwnerID).Error; err != nil {
+				return err
+			}
+			_ = tx.Exec("DELETE FROM usr_refresh_tokens WHERE user_id = ?", targetOwnerID).Error
+		}
+
+		return tx.Exec("UPDATE soc_reports SET status = ?, updated_at = ? WHERE id = ?",
+			body.Status, now, rep.ID).Error
+	})
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			helper.NotFound(c, "report not found")
+			return
+		}
+		helper.InternalError(c, "failed to resolve report")
+		return
+	}
+
+	if h.notifSvc != nil {
+		rInfo := rep
+		ownerID := targetOwnerID
+		action := body.Action
+		status := body.Status
+		helper.SafeGo("report-resolve-notification", func() {
+			if rInfo.ReporterID > 0 && status == "resolved" {
+				_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+					UserID: rInfo.ReporterID,
+					Type:   "announcement",
+					Title:  "Laporan Kamu Telah Ditindaklanjuti",
+					Body:   fmt.Sprintf("Terima kasih! Laporanmu mengenai %s #%d telah ditinjau dan ditindaklanjuti oleh tim moderator.", rInfo.TargetType, rInfo.TargetID),
+					Data:   map[string]any{"category": "moderation_notice", "report_id": rInfo.ID},
+				})
+			}
+			if ownerID > 0 && (action == "delete_target" || action == "ban_user") {
+				_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+					UserID: ownerID,
+					Type:   "announcement",
+					Title:  "Pemberitahuan Moderasi Konten",
+					Body:   fmt.Sprintf("Konten %s #%d kamu telah diturunkan oleh moderator karena melanggar pedoman komunitas (%s).", rInfo.TargetType, rInfo.TargetID, rInfo.Reason),
+					Data:   map[string]any{"category": "moderation_notice", "target_type": rInfo.TargetType, "target_id": rInfo.TargetID},
+				})
+			}
+		})
+	}
+
+	helper.OK(c, "Report updated", gin.H{
+		"report_id": rep.ID,
+		"status":    body.Status,
+		"action":    body.Action,
+	})
 }

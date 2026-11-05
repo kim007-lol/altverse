@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+	"net/url"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,12 +31,37 @@ type Hub struct {
 	mu      sync.RWMutex
 	clients map[uint64]*wsClient
 	redis   *redis.Client
+
+	// originPatterns membatasi Origin yang boleh membuka /ws. Sebelumnya
+	// InsecureSkipVerify=true membuat halaman mana pun bisa membuka socket
+	// dengan token korban. Klien non-browser tanpa header Origin tetap boleh.
+	originPatterns []string
+	allowAnyOrigin bool
 }
 
-func NewHub(rdb *redis.Client) *Hub {
+func NewHub(rdb *redis.Client, allowedOrigins []string) *Hub {
+	patterns := make([]string, 0, len(allowedOrigins))
+	allowAny := false
+	for _, origin := range allowedOrigins {
+		origin = strings.TrimSpace(origin)
+		if origin == "" {
+			continue
+		}
+		if origin == "*" {
+			allowAny = true
+			break
+		}
+		if u, err := url.Parse(origin); err == nil && u.Host != "" {
+			patterns = append(patterns, u.Host)
+		} else {
+			patterns = append(patterns, origin)
+		}
+	}
 	return &Hub{
-		clients: make(map[uint64]*wsClient),
-		redis:   rdb,
+		clients:        make(map[uint64]*wsClient),
+		redis:          rdb,
+		originPatterns: patterns,
+		allowAnyOrigin: allowAny || len(patterns) == 0,
 	}
 }
 
@@ -49,15 +76,19 @@ func (h *Hub) GinHandler() gin.HandlerFunc {
 		}
 
 		claims, err := helper.ParseToken(token)
-		if err != nil {
+		if err != nil || claims.Type != helper.AccessToken {
 			helper.Unauthorized(c, "invalid or expired token")
 			return
 		}
 		userID := uint64(claims.UserID)
 
-		conn, err := websocket.Accept(c.Writer, c.Request, &websocket.AcceptOptions{
-			InsecureSkipVerify: true,
-		})
+		acceptOpts := &websocket.AcceptOptions{}
+		if h.allowAnyOrigin {
+			acceptOpts.InsecureSkipVerify = true
+		} else {
+			acceptOpts.OriginPatterns = h.originPatterns
+		}
+		conn, err := websocket.Accept(c.Writer, c.Request, acceptOpts)
 		if err != nil {
 			log.Printf("[WS] Accept error: %v", err)
 			return
@@ -80,7 +111,7 @@ func (h *Hub) GinHandler() gin.HandlerFunc {
 		h.clients[userID] = client
 		h.mu.Unlock()
 
-		log.Printf("[WS] ✅ User %d connected (total: %d)", userID, h.Count())
+		log.Printf("[WS] User %d connected (total: %d)", userID, h.Count())
 
 		client.send <- map[string]interface{}{
 			"type":    "connected",
@@ -99,7 +130,7 @@ func (h *Hub) GinHandler() gin.HandlerFunc {
 		client.cancel()
 		conn.Close(websocket.StatusNormalClosure, "bye")
 
-		log.Printf("[WS] 👋 User %d disconnected (total: %d)", userID, h.Count())
+		log.Printf("[WS] User %d disconnected (total: %d)", userID, h.Count())
 	}
 }
 
@@ -140,8 +171,21 @@ func (h *Hub) SendToUser(userID uint64, msg map[string]interface{}) bool {
 	case client.send <- msg:
 		return true
 	default:
-		log.Printf("[WS] ⚠️  Send channel full for user %d, dropping", userID)
+		log.Printf("[WS] Send channel full for user %d, dropping", userID)
 		return false
+	}
+}
+
+// BroadcastAll pushes a message to all connected WebSocket clients (e.g. admin broadcast).
+func (h *Hub) BroadcastAll(msg map[string]interface{}) {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	for uid, client := range h.clients {
+		select {
+		case client.send <- msg:
+		default:
+			log.Printf("[WS] Send channel full for user %d during broadcast, dropping", uid)
+		}
 	}
 }
 
@@ -155,7 +199,7 @@ func (h *Hub) Count() int {
 // StartRedisSubscriber listens on the "notifications" pub/sub channel
 // and routes messages to the appropriate WebSocket client.
 func (h *Hub) StartRedisSubscriber(ctx context.Context) {
-	go func() {
+	helper.SafeGo("ws-redis-subscriber", func() {
 		log.Println("[WS-SUB] Starting Redis subscriber on channel: notifications")
 		for {
 			select {
@@ -168,6 +212,13 @@ func (h *Hub) StartRedisSubscriber(ctx context.Context) {
 			ch := sub.Channel()
 			func() {
 				defer sub.Close()
+				// Panic di satu pesan tidak boleh mematikan subscriber:
+				// iterasinya saja yang dibatalkan, lalu loop menyambung lagi.
+				defer func() {
+					if r := recover(); r != nil {
+						log.Printf("[WS-SUB] recovered from panic, akan reconnect: %v", r)
+					}
+				}()
 				for {
 					select {
 					case <-ctx.Done():
@@ -193,6 +244,13 @@ func (h *Hub) StartRedisSubscriber(ctx context.Context) {
 						default:
 							continue
 						}
+						if userID == 0 {
+							h.BroadcastAll(map[string]interface{}{
+								"type": "notification",
+								"data": payload,
+							})
+							continue
+						}
 						h.SendToUser(userID, map[string]interface{}{
 							"type": "notification",
 							"data": payload,
@@ -206,7 +264,7 @@ func (h *Hub) StartRedisSubscriber(ctx context.Context) {
 				time.Sleep(3 * time.Second)
 			}
 		}
-	}()
+	})
 }
 
 // StatsHandler is a Gin handler that returns connected client count.

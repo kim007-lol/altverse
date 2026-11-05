@@ -1,7 +1,12 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
+import '../../../core/theme/app_theme.dart';
+import '../widgets/auth_banner.dart';
+import 'login_screen.dart';
 
 class RegisterScreen extends StatefulWidget {
   const RegisterScreen({super.key});
@@ -14,7 +19,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _pageController = PageController();
   int _currentStep = 0;
 
-  // Step 1: Basic
+  // Step 1: Basic Data
   final _nameCtrl = TextEditingController();
   final _usernameCtrl = TextEditingController();
   final _emailCtrl = TextEditingController();
@@ -32,6 +37,17 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _bioCtrl = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(_checkGoogleAuthConfig());
+  }
+
+  Future<void> _checkGoogleAuthConfig() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    await authProvider.refreshGoogleAuthConfig();
+  }
+
+  @override
   void dispose() {
     _nameCtrl.dispose();
     _usernameCtrl.dispose();
@@ -46,9 +62,8 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void _nextStep() {
     if (_currentStep == 0) {
-      // Validasi semua field di Step 1
       if (_nameCtrl.text.trim().isEmpty) {
-        _showError('Nama wajib diisi!');
+        _showError('Nama lengkap wajib diisi!');
         return;
       }
       if (_usernameCtrl.text.trim().isEmpty) {
@@ -64,39 +79,91 @@ class _RegisterScreenState extends State<RegisterScreen> {
         return;
       }
       if (_passCtrl.text.isEmpty) {
-        _showError('Password wajib diisi!');
+        _showError('Kata sandi wajib diisi!');
         return;
       }
       if (_passCtrl.text.length < 8) {
-        _showError('Password minimal 8 karakter!');
+        _showError('Kata sandi minimal 8 karakter!');
         return;
       }
       if (_passConfirmCtrl.text.isEmpty) {
-        _showError('Konfirmasi password wajib diisi!');
+        _showError('Konfirmasi kata sandi wajib diisi!');
         return;
       }
       if (_passCtrl.text != _passConfirmCtrl.text) {
-        _showError('Password dan Konfirmasi tidak cocok!');
+        _showError('Kata sandi dan konfirmasi tidak cocok!');
         return;
       }
-      // Lolos validasi → lanjut ke Step 2
-      _pageController.nextPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
+
+      _pageController.nextPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
       setState(() => _currentStep = 1);
     } else {
-      // Step 2: langsung submit, tidak perlu validasi lagi
       _handleRegister();
+    }
+  }
+
+  void _previousStep() {
+    if (_currentStep == 1) {
+      _pageController.previousPage(
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+      setState(() => _currentStep = 0);
+    } else if (context.canPop()) {
+      context.pop();
+    } else {
+      context.go('/login');
     }
   }
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(msg), backgroundColor: Colors.red[400]),
+      SnackBar(
+        content: Text(msg),
+        backgroundColor: AppTheme.errorColor,
+      ),
     );
   }
 
   Future<void> _handleRegister() async {
-    if (_selectedRole == 'author' && _penNameCtrl.text.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pen Name wajib diisi untuk Author!')));
+    if (_nameCtrl.text.trim().isEmpty ||
+        _usernameCtrl.text.trim().isEmpty ||
+        _emailCtrl.text.trim().isEmpty ||
+        _passCtrl.text.isEmpty) {
+      _showError('Mohon lengkapi Data Akun di Langkah 1 terlebih dahulu!');
+      _pageController.animateToPage(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+      setState(() => _currentStep = 0);
+      return;
+    }
+    if (_passCtrl.text.length < 8) {
+      _showError('Kata sandi minimal 8 karakter!');
+      _pageController.animateToPage(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+      setState(() => _currentStep = 0);
+      return;
+    }
+    if (_passCtrl.text != _passConfirmCtrl.text) {
+      _showError('Kata sandi dan konfirmasi tidak cocok!');
+      _pageController.animateToPage(
+        0,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeInOut,
+      );
+      setState(() => _currentStep = 0);
+      return;
+    }
+    if (_selectedRole == 'author' && _penNameCtrl.text.trim().isEmpty) {
+      _showError('Nama Pena wajib diisi untuk peran Penulis/Author!');
       return;
     }
 
@@ -114,331 +181,655 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     if (!mounted) return;
     if (success) {
-      final role = authProvider.role;
-      if (role == 'author') {
-        context.go('/author-home');
-      } else {
-        context.go('/home');
-      }
+      _goToRoleHome(authProvider);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(authProvider.errorMessage ?? 'Registrasi gagal'),
-          backgroundColor: Colors.red[400],
-        ),
-      );
+      _showError(authProvider.errorMessage ?? 'Registrasi gagal.');
+    }
+  }
+
+  void _goToRoleHome(AuthProvider authProvider) {
+    final role = authProvider.role;
+    final target = (role == 'admin' || role == 'author') ? '/author-home' : '/home';
+    final current = GoRouterState.of(context).matchedLocation;
+    if (current != target) {
+      context.go(target);
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final success = await authProvider.googleSignIn();
+
+    if (!mounted) return;
+    if (success) {
+      _goToRoleHome(authProvider);
+    } else if (authProvider.errorMessage != null) {
+      _showError(authProvider.errorMessage!);
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final authProvider = Provider.of<AuthProvider>(context);
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
-    return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(
-        backgroundColor: theme.scaffoldBackgroundColor,
-        elevation: 0,
-        leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
-          onPressed: () {
-            if (_currentStep == 1) {
-              _pageController.previousPage(duration: const Duration(milliseconds: 300), curve: Curves.easeIn);
-              setState(() => _currentStep = 0);
-            } else {
-              context.pop();
-            }
-          },
-        ),
-        title: Text(
-          _currentStep == 0 ? 'Create Account' : 'Choose Your Role',
-          style: TextStyle(color: theme.textTheme.titleLarge?.color, fontWeight: FontWeight.bold),
-        ),
-      ),
-      body: PageView(
-        controller: _pageController,
-        physics: const NeverScrollableScrollPhysics(),
-        children: [
-          _buildStep1BasicData(),
-          _buildStep2RoleSelection(),
-        ],
-      ),
-      bottomNavigationBar: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.all(24.0),
-          child: ElevatedButton(
-            style: ElevatedButton.styleFrom(
-              padding: const EdgeInsets.symmetric(vertical: 16),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-              elevation: 0,
-            ),
-            onPressed: authProvider.isLoading ? null : _nextStep,
-            child: authProvider.isLoading
-                ? SizedBox(
-                    height: 20,
-                    width: 20,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: theme.scaffoldBackgroundColor),
-                  )
-                : Text(
-                    _currentStep == 0 ? 'Continue' : 'Create Account',
-                    style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-                  ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _buildStep1BasicData() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(32.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Join the AU Reader community!',
-            style: TextStyle(color: Colors.grey[600], fontSize: 14),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-
-          const Text('Email', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _emailCtrl,
-            decoration: InputDecoration(
-              hintText: 'your@email.com',
-              hintStyle: TextStyle(color: Colors.grey[400]),
-              filled: true,
-              fillColor: Theme.of(context).cardColor,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            ),
-            keyboardType: TextInputType.emailAddress,
-          ),
-          const SizedBox(height: 20),
-
-          const Text('Username', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _usernameCtrl,
-            decoration: InputDecoration(
-              hintText: 'your_username',
-              hintStyle: TextStyle(color: Colors.grey[400]),
-              filled: true,
-              fillColor: Theme.of(context).cardColor,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          const Text('Full Name', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _nameCtrl,
-            decoration: InputDecoration(
-              hintText: 'Your full name',
-              hintStyle: TextStyle(color: Colors.grey[400]),
-              filled: true,
-              fillColor: Theme.of(context).cardColor,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          const Text('Password', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _passCtrl,
-            obscureText: _obscurePass,
-            decoration: InputDecoration(
-              hintText: '••••••••',
-              hintStyle: TextStyle(color: Colors.grey[400]),
-              filled: true,
-              fillColor: Theme.of(context).cardColor,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              suffixIcon: IconButton(
-                icon: Icon(_obscurePass ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
-                onPressed: () => setState(() => _obscurePass = !_obscurePass),
-              ),
-            ),
-          ),
-          const SizedBox(height: 20),
-
-          const Text('Confirm Password', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-          const SizedBox(height: 8),
-          TextFormField(
-            controller: _passConfirmCtrl,
-            obscureText: _obscureConfirm,
-            decoration: InputDecoration(
-              hintText: '••••••••',
-              hintStyle: TextStyle(color: Colors.grey[400]),
-              filled: true,
-              fillColor: Theme.of(context).cardColor,
-              border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-              contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              suffixIcon: IconButton(
-                icon: Icon(_obscureConfirm ? Icons.visibility_off : Icons.visibility, color: Colors.grey),
-                onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildStep2RoleSelection() {
-    return SingleChildScrollView(
-      padding: const EdgeInsets.all(32.0),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(
-            'Select how you want to use AU Reader',
-            style: TextStyle(color: Colors.grey[600], fontSize: 14),
-            textAlign: TextAlign.center,
-          ),
-          const SizedBox(height: 32),
-
-          Row(
+    return PopScope(
+      canPop: _currentStep == 0,
+      onPopInvokedWithResult: (didPop, result) {
+        if (!didPop && _currentStep == 1) {
+          _previousStep();
+        }
+      },
+      child: Scaffold(
+        backgroundColor: tokens.background,
+        body: SafeArea(
+          child: PageView(
+            controller: _pageController,
+            physics: const NeverScrollableScrollPhysics(),
             children: [
-              Expanded(
-                child: _RoleCard(
-                  title: 'Reader',
-                  subtitle: 'Read & explore',
-                  icon: Icons.menu_book_rounded,
-                  isSelected: _selectedRole == 'reader',
-                  onTap: () => setState(() => _selectedRole = 'reader'),
-                ),
-              ),
-              const SizedBox(width: 16),
-              Expanded(
-                child: _RoleCard(
-                  title: 'Author',
-                  subtitle: 'Write & create',
-                  icon: Icons.draw_rounded,
-                  isSelected: _selectedRole == 'author',
-                  onTap: () => setState(() => _selectedRole = 'author'),
-                ),
-              ),
+              _buildStep1BasicData(tokens),
+              _buildStep2RoleSelection(tokens),
             ],
           ),
+        ),
+      ),
+    );
+  }
 
-          if (_selectedRole == 'reader') ...[
-            const SizedBox(height: 32),
-            Container(
-              padding: const EdgeInsets.all(20),
-              decoration: BoxDecoration(
-                color: Theme.of(context).cardColor,
-                borderRadius: BorderRadius.circular(16),
+  Widget _buildStep1BasicData(AppThemeTokens tokens) {
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Clean Illustration Hero Banner
+              const ComicAuthBanner(
+                icon: Icons.person_add_rounded,
               ),
-              child: const Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+
+              Text(
+                'Create Account',
+                style: TextStyle(
+                  fontFamily: tokens.displayFamily,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 26,
+                  letterSpacing: -0.5,
+                  color: tokens.textPrimary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Join the AU Reader community',
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFontFamily,
+                  fontSize: 14,
+                  color: tokens.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+
+              // Form fields directly on screen (NO box wrapper)
+              _buildFieldLabel('Full Name', tokens),
+              _buildInput(
+                controller: _nameCtrl,
+                hint: 'Your full name',
+                icon: Icons.person_outline_rounded,
+                tokens: tokens,
+              ),
+              const SizedBox(height: 14),
+
+              _buildFieldLabel('Username', tokens),
+              _buildInput(
+                controller: _usernameCtrl,
+                hint: 'username_au',
+                icon: Icons.alternate_email_rounded,
+                tokens: tokens,
+              ),
+              const SizedBox(height: 14),
+
+              _buildFieldLabel('Email', tokens),
+              _buildInput(
+                controller: _emailCtrl,
+                hint: 'your@email.com',
+                icon: Icons.email_outlined,
+                keyboardType: TextInputType.emailAddress,
+                tokens: tokens,
+              ),
+              const SizedBox(height: 14),
+
+              _buildFieldLabel('Password', tokens),
+              _buildInput(
+                controller: _passCtrl,
+                hint: '••••••••',
+                icon: Icons.lock_outline_rounded,
+                obscureText: _obscurePass,
+                tokens: tokens,
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    size: 20,
+                    color: tokens.textSecondary,
+                  ),
+                  onPressed: () => setState(() => _obscurePass = !_obscurePass),
+                ),
+              ),
+              const SizedBox(height: 14),
+
+              _buildFieldLabel('Confirm Password', tokens),
+              _buildInput(
+                controller: _passConfirmCtrl,
+                hint: '••••••••',
+                icon: Icons.lock_outline_rounded,
+                obscureText: _obscureConfirm,
+                tokens: tokens,
+                suffixIcon: IconButton(
+                  icon: Icon(
+                    _obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    size: 20,
+                    color: tokens.textSecondary,
+                  ),
+                  onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                ),
+              ),
+              const SizedBox(height: 22),
+
+              // Primary Continue Button
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: _nextStep,
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: tokens.accent,
+                    foregroundColor: Colors.white,
+                    elevation: 0,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    'Continue',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      color: Colors.white,
+                    ),
+                  ),
+                ),
+              ),
+
+              // Google Auth Button
+              GoogleAuthSection(onPressed: _handleGoogleSignIn),
+
+              const SizedBox(height: 24),
+
+              // Simple Clean Link to Login
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  Text('As a Reader, you can:', style: TextStyle(fontWeight: FontWeight.bold)),
-                  SizedBox(height: 12),
-                  Text('• Read and like AU stories'),
-                  Text('• Follow your favorite authors'),
-                  Text('• Get personalized recommendations'),
-                  Text('• Collect achievements & rewards'),
+                  Text(
+                    'Already have an account? ',
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 14,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                  GestureDetector(
+                    onTap: () => context.go('/login'),
+                    child: Text(
+                      'Sign In',
+                      style: TextStyle(
+                        fontFamily: tokens.displayFamily,
+                        fontSize: 14,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.accent,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStep2RoleSelection(AppThemeTokens tokens) {
+    final authProvider = Provider.of<AuthProvider>(context);
+
+    return Center(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 400),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // Clean Illustration Hero Banner
+              const ComicAuthBanner(
+                icon: Icons.auto_stories_rounded,
+              ),
+
+              Text(
+                'Choose Your Role',
+                style: TextStyle(
+                  fontFamily: tokens.displayFamily,
+                  fontWeight: FontWeight.w800,
+                  fontSize: 26,
+                  letterSpacing: -0.5,
+                  color: tokens.textPrimary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                'Select how you want to use AU Reader',
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFontFamily,
+                  fontSize: 14,
+                  color: tokens.textSecondary,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 24),
+
+              // Side-by-side Role Cards
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildRoleCard(
+                      role: 'reader',
+                      title: 'Reader',
+                      subtitle: 'Read & enjoy AU stories',
+                      icon: Icons.menu_book_rounded,
+                      tokens: tokens,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: _buildRoleCard(
+                      role: 'author',
+                      title: 'Author',
+                      subtitle: 'Write & share your AU',
+                      icon: Icons.brush_rounded,
+                      tokens: tokens,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+
+              // Clean Role Benefits Box
+              Container(
+                decoration: BoxDecoration(
+                  color: tokens.isDark ? tokens.surface : const Color(0xFFFAF5FF),
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.isDark ? tokens.border : const Color(0xFFF3E8FF),
+                    width: 1.2,
+                  ),
+                ),
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _selectedRole == 'reader'
+                          ? 'As a Reader, you can:'
+                          : 'As an Author, you can:',
+                      style: TextStyle(
+                        fontFamily: tokens.displayFamily,
+                        fontWeight: FontWeight.w700,
+                        fontSize: 14,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    if (_selectedRole == 'reader') ...[
+                      _buildBulletItem('Read unlimited AU stories', tokens),
+                      _buildBulletItem('Follow your favorite authors', tokens),
+                      _buildBulletItem('Get personalized recommendations', tokens),
+                      _buildBulletItem('Collect achievements & rewards', tokens),
+                    ] else ...[
+                      _buildBulletItem('Upload & publish your AU stories', tokens),
+                      _buildBulletItem('Build your follower base & community', tokens),
+                      _buildBulletItem('Track reader analytics & performance', tokens),
+                      _buildBulletItem('Collect achievements & author rewards', tokens),
+                    ],
+                  ],
+                ),
+              ),
+
+              // Extra Inputs for Author Role
+              if (_selectedRole == 'author') ...[
+                const SizedBox(height: 18),
+                _buildFieldLabel('Pen Name (Nama Pena) *', tokens),
+                _buildInput(
+                  controller: _penNameCtrl,
+                  hint: 'Nama pena publik karyamu...',
+                  icon: Icons.badge_outlined,
+                  tokens: tokens,
+                ),
+                const SizedBox(height: 14),
+
+                _buildFieldLabel('Bio Singkat (Opsional)', tokens),
+                TextFormField(
+                  controller: _bioCtrl,
+                  maxLines: 3,
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFontFamily,
+                    color: tokens.textPrimary,
+                    fontSize: 14,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: 'Tuliskan sedikit tentang karya atau dunia AU-mu...',
+                    hintStyle: TextStyle(
+                      color: tokens.textSecondary.withAlpha(140),
+                      fontSize: 14,
+                    ),
+                    filled: true,
+                    fillColor: tokens.isDark ? tokens.surface : const Color(0xFFF3F4F6),
+                    contentPadding: const EdgeInsets.all(14),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                        width: 1,
+                      ),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(
+                        color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                        width: 1,
+                      ),
+                    ),
+                    focusedBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(12),
+                      borderSide: BorderSide(color: tokens.accent, width: 1.5),
+                    ),
+                  ),
+                ),
+              ],
+
+              const SizedBox(height: 24),
+
+              // Dual Action Row: [ Back ] & [ Create Account ]
+              Row(
+                children: [
+                  // Back button
+                  Expanded(
+                    flex: 1,
+                    child: SizedBox(
+                      height: 48,
+                      child: OutlinedButton(
+                        onPressed: _previousStep,
+                        style: OutlinedButton.styleFrom(
+                          backgroundColor: tokens.isDark ? tokens.surface : const Color(0xFFF3F4F6),
+                          foregroundColor: tokens.textPrimary,
+                          elevation: 0,
+                          side: BorderSide(
+                            color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                            width: 1,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: Text(
+                          'Back',
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontWeight: FontWeight.w700,
+                            fontSize: 14,
+                            color: tokens.textPrimary,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+
+                  // Create Account button
+                  Expanded(
+                    flex: 2,
+                    child: SizedBox(
+                      height: 48,
+                      child: ElevatedButton(
+                        onPressed: authProvider.isLoading ? null : _handleRegister,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: tokens.accent,
+                          foregroundColor: Colors.white,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: authProvider.isLoading
+                            ? const SizedBox(
+                                height: 20,
+                                width: 20,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                ),
+                              )
+                            : Text(
+                                'Create Account',
+                                style: TextStyle(
+                                  fontFamily: tokens.displayFamily,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                  color: Colors.white,
+                                ),
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 20),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildRoleCard({
+    required String role,
+    required String title,
+    required String subtitle,
+    required IconData icon,
+    required AppThemeTokens tokens,
+  }) {
+    final isSelected = _selectedRole == role;
+
+    return GestureDetector(
+      onTap: () => setState(() => _selectedRole = role),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        height: 145,
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isSelected
+              ? (tokens.isDark ? tokens.surfaceAlt : const Color(0xFFF5EEFF))
+              : (tokens.isDark ? tokens.surface : Colors.white),
+          borderRadius: BorderRadius.circular(16),
+          border: Border.all(
+            color: isSelected
+                ? tokens.accent
+                : (tokens.isDark ? tokens.border : const Color(0xFFE5E7EB)),
+            width: isSelected ? 2 : 1,
+          ),
+        ),
+        child: Stack(
+          children: [
+            // Checkmark Badge top right when selected
+            if (isSelected)
+              Positioned(
+                top: 0,
+                right: 0,
+                child: Icon(
+                  Icons.check_circle_rounded,
+                  size: 20,
+                  color: tokens.accent,
+                ),
+              ),
+
+            // Center Content
+            Center(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 44,
+                    height: 44,
+                    decoration: BoxDecoration(
+                      color: isSelected
+                          ? tokens.accent
+                          : (tokens.isDark ? tokens.surfaceAlt : const Color(0xFFF3F4F6)),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: 22,
+                      color: isSelected ? Colors.white : tokens.textSecondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 15,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 11,
+                      color: tokens.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
 
-          if (_selectedRole == 'author') ...[
-            const SizedBox(height: 32),
-            const Text('Pen Name', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _penNameCtrl,
-              decoration: InputDecoration(
-                hintText: 'Your pen name',
-                hintStyle: TextStyle(color: Colors.grey[400]),
-                filled: true,
-                fillColor: Theme.of(context).cardColor,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+  Widget _buildBulletItem(String text, AppThemeTokens tokens) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            margin: const EdgeInsets.only(top: 6, right: 10),
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(
+              color: tokens.accent,
+              shape: BoxShape.circle,
+            ),
+          ),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                fontFamily: AppTheme.bodyFontFamily,
+                fontSize: 13,
+                color: tokens.textPrimary,
+                height: 1.35,
               ),
             ),
-            const SizedBox(height: 16),
-            const Text('Short Bio (Optional)', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 12)),
-            const SizedBox(height: 8),
-            TextFormField(
-              controller: _bioCtrl,
-              maxLines: 3,
-              decoration: InputDecoration(
-                hintText: 'Write a short bio...',
-                hintStyle: TextStyle(color: Colors.grey[400]),
-                filled: true,
-                fillColor: Theme.of(context).cardColor,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
-              ),
-            ),
-          ],
+          ),
         ],
       ),
     );
   }
-}
 
-class _RoleCard extends StatelessWidget {
-  final String title;
-  final String subtitle;
-  final IconData icon;
-  final bool isSelected;
-  final VoidCallback onTap;
+  Widget _buildFieldLabel(String label, AppThemeTokens tokens) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Text(
+        label,
+        style: TextStyle(
+          fontFamily: AppTheme.bodyFontFamily,
+          fontSize: 13,
+          fontWeight: FontWeight.w600,
+          color: tokens.textPrimary,
+        ),
+      ),
+    );
+  }
 
-  const _RoleCard({
-    required this.title,
-    required this.subtitle,
-    required this.icon,
-    required this.isSelected,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 200),
-        padding: const EdgeInsets.symmetric(vertical: 24, horizontal: 12),
-        decoration: BoxDecoration(
-          color: isSelected ? theme.primaryColor.withAlpha(25) : theme.cardColor,
-          border: Border.all(
-            color: isSelected ? theme.primaryColor : Colors.transparent,
-            width: 2,
+  Widget _buildInput({
+    required TextEditingController controller,
+    required String hint,
+    required IconData icon,
+    required AppThemeTokens tokens,
+    bool obscureText = false,
+    Widget? suffixIcon,
+    TextInputType keyboardType = TextInputType.text,
+  }) {
+    return TextFormField(
+      controller: controller,
+      obscureText: obscureText,
+      keyboardType: keyboardType,
+      style: TextStyle(
+        fontFamily: AppTheme.bodyFontFamily,
+        color: tokens.textPrimary,
+        fontSize: 14,
+      ),
+      decoration: InputDecoration(
+        hintText: hint,
+        hintStyle: TextStyle(
+          color: tokens.textSecondary.withAlpha(140),
+          fontSize: 14,
+        ),
+        filled: true,
+        fillColor: tokens.isDark ? tokens.surface : const Color(0xFFF3F4F6),
+        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+            width: 1,
           ),
-          borderRadius: BorderRadius.circular(20),
         ),
-        child: Column(
-          children: [
-            Icon(icon, size: 48, color: isSelected ? theme.primaryColor : Colors.grey[400]),
-            const SizedBox(height: 12),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: isSelected ? theme.primaryColor : theme.textTheme.bodyLarge?.color,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-            ),
-          ],
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+            width: 1,
+          ),
         ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(12),
+          borderSide: BorderSide(
+            color: tokens.accent,
+            width: 1.5,
+          ),
+        ),
+        suffixIcon: suffixIcon,
       ),
     );
   }

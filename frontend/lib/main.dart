@@ -1,9 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:provider/provider.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routing/app_router.dart';
 import 'core/services/auth_provider.dart';
+import 'core/services/google_auth_client.dart';
 import 'features/gamification/providers/mission_provider.dart';
 import 'features/shared/providers/notification_provider.dart';
 
@@ -13,7 +15,10 @@ Future<void> main() async {
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider()),
+        ChangeNotifierProvider(
+          create: (_) =>
+              AuthProvider(googleAuthClient: GoogleSignInAuthClient()),
+        ),
         ChangeNotifierProvider(create: (_) => MissionProvider()),
         ChangeNotifierProvider(create: (_) => NotificationProvider()),
       ],
@@ -29,15 +34,178 @@ class MyApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return Consumer<AuthProvider>(
       builder: (context, auth, _) {
+        final router = AppRouter.routerFor(auth);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (context.mounted) {
+            final uid = (auth.user?['id'] as num?)?.toInt();
+            context.read<NotificationProvider>().bindSession(
+                  isAuthenticated: auth.isLoggedIn,
+                  userId: uid,
+                );
+          }
+        });
+
         return MaterialApp.router(
           title: 'AU Reader',
           debugShowCheckedModeBanner: false,
-          theme: AppTheme.buildLightTheme(auth.primaryColor),
-          darkTheme: AppTheme.buildDarkTheme(auth.primaryColor),
+          theme: AppTheme.buildTheme(
+            preset: auth.designPreset,
+            brightness: Brightness.light,
+            accent: auth.primaryColor,
+          ),
+          darkTheme: AppTheme.buildTheme(
+            preset: auth.designPreset,
+            brightness: Brightness.dark,
+            accent: auth.primaryColor,
+          ),
           themeMode: auth.themeMode,
-          routerConfig: AppRouter.router,
+          builder: (context, child) {
+            final isDark = Theme.of(context).brightness == Brightness.dark;
+            return AnnotatedRegion<SystemUiOverlayStyle>(
+              value:
+                  (isDark
+                          ? SystemUiOverlayStyle.light
+                          : SystemUiOverlayStyle.dark)
+                      .copyWith(
+                        statusBarColor: Colors.transparent,
+                        systemNavigationBarColor: Colors.transparent,
+                        systemNavigationBarDividerColor: Colors.transparent,
+                      ),
+              child: Stack(
+                children: [
+                  child ?? const SizedBox.shrink(),
+                  _GlobalNotificationPopupOverlay(
+                    onOpenNotifications: () {
+                      router.push('/notifications');
+                    },
+                  ),
+                ],
+              ),
+            );
+          },
+          routerConfig: router,
         );
       },
+    );
+  }
+}
+
+class _GlobalNotificationPopupOverlay extends StatelessWidget {
+  final VoidCallback onOpenNotifications;
+
+  const _GlobalNotificationPopupOverlay({
+    required this.onOpenNotifications,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final notifProv = context.watch<NotificationProvider>();
+    final popup = notifProv.activePopup;
+    if (popup == null) {
+      return const SizedBox.shrink();
+    }
+
+    final tokens = AppTheme.tokensOf(context);
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.topCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 0),
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(tokens.cardRadius),
+              onTap: () {
+                notifProv.dismissPopup();
+                onOpenNotifications();
+              },
+              child: Container(
+                constraints: const BoxConstraints(maxWidth: 500),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                decoration: BoxDecoration(
+                  color: tokens.surface,
+                  borderRadius: BorderRadius.circular(tokens.cardRadius),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: tokens.borderWidth,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: tokens.border.withValues(alpha: 0.28),
+                      offset: const Offset(3, 3),
+                      blurRadius: 0,
+                    ),
+                  ],
+                ),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: tokens.accent.withValues(alpha: 0.16),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: tokens.border, width: 1.5),
+                      ),
+                      child: Icon(
+                        Icons.notifications_active_rounded,
+                        color: tokens.accent,
+                        size: 20,
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            popup.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                          if (popup.body.isNotEmpty) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              popup.body,
+                              maxLines: 3,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.35,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      visualDensity: VisualDensity.compact,
+                      tooltip: 'Tutup',
+                      onPressed: notifProv.dismissPopup,
+                      icon: Icon(
+                        Icons.close_rounded,
+                        size: 18,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -20,7 +20,9 @@ func Auth() gin.HandlerFunc {
 
 		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
 		claims, err := helper.ParseToken(tokenStr)
-		if err != nil {
+		// Refresh token tidak boleh dipakai sebagai access token: umurnya panjang
+		// dan hanya untuk endpoint /auth/refresh.
+		if err != nil || claims.Type != helper.AccessToken {
 			helper.Unauthorized(c, "Invalid or expired token")
 			c.Abort()
 			return
@@ -31,6 +33,23 @@ func Auth() gin.HandlerFunc {
 		c.Set("user_role", claims.Role)
 		c.Set("token_jti", claims.ID)
 
+		c.Next()
+	}
+}
+
+// OptionalAuth parses the JWT Bearer token if present and valid, injecting user claims,
+// or continues anonymously (user_id = 0) if no token is provided.
+func OptionalAuth() gin.HandlerFunc {
+	return func(c *gin.Context) {
+		authHeader := c.GetHeader("Authorization")
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
+			if claims, err := helper.ParseToken(tokenStr); err == nil && claims.Type == helper.AccessToken {
+				c.Set("user_id", claims.UserID)
+				c.Set("user_role", claims.Role)
+				c.Set("token_jti", claims.ID)
+			}
+		}
 		c.Next()
 	}
 }

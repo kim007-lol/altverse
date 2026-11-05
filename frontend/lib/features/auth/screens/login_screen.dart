@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../widgets/auth_banner.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -18,10 +21,39 @@ class _LoginScreenState extends State<LoginScreen> {
   bool _obscurePassword = true;
 
   @override
+  void initState() {
+    super.initState();
+    unawaited(_checkGoogleAuthConfig());
+  }
+
+  Future<void> _checkGoogleAuthConfig() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    await authProvider.refreshGoogleAuthConfig();
+  }
+
+  @override
   void dispose() {
     _emailController.dispose();
     _passwordController.dispose();
     super.dispose();
+  }
+
+  void _goToRoleHome(AuthProvider authProvider) {
+    final role = authProvider.role;
+    final target = (role == 'admin' || role == 'author') ? '/author-home' : '/home';
+    final current = GoRouterState.of(context).matchedLocation;
+    if (current != target) {
+      context.go(target);
+    }
+  }
+
+  void _showAuthError(AuthProvider authProvider, String fallback) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(authProvider.errorMessage ?? fallback),
+        backgroundColor: AppTheme.errorColor,
+      ),
+    );
   }
 
   Future<void> _handleLogin() async {
@@ -36,19 +68,22 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (success) {
-      final role = authProvider.role;
-      if (role == 'admin' || role == 'author') {
-        context.go('/author-home');
-      } else {
-        context.go('/home');
-      }
+      _goToRoleHome(authProvider);
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(authProvider.errorMessage ?? 'Login failed'),
-          backgroundColor: AppTheme.errorColor,
-        ),
-      );
+      _showAuthError(authProvider, 'Login failed');
+    }
+  }
+
+  Future<void> _handleGoogleSignIn() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final success = await authProvider.googleSignIn();
+
+    if (!mounted) return;
+
+    if (success) {
+      _goToRoleHome(authProvider);
+    } else if (authProvider.errorMessage != null) {
+      _showAuthError(authProvider, 'Google sign-in failed');
     }
   }
 
@@ -56,119 +91,391 @@ class _LoginScreenState extends State<LoginScreen> {
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
     final isLoading = authProvider.isLoading;
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
+      backgroundColor: tokens.background,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(24),
+            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 16),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 400),
-              child: Form(
-                key: _formKey,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    // Logo/Title
-                    Text(
-                      'AU Reader',
-                      style: Theme.of(context).textTheme.displayLarge,
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 8),
-                    Text(
-                      'Welcome back',
-                      style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                            color: AppTheme.textSecondary,
-                          ),
-                      textAlign: TextAlign.center,
-                    ),
-                    const SizedBox(height: 48),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // ─── Clean Illustration Hero Banner ───
+                  const ComicAuthBanner(
+                    icon: Icons.auto_stories_rounded,
+                  ),
 
-                    // Email field
-                    TextFormField(
-                      controller: _emailController,
-                      keyboardType: TextInputType.emailAddress,
-                      decoration: const InputDecoration(
-                        labelText: 'Email',
-                        hintText: 'Enter your email',
-                      ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Email is required';
-                        }
-                        if (!value.contains('@')) {
-                          return 'Enter a valid email';
-                        }
-                        return null;
-                      },
+                  // ─── Header Typography ───
+                  Text(
+                    'Welcome Back',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.5,
+                      color: tokens.textPrimary,
                     ),
-                    const SizedBox(height: 16),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 6),
+                  Text(
+                    'Continue your reading journey',
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 14,
+                      color: tokens.textSecondary,
+                    ),
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 24),
 
-                    // Password field
-                    TextFormField(
-                      controller: _passwordController,
-                      obscureText: _obscurePassword,
-                      decoration: InputDecoration(
-                        labelText: 'Password',
-                        hintText: 'Enter your password',
-                        suffixIcon: IconButton(
-                          icon: Icon(
-                            _obscurePassword
-                                ? Icons.visibility_outlined
-                                : Icons.visibility_off_outlined,
+                  // ─── Clean Form (Directly on canvas, no box wrap) ───
+                  Form(
+                    key: _formKey,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        // Label Email
+                        Text(
+                          'Email',
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFontFamily,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textPrimary,
                           ),
-                          onPressed: () {
-                            setState(() => _obscurePassword = !_obscurePassword);
+                        ),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _emailController,
+                          keyboardType: TextInputType.emailAddress,
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFontFamily,
+                            color: tokens.textPrimary,
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: 'your@email.com',
+                            hintStyle: TextStyle(
+                              color: tokens.textSecondary.withAlpha(140),
+                              fontSize: 14,
+                            ),
+                            filled: true,
+                            fillColor: tokens.isDark
+                                ? tokens.surface
+                                : const Color(0xFFF3F4F6),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: tokens.isDark
+                                    ? tokens.border
+                                    : const Color(0xFFE5E7EB),
+                                width: 1,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: tokens.isDark
+                                    ? tokens.border
+                                    : const Color(0xFFE5E7EB),
+                                width: 1,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: tokens.accent,
+                                width: 1.5,
+                              ),
+                            ),
+                          ),
+                          validator: (value) {
+                            if (value == null || value.trim().isEmpty) {
+                              return 'Email wajib diisi';
+                            }
+                            if (!value.contains('@')) {
+                              return 'Format email tidak valid';
+                            }
+                            return null;
                           },
                         ),
-                      ),
-                      validator: (value) {
-                        if (value == null || value.isEmpty) {
-                          return 'Password is required';
-                        }
-                        return null;
-                      },
-                    ),
-                    const SizedBox(height: 24),
+                        const SizedBox(height: 16),
 
-                    // Login button
-                    ElevatedButton(
-                      onPressed: isLoading ? null : _handleLogin,
-                      child: isLoading
-                          ? SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                valueColor: AlwaysStoppedAnimation<Color>(Theme.of(context).scaffoldBackgroundColor),
-                              ),
-                            )
-                          : const Text('Login'),
-                    ),
-                    const SizedBox(height: 16),
-
-                    // Register link
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
+                        // Label Password
                         Text(
-                          'Don\'t have an account? ',
-                          style: Theme.of(context).textTheme.bodyMedium,
+                          'Password',
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFontFamily,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textPrimary,
+                          ),
                         ),
-                        TextButton(
-                          onPressed: () => context.push('/register'),
-                          child: const Text('Register'),
+                        const SizedBox(height: 6),
+                        TextFormField(
+                          controller: _passwordController,
+                          obscureText: _obscurePassword,
+                          style: TextStyle(
+                            fontFamily: AppTheme.bodyFontFamily,
+                            color: tokens.textPrimary,
+                            fontSize: 14,
+                          ),
+                          decoration: InputDecoration(
+                            hintText: '••••••••',
+                            hintStyle: TextStyle(
+                              color: tokens.textSecondary.withAlpha(140),
+                              fontSize: 14,
+                            ),
+                            filled: true,
+                            fillColor: tokens.isDark
+                                ? tokens.surface
+                                : const Color(0xFFF3F4F6),
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 16,
+                              vertical: 14,
+                            ),
+                            border: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: tokens.isDark
+                                    ? tokens.border
+                                    : const Color(0xFFE5E7EB),
+                                width: 1,
+                              ),
+                            ),
+                            enabledBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: tokens.isDark
+                                    ? tokens.border
+                                    : const Color(0xFFE5E7EB),
+                                width: 1,
+                              ),
+                            ),
+                            focusedBorder: OutlineInputBorder(
+                              borderRadius: BorderRadius.circular(12),
+                              borderSide: BorderSide(
+                                color: tokens.accent,
+                                width: 1.5,
+                              ),
+                            ),
+                            suffixIcon: IconButton(
+                              icon: Icon(
+                                _obscurePassword
+                                    ? Icons.visibility_outlined
+                                    : Icons.visibility_off_outlined,
+                                size: 20,
+                                color: tokens.textSecondary,
+                              ),
+                              onPressed: () {
+                                setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                );
+                              },
+                            ),
+                          ),
+                          validator: (value) {
+                            if (value == null || value.isEmpty) {
+                              return 'Password wajib diisi';
+                            }
+                            return null;
+                          },
                         ),
+                        const SizedBox(height: 20),
+
+                        // Primary Login Button
+                        SizedBox(
+                          height: 48,
+                          child: ElevatedButton(
+                            onPressed: isLoading ? null : _handleLogin,
+                            style: ElevatedButton.styleFrom(
+                              backgroundColor: tokens.accent,
+                              foregroundColor: Colors.white,
+                              elevation: 0,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                            ),
+                            child: isLoading
+                                ? const SizedBox(
+                                    height: 20,
+                                    width: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      valueColor: AlwaysStoppedAnimation<Color>(
+                                        Colors.white,
+                                      ),
+                                    ),
+                                  )
+                                : Text(
+                                    'Login',
+                                    style: TextStyle(
+                                      fontFamily: tokens.displayFamily,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w700,
+                                      color: Colors.white,
+                                    ),
+                                  ),
+                          ),
+                        ),
+
+                        // Google Auth Button
+                        GoogleAuthSection(onPressed: _handleGoogleSignIn),
                       ],
                     ),
-                  ],
-                ),
+                  ),
+
+                  const SizedBox(height: 24),
+
+                  // ─── Simple Clean Footer (No pill wrapper) ───
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Text(
+                        "Don't have an account? ",
+                        style: TextStyle(
+                          fontFamily: AppTheme.bodyFontFamily,
+                          color: tokens.textSecondary,
+                          fontSize: 14,
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: () => context.push('/register'),
+                        child: Text(
+                          'Register',
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontWeight: FontWeight.w700,
+                            color: tokens.accent,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
+                ],
               ),
             ),
           ),
         ),
       ),
+    );
+  }
+}
+
+/// "── or continue with ──  [Continue with Google]" untuk layar auth.
+///
+/// Menggunakan OutlinedButton bersih dan rapi dengan logo resmi Google.
+class GoogleAuthSection extends StatelessWidget {
+  const GoogleAuthSection({
+    super.key,
+    required this.onPressed,
+    this.label = 'Continue with Google',
+  });
+
+  final VoidCallback onPressed;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
+    if (!authProvider.googleSignInEnabled) return const SizedBox.shrink();
+
+    final tokens = AppTheme.tokensOf(context);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Divider(
+                color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                thickness: 1,
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Text(
+                'or continue with',
+                style: TextStyle(
+                  fontFamily: AppTheme.bodyFontFamily,
+                  fontSize: 12,
+                  color: tokens.textSecondary,
+                  fontWeight: FontWeight.w500,
+                ),
+              ),
+            ),
+            Expanded(
+              child: Divider(
+                color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                thickness: 1,
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        SizedBox(
+          height: 48,
+          child: OutlinedButton(
+            onPressed: authProvider.isLoading ? null : onPressed,
+            style: OutlinedButton.styleFrom(
+              backgroundColor: tokens.isDark ? tokens.surface : Colors.white,
+              foregroundColor: tokens.textPrimary,
+              elevation: 0,
+              side: BorderSide(
+                color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                width: 1,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+            child: authProvider.isLoading
+                ? SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      valueColor: AlwaysStoppedAnimation<Color>(
+                        tokens.textPrimary,
+                      ),
+                    ),
+                  )
+                : Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Image.asset(
+                        'assets/images/g-logo.png',
+                        height: 20,
+                        width: 20,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ],
     );
   }
 }

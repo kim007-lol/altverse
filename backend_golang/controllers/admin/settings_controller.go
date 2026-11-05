@@ -2,75 +2,95 @@ package admin
 
 import (
 	"encoding/json"
-	"sync"
 
 	"aureader/backend/helper"
+	"aureader/backend/pkg/platformsettings"
 
 	"github.com/gin-gonic/gin"
+	"gorm.io/gorm"
 )
 
-// platformSettings holds live config values modifiable from the admin panel.
-// Values survive in-process only; add DB/Redis persistence when needed.
-type platformSettings struct {
-	MinWithdrawalIDR   int     `json:"min_withdrawal_idr"`
-	PlatformFeePercent float64 `json:"platform_fee_percent"`
-	MaxTipsPerDay      int     `json:"max_tips_per_day"`
-	MaintenanceMode    bool    `json:"maintenance_mode"`
-	CoinToIDRRate      float64 `json:"coin_to_idr_rate"`
+// SettingsController exposes the runtime platform settings persisted in
+// sys_settings. Values are cached by the platformsettings package and consumed
+// by the withdrawal, unlock and tip paths.
+type SettingsController struct{ db *gorm.DB }
+
+func NewSettingsController(db *gorm.DB) *SettingsController {
+	return &SettingsController{db: db}
 }
-
-var (
-	settingsMu sync.RWMutex
-	settings   = platformSettings{
-		MinWithdrawalIDR:   50000,
-		PlatformFeePercent: 30,
-		MaxTipsPerDay:      20,
-		MaintenanceMode:    false,
-		CoinToIDRRate:      1500,
-	}
-)
-
-type SettingsController struct{}
-
-func NewSettingsController() *SettingsController { return &SettingsController{} }
 
 // GetSettings returns the current platform settings.
 func (h *SettingsController) GetSettings(c *gin.Context) {
-	settingsMu.RLock()
-	defer settingsMu.RUnlock()
-	helper.OK(c, "Settings fetched", settings)
+	helper.OK(c, "Settings fetched", platformsettings.Load(h.db))
 }
 
-// UpdateSettings merges the provided fields into the running config.
+// UpdateSettings merges the provided fields into the persisted settings.
+// Unknown keys are ignored; only the documented fields can be changed.
 func (h *SettingsController) UpdateSettings(c *gin.Context) {
 	var body struct {
 		Settings json.RawMessage `json:"settings" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
-
-	settingsMu.Lock()
-	defer settingsMu.Unlock()
-
-	// Merge: unmarshal current into map, then overlay incoming fields.
-	current, _ := json.Marshal(settings)
-	merged := make(map[string]any)
-	_ = json.Unmarshal(current, &merged)
 
 	incoming := make(map[string]any)
 	if err := json.Unmarshal(body.Settings, &incoming); err != nil {
 		helper.BadRequest(c, "invalid settings JSON", nil)
 		return
 	}
-	for k, v := range incoming {
-		merged[k] = v
+
+	current := platformsettings.Load(h.db)
+	currentJSON, err := json.Marshal(current)
+	if err != nil {
+		helper.InternalError(c, "Failed to read settings")
+		return
+	}
+	merged := make(map[string]any)
+	if err := json.Unmarshal(currentJSON, &merged); err != nil {
+		helper.InternalError(c, "Failed to read settings")
+		return
+	}
+	// Daftar putih: hanya kunci terdokumentasi yang boleh ditimpa dari klien.
+	// Kunci media ikut di sini supaya batas upload + kebijakan kompresi yang
+	// dibaca GET /author/uploads/limits bisa diubah admin tanpa migrasi DB.
+	for _, key := range []string{
+		"min_withdrawal_idr",
+		"platform_fee_percent",
+		"max_tips_per_day",
+		"maintenance_mode",
+		"coin_to_idr_rate",
+		"max_image_mb",
+		"max_audio_mb",
+		"image_max_edge",
+		"image_jpeg_quality",
+		"audio_max_seconds",
+		"audio_bitrate_kbps",
+		"media_compress",
+		"coin_packages",
+		"author_pro_packages",
+	} {
+		if v, ok := incoming[key]; ok {
+			merged[key] = v
+		}
 	}
 
-	// Re-decode merged map back into typed struct.
-	mergedJSON, _ := json.Marshal(merged)
-	_ = json.Unmarshal(mergedJSON, &settings)
+	mergedJSON, err := json.Marshal(merged)
+	if err != nil {
+		helper.BadRequest(c, "invalid settings JSON", nil)
+		return
+	}
+	var next platformsettings.Settings
+	if err := json.Unmarshal(mergedJSON, &next); err != nil {
+		helper.BadRequest(c, "invalid settings JSON", nil)
+		return
+	}
 
-	helper.OK(c, "Settings updated", settings)
+	saved, err := platformsettings.Save(h.db, next)
+	if err != nil {
+		helper.BadRequest(c, err.Error(), nil)
+		return
+	}
+	helper.OK(c, "Settings updated", saved)
 }

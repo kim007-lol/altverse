@@ -1,0 +1,351 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import Link from "next/link";
+import {
+  Search as SearchIcon,
+  History,
+  Trash2,
+  Sparkles,
+  SlidersHorizontal,
+  User,
+} from "lucide-react";
+import { AppShell } from "@/components/layout/app-shell";
+import { SeriesCard } from "@/components/shared/series-card";
+import {
+  apiDelete,
+  apiGet,
+  getCached,
+  resolveMediaUrl,
+} from "@/lib/api-client";
+import { useAuthStore } from "@/lib/auth-store";
+import { useThemeStore } from "@/lib/theme-store";
+
+export default function SearchPage() {
+  const { user } = useAuthStore();
+  const tokens = useThemeStore((s) => s.getTokens());
+
+  const cachedSeries = getCached("series", { per_page: 24 });
+  const cachedGenres = getCached("public/genres");
+
+  const extractSeries = (d: any): any[] => {
+    if (!d) return [];
+    if (Array.isArray(d)) return d;
+    if (Array.isArray(d.series)) return d.series;
+    if (Array.isArray(d.items)) return d.items;
+    if (Array.isArray(d.data)) return d.data;
+    return [];
+  };
+
+  const [query, setQuery] = useState("");
+  const [selectedGenre, setSelectedGenre] = useState("");
+  const [sortBy, setSortBy] = useState("popular");
+  const [seriesResults, setSeriesResults] = useState<any[]>(() =>
+    extractSeries(cachedSeries?.data)
+  );
+  const [authorResults, setAuthorResults] = useState<any[]>([]);
+  const [suggestions, setSuggestions] = useState<string[]>([]);
+  const [history, setHistory] = useState<string[]>([]);
+  const [genres, setGenres] = useState<any[]>(() =>
+    Array.isArray(cachedGenres?.data) ? cachedGenres.data : []
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    extractSeries(cachedSeries?.data).length === 0
+  );
+
+  useEffect(() => {
+    apiGet("public/genres").then((res) => {
+      if (res.success && Array.isArray(res.data)) setGenres(res.data);
+    });
+    if (user) {
+      apiGet("reader/search/history").then((res) => {
+        if (res.success && Array.isArray(res.data)) {
+          setHistory(
+            res.data.map((h: any) =>
+              typeof h === "string" ? h : String(h?.query ?? "")
+            ).filter(Boolean)
+          );
+        }
+      });
+    }
+  }, [user]);
+
+  useEffect(() => {
+    const timer = setTimeout(async () => {
+      const trimmed = query.trim();
+      if (!trimmed && !selectedGenre) {
+        const res = await apiGet("series", { per_page: 24, sort: sortBy });
+        if (res.success) {
+          setSeriesResults(extractSeries(res.data));
+          setAuthorResults([]);
+        }
+        setIsLoading(false);
+        return;
+      }
+
+      setIsLoading(true);
+      const endpoint = user ? "reader/search" : "series";
+      const res = await apiGet(endpoint, {
+        q: trimmed,
+        search: trimmed,
+        genre: selectedGenre,
+        sort: sortBy,
+        per_page: 24,
+      });
+      if (res.success) {
+        setSeriesResults(extractSeries(res.data));
+        if (Array.isArray(res.data?.authors)) {
+          setAuthorResults(res.data.authors);
+        } else {
+          setAuthorResults([]);
+        }
+      }
+      setIsLoading(false);
+
+      if (trimmed.length >= 2 && user) {
+        apiGet("reader/search/suggestions", { q: trimmed }).then((sugRes) => {
+          if (sugRes.success && Array.isArray(sugRes.data)) {
+            setSuggestions(
+              sugRes.data
+                .map((s: any) => (typeof s === "string" ? s : s?.title || s?.query))
+                .filter(Boolean)
+                .slice(0, 6)
+            );
+          }
+        });
+      } else {
+        setSuggestions([]);
+      }
+    }, 300);
+
+    return () => clearTimeout(timer);
+  }, [query, selectedGenre, sortBy, user]);
+
+  const handleClearHistory = async () => {
+    await apiDelete("reader/search/history");
+    setHistory([]);
+  };
+
+  return (
+    <AppShell>
+      <div className="space-y-6">
+        <div className="space-y-2">
+          <h1 className="font-display text-2xl font-extrabold">
+            Eksplor & Cari Karya
+          </h1>
+          <p style={{ color: tokens.textSecondary }} className="text-xs">
+            Temukan komik, AU Klasik, simulasi HP Modern, atau kreator favoritmu
+          </p>
+        </div>
+
+        {/* Search Input & Sort */}
+        <div className="flex flex-col sm:flex-row gap-3">
+          <div className="relative flex-1">
+            <SearchIcon
+              style={{ color: tokens.textSecondary }}
+              className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2"
+            />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari judul AU, komik, karakter, atau nama author..."
+              className="pop-input w-full pl-10 text-sm"
+            />
+          </div>
+
+          <div className="flex items-center gap-2">
+            <SlidersHorizontal
+              style={{ color: tokens.textSecondary }}
+              className="w-4 h-4 shrink-0"
+            />
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value)}
+              className="pop-input text-xs font-bold cursor-pointer"
+            >
+              <option value="popular">Paling Populer</option>
+              <option value="latest">Terbaru Diupdate</option>
+              <option value="views">Views Tertinggi</option>
+            </select>
+          </div>
+        </div>
+
+        {/* Live Suggestions & Search History */}
+        {(suggestions.length > 0 || (history.length > 0 && !query)) && (
+          <div className="pop-card p-4 space-y-3">
+            {suggestions.length > 0 && (
+              <div className="space-y-1.5">
+                <div
+                  style={{ color: tokens.accent }}
+                  className="text-[11px] font-bold flex items-center gap-1"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>Saran Cepat</span>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {suggestions.map((s, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setQuery(s)}
+                      style={{
+                        backgroundColor: tokens.surfaceAlt,
+                        borderColor: tokens.border,
+                      }}
+                      className="px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-80"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            {history.length > 0 && !query && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <span
+                    style={{ color: tokens.textSecondary }}
+                    className="text-[11px] font-bold flex items-center gap-1"
+                  >
+                    <History className="w-3.5 h-3.5" />
+                    <span>Riwayat Pencarian</span>
+                  </span>
+                  <button
+                    onClick={handleClearHistory}
+                    style={{ color: tokens.danger }}
+                    className="text-[11px] font-bold flex items-center gap-1 cursor-pointer hover:underline"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Bersihkan</span>
+                  </button>
+                </div>
+                <div className="flex flex-wrap gap-2">
+                  {history.map((h, idx) => (
+                    <button
+                      key={idx}
+                      onClick={() => setQuery(h)}
+                      style={{
+                        backgroundColor: tokens.surfaceAlt,
+                        borderColor: tokens.border,
+                      }}
+                      className="px-3 py-1 rounded-lg border text-xs font-semibold cursor-pointer hover:opacity-80"
+                    >
+                      {h}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Genre Filter Chips */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1">
+          <button
+            onClick={() => setSelectedGenre("")}
+            style={{
+              backgroundColor: !selectedGenre ? tokens.accent : tokens.surface,
+              color: !selectedGenre ? "#fff" : tokens.textPrimary,
+              borderColor: !selectedGenre ? tokens.accent : tokens.border,
+            }}
+            className="px-3.5 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer"
+          >
+            Semua
+          </button>
+          {genres.map((g: any) => {
+            const val = String(g.slug || g.id);
+            const active = selectedGenre === val;
+            return (
+              <button
+                key={g.id ?? val}
+                onClick={() => setSelectedGenre(val)}
+                style={{
+                  backgroundColor: active ? tokens.accent : tokens.surface,
+                  color: active ? "#fff" : tokens.textPrimary,
+                  borderColor: active ? tokens.accent : tokens.border,
+                }}
+                className="px-3.5 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer"
+              >
+                {g.name}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Author Results (if any) */}
+        {authorResults.length > 0 && (
+          <div className="space-y-3">
+            <h2 className="font-display text-base font-extrabold">
+              Kreator / Author Ditemukan
+            </h2>
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
+              {authorResults.map((a: any) => (
+                <Link
+                  key={a.id}
+                  href={`/author-profile/${a.id}`}
+                  className="pop-card p-3.5 flex items-center gap-3 hover:opacity-90"
+                >
+                  {a.avatar_url ? (
+                    <img
+                      src={resolveMediaUrl(a.avatar_url)}
+                      alt={a.name}
+                      className="w-11 h-11 rounded-full object-cover"
+                    />
+                  ) : (
+                    <div
+                      style={{ backgroundColor: tokens.accent }}
+                      className="w-11 h-11 rounded-full flex items-center justify-center text-white font-bold"
+                    >
+                      <User className="w-5 h-5" />
+                    </div>
+                  )}
+                  <div className="min-w-0">
+                    <div className="text-xs font-extrabold truncate">
+                      {a.display_name || a.name || a.username}
+                    </div>
+                    <div
+                      style={{ color: tokens.textSecondary }}
+                      className="text-[11px] truncate"
+                    >
+                      @{a.username || "author"}
+                    </div>
+                  </div>
+                </Link>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Series Results Grid */}
+        {isLoading ? (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {Array.from({ length: 10 }).map((_, i) => (
+              <div
+                key={i}
+                style={{ backgroundColor: tokens.surface }}
+                className="aspect-[3/4] rounded-2xl animate-pulse"
+              />
+            ))}
+          </div>
+        ) : seriesResults.length === 0 ? (
+          <div className="pop-card p-10 text-center space-y-2">
+            <div className="font-display font-bold text-sm">
+              Tidak ada karya yang cocok dengan pencarianmu
+            </div>
+            <p style={{ color: tokens.textSecondary }} className="text-xs">
+              Coba kata kunci lain atau hapus filter genre.
+            </p>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
+            {seriesResults.map((s: any) => (
+              <SeriesCard key={s.id} series={s} />
+            ))}
+          </div>
+        )}
+      </div>
+    </AppShell>
+  );
+}
+

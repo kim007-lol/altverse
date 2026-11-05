@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { Users, BookOpen, TrendingUp, Wallet, AlertCircle, Clock } from "lucide-react";
+import { Users, BookOpen, Wallet, AlertCircle, Clock, ArrowRight } from "lucide-react";
 
 interface Overview {
   total_users: number;
@@ -19,8 +21,18 @@ interface Overview {
   recent_topups: { order_id: string; amount_idr: number; coins: number; status: string; created_at: string }[];
 }
 
-function StatCard({ title, value, icon: Icon, sub, alert }: {
-  title: string; value: string | number; icon: React.ElementType; sub?: string; alert?: boolean;
+function StatCard({
+  title,
+  value,
+  icon: Icon,
+  sub,
+  alert,
+}: {
+  title: string;
+  value: string | number;
+  icon: React.ElementType;
+  sub?: string;
+  alert?: boolean;
 }) {
   return (
     <Card className={alert && Number(value) > 0 ? "border-destructive/50" : ""}>
@@ -81,7 +93,9 @@ export default function DashboardPage() {
       <div className="grid gap-4 lg:grid-cols-2">
         {/* User growth table */}
         <Card>
-          <CardHeader><CardTitle className="text-base">User Growth (Last 7 Days)</CardTitle></CardHeader>
+          <CardHeader>
+            <CardTitle className="text-base">User Growth (Last 7 Days)</CardTitle>
+          </CardHeader>
           <CardContent>
             {data?.user_growth?.length ? (
               <div className="space-y-2">
@@ -103,24 +117,44 @@ export default function DashboardPage() {
 
         {/* Recent top-ups */}
         <Card>
-          <CardHeader><CardTitle className="text-base">Recent Top-ups</CardTitle></CardHeader>
+          <CardHeader className="flex flex-row items-center justify-between">
+            <CardTitle className="text-base">Recent QRIS / Coin Top-ups</CardTitle>
+            <Link href="/dashboard/finance">
+              <Button variant="ghost" size="sm" className="h-7 gap-1 text-xs">
+                Verify Orders <ArrowRight size={12} />
+              </Button>
+            </Link>
+          </CardHeader>
           <CardContent>
-            <div className="space-y-2">
-              {data?.recent_topups?.map((tx) => (
-                <div key={tx.order_id} className="flex items-center justify-between text-sm">
-                  <div>
-                    <p className="font-medium truncate max-w-[160px]">{tx.order_id}</p>
-                    <p className="text-xs text-muted-foreground">{tx.coins} coins</p>
+            {data?.recent_topups?.length ? (
+              <div className="space-y-2">
+                {data.recent_topups.map((tx) => (
+                  <div key={tx.order_id} className="flex items-center justify-between text-sm">
+                    <div>
+                      <p className="font-medium font-mono text-xs truncate max-w-[180px]">{tx.order_id}</p>
+                      <p className="text-xs text-muted-foreground">+{tx.coins.toLocaleString()} coins</p>
+                    </div>
+                    <div className="text-right">
+                      <p className="font-medium">{formatIDR(tx.amount_idr)}</p>
+                      <Badge
+                        variant={
+                          tx.status === "success"
+                            ? "default"
+                            : tx.status === "pending"
+                            ? "secondary"
+                            : "destructive"
+                        }
+                        className="text-xs capitalize"
+                      >
+                        {tx.status}
+                      </Badge>
+                    </div>
                   </div>
-                  <div className="text-right">
-                    <p className="font-medium">{formatIDR(tx.amount_idr)}</p>
-                    <Badge variant={tx.status === "success" ? "default" : "secondary"} className="text-xs">
-                      {tx.status}
-                    </Badge>
-                  </div>
-                </div>
-              ))}
-            </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-muted-foreground">No top-up orders yet.</p>
+            )}
           </CardContent>
         </Card>
       </div>

@@ -41,7 +41,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
     try {
       final response = await ApiService.get('notifications?role=$role');
       if (response.success) {
-        final data = response.data;
+        final data = response.payload;
         if (mounted) {
           setState(() {
             _notifications = data['data'] ?? [];
@@ -181,7 +181,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
     try {
       final res = await ApiService.get(ApiEndpoints.notificationPreferences);
       if (res.success) {
-        final data = res.data['data'] ?? res.data;
+        final data = res.payload;
         if (data is Map) {
           data.forEach((k, v) {
             if (v is bool) prefs[k.toString()] = v;
@@ -192,13 +192,23 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
     if (!mounted) return;
 
+    // Key harus sama persis dengan tipe notifikasi di backend, karena peta ini
+    // dikirim apa adanya sebagai body dan dipakai untuk membaca balikan GET.
     final labels = {
-      'tips': 'Tips dari reader',
-      'follows': 'Follower baru',
-      'unlocks': 'Episode di-unlock',
-      'comments': 'Komentar baru',
-      'system': 'Sistem & update',
-      'withdrawals': 'Status penarikan',
+      'announcement': 'Pengumuman & Info Penting',
+      'new_follower': 'Follower baru',
+      'new_comment': 'Komentar baru',
+      'comment_reply': 'Balasan komentar',
+      'comment_like': 'Suka pada komentar',
+      'episode_like': 'Suka pada episode',
+      'series_like': 'Suka pada serial',
+      'new_episode': 'Episode baru dari penulis yang kamu ikuti',
+      'episode_unlock': 'Episode kamu di-unlock pembaca',
+      'tip_received': 'Tips yang kamu terima',
+      'mission_complete': 'Misi selesai',
+      'badge_earned': 'Badge baru',
+      'level_up': 'Naik level',
+      'daily_reward': 'Hadiah harian',
     };
 
     await showDialog(
@@ -307,7 +317,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 final notif = _notifications[i];
                 final isUnread =
                     notif['is_read'] == 0 || notif['is_read'] == false;
-                final type = notif['type'] ?? 'default';
+                final rawType = (notif['type'] ?? 'default').toString();
+                final dataMap = notif['data'] is Map
+                    ? Map<String, dynamic>.from(notif['data'] as Map)
+                    : <String, dynamic>{};
+                final type = (dataMap['category'] ?? rawType).toString();
 
                 return GestureDetector(
                   onTap: () {
@@ -398,7 +412,22 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   IconData _notifIcon(String type) {
     switch (type) {
+      case 'announcement':
+      case 'season_event':
+        return Icons.campaign_rounded;
+      case 'maintenance':
+        return Icons.build_circle_rounded;
+      case 'topup_approved':
+      case 'coin_adjusted':
+      case 'withdrawal_processed':
+        return Icons.account_balance_wallet_rounded;
+      case 'topup_rejected':
+      case 'moderation_notice':
+        return Icons.gpp_maybe_rounded;
+      case 'author_pro_activated':
+        return Icons.workspace_premium_rounded;
       case 'episode':
+      case 'new_episode':
       case 'publish':
         return Icons.auto_stories;
       case 'follower':
@@ -406,11 +435,16 @@ class _NotificationScreenState extends State<NotificationScreen> {
       case 'new_follower':
         return Icons.person_add;
       case 'comment':
+      case 'new_comment':
       case 'comment_reply':
         return Icons.comment;
       case 'like':
+      case 'series_like':
+      case 'episode_like':
+      case 'comment_like':
         return Icons.favorite;
       case 'reward':
+      case 'daily_reward':
         return Icons.card_giftcard;
       case 'tip_received':
       case 'episode_unlock':
@@ -418,6 +452,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
       case 'welcome':
       case 'gamification':
       case 'level_up':
+      case 'mission_complete':
+      case 'badge_earned':
       case 'achievement':
         return Icons.emoji_events;
       case 'system':
@@ -429,7 +465,22 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   Color _notifColor(String type, ThemeData theme) {
     switch (type) {
+      case 'announcement':
+      case 'season_event':
+        return theme.primaryColor;
+      case 'maintenance':
+      case 'moderation_notice':
+        return Colors.deepOrange;
+      case 'topup_approved':
+      case 'withdrawal_processed':
+        return Colors.green;
+      case 'topup_rejected':
+        return Colors.red;
+      case 'author_pro_activated':
+      case 'coin_adjusted':
+        return Colors.amber.shade700;
       case 'episode':
+      case 'new_episode':
       case 'publish':
         return Colors.blue;
       case 'follower':
@@ -437,13 +488,20 @@ class _NotificationScreenState extends State<NotificationScreen> {
       case 'new_follower':
         return theme.primaryColor;
       case 'comment':
+      case 'new_comment':
       case 'comment_reply':
         return Colors.orange;
       case 'like':
+      case 'series_like':
+      case 'episode_like':
+      case 'comment_like':
         return Colors.red;
       case 'reward':
+      case 'daily_reward':
       case 'gamification':
       case 'level_up':
+      case 'mission_complete':
+      case 'badge_earned':
       case 'achievement':
         return Colors.green;
       case 'tip_received':

@@ -11,9 +11,18 @@ type UserRepository interface {
 	FindByEmail(email string) (*models.User, error)
 	Create(user *models.User) error
 	Update(user *models.User) error
+	// UpdateColumns menulis hanya kolom yang disebut, bukan seluruh baris.
+	// Dipakai untuk perubahan profil supaya kolom yang berubah bersamaan
+	// (mis. `coins` dari webhook top-up) tidak tertimpa nilai lama.
+	UpdateColumns(userID uint64, values map[string]any) error
 	// AddCoins atomically increments a user's coin balance, avoiding the
-	// lost-update race of a read-modify-write Save.
+	// lost-update race of a read-modify-write Save. Returns ErrRecordNotFound
+	// when no row matched (user tidak ada / sudah dihapus).
 	AddCoins(userID uint64, delta int) error
+	// DeductCoins atomically subtracts coins only when the balance covers it.
+	// Returns false when the balance is insufficient (tidak ada baris diubah),
+	// sehingga dua pemotongan bersamaan tidak bisa membuat saldo negatif.
+	DeductCoins(userID uint64, delta int) (bool, error)
 	SoftDelete(id uint64) error
 	CreateRefreshToken(token *models.RefreshToken) error
 	FindRefreshToken(jti string) (*models.RefreshToken, error)
@@ -49,9 +58,43 @@ func (r *userRepository) Update(user *models.User) error {
 	return r.db.Save(user).Error
 }
 
+func (r *userRepository) UpdateColumns(userID uint64, values map[string]any) error {
+	if len(values) == 0 {
+		return nil
+	}
+	res := r.db.Model(&models.User{}).Where("id = ?", userID).Updates(values)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
 func (r *userRepository) AddCoins(userID uint64, delta int) error {
-	return r.db.Model(&models.User{}).Where("id = ?", userID).
-		UpdateColumn("coins", gorm.Expr("coins + ?", delta)).Error
+	res := r.db.Model(&models.User{}).
+		Where("id = ? AND deleted_at IS NULL", userID).
+		UpdateColumn("coins", gorm.Expr("coins + ?", delta))
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return gorm.ErrRecordNotFound
+	}
+	return nil
+}
+
+func (r *userRepository) DeductCoins(userID uint64, delta int) (bool, error) {
+	// Syarat `coins >= delta` ada di klausa WHERE, jadi pengurangan dan
+	// pemeriksaan saldo terjadi dalam satu pernyataan (atomik).
+	res := r.db.Model(&models.User{}).
+		Where("id = ? AND deleted_at IS NULL AND coins >= ?", userID, delta).
+		UpdateColumn("coins", gorm.Expr("coins - ?", delta))
+	if res.Error != nil {
+		return false, res.Error
+	}
+	return res.RowsAffected == 1, nil
 }
 
 func (r *userRepository) SoftDelete(id uint64) error {
@@ -79,11 +122,11 @@ func (r *userRepository) DeleteAllRefreshTokens(userID uint64) error {
 
 func (r *userRepository) FindPopularAuthors(limit int) ([]models.User, error) {
 	var users []models.User
-	// Subquery: count followers per author, then join to filter only author-role users.
+	// Subquery: count followers per author, then left join to filter only author-role users.
 	err := r.db.
-		Joins("JOIN (SELECT followed_id, COUNT(*) AS follower_count FROM soc_follows GROUP BY followed_id) fc ON fc.followed_id = users.id").
-		Where("users.role = 'author' AND users.deleted_at IS NULL").
-		Order("fc.follower_count DESC").
+		Joins("LEFT JOIN (SELECT followed_id, COUNT(*) AS follower_count FROM soc_follows GROUP BY followed_id) fc ON fc.followed_id = usr_users.id").
+		Where("usr_users.role = 'author' AND usr_users.deleted_at IS NULL").
+		Order("COALESCE(fc.follower_count, 0) DESC, usr_users.id DESC").
 		Limit(limit).
 		Find(&users).Error
 	return users, err

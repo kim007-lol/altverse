@@ -22,6 +22,8 @@ type notificationTypeDefault struct {
 
 // DefaultNotificationTypes is the catalog of notification types the app knows about.
 // Descriptions are in Indonesian to match the app's locale.
+// Isinya 14 tipe; klien merender layar preferensi langsung dari daftar ini,
+// jadi tipe baru wajib ditambahkan di sini, bukan hanya di produsen pesannya.
 var DefaultNotificationTypes = []notificationTypeDefault{
 	{"new_follower", "Seseorang mulai mengikuti kamu"},
 	{"new_comment", "Komentar baru di episode kamu"},
@@ -36,6 +38,53 @@ var DefaultNotificationTypes = []notificationTypeDefault{
 	{"badge_earned", "Kamu memperoleh badge baru"},
 	{"level_up", "Kamu naik level"},
 	{"daily_reward", "Hadiah harian tersedia untuk diklaim"},
+	// Pengumuman admin (controllers/admin/broadcast_controller.go mengirim type
+	// ini). Harus ada di katalog: IsKnownNotificationType menolak key asing,
+	// jadi tipe yang tidak terdaftar tidak bisa dimatikan user lewat layar
+	// preferensi — broadcast yang tidak bisa dibisukan.
+	{"announcement", "Pengumuman resmi dari tim Altverse"},
+}
+
+// Pembagian tipe notifikasi per peran, dipakai filter ?role= di layar
+// notifikasi. Author melihat notifikasi tentang karyanya yang berinteraksi
+// dengan pembaca; reader melihat notifikasi tentang aktivitasnya sendiri.
+// "announcement" ada di dua daftar karena broadcast admin menargetkan kedua
+// peran (target: "all" | "reader" | "author").
+var (
+	authorNotificationTypes = []string{
+		"new_follower", "new_comment", "episode_like",
+		"series_like", "episode_unlock", "tip_received",
+		"announcement",
+	}
+	readerNotificationTypes = []string{
+		"comment_reply", "comment_like", "new_episode",
+		"mission_complete", "badge_earned", "level_up", "daily_reward",
+		"announcement",
+	}
+)
+
+// TypesForRole mengembalikan daftar tipe untuk peran yang diminta. Nil berarti
+// tanpa filter (peran kosong atau tidak dikenal).
+func TypesForRole(role string) []string {
+	switch role {
+	case "author":
+		return authorNotificationTypes
+	case "reader":
+		return readerNotificationTypes
+	default:
+		return nil
+	}
+}
+
+// IsKnownNotificationType true bila tipe ada di daftar kanonik. Dipakai untuk
+// menolak key asing dari klien supaya tidak tersimpan sebagai preferensi hantu.
+func IsKnownNotificationType(t string) bool {
+	for _, def := range DefaultNotificationTypes {
+		if def.Type == t {
+			return true
+		}
+	}
+	return false
 }
 
 // CreateNotificationInput is what other services pass to raise a notification.
@@ -66,7 +115,7 @@ type PreferenceUpdate struct {
 
 type NotificationService interface {
 	Create(input CreateNotificationInput) (*models.Notification, error)
-	List(userID uint64, page, perPage int) (items []models.Notification, unread int64, total int64, err error)
+	List(userID uint64, role string, page, perPage int) (items []models.Notification, unread int64, total int64, err error)
 	UnreadCount(userID uint64) (int64, error)
 	MarkRead(id, userID uint64) error
 	MarkAllRead(userID uint64) error
@@ -78,15 +127,45 @@ type NotificationService interface {
 type notificationService struct {
 	repo repositories.NotificationRepository
 	rdb  *redis.Client
+
+	// push adalah jalur kirim ke perangkat (notifikasi yang bisa membangunkan
+	// HP dari background). Nil berarti fitur push tidak dipasang sama sekali —
+	// sama seperti rdb nil.
+	push PushSender
 }
 
-func NewNotificationService(repo repositories.NotificationRepository, rdb *redis.Client) NotificationService {
-	return &notificationService{repo: repo, rdb: rdb}
+// NewNotificationService merakit service notifikasi.
+//
+// Argumen ketiga adalah tambahan baru: PushSender. Pasang
+// services.NewNoopPushSender(tokenRepo) selama Firebase belum punya
+// kredensial (pengiriman dinonaktifkan, nol jaringan), dan ganti menjadi
+// implementasi FCM ketika sudah — tidak ada lagi yang berubah di jalur ini.
+// Lihat services/push_sender.go.
+func NewNotificationService(repo repositories.NotificationRepository, rdb *redis.Client, push PushSender) NotificationService {
+	return &notificationService{repo: repo, rdb: rdb, push: push}
 }
 
 // Create persists a notification and publishes it to the Redis "notifications"
-// channel so the WebSocket hub can push it to the connected user in realtime.
+// channel so the WebSocket hub can push it to the connected user in realtime,
+// lalu mencoba push perangkat (yang bisa membangunkan HP dari background).
+// Keduanya best-effort dan memakai gerbang preferensi yang sama (push_enabled).
 func (s *notificationService) Create(input CreateNotificationInput) (*models.Notification, error) {
+	// Hormati preferensi user: tipe yang dimatikan tidak disimpan sama sekali,
+	// dan push realtime hanya dikirim bila push_enabled. Gagal membaca
+	// preferensi bersifat fail-open supaya notifikasi penting tidak hilang.
+	enabled, pushEnabled := true, true
+	if prefs, err := s.repo.ListPreferences(input.UserID); err == nil {
+		for _, p := range prefs {
+			if p.NotificationType == input.Type {
+				enabled, pushEnabled = p.Enabled, p.PushEnabled
+				break
+			}
+		}
+	}
+	if !enabled {
+		return nil, nil
+	}
+
 	var raw json.RawMessage
 	if input.Data != nil {
 		if b, err := json.Marshal(input.Data); err == nil {
@@ -105,8 +184,35 @@ func (s *notificationService) Create(input CreateNotificationInput) (*models.Not
 		return nil, errorhandler.NewInternalError("failed to create notification")
 	}
 
-	s.publish(n)
+	if pushEnabled {
+		s.publish(n)
+		s.pushToDevice(n)
+	}
 	return n, nil
+}
+
+// PublishBroadcast sends a real-time broadcast event to Redis "notifications"
+// (user_id=0) so all connected WebSocket clients receive the pop-up banner.
+func PublishBroadcast(svc NotificationService, notifType, title, body, target string) {
+	ns, ok := svc.(*notificationService)
+	if !ok || ns == nil || ns.rdb == nil {
+		return
+	}
+	payload, err := json.Marshal(map[string]any{
+		"id":         time.Now().UnixNano(),
+		"user_id":    0,
+		"type":       "announcement",
+		"category":   notifType,
+		"title":      title,
+		"body":       body,
+		"target":     target,
+		"created_at": time.Now().Format(time.RFC3339),
+	})
+	if err == nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = ns.rdb.Publish(ctx, "notifications", payload).Err()
+	}
 }
 
 // publish is best-effort: a realtime delivery failure must not fail the write.
@@ -135,12 +241,57 @@ func (s *notificationService) publish(n *models.Notification) {
 	}
 }
 
-func (s *notificationService) List(userID uint64, page, perPage int) ([]models.Notification, int64, int64, error) {
-	items, total, err := s.repo.ListByUser(userID, page, perPage)
+// devicePushTimeout sama dengan batas publish Redis: satu notifikasi tidak
+// boleh menahan request lebih lama daripada jalur realtime-nya.
+const devicePushTimeout = 2 * time.Second
+
+// pushToDevice adalah hook push perangkat, dipanggil dari titik yang sama
+// dengan publish dan dengan kontrak best-effort yang sama:
+//   - gerbangnya sudah push_enabled (diputus di Create), jadi tipe yang
+//     dimatikan user tidak pernah sampai ke sini;
+//   - push == nil berarti fitur tidak dipasang (sama seperti rdb == nil);
+//   - ctx diberi deadline supaya sender yang lambat/macet tidak bisa
+//     menggantung;
+//   - error dan panic sender TIDAK pernah diteruskan ke pemanggil. Push adalah
+//     jalur pengiriman tambahan: notifikasinya sudah tersimpan, jadi sender
+//     yang buruk tidak boleh membuat aksi user gagal.
+func (s *notificationService) pushToDevice(n *models.Notification) {
+	if s.push == nil {
+		return
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[NOTIF] device push panicked for user %d: %v", n.UserID, r)
+		}
+	}()
+
+	ctx, cancel := context.WithTimeout(context.Background(), devicePushTimeout)
+	defer cancel()
+
+	attempted := s.push.Send(ctx, n.UserID, map[string]any{
+		"notification_id": n.ID,
+		"type":            n.Type,
+		"title":           n.Title,
+		"body":            n.Body,
+		"data":            n.Data,
+		"created_at":      n.CreatedAt,
+	})
+	if attempted > 0 {
+		log.Printf("[NOTIF] device push attempted for user %d: %d devices", n.UserID, attempted)
+	}
+}
+
+// List mengembalikan notifikasi user. `role` menyaring tipe lewat TypesForRole;
+// string kosong atau peran tak dikenal berarti tanpa filter. Angka `unread`
+// dihitung dari himpunan yang sama supaya cocok dengan daftar yang ditampilkan.
+func (s *notificationService) List(userID uint64, role string, page, perPage int) ([]models.Notification, int64, int64, error) {
+	types := TypesForRole(role)
+
+	items, total, err := s.repo.ListByUser(userID, types, page, perPage)
 	if err != nil {
 		return nil, 0, 0, errorhandler.NewInternalError("failed to fetch notifications")
 	}
-	unread, err := s.repo.CountUnread(userID)
+	unread, err := s.repo.CountUnread(userID, types)
 	if err != nil {
 		return nil, 0, 0, errorhandler.NewInternalError("failed to count unread")
 	}
@@ -148,7 +299,7 @@ func (s *notificationService) List(userID uint64, page, perPage int) ([]models.N
 }
 
 func (s *notificationService) UnreadCount(userID uint64) (int64, error) {
-	count, err := s.repo.CountUnread(userID)
+	count, err := s.repo.CountUnread(userID, nil)
 	if err != nil {
 		return 0, errorhandler.NewInternalError("failed to count unread")
 	}
@@ -161,7 +312,7 @@ func (s *notificationService) MarkRead(id, userID uint64) error {
 		return errorhandler.NewInternalError("failed to mark notification read")
 	}
 	if affected == 0 {
-		return errorhandler.NewNotFound("notification not found")
+		return errorhandler.NewNotFound("Notifikasi tidak ditemukan.")
 	}
 	return nil
 }

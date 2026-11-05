@@ -10,11 +10,13 @@ import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/utils/user_message.dart';
 import '../../../shared/widgets/au_card.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 import 'series_detail_screen.dart';
 import 'theme_color_screen.dart';
 import 'reader_profile_screen.dart';
+import '../../../core/widgets/loading_screen.dart';
 
 class AuthorProfileScreen extends StatefulWidget {
   final int authorId;
@@ -39,6 +41,18 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
+    final cached = ApiService.getCached(ApiEndpoints.authorProfile(widget.authorId));
+    if (cached != null && cached.success && cached.payload is Map) {
+      final data = cached.payload as Map;
+      _author = data['author'] is Map ? Map<String, dynamic>.from(data['author'] as Map) : null;
+      _series = data['series'] is List ? List<dynamic>.from(data['series'] as List) : [];
+      _topSupporters = data['top_supporters'] is List ? List<dynamic>.from(data['top_supporters'] as List) : [];
+      _isFollowing = data['is_following'] == true;
+      _isSelf = data['is_self'] == true;
+      if (_author != null) {
+        _isLoading = false;
+      }
+    }
     _fetchProfile();
   }
 
@@ -51,32 +65,33 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
   Future<void> _fetchProfile() async {
     if (!mounted) return;
     setState(() {
-      _isLoading = true;
+      if (_author == null) _isLoading = true;
       _hasError = false;
     });
     try {
       final res = await ApiService.get(ApiEndpoints.authorProfile(widget.authorId));
-      if (res.success && mounted) {
-        final data = res.data;
+      if (res.success && mounted && res.payload is Map) {
+        final data = res.payload as Map;
         setState(() {
-          _author = data['author'];
-          _series = data['series'] ?? [];
-          _topSupporters = data['top_supporters'] ?? [];
-          _isFollowing = data['is_following'] ?? false;
-          _isSelf = data['is_self'] ?? false;
+          _author = data['author'] is Map ? Map<String, dynamic>.from(data['author'] as Map) : _author;
+          _series = data['series'] is List ? List<dynamic>.from(data['series'] as List) : [];
+          _topSupporters = data['top_supporters'] is List ? List<dynamic>.from(data['top_supporters'] as List) : [];
+          _isFollowing = data['is_following'] == true;
+          _isSelf = data['is_self'] == true;
           _isLoading = false;
+          _hasError = _author == null;
         });
       } else if (mounted) {
         setState(() {
           _isLoading = false;
-          _hasError = true;
+          if (_author == null) _hasError = true;
         });
       }
     } catch (_) {
       if (mounted) {
         setState(() {
           _isLoading = false;
-          _hasError = true;
+          if (_author == null) _hasError = true;
         });
       }
     }
@@ -89,7 +104,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     try {
       final res = await ApiService.post(ApiEndpoints.followToggle(widget.authorId), body: {});
       if (res.success && mounted) {
-        final data = res.data;
+        final data = res.payload;
         setState(() => _isFollowing = data['following'] ?? !was);
         // Refresh profile to get updated counts/badges
         _fetchProfile();
@@ -187,7 +202,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     final theme = Theme.of(context);
 
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const LoadingScreen();
     }
 
     if (_hasError || _author == null) {
@@ -349,7 +364,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                         maxLines: 1,
                         style: TextStyle(
                           fontSize: 28,
-                          fontWeight: FontWeight.w900,
+                          fontWeight: FontWeight.w800,
                           letterSpacing: -0.5,
                           color: theme.textTheme.displayLarge?.color,
                           shadows: [
@@ -823,7 +838,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
       );
     }
 
-    final medals = ['🥇', '🥈', '🥉', '4', '5'];
+    const medalColors = [Color(0xFFFFD700), Color(0xFFC0C0C0), Color(0xFFCD7F32)];
 
     return ListView.builder(
       padding: const EdgeInsets.all(20),
@@ -861,11 +876,13 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
             children: [
               SizedBox(
                 width: 32,
-                child: Text(
-                  i < 3 ? medals[i] : '${i + 1}',
-                  style: TextStyle(fontSize: i < 3 ? 20 : 16, fontWeight: FontWeight.bold, color: Colors.grey[600]),
-                  textAlign: TextAlign.center,
-                ),
+                child: i < 3
+                    ? Icon(Icons.emoji_events_rounded, size: 22, color: medalColors[i])
+                    : Text(
+                        '${i + 1}',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey[600]),
+                        textAlign: TextAlign.center,
+                      ),
               ),
               const SizedBox(width: 12),
               CircleAvatar(
@@ -1321,7 +1338,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                                   if (ctx.mounted) {
                                     ScaffoldMessenger.of(ctx).showSnackBar(
                                       SnackBar(
-                                        content: Text('Gagal: ${response.message}'),
+                                        content: Text(userMessage(response)),
                                         backgroundColor: Colors.red,
                                       ),
                                     );
@@ -1425,7 +1442,8 @@ class _NotifPrefsSheetState extends State<_NotifPrefsSheet> {
     try {
       final res = await ApiService.get(ApiEndpoints.notificationPreferences);
       if (res.success && mounted) {
-        final data = res.data;
+        // Backend membalas peta datar {tipe: aktif} langsung sebagai data.
+        final data = res.payload;
         final map = <String, bool>{};
         if (data is Map) {
           data.forEach((k, v) => map[k.toString()] = v == true);
@@ -1557,7 +1575,7 @@ class _TipSheetState extends State<_TipSheet> {
       if (!mounted) return;
 
       if (res.success) {
-        final remaining = res.data?['coins_remaining'] ?? 0;
+        final remaining = res.payload?['coins_remaining'] ?? 0;
         Navigator.pop(context);
         widget.onSuccess(remaining is int ? remaining : int.tryParse('$remaining') ?? 0);
       } else {
@@ -1568,7 +1586,7 @@ class _TipSheetState extends State<_TipSheet> {
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red),
+          SnackBar(content: Text(errorMessage(e)), backgroundColor: Colors.red),
         );
       }
     } finally {

@@ -4,15 +4,20 @@ class ApiEndpoints {
   ApiEndpoints._();
 
   // ─── Auth ───
-  // Update to your machine's local IP for physical device testing
-  static const String baseUrl = 'http://10.20.10.52:8000/api/v1';
-
+  // Base URL tidak didefinisikan di sini: ApiService memakai ApiConstants.baseUrl
+  // yang dibaca dari .env, supaya host tidak pernah tertinggal dari konfigurasi.
   static const String register = 'auth/register';
   static const String login = 'auth/login';
   static const String logout = 'auth/logout';
   static const String me = 'auth/me';
   static const String updateProfile = 'auth/profile';
   static const String switchRole = 'auth/switch-role';
+
+  // Google sign-in. Config lebih dulu ditanya (GET) supaya tombol bisa
+  // disembunyikan tanpa menebak-nebak; POST menukar Google ID token dengan
+  // session token yang sama seperti login email/password.
+  static const String googleConfig = 'auth/google/config';
+  static const String googleSignIn = 'auth/google';
 
   // ─── Public ───
   static const String genres = 'public/genres';
@@ -22,6 +27,10 @@ class ApiEndpoints {
   static const String notificationsUnreadCount = 'notifications/unread-count';
   static String notificationMarkRead(String id) => 'notifications/$id/read';
   static const String notificationMarkAllRead = 'notifications/read-all';
+
+  // Device token push (Firebase FCM). Dipakai PushTokenService; belum ada
+  // pemanggilnya selama Firebase belum dikonfigurasi.
+  static const String notificationDeviceToken = 'notifications/device-token';
 
   // ─── Wallet & Gamification ───
   static const String wallet = 'wallet';
@@ -75,6 +84,8 @@ class ApiEndpoints {
       'reader/series/$seriesId/episodes';
   static String readEpisode(int seriesId, int episodeId) =>
       'reader/series/$seriesId/episodes/$episodeId';
+  static String verifyPasscode(int seriesId) =>
+      'reader/series/$seriesId/verify-passcode';
   static String updateProgress(int seriesId, int episodeId) =>
       'reader/series/$seriesId/episodes/$episodeId/progress';
   static String likeToggle(int seriesId) => 'reader/series/$seriesId/like';
@@ -93,6 +104,8 @@ class ApiEndpoints {
   static const String uploadBanner = 'author/banner';
   static const String deleteBanner = 'author/banner';
   static const String authorDashboard = 'author/dashboard';
+  static const String authorProStatus = 'author/pro/status';
+  static const String authorProSubscribe = 'author/pro/subscribe';
   static const String authorAnalyticsOverview = 'author/analytics/overview';
   static const String authorAnalyticsTrend = 'author/analytics/trend';
   static const String authorAnalyticsTopSeries = 'author/analytics/top-series';
@@ -116,8 +129,12 @@ class ApiEndpoints {
   static String authorEpisodeDelete(int episodeId) =>
       'author/episodes/$episodeId';
 
-  // ─── Author: Pages (R2 signed URL flow) ───
-  static const String authorSignedUrl = 'author/uploads/signed-url';
+  // ─── Author: Uploads + Pages ───
+  // Aset episode dikirim ke backend sebagai multipart, bukan presigned PUT:
+  // hanya lewat server file bisa disniff, dibatasi, dan dikompresi sebelum
+  // masuk R2. Angka batasnya dibaca dari /uploads/limits, bukan di-hardcode.
+  static const String authorUploadMedia = 'author/uploads/media';
+  static const String authorUploadLimits = 'author/uploads/limits';
   static String authorPages(int episodeId) =>
       'author/episodes/$episodeId/pages';
   static String authorPageReplace(int pageId) => 'author/pages/$pageId';
@@ -163,7 +180,8 @@ class ApiEndpoints {
   static const String topupPackages = 'reader/topup/packages';
   static const String topupHistory = 'reader/topup/history';
   static const String topupCreate = 'reader/topup/create';
-  static const String topupCheckStatus = 'reader/topup/check-status';
+  static String topupStatus(String orderId) => 'topup/$orderId';
+  static String topupProof(String orderId) => 'topup/$orderId/proof';
 
   // ─── Withdrawal (Author) ───
   static const String withdrawals = 'author/withdrawals';

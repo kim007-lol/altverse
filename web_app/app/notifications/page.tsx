@@ -1,0 +1,174 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import { Bell, CheckCheck, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { AppShell } from "@/components/layout/app-shell";
+import {
+  apiDelete,
+  apiGet,
+  apiPost,
+  getCached,
+} from "@/lib/api-client";
+import { useAuthStore } from "@/lib/auth-store";
+import { useThemeStore } from "@/lib/theme-store";
+
+export default function NotificationsPage() {
+  const { user } = useAuthStore();
+  const tokens = useThemeStore((s) => s.getTokens());
+
+  const extractList = (d: any): any[] => {
+    if (!d) return [];
+    if (Array.isArray(d)) return d;
+    if (Array.isArray(d.notifications)) return d.notifications;
+    if (Array.isArray(d.items)) return d.items;
+    return [];
+  };
+
+  const cached = getCached("notifications");
+  const [notifications, setNotifications] = useState<any[]>(() =>
+    extractList(cached?.data)
+  );
+  const [isLoading, setIsLoading] = useState<boolean>(
+    extractList(cached?.data).length === 0
+  );
+
+  const loadNotifications = async (force = false) => {
+    const res = await apiGet("notifications", undefined, {
+      forceRefresh: force,
+    });
+    if (res.success) {
+      setNotifications(extractList(res.data));
+    }
+    setIsLoading(false);
+  };
+
+  useEffect(() => {
+    if (!user) {
+      setIsLoading(false);
+      return;
+    }
+    loadNotifications();
+  }, [user]);
+
+  const handleMarkRead = async (id: number | string) => {
+    await apiPost(`notifications/${id}/read`, {});
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id ? { ...n, is_read: true } : n))
+    );
+  };
+
+  const handleMarkAllRead = async () => {
+    const res = await apiPost("notifications/read-all", {});
+    if (res.success) {
+      setNotifications((prev) => prev.map((n) => ({ ...n, is_read: true })));
+      toast.success("Semua notifikasi ditandai sudah dibaca");
+    }
+  };
+
+  const handleCleanup = async () => {
+    const res = await apiDelete("notifications/cleanup");
+    if (res.success) {
+      loadNotifications(true);
+      toast.success("Notifikasi lama berhasil dibersihkan");
+    }
+  };
+
+  return (
+    <AppShell>
+      <div className="space-y-6 max-w-3xl mx-auto">
+        <div className="flex items-center justify-between gap-4 flex-wrap">
+          <div>
+            <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
+              <Bell style={{ color: tokens.accent }} className="w-6 h-6" />
+              <span>Kotak Notifikasi</span>
+            </h1>
+            <p style={{ color: tokens.textSecondary }} className="text-xs">
+              Pemberitahuan episode baru, komentar, tip koin, dan pencapaian badge
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleMarkAllRead}
+              style={{
+                backgroundColor: tokens.surface,
+                borderColor: tokens.border,
+              }}
+              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <CheckCheck className="w-4 h-4" />
+              <span>Baca Semua</span>
+            </button>
+            <button
+              onClick={handleCleanup}
+              style={{
+                backgroundColor: tokens.surface,
+                borderColor: tokens.border,
+                color: tokens.danger,
+              }}
+              className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+            >
+              <Trash2 className="w-4 h-4" />
+              <span>Bersihkan</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="pop-card divide-y" style={{ borderColor: tokens.border }}>
+          {isLoading ? (
+            <div className="p-8 text-center text-xs">Memuat notifikasi...</div>
+          ) : notifications.length === 0 ? (
+            <div
+              style={{ color: tokens.textSecondary }}
+              className="p-10 text-center text-xs"
+            >
+              Belum ada notifikasi masuk.
+            </div>
+          ) : (
+            notifications.map((n: any, idx: number) => {
+              const unread = !n.is_read && !n.read_at;
+              return (
+                <div
+                  key={n.id ?? idx}
+                  onClick={() => unread && n.id && handleMarkRead(n.id)}
+                  style={{
+                    backgroundColor: unread ? tokens.surfaceAlt : "transparent",
+                  }}
+                  className="p-4 flex items-start justify-between gap-4 cursor-pointer hover:opacity-90 transition"
+                >
+                  <div className="space-y-1">
+                    <div className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
+                      {unread && (
+                        <span
+                          style={{ backgroundColor: tokens.accent }}
+                          className="w-2 h-2 rounded-full shrink-0"
+                        />
+                      )}
+                      <span>{n.title || "Info Altverse"}</span>
+                    </div>
+                    <p
+                      style={{ color: tokens.textSecondary }}
+                      className="text-xs leading-relaxed"
+                    >
+                      {n.message || n.body}
+                    </p>
+                  </div>
+                  <span
+                    style={{ color: tokens.textSecondary }}
+                    className="text-[10px] shrink-0"
+                  >
+                    {n.created_at
+                      ? new Date(n.created_at).toLocaleDateString("id-ID")
+                      : ""}
+                  </span>
+                </div>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </AppShell>
+  );
+}
+

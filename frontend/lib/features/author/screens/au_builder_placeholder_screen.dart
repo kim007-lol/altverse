@@ -1,120 +1,212 @@
 import 'package:flutter/material.dart';
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/services/api_service.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
+import 'create_series_screen.dart';
+import 'episode_management_screen.dart';
 
-class AuBuilderPlaceholderScreen extends StatelessWidget {
+/// AU Studio Hub (menggantikan layar Coming Soon lama):
+/// Memastikan alur Context-First tanpa orphan draft — penulis memilih series
+/// yang ada untuk langsung menulis episode di Kanvas AU Klasik / Studio HP AU
+/// Modern, atau membuat series baru dengan Format Gate.
+class AuBuilderPlaceholderScreen extends StatefulWidget {
   const AuBuilderPlaceholderScreen({super.key});
 
   @override
+  State<AuBuilderPlaceholderScreen> createState() =>
+      _AuBuilderPlaceholderScreenState();
+}
+
+class _AuBuilderPlaceholderScreenState
+    extends State<AuBuilderPlaceholderScreen> {
+  bool _isLoading = true;
+  List<dynamic> _seriesList = [];
+
+  @override
+  void initState() {
+    super.initState();
+    final cached = ApiService.getCached(ApiEndpoints.authorSeries);
+    if (cached != null && cached.success && cached.payload is List) {
+      _seriesList = List<dynamic>.from(cached.payload as List);
+      _isLoading = false;
+    }
+    _loadMySeries();
+  }
+
+  Future<void> _loadMySeries() async {
+    if (_seriesList.isEmpty && mounted) {
+      setState(() => _isLoading = true);
+    }
+    try {
+      final res = await ApiService.get(ApiEndpoints.authorSeries);
+      if (res.success && mounted) {
+        setState(() {
+          _seriesList = res.payload is List ? List<dynamic>.from(res.payload as List) : [];
+          _isLoading = false;
+        });
+      } else if (mounted) {
+        setState(() => _isLoading = false);
+      }
+    } catch (_) {
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        title: const Text('AU Builder'),
-        backgroundColor: theme.scaffoldBackgroundColor,
+        backgroundColor: tokens.background,
         elevation: 0,
-        foregroundColor: Theme.of(context).textTheme.bodyLarge?.color,
-      ),
-      backgroundColor: theme.scaffoldBackgroundColor,
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 40),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              // Icon
-              Container(
-                width: 100,
-                height: 100,
-                decoration: BoxDecoration(
-                  color: theme.primaryColor.withAlpha(20),
-                  shape: BoxShape.circle,
-                ),
-                child: Icon(
-                  Icons.auto_awesome_rounded,
-                  size: 48,
-                  color: theme.primaryColor,
-                ),
-              ),
-              const SizedBox(height: 28),
-
-              // Title
-              Text(
-                'Coming Soon',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: Theme.of(context).textTheme.bodyLarge?.color,
-                ),
-              ),
-              const SizedBox(height: 12),
-
-              // Description
-              Text(
-                'Buat cerita berbasis chat langsung di app!\n'
-                'WA, Twitter, Instagram style — semua bisa.',
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  fontSize: 14,
-                  color: Colors.grey[500],
-                  height: 1.5,
-                ),
-              ),
-              const SizedBox(height: 32),
-
-              // Feature chips
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                alignment: WrapAlignment.center,
-                children: [
-                  _featureChip('💬 Fake WhatsApp', theme),
-                  _featureChip('🐦 Fake Twitter', theme),
-                  _featureChip('📸 Fake Instagram', theme),
-                  _featureChip('✨ Custom Chat', theme),
-                ],
-              ),
-              const SizedBox(height: 40),
-
-              // Back button
-              FilledButton.icon(
-                onPressed: () => Navigator.of(context).pop(),
-                icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                label: const Text('Kembali'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: theme.primaryColor,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 28,
-                    vertical: 14,
-                  ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                  ),
-                ),
-              ),
-            ],
+        title: Text(
+          'AU Studio Hub',
+          style: TextStyle(
+            fontFamily: tokens.displayFamily,
+            fontWeight: FontWeight.w800,
+            fontSize: 18,
+            color: tokens.textPrimary,
           ),
         ),
       ),
-    );
-  }
+      body: _isLoading
+          ? Center(child: CircularProgressIndicator(color: tokens.accent))
+          : ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                const PopSectionTitle(
+                  title: 'Pilih Konteks Series (Tanpa Draft Yatim)',
+                  subtitle:
+                      'Pilih series di bawah untuk langsung menulis episode baru di Kanvas AU Klasik atau Studio HP AU Modern.',
+                ),
+                const SizedBox(height: 14),
+                PopButton(
+                  label: 'Buat Series AU Baru (Pilih Klasik / Modern)',
+                  icon: Icons.add_circle_outline_rounded,
+                  isPrimary: true,
+                  onPressed: () async {
+                    await Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                          builder: (_) => const CreateSeriesScreen()),
+                    );
+                    _loadMySeries();
+                  },
+                ),
+                const SizedBox(height: 18),
+                if (_seriesList.isEmpty)
+                  PopPanel(
+                    padding: const EdgeInsets.all(24),
+                    borderRadius: tokens.cardRadius,
+                    shadowOffset: const Offset(2, 2),
+                    backgroundColor: tokens.surface,
+                    child: Text(
+                      'Kamu belum memiliki series. Ketuk tombol di atas untuk membuat series pertamamu.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  )
+                else
+                  ..._seriesList.map((raw) {
+                    final s = raw is Map ? raw : const {};
+                    final id = s['id'] as int?;
+                    final title = (s['title'] ?? 'Untitled').toString();
+                    final auType =
+                        (s['au_type'] ?? 'classic').toString().toLowerCase();
+                    final epCount = (s['episodes_count'] ?? 0) as int;
 
-  static Widget _featureChip(String label, ThemeData theme) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: theme.primaryColor.withAlpha(12),
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: theme.primaryColor.withAlpha(40)),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          fontSize: 12,
-          color: theme.primaryColor,
-          fontWeight: FontWeight.w500,
-        ),
-      ),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 10),
+                      child: PopPanel(
+                        onTap: id == null
+                            ? null
+                            : () async {
+                                await Navigator.push(
+                                  context,
+                                  MaterialPageRoute(
+                                    builder: (_) => EpisodeManagementScreen(
+                                      seriesId: id,
+                                      seriesTitle: title,
+                                      autoCreateNextEpisode: true,
+                                    ),
+                                  ),
+                                );
+                                _loadMySeries();
+                              },
+                        padding: const EdgeInsets.all(14),
+                        borderRadius: tokens.cardRadius,
+                        shadowOffset: const Offset(2.5, 2.5),
+                        backgroundColor: tokens.surface,
+                        child: Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: tokens.accent.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(12),
+                                border: Border.all(
+                                    color: tokens.border, width: 1.5),
+                              ),
+                              child: Icon(
+                                auType == 'modern'
+                                    ? Icons.smartphone_rounded
+                                    : Icons.forum_outlined,
+                                color: tokens.accent,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    title,
+                                    style: TextStyle(
+                                      fontFamily: tokens.displayFamily,
+                                      fontWeight: FontWeight.w800,
+                                      fontSize: 14,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Row(
+                                    children: [
+                                      PopTag(
+                                        label: auType == 'modern'
+                                            ? 'AU MODERN'
+                                            : 'AU KLASIK',
+                                        isAccent: auType == 'modern',
+                                        fontSize: 9,
+                                      ),
+                                      const SizedBox(width: 8),
+                                      Text(
+                                        'Tulis Episode ${epCount + 1}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            Icon(Icons.arrow_forward_rounded,
+                                size: 18, color: tokens.textPrimary),
+                          ],
+                        ),
+                      ),
+                    );
+                  }),
+              ],
+            ),
     );
   }
 }

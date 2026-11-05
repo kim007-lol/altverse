@@ -21,6 +21,13 @@ class _ActivityScreenState extends State<ActivityScreen> {
   @override
   void initState() {
     super.initState();
+    final cached = ApiService.getCached('${ApiEndpoints.notifications}?role=reader');
+    if (cached != null && cached.success && cached.payload is Map) {
+      final json = cached.payload as Map;
+      _notifications = List.from((json['data'] as List?) ?? const []);
+      _unreadCount = (json['unread_count'] as num?)?.toInt() ?? 0;
+      _isLoading = false;
+    }
     _fetch();
     // Listen for real-time notifications via WebSocket
     _wsSubscription = WebSocketService().notifications.listen((notif) {
@@ -43,7 +50,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
       final res = await ApiService.get('${ApiEndpoints.notifications}?role=reader');
       if (!mounted) return;
       if (res.success) {
-        final json = res.data;
+        final json = res.payload ?? {};
         setState(() {
           _notifications = (json['data'] ?? []) as List;
           _unreadCount = json['unread_count'] ?? 0;
@@ -70,15 +77,29 @@ class _ActivityScreenState extends State<ActivityScreen> {
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      const Text('Activity', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
-                      if (_unreadCount > 0)
-                        Text('$_unreadCount belum dibaca', style: TextStyle(fontSize: 12, color: Colors.grey[500])),
-                    ],
+                  // Layar ini selalu dibuka lewat Navigator.push dari Home, jadi
+                  // sediakan tombol kembali eksplisit di header.
+                  if (Navigator.canPop(context)) ...[
+                    IconButton(
+                      onPressed: () => Navigator.maybePop(context),
+                      icon: const Icon(Icons.arrow_back_rounded),
+                      tooltip: 'Kembali',
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
+                      color: theme.textTheme.bodyLarge?.color,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text('Activity', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                        if (_unreadCount > 0)
+                          Text('$_unreadCount belum dibaca', style: TextStyle(fontSize: 12, color: Colors.grey[500])),
+                      ],
+                    ),
                   ),
                   TextButton(
                     onPressed: _unreadCount > 0 ? _markAllRead : null,

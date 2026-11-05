@@ -2,11 +2,13 @@ package gamification
 
 import (
 	"strconv"
+	"sync"
 
 	"aureader/backend/controllers"
 	"aureader/backend/dto"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/models"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -49,6 +51,45 @@ func (h *Controller) GetMyXP(c *gin.Context) {
 	helper.OK(c, "XP fetched", xp)
 }
 
+// DailyStatus mengembalikan progres level + cap XP harian per sumber untuk
+// layar "XP & Gamification". Semua angka dibaca dari gam_daily_xp_logs dan cap
+// yang sama dipakai AwardXP, jadi tidak ada aturan baru di sini.
+func (h *Controller) DailyStatus(c *gin.Context) {
+	userID := uint64(middleware.GetUserID(c))
+
+	totalXP := 0
+	if xp, err := h.xpSvc.GetUserXP(userID); err == nil && xp != nil {
+		totalXP = xp.TotalXP
+	}
+	level, xpInLevel, xpNeeded := services.LevelProgress(totalXP)
+
+	type sourceRow struct {
+		Source   string `gorm:"column:source"`
+		XPEarned int    `gorm:"column:xp_earned"`
+	}
+	rows := make([]sourceRow, 0)
+	h.db.Table("gam_daily_xp_logs").
+		Select("source, SUM(xp_earned) AS xp_earned").
+		Where("user_id = ? AND log_date = CURRENT_DATE", userID).
+		Group("source").Scan(&rows)
+
+	earned := make(map[string]int, len(rows))
+	for _, r := range rows {
+		earned[r.Source] = r.XPEarned
+	}
+	progress, totalEarnedToday, totalMaxToday := services.DailySources(earned)
+
+	helper.OK(c, "Daily status fetched", gin.H{
+		"level":              level,
+		"total_xp":           totalXP,
+		"xp_in_level":        xpInLevel,
+		"xp_needed":          xpNeeded,
+		"daily_progress":     progress,
+		"total_earned_today": totalEarnedToday,
+		"total_max_today":    totalMaxToday,
+	})
+}
+
 // ── Missions ─────────────────────────────────────────────────────────────────
 
 func (h *Controller) GetMissions(c *gin.Context) {
@@ -64,7 +105,7 @@ func (h *Controller) GetMissions(c *gin.Context) {
 func (h *Controller) ClaimMission(c *gin.Context) {
 	var req dto.ClaimMissionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
 	userID := uint64(middleware.GetUserID(c))
@@ -116,6 +157,9 @@ func (h *Controller) GetMyBadges(c *gin.Context) {
 
 // ── Leaderboard ───────────────────────────────────────────────────────────────
 
+// Baris leaderboard memuat user orang lain hasil Preload("User"), jadi
+// diproyeksikan lewat dto.NewLeaderboardEntries: tanpa ini email dan saldo coin
+// setiap peserta peringkat terbaca oleh siapa pun yang membuka leaderboard.
 func (h *Controller) GetCurrentLeaderboard(c *gin.Context) {
 	page, perPage := controllers.PaginationParams(c)
 	entries, total, err := h.leaderboardSvc.GetCurrentLeaderboard(page, perPage)
@@ -123,7 +167,7 @@ func (h *Controller) GetCurrentLeaderboard(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Leaderboard fetched", entries, page, perPage, total)
+	helper.Paginated(c, "Leaderboard fetched", dto.NewLeaderboardEntries(entries), page, perPage, total)
 }
 
 func (h *Controller) GetSeasonLeaderboard(c *gin.Context) {
@@ -138,7 +182,7 @@ func (h *Controller) GetSeasonLeaderboard(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Leaderboard fetched", entries, page, perPage, total)
+	helper.Paginated(c, "Leaderboard fetched", dto.NewLeaderboardEntries(entries), page, perPage, total)
 }
 
 func (h *Controller) GetActiveSeason(c *gin.Context) {
@@ -154,19 +198,34 @@ func (h *Controller) GetActiveSeason(c *gin.Context) {
 // Includes my_xp, my_level, my_season_xp, my_season_spending, next_level_xp.
 func (h *Controller) GetLeaderboardOverview(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
-	season, _ := h.leaderboardSvc.GetActiveSeason()
-
-	userXP, _ := h.xpSvc.GetUserXP(userID)
-
-	var mySeasonXp, mySeasonSpending int
-	if season != nil {
-		h.db.Table("gam_season_xp").
-			Where("user_id = ? AND season_id = ?", userID, season.ID).
-			Select("COALESCE(xp, 0)").Scan(&mySeasonXp)
+	var (
+		season           *models.Season
+		userXP           *models.UserXP
+		mySeasonXp       int
+		mySeasonSpending int
+		wg               sync.WaitGroup
+	)
+	wg.Add(3)
+	go func() {
+		defer wg.Done()
+		season, _ = h.leaderboardSvc.GetActiveSeason()
+		if season != nil {
+			h.db.Table("gam_season_xp").
+				Where("user_id = ? AND season_id = ?", userID, season.ID).
+				Select("COALESCE(xp, 0)").Scan(&mySeasonXp)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		userXP, _ = h.xpSvc.GetUserXP(userID)
+	}()
+	go func() {
+		defer wg.Done()
 		h.db.Table("gam_season_supporters").
 			Where("user_id = ?", userID).
 			Select("COALESCE(SUM(coins_spent), 0)").Scan(&mySeasonSpending)
-	}
+	}()
+	wg.Wait()
 
 	// XP needed to reach next level: simple 100 * current_level formula.
 	currentLevel := 1
@@ -178,12 +237,12 @@ func (h *Controller) GetLeaderboardOverview(c *gin.Context) {
 	nextLevelXP := currentLevel * 100
 
 	helper.OK(c, "Leaderboard overview fetched", gin.H{
-		"season":   season,
-		"my_level": currentLevel,
-		"my_xp":    gin.H{"total_xp": totalXP},
-		"my_season_xp": gin.H{"xp": mySeasonXp},
+		"season":             season,
+		"my_level":           currentLevel,
+		"my_xp":              gin.H{"total_xp": totalXP},
+		"my_season_xp":       gin.H{"xp": mySeasonXp},
 		"my_season_spending": gin.H{"total_spent": mySeasonSpending},
-		"next_level_xp": nextLevelXP,
+		"next_level_xp":      nextLevelXP,
 	})
 }
 
@@ -200,16 +259,32 @@ func (h *Controller) GetTopSupporters(c *gin.Context) {
 		CoinsSpent int     `gorm:"column:coins_spent"`
 	}
 
-	var rows []rawRow
-	var total int64
-	base := h.db.Table("gam_season_supporters ss").
-		Select("ss.user_id, u.name, u.avatar_url, SUM(ss.coins_spent) AS coins_spent").
-		Joins("JOIN usr_users u ON u.id = ss.user_id").
-		Where("u.deleted_at IS NULL").
-		Group("ss.user_id, u.name, u.avatar_url")
-
-	base.Count(&total)
-	base.Order("coins_spent DESC").Offset(offset).Limit(perPage).Scan(&rows)
+	var (
+		rows   []rawRow
+		total  int64
+		season *models.Season
+		wg     sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		base := h.db.Table("gam_season_supporters ss").
+			Select("ss.user_id, u.name, u.avatar_url, SUM(ss.coins_spent) AS coins_spent").
+			Joins("JOIN usr_users u ON u.id = ss.user_id").
+			Where("u.deleted_at IS NULL").
+			Group("ss.user_id, u.name, u.avatar_url")
+		base.Session(&gorm.Session{}).Order("coins_spent DESC, ss.user_id ASC").Offset(offset).Limit(perPage).Scan(&rows)
+		if page == 1 && len(rows) < perPage {
+			total = int64(len(rows))
+		} else {
+			base.Session(&gorm.Session{}).Count(&total)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		season, _ = h.leaderboardSvc.GetActiveSeason()
+	}()
+	wg.Wait()
 
 	data := make([]gin.H, 0, len(rows))
 	for _, r := range rows {
@@ -224,7 +299,6 @@ func (h *Controller) GetTopSupporters(c *gin.Context) {
 		})
 	}
 
-	season, _ := h.leaderboardSvc.GetActiveSeason()
 	helper.OK(c, "Top supporters fetched", gin.H{
 		"data":   data,
 		"season": season,
@@ -252,16 +326,32 @@ func (h *Controller) GetTopAuthors(c *gin.Context) {
 		CoinsEarned int     `gorm:"column:coins_earned"`
 	}
 
-	var rows []rawRow
-	var total int64
-	base := h.db.Table("gam_season_author_earnings ae").
-		Select("ae.author_id, u.name, u.pen_name, u.avatar_url, u.author_tier, SUM(ae.coins_earned) AS coins_earned").
-		Joins("JOIN usr_users u ON u.id = ae.author_id").
-		Where("u.deleted_at IS NULL").
-		Group("ae.author_id, u.name, u.pen_name, u.avatar_url, u.author_tier")
-
-	base.Count(&total)
-	base.Order("coins_earned DESC").Offset(offset).Limit(perPage).Scan(&rows)
+	var (
+		rows   []rawRow
+		total  int64
+		season *models.Season
+		wg     sync.WaitGroup
+	)
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		base := h.db.Table("gam_season_author_earnings ae").
+			Select("ae.author_id, u.name, u.pen_name, u.avatar_url, u.author_tier, SUM(ae.coins_earned) AS coins_earned").
+			Joins("JOIN usr_users u ON u.id = ae.author_id").
+			Where("u.deleted_at IS NULL").
+			Group("ae.author_id, u.name, u.pen_name, u.avatar_url, u.author_tier")
+		base.Session(&gorm.Session{}).Order("coins_earned DESC, ae.author_id ASC").Offset(offset).Limit(perPage).Scan(&rows)
+		if page == 1 && len(rows) < perPage {
+			total = int64(len(rows))
+		} else {
+			base.Session(&gorm.Session{}).Count(&total)
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		season, _ = h.leaderboardSvc.GetActiveSeason()
+	}()
+	wg.Wait()
 
 	data := make([]gin.H, 0, len(rows))
 	for _, r := range rows {
@@ -279,7 +369,6 @@ func (h *Controller) GetTopAuthors(c *gin.Context) {
 		})
 	}
 
-	season, _ := h.leaderboardSvc.GetActiveSeason()
 	helper.OK(c, "Top authors fetched", gin.H{
 		"data":   data,
 		"season": season,
@@ -329,14 +418,14 @@ func (h *Controller) GetWalletBadges(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 
 	type row struct {
-		ID            uint64  `gorm:"column:id"`
-		Name          string  `gorm:"column:name"`
-		Slug          string  `gorm:"column:slug"`
-		Description   *string `gorm:"column:description"`
-		IconURL       *string `gorm:"column:icon_url"`
-		ConditionType string  `gorm:"column:condition_type"`
-		ConditionValue int    `gorm:"column:condition_value"`
-		EarnedAt      *string `gorm:"column:earned_at"`
+		ID             uint64  `gorm:"column:id"`
+		Name           string  `gorm:"column:name"`
+		Slug           string  `gorm:"column:slug"`
+		Description    *string `gorm:"column:description"`
+		IconURL        *string `gorm:"column:icon_url"`
+		ConditionType  string  `gorm:"column:condition_type"`
+		ConditionValue int     `gorm:"column:condition_value"`
+		EarnedAt       *string `gorm:"column:earned_at"`
 	}
 	var rows []row
 	h.db.Raw(`
@@ -369,10 +458,38 @@ func (h *Controller) GetWalletBadges(c *gin.Context) {
 	helper.OK(c, "Badges fetched", gin.H{"badges": allBadges, "earned": earned})
 }
 
-// PinBadge stubs the pin-badge action. The DB schema has no is_pinned column yet,
-// so this returns 200 OK to prevent the Flutter screen from crashing.
+// PinBadge menandai satu badge sebagai badge utama user. Hanya satu badge yang
+// boleh tersemat pada satu waktu — menyematkan badge lain menggantikannya.
 func (h *Controller) PinBadge(c *gin.Context) {
-	helper.OK(c, "Badge pin updated", nil)
+	badgeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "ID badge tidak valid", nil)
+		return
+	}
+	userID := uint64(middleware.GetUserID(c))
+
+	var owned int64
+	h.db.Table("gam_user_badges").
+		Where("user_id = ? AND badge_id = ?", userID, badgeID).Count(&owned)
+	if owned == 0 {
+		helper.NotFound(c, "Badge belum kamu miliki")
+		return
+	}
+
+	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Table("gam_user_badges").Where("user_id = ?", userID).
+			Update("is_pinned", false).Error; err != nil {
+			return err
+		}
+		return tx.Table("gam_user_badges").
+			Where("user_id = ? AND badge_id = ?", userID, badgeID).
+			Update("is_pinned", true).Error
+	})
+	if err != nil {
+		helper.InternalError(c, "Badge gagal disematkan. Coba lagi nanti.")
+		return
+	}
+	helper.OK(c, "Badge disematkan", gin.H{"badge_id": badgeID, "is_pinned": true})
 }
 
 // ── Tier Progress ────────────────────────────────────────────────────────────
@@ -387,9 +504,9 @@ var tierBenefits = map[string][]string{
 }
 
 type tierReq struct {
-	Followers      *int64 `json:"followers,omitempty"`
-	Episodes       *int64 `json:"episodes,omitempty"`
-	TotalViews     *int64 `json:"total_views,omitempty"`
+	Followers       *int64 `json:"followers,omitempty"`
+	Episodes        *int64 `json:"episodes,omitempty"`
+	TotalViews      *int64 `json:"total_views,omitempty"`
 	CompletedSeries *int64 `json:"completed_series,omitempty"`
 }
 
@@ -407,42 +524,32 @@ func tierRequirements() map[string]map[string]int64 {
 func (h *Controller) GetTierProgress(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 
-	var user struct {
-		AuthorTier string `gorm:"column:author_tier"`
+	var row struct {
+		AuthorTier      string `gorm:"column:author_tier"`
+		FollowersCount  int64  `gorm:"column:followers_count"`
+		EpisodesCount   int64  `gorm:"column:episodes_count"`
+		TotalViews      int64  `gorm:"column:total_views"`
+		CompletedSeries int64  `gorm:"column:completed_series"`
 	}
-	h.db.Table("usr_users").Select("author_tier").Where("id = ?", userID).Scan(&user)
+	h.db.Raw(`
+		SELECT
+			COALESCE((SELECT author_tier FROM usr_users WHERE id = ?), 'bronze') AS author_tier,
+			(SELECT COUNT(*) FROM soc_follows WHERE followed_id = ?) AS followers_count,
+			(SELECT COUNT(e.id) FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE s.author_id = ? AND e.status = 'published' AND e.deleted_at IS NULL AND s.deleted_at IS NULL) AS episodes_count,
+			COALESCE((SELECT SUM(s.total_views) FROM cnt_series s WHERE s.author_id = ? AND s.deleted_at IS NULL), 0) AS total_views,
+			(SELECT COUNT(*) FROM cnt_series s WHERE s.author_id = ? AND s.status = 'completed' AND s.deleted_at IS NULL) AS completed_series
+	`, userID, userID, userID, userID, userID).Scan(&row)
 
-	currentTier := user.AuthorTier
+	currentTier := row.AuthorTier
 	if currentTier == "" {
 		currentTier = "bronze"
 	}
 
-	// Fetch live stats for progress computation.
-	var followersCount int64
-	h.db.Table("soc_follows").Where("following_id = ?", userID).Count(&followersCount)
-
-	var episodesCount int64
-	h.db.Raw(`
-		SELECT COUNT(e.id) FROM cnt_episodes e
-		JOIN cnt_series s ON s.id = e.series_id
-		WHERE s.author_id = ? AND e.status = 'published'
-	`, userID).Scan(&episodesCount)
-
-	var totalViews int64
-	h.db.Raw(`
-		SELECT COALESCE(SUM(s.total_views), 0) FROM cnt_series s WHERE s.author_id = ?
-	`, userID).Scan(&totalViews)
-
-	var completedSeries int64
-	h.db.Raw(`
-		SELECT COUNT(*) FROM cnt_series s WHERE s.author_id = ? AND s.status = 'completed'
-	`, userID).Scan(&completedSeries)
-
 	stats := map[string]int64{
-		"followers":        followersCount,
-		"episodes":         episodesCount,
-		"total_views":      totalViews,
-		"completed_series": completedSeries,
+		"followers":        row.FollowersCount,
+		"episodes":         row.EpisodesCount,
+		"total_views":      row.TotalViews,
+		"completed_series": row.CompletedSeries,
 	}
 
 	tierOrder := []string{"bronze", "silver", "gold", "diamond", "popular"}
