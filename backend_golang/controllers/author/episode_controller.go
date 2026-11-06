@@ -7,6 +7,7 @@ import (
 	"aureader/backend/dto"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/models"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -14,6 +15,15 @@ import (
 
 type EpisodeController struct {
 	episodeSvc services.EpisodeService
+}
+
+type authorEpisodeView struct {
+	models.Episode
+	AuScript *string `json:"au_script,omitempty"`
+}
+
+func toAuthorEpisodeView(ep models.Episode) authorEpisodeView {
+	return authorEpisodeView{Episode: ep, AuScript: ep.AuScript}
 }
 
 func NewEpisodeController(episodeSvc services.EpisodeService) *EpisodeController {
@@ -26,13 +36,43 @@ func (h *EpisodeController) ListEpisodes(c *gin.Context) {
 		helper.BadRequest(c, "invalid series id", nil)
 		return
 	}
+	series, err := h.episodeSvc.GetSeriesByID(seriesID)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	if series == nil || series.AuthorID != uint64(middleware.GetUserID(c)) {
+		helper.Forbidden(c, "Seri ini bukan milik Anda.")
+		return
+	}
 	page, perPage := controllers.PaginationParams(c)
 	episodes, total, err := h.episodeSvc.ListBySeries(seriesID, false, page, perPage)
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Episodes fetched", episodes, page, perPage, total)
+	views := make([]authorEpisodeView, len(episodes))
+	for i := range episodes {
+		views[i] = toAuthorEpisodeView(episodes[i])
+	}
+	helper.Paginated(c, "Episodes fetched", views, page, perPage, total)
+}
+
+// GetEpisode mengembalikan satu episode milik author (termasuk musik) untuk
+// layar page editor. Kepemilikan divalidasi di service via authorID.
+func (h *EpisodeController) GetEpisode(c *gin.Context) {
+	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid episode id", nil)
+		return
+	}
+	authorID := uint64(middleware.GetUserID(c))
+	ep, err := h.episodeSvc.GetOwned(episodeID, authorID)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	helper.OK(c, "Episode fetched", toAuthorEpisodeView(*ep))
 }
 
 func (h *EpisodeController) CreateEpisode(c *gin.Context) {
@@ -44,7 +84,7 @@ func (h *EpisodeController) CreateEpisode(c *gin.Context) {
 
 	var req dto.CreateEpisodeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
 
@@ -54,12 +94,13 @@ func (h *EpisodeController) CreateEpisode(c *gin.Context) {
 		EpisodeNumber: req.EpisodeNumber,
 		PriceCoins:    req.ResolvePrice(),
 		ImageURLs:     req.ImageURLs,
+		AuScript:      req.AuScript,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Created(c, "Episode created", ep)
+	helper.Created(c, "Episode created", toAuthorEpisodeView(*ep))
 }
 
 func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
@@ -71,7 +112,7 @@ func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
 
 	var req dto.UpdateEpisodeRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
 	}
 
@@ -82,12 +123,15 @@ func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
 		PriceCoins:    req.ResolvePrice(),
 		Status:        req.Status,
 		ImageURLs:     req.ImageURLs,
+		MusicPath:     req.ResolveMusicPath(),
+		MusicTitle:    req.MusicTitle,
+		AuScript:      req.AuScript,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Episode updated", ep)
+	helper.OK(c, "Episode updated", toAuthorEpisodeView(*ep))
 }
 
 func (h *EpisodeController) PublishEpisode(c *gin.Context) {

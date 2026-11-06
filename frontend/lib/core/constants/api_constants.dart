@@ -1,11 +1,44 @@
+import 'dart:io';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiConstants {
-  static String get baseUrl =>
-      dotenv.env['API_BASE_URL'] ?? 'http://10.20.10.52:8000/api/v1';
+  // Fallback disamakan dengan default backend Go (port 8080).
+  // Nilai sebenarnya selalu diambil dari .env; emulator Android memakai
+  // 10.0.2.2 lewat API_BASE_URL.
+  static String get baseUrl {
+    final envUrl = dotenv.isInitialized ? dotenv.env['API_BASE_URL'] : null;
+    if (envUrl != null && envUrl.trim().isNotEmpty) {
+      return envUrl.trim();
+    }
+    if (Platform.isAndroid) {
+      return 'http://10.0.2.2:8080/api/v1';
+    }
+    return 'http://127.0.0.1:8080/api/v1';
+  }
 
-  static String get imageBaseUrl =>
-      dotenv.env['API_IMAGE_URL'] ?? 'http://10.20.10.52:8000';
+  static String get imageBaseUrl {
+    final envUrl = dotenv.isInitialized ? dotenv.env['API_IMAGE_URL'] : null;
+    if (envUrl != null && envUrl.trim().isNotEmpty) {
+      return envUrl.trim();
+    }
+    if (Platform.isAndroid) {
+      return 'http://10.0.2.2:8080';
+    }
+    return 'http://127.0.0.1:8080';
+  }
+
+  /// Public URL Cloudflare R2 (default ke Public Development URL bucket `aureader`,
+  /// otomatis beralih bila `R2_PUBLIC_URL` diganti ke custom domain produksi).
+  static const String defaultR2PublicUrl =
+      'https://pub-f5ef4dcb047c458ba79723646fa83618.r2.dev';
+
+  static String get r2PublicUrl {
+    final raw = dotenv.isInitialized ? dotenv.env['R2_PUBLIC_URL'] : null;
+    final url = (raw != null && raw.trim().isNotEmpty)
+        ? raw.trim()
+        : defaultR2PublicUrl;
+    return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
+  }
   
 
   // Auth endpoints
@@ -104,7 +137,11 @@ class ApiConstants {
   static String publishEpisode(int episodeId) => '/author/episodes/$episodeId/publish';
   
   // Pages
-  static const String generateSignedUrl = '/author/uploads/signed-url';
+  // generateSignedUrl dihapus: upload halaman/musik kini lewat
+  // POST /author/uploads/media (multipart) supaya server bisa memaksa
+  // kompresi + batas ukuran sebelum file masuk R2.
+  static const String uploadMedia = '/author/uploads/media';
+  static const String uploadLimits = '/author/uploads/limits';
   static String episodePages(int episodeId) => '/author/episodes/$episodeId/pages';
   static String reorderPages(int episodeId) => '/author/episodes/$episodeId/reorder';
   static String replacePage(int pageId) => '/author/pages/$pageId';
@@ -125,7 +162,10 @@ class ApiConstants {
   static const String topupPackages = '/reader/topup/packages';
   static const String topupHistory = '/reader/topup/history';
   static const String topupCreate = '/reader/topup/create';
-  static const String topupCheckStatus = '/reader/topup/check-status';
+  // Status dibaca via GET /topup/{order_id}; endpoint POST check-status tidak
+  // pernah ada di backend.
+  static String topupStatus(String orderId) => '/topup/$orderId';
+  static String topupProof(String orderId) => '/topup/$orderId/proof';
   
   // Withdrawal (Author)
   static const String withdrawals = '/author/withdrawals';

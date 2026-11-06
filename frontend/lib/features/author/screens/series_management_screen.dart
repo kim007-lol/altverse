@@ -1,29 +1,40 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
 import 'episode_management_screen.dart';
 
 class SeriesManagementScreen extends StatefulWidget {
   const SeriesManagementScreen({super.key});
 
   @override
-  State<SeriesManagementScreen> createState() => _SeriesManagementScreenState();
+  State<SeriesManagementScreen> createState() => SeriesManagementScreenState();
 }
 
-class _SeriesManagementScreenState extends State<SeriesManagementScreen>
-    with SingleTickerProviderStateMixin {
+class SeriesManagementScreenState extends State<SeriesManagementScreen>
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin<SeriesManagementScreen> {
+  @override
+  bool get wantKeepAlive => true;
+
   bool _isLoading = true;
   List<dynamic> _allSeries = [];
   final _searchCtrl = TextEditingController();
 
   late TabController _tabController;
   final List<String> _tabLabels = ['Draft', 'Published', 'Archived'];
+  String _selectedFormat = 'all';
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: _tabLabels.length, vsync: this);
-    _fetchSeries();
+    final cached = ApiService.getCached(ApiEndpoints.authorSeries);
+    if (cached != null && cached.success && cached.payload is List) {
+      _allSeries = List<dynamic>.from(cached.payload as List);
+      _isLoading = false;
+    }
+    fetchSeries(silent: _allSeries.isNotEmpty);
   }
 
   @override
@@ -33,26 +44,52 @@ class _SeriesManagementScreenState extends State<SeriesManagementScreen>
     super.dispose();
   }
 
-  Future<void> _fetchSeries() async {
-    setState(() => _isLoading = true);
+  bool _matchesStatus(String? seriesStatus, String tabStatus) {
+    final s = (seriesStatus ?? '').toLowerCase();
+    final tab = tabStatus.toLowerCase();
+    if (tab == 'published') {
+      return s == 'published' || s == 'ongoing';
+    }
+    if (tab == 'archived') {
+      return s == 'archived' || s == 'completed';
+    }
+    if (tab == 'draft') {
+      return s == 'draft' || s.isEmpty;
+    }
+    return s == tab;
+  }
+
+  Future<void> fetchSeries({bool silent = false}) async {
+    if (!silent && _allSeries.isEmpty && mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
       final response = await ApiService.get(ApiEndpoints.authorSeries);
+      if (!mounted) return;
       if (response.success) {
         setState(() {
-          _allSeries = response.data ?? [];
+          _allSeries = response.payload is List
+              ? List<dynamic>.from(response.payload as List)
+              : [];
           _isLoading = false;
         });
       } else {
         setState(() => _isLoading = false);
       }
     } catch (_) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
+  Future<void> _fetchSeries() => fetchSeries();
+
   List<dynamic> _filteredByTab() {
-    final status = _tabLabels[_tabController.index].toLowerCase();
-    var list = _allSeries.where((s) => s['status'] == status).toList();
+    final tabStatus = _tabLabels[_tabController.index].toLowerCase();
+    var list = _allSeries.where((s) => _matchesStatus(s['status'] as String?, tabStatus)).toList();
+
+    if (_selectedFormat != 'all') {
+      list = list.where((s) => (s['au_type'] ?? 'classic').toString().toLowerCase() == _selectedFormat).toList();
+    }
 
     // Apply search filter
     final query = _searchCtrl.text.trim().toLowerCase();
@@ -71,15 +108,22 @@ class _SeriesManagementScreenState extends State<SeriesManagementScreen>
 
   Future<void> _changeSeriesStatus(int id, String newStatus) async {
     try {
-      final response = await ApiService.put(
-        '${ApiEndpoints.authorSeries}/$id', body: {'status': newStatus},
-      );
+      final ApiResponse response;
+      if (newStatus == 'published') {
+        response = await ApiService.post(ApiEndpoints.authorSeriesPublish(id));
+      } else {
+        final backendStatus = newStatus == 'archived' ? 'completed' : newStatus;
+        response = await ApiService.put(
+          '${ApiEndpoints.authorSeries}/$id',
+          body: {'status': backendStatus},
+        );
+      }
       if (response.success) {
-        _fetchSeries();
+        fetchSeries();
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Gagal mengubah status series')),
+            SnackBar(content: Text(response.message.isNotEmpty ? response.message : 'Gagal mengubah status series')),
           );
         }
       }
@@ -128,117 +172,165 @@ class _SeriesManagementScreenState extends State<SeriesManagementScreen>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       body: SafeArea(
         child: Column(
           children: [
-            // ─── Header + Search ───
+            // ─── Header ───
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 0),
-              child: Row(
-                children: [
-                  Text(
-                    'My Series',
-                    style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: theme.textTheme.bodyLarge?.color,
-                    ),
-                  ),
-                  const Spacer(),
-                  IconButton(
-                    onPressed: () {},
-                    icon: Icon(
-                      Icons.notifications_outlined,
-                      color: Colors.grey[700],
-                    ),
-                  ),
-                ],
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
+              child: PopSectionTitle(
+                title: 'My Series',
+                subtitle: 'Kelola seluruh karya cerita AU kamu',
               ),
             ),
 
             // ─── Search Bar ───
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-              child: TextField(
-                controller: _searchCtrl,
-                onChanged: (_) => setState(() {}),
-                decoration: InputDecoration(
-                  hintText: 'Cari series...',
-                  hintStyle: TextStyle(color: Colors.grey[400], fontSize: 14),
-                  prefixIcon: Icon(Icons.search, color: Colors.grey[500]),
-                  suffixIcon: _searchCtrl.text.isNotEmpty
-                      ? IconButton(
-                          icon: const Icon(Icons.clear, size: 18),
-                          onPressed: () {
-                            _searchCtrl.clear();
-                            setState(() {});
-                          },
-                        )
-                      : null,
-                  filled: true,
-                  fillColor: theme.cardColor,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
+              child: PopPanel(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                borderRadius: tokens.inputRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: TextField(
+                  controller: _searchCtrl,
+                  onChanged: (_) => setState(() {}),
+                  style: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontSize: 14,
+                    color: tokens.textPrimary,
                   ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 12,
+                  decoration: InputDecoration(
+                    hintText: 'Cari judul atau genre...',
+                    hintStyle: TextStyle(
+                      fontFamily: tokens.fontFamily,
+                      color: tokens.textSecondary,
+                      fontSize: 13,
+                    ),
+                    prefixIcon: Icon(Icons.search, color: tokens.textSecondary, size: 20),
+                    suffixIcon: _searchCtrl.text.isNotEmpty
+                        ? IconButton(
+                            icon: const Icon(Icons.clear, size: 18),
+                            onPressed: () {
+                              _searchCtrl.clear();
+                              setState(() {});
+                            },
+                          )
+                        : null,
+                    border: InputBorder.none,
+                    isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(vertical: 12),
                   ),
                 ),
               ),
             ),
 
-            // ─── Tab Bar ───
+            // ─── Format Filter Pills (Semua / AU Modern / AU Klasik) ───
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 0),
+              padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
+              child: Row(
+                children: [
+                  for (final fmt in const [
+                    {'key': 'all', 'label': 'Semua', 'icon': Icons.apps_rounded},
+                    {'key': 'modern', 'label': 'AU Modern', 'icon': Icons.smartphone_rounded},
+                    {'key': 'classic', 'label': 'AU Klasik', 'icon': Icons.forum_outlined},
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: GestureDetector(
+                        onTap: () => setState(() => _selectedFormat = fmt['key'] as String),
+                        child: PopTag(
+                          label: fmt['label'] as String,
+                          icon: fmt['icon'] as IconData,
+                          backgroundColor: _selectedFormat == fmt['key']
+                              ? tokens.accent
+                              : tokens.surfaceSecondary,
+                          textColor: _selectedFormat == fmt['key']
+                              ? Colors.white
+                              : tokens.textPrimary,
+                          fontSize: 10.5,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+
+            // ─── Comic Pill Tabs ───
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
               child: Container(
+                padding: const EdgeInsets.all(4),
                 decoration: BoxDecoration(
-                  color: theme.cardColor,
-                  borderRadius: BorderRadius.circular(12),
+                  color: tokens.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: tokens.borderWidth,
+                  ),
                 ),
                 child: TabBar(
                   controller: _tabController,
                   onTap: (_) => setState(() {}),
                   indicatorSize: TabBarIndicatorSize.tab,
                   indicator: BoxDecoration(
-                    color: theme.primaryColor,
-                    borderRadius: BorderRadius.circular(12),
+                    color: tokens.accent,
+                    borderRadius: BorderRadius.circular(tokens.buttonRadius - 3),
+                    border: Border.all(color: tokens.border, width: 1.5),
                   ),
                   labelColor: Colors.white,
-                  unselectedLabelColor: Colors.grey[600],
-                  labelStyle: const TextStyle(
+                  unselectedLabelColor: tokens.textSecondary,
+                  dividerColor: Colors.transparent,
+                  labelStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                  unselectedLabelStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                   ),
-                  unselectedLabelStyle: const TextStyle(fontSize: 12),
-                  dividerColor: Colors.transparent,
                   tabs: _tabLabels.map((label) {
                     final count = _allSeries
-                        .where((s) => s['status'] == label.toLowerCase())
+                        .where((s) => _matchesStatus(s['status'] as String?, label))
                         .length;
                     return Tab(child: Text('$label ($count)'));
                   }).toList(),
                 ),
               ),
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 6),
 
             // ─── Series List ───
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Center(child: CircularProgressIndicator(color: tokens.accent))
                   : RefreshIndicator(
-                      onRefresh: _fetchSeries,
+                      color: tokens.accent,
+                      onRefresh: fetchSeries,
                       child: _filteredByTab().isEmpty
-                          ? _buildEmptyState(theme)
+                          ? LayoutBuilder(
+                              builder: (ctx, constraints) => SingleChildScrollView(
+                                physics: const AlwaysScrollableScrollPhysics(),
+                                child: ConstrainedBox(
+                                  constraints: BoxConstraints(
+                                    minHeight: constraints.maxHeight,
+                                  ),
+                                  child: _buildEmptyState(tokens),
+                                ),
+                              ),
+                            )
                           : ListView.builder(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 20,
+                                horizontal: 16,
                                 vertical: 8,
                               ),
                               itemCount: _filteredByTab().length,
@@ -249,6 +341,7 @@ class _SeriesManagementScreenState extends State<SeriesManagementScreen>
                                   title: series['title'] ?? 'No Title',
                                   coverUrl: series['cover_url'],
                                   genre: series['genre'] ?? '',
+                                  auType: (series['au_type'] ?? 'classic').toString(),
                                   episodes: (series['episodes_count'] ?? 0)
                                       .toString(),
                                   views: _formatNumber(
@@ -257,12 +350,26 @@ class _SeriesManagementScreenState extends State<SeriesManagementScreen>
                                   status: (series['status'] ?? 'draft')
                                       .toString(),
                                   theme: theme,
+                                  tokens: tokens,
                                   onStatusChange: (newStatus) =>
                                       _changeSeriesStatus(
                                         series['id'],
                                         newStatus,
                                       ),
                                   onDelete: () => _deleteSeries(series['id']),
+                                  onQuickWrite: () async {
+                                    await Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => EpisodeManagementScreen(
+                                          seriesId: series['id'],
+                                          seriesTitle: series['title'] ?? 'Series',
+                                          autoCreateNextEpisode: true,
+                                        ),
+                                      ),
+                                    );
+                                    _fetchSeries();
+                                  },
                                   onTap: () async {
                                     await Navigator.push(
                                       context,
@@ -286,35 +393,56 @@ class _SeriesManagementScreenState extends State<SeriesManagementScreen>
     );
   }
 
-  Widget _buildEmptyState(ThemeData theme) {
-    return ListView(
-      children: [
-        const SizedBox(height: 80),
-        Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(
-              Icons.auto_stories_outlined,
-              size: 64,
-              color: Colors.grey[300],
-            ),
-            const SizedBox(height: 16),
-            Text(
-              'Belum ada series di tab ini',
-              style: TextStyle(
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
-                color: Colors.grey[600],
+  Widget _buildEmptyState(AppThemeTokens tokens) {
+    return Center(
+      child: Padding(
+        padding: const EdgeInsets.all(32),
+        child: PopPanel(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          borderRadius: tokens.cardRadius,
+          shadowOffset: const Offset(3, 3),
+          backgroundColor: tokens.surface,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: tokens.borderWidth,
+                  ),
+                ),
+                child: Icon(
+                  Icons.auto_stories_outlined,
+                  size: 34,
+                  color: tokens.textSecondary,
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              'Gunakan tombol + untuk membuat series baru',
-              style: TextStyle(fontSize: 13, color: Colors.grey[400]),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Text(
+                'Belum Ada Series di Tab Ini',
+                style: TextStyle(
+                  fontFamily: tokens.displayFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Gunakan tombol + untuk membuat series baru kamu!',
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: tokens.textSecondary),
+              ),
+            ],
+          ),
         ),
-      ],
+      ),
     );
   }
 }
@@ -325,12 +453,15 @@ class _SeriesWorkCard extends StatelessWidget {
   final String title;
   final String? coverUrl;
   final String genre;
+  final String auType;
   final String episodes;
   final String views;
   final String status;
   final ThemeData theme;
+  final AppThemeTokens tokens;
   final Function(String) onStatusChange;
   final VoidCallback onDelete;
+  final VoidCallback onQuickWrite;
   final VoidCallback onTap;
 
   const _SeriesWorkCard({
@@ -338,64 +469,89 @@ class _SeriesWorkCard extends StatelessWidget {
     required this.title,
     this.coverUrl,
     required this.genre,
+    this.auType = 'classic',
     required this.episodes,
     required this.views,
     required this.status,
     required this.theme,
+    required this.tokens,
     required this.onStatusChange,
     required this.onDelete,
+    required this.onQuickWrite,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final statusColor = switch (status) {
-      'published' => Colors.green,
-      'scheduled' => Colors.orange,
-      'archived' => Colors.red,
-      _ => Colors.blueGrey, // draft
-    };
-    final displayStatus = status.isNotEmpty
-        ? '${status[0].toUpperCase()}${status.substring(1)}'
-        : 'Draft';
+    final normStatus = status.toLowerCase();
+    final isPublished = normStatus == 'published' || normStatus == 'ongoing';
+    final isDraft = normStatus == 'draft' || normStatus.isEmpty;
+    final isArchived = normStatus == 'archived' || normStatus == 'completed';
+
+    final statusColor = isPublished
+        ? Colors.green[700]!
+        : isDraft
+            ? Colors.orange[800]!
+            : isArchived
+                ? Colors.red[700]!
+                : Colors.blueGrey;
+
+    final displayStatus = isPublished
+        ? 'Published'
+        : isDraft
+            ? 'Draft'
+            : isArchived
+                ? 'Archived'
+                : '${status[0].toUpperCase()}${status.substring(1)}';
 
     final resolvedCoverUrl = ApiService.getImageUrl(coverUrl);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: theme.cardColor,
-          borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: Colors.grey.withAlpha(30)),
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: PopPanel(
+        onTap: onTap,
+        padding: const EdgeInsets.all(10),
+        borderRadius: tokens.cardRadius,
+        shadowOffset: const Offset(3, 3),
+        borderWidth: tokens.borderWidth,
+        backgroundColor: tokens.surface,
         child: Row(
           children: [
-            // Cover image
-            ClipRRect(
-              borderRadius: BorderRadius.circular(12),
-              child: resolvedCoverUrl.isNotEmpty
-                  ? Image.network(
-                      resolvedCoverUrl,
-                      height: 80,
-                      width: 56,
-                      fit: BoxFit.cover,
-                      loadingBuilder: (_, child, progress) {
-                        if (progress == null) return child;
-                        return Container(
-                          width: 56,
-                          height: 80,
-                          color: Colors.grey[200],
-                          child: const Center(
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          ),
-                        );
-                      },
-                      errorBuilder: (_, e, st) => _coverPlaceholder(),
-                    )
-                  : _coverPlaceholder(),
+            // Cover thumbnail with ink border
+            Container(
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                border: Border.all(
+                  color: tokens.border,
+                  width: tokens.borderWidth,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(tokens.buttonRadius - 1),
+                child: resolvedCoverUrl.isNotEmpty
+                    ? Image.network(
+                        resolvedCoverUrl,
+                        height: 80,
+                        width: 58,
+                        fit: BoxFit.cover,
+                        loadingBuilder: (_, child, progress) {
+                          if (progress == null) return child;
+                          return Container(
+                            width: 58,
+                            height: 80,
+                            color: tokens.surfaceSecondary,
+                            child: Center(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: tokens.accent,
+                              ),
+                            ),
+                          );
+                        },
+                        errorBuilder: (_, e, st) => _coverPlaceholder(),
+                      )
+                    : _coverPlaceholder(),
+              ),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -404,58 +560,103 @@ class _SeriesWorkCard extends StatelessWidget {
                 children: [
                   Text(
                     title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
                       fontSize: 14,
+                      color: tokens.textPrimary,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
                   const SizedBox(height: 4),
-                  if (genre.isNotEmpty)
-                    Text(
-                      genre,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: theme.primaryColor,
-                        fontWeight: FontWeight.w500,
+                  Wrap(
+                    spacing: 4,
+                    runSpacing: 4,
+                    children: [
+                      PopTag(
+                        label: auType.toLowerCase() == 'modern'
+                            ? 'AU MODERN'
+                            : 'AU KLASIK',
+                        icon: auType.toLowerCase() == 'modern'
+                            ? Icons.smartphone_rounded
+                            : Icons.forum_outlined,
+                        isAccent: auType.toLowerCase() == 'modern',
+                        fontSize: 9.5,
                       ),
-                    ),
-                  const SizedBox(height: 4),
+                      if (genre.isNotEmpty)
+                        PopTag(
+                          label: genre,
+                          isAccent: false,
+                          fontSize: 10,
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
                   Row(
                     children: [
                       Icon(
                         Icons.layers_outlined,
                         size: 13,
-                        color: Colors.grey[400],
+                        color: tokens.textSecondary,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         '$episodes ep',
-                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                        style: TextStyle(fontSize: 11, color: tokens.textSecondary),
                       ),
                       const SizedBox(width: 12),
                       Icon(
                         Icons.visibility_outlined,
                         size: 13,
-                        color: Colors.grey[400],
+                        color: tokens.textSecondary,
                       ),
                       const SizedBox(width: 3),
                       Text(
                         '$views views',
-                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                        style: TextStyle(fontSize: 11, color: tokens.textSecondary),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 8),
+                  GestureDetector(
+                    onTap: onQuickWrite,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      decoration: BoxDecoration(
+                        color: tokens.accent.withValues(alpha: 0.14),
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: tokens.accent, width: 1.3),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.add_circle_outline_rounded, size: 13, color: tokens.accent),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Tulis Episode ${(int.tryParse(episodes) ?? 0) + 1}',
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.accent,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
 
-            // ─── 3-dot Menu ───
+            // ─── Tactile 3-dot Menu ───
             PopupMenuButton<String>(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
+                side: BorderSide(color: tokens.border, width: tokens.borderWidth),
               ),
+              color: tokens.surface,
               onSelected: (action) {
                 switch (action) {
                   case 'edit':
@@ -483,7 +684,7 @@ class _SeriesWorkCard extends StatelessWidget {
                   ),
                 ),
                 const PopupMenuDivider(),
-                if (status != 'published')
+                if (!isPublished)
                   const PopupMenuItem(
                     value: 'published',
                     child: Row(
@@ -494,7 +695,7 @@ class _SeriesWorkCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (status != 'draft')
+                if (!isDraft)
                   const PopupMenuItem(
                     value: 'draft',
                     child: Row(
@@ -505,7 +706,7 @@ class _SeriesWorkCard extends StatelessWidget {
                       ],
                     ),
                   ),
-                if (status != 'archived')
+                if (!isArchived)
                   const PopupMenuItem(
                     value: 'archived',
                     child: Row(
@@ -530,21 +731,26 @@ class _SeriesWorkCard extends StatelessWidget {
               ],
               child: Container(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 4,
+                  horizontal: 8,
+                  vertical: 5,
                 ),
                 decoration: BoxDecoration(
-                  color: statusColor.withAlpha(25),
-                  borderRadius: BorderRadius.circular(10),
+                  color: statusColor.withValues(alpha: 0.15),
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: 1.5,
+                  ),
                 ),
                 child: Row(
                   children: [
                     Text(
                       displayStatus,
                       style: TextStyle(
+                        fontFamily: tokens.fontFamily,
                         fontSize: 11,
                         color: statusColor,
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                     const SizedBox(width: 4),
@@ -562,15 +768,15 @@ class _SeriesWorkCard extends StatelessWidget {
   Widget _coverPlaceholder() {
     return Container(
       height: 80,
-      width: 56,
+      width: 58,
       decoration: BoxDecoration(
-        color: theme.primaryColor.withAlpha(20),
-        borderRadius: BorderRadius.circular(12),
+        color: tokens.surfaceSecondary,
+        borderRadius: BorderRadius.circular(tokens.buttonRadius - 1),
       ),
       child: Icon(
         Icons.auto_stories,
         size: 24,
-        color: theme.primaryColor.withAlpha(100),
+        color: tokens.textSecondary.withValues(alpha: 0.5),
       ),
     );
   }

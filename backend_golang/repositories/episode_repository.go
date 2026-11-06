@@ -1,6 +1,12 @@
 package repositories
 
 import (
+	"errors"
+	"sync"
+
+	"github.com/jackc/pgx/v5/pgconn"
+	"gorm.io/gorm/clause"
+
 	"aureader/backend/models"
 
 	"gorm.io/gorm"
@@ -11,6 +17,8 @@ type EpisodeRepository interface {
 	FindBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error)
 	FindPublishedBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error)
 	Create(ep *models.Episode) error
+	CreateWithNumber(ep *models.Episode, number *float64) error
+	UpdateFields(id, seriesID uint64, fields map[string]interface{}, pages []models.Page) error
 	Update(ep *models.Episode) error
 	SoftDelete(id uint64) error
 	IncrementViews(id uint64) error
@@ -32,36 +40,186 @@ func (r *episodeRepository) FindByID(id uint64) (*models.Episode, error) {
 }
 
 func (r *episodeRepository) FindBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 20
+	}
 	var eps []models.Episode
-	var total int64
 	q := r.db.Model(&models.Episode{}).Where("series_id = ? AND deleted_at IS NULL", seriesID)
-	if err := q.Count(&total).Error; err != nil {
+	offset := (page - 1) * perPage
+	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
 		return nil, 0, err
 	}
-	offset := (page - 1) * perPage
-	err := q.Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error
-	return eps, total, err
+	if page == 1 && len(eps) < perPage {
+		r.fillPagesCount(eps)
+		return eps, int64(len(eps)), nil
+	}
+	var total int64
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		q.Session(&gorm.Session{}).Count(&total)
+	}()
+	go func() {
+		defer wg.Done()
+		r.fillPagesCount(eps)
+	}()
+	wg.Wait()
+	return eps, total, nil
 }
 
 func (r *episodeRepository) FindPublishedBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error) {
+	if page < 1 {
+		page = 1
+	}
+	if perPage < 1 {
+		perPage = 20
+	}
 	var eps []models.Episode
-	var total int64
 	q := r.db.Model(&models.Episode{}).
 		Where("series_id = ? AND status = 'published' AND deleted_at IS NULL", seriesID)
-	if err := q.Count(&total).Error; err != nil {
+	offset := (page - 1) * perPage
+	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
 		return nil, 0, err
 	}
-	offset := (page - 1) * perPage
-	err := q.Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error
-	return eps, total, err
+	if page == 1 && len(eps) < perPage {
+		r.fillPagesCount(eps)
+		return eps, int64(len(eps)), nil
+	}
+	var total int64
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		q.Session(&gorm.Session{}).Count(&total)
+	}()
+	go func() {
+		defer wg.Done()
+		r.fillPagesCount(eps)
+	}()
+	wg.Wait()
+	return eps, total, nil
+}
+
+// fillPagesCount mengisi PagesCount untuk seluruh halaman hasil dengan satu
+// query agregat, bukan satu query per episode.
+func (r *episodeRepository) fillPagesCount(eps []models.Episode) {
+	if len(eps) == 0 {
+		return
+	}
+	ids := make([]uint64, 0, len(eps))
+	for _, e := range eps {
+		ids = append(ids, e.ID)
+	}
+
+	type countRow struct {
+		EpisodeID uint64 `gorm:"column:episode_id"`
+		Total     int    `gorm:"column:total"`
+	}
+	rows := make([]countRow, 0, len(ids))
+	if err := r.db.Table("cnt_pages").
+		Select("episode_id, COUNT(*) AS total").
+		Where("episode_id IN ?", ids).
+		Group("episode_id").Scan(&rows).Error; err != nil {
+		return // hitungan halaman hanya untuk tampilan; jangan gagalkan listing
+	}
+
+	byEpisode := make(map[uint64]int, len(rows))
+	for _, row := range rows {
+		byEpisode[row.EpisodeID] = row.Total
+	}
+	for i := range eps {
+		eps[i].PagesCount = byEpisode[eps[i].ID]
+	}
+}
+
+var ErrEpisodeNumberConflict = errors.New("episode number already exists")
+
+func episodeWriteError(err error) error {
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "cnt_episodes_series_id_episode_number_key" {
+		return ErrEpisodeNumberConflict
+	}
+	return err
+}
+
+func lockEpisodeSeries(tx *gorm.DB, seriesID uint64) error {
+	var series models.Series
+	return tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted_at IS NULL", seriesID).First(&series).Error
 }
 
 func (r *episodeRepository) Create(ep *models.Episode) error {
-	return r.db.Create(ep).Error
+	number := ep.EpisodeNumber
+	return r.CreateWithNumber(ep, &number)
+}
+
+// Lock the parent before choosing a number, including retained soft-deleted rows.
+func (r *episodeRepository) CreateWithNumber(ep *models.Episode, number *float64) error {
+	return episodeWriteError(r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockEpisodeSeries(tx, ep.SeriesID); err != nil {
+			return err
+		}
+		if number == nil {
+			var maximum float64
+			if err := tx.Model(&models.Episode{}).Select("COALESCE(MAX(episode_number), 0)").Where("series_id = ?", ep.SeriesID).Scan(&maximum).Error; err != nil {
+				return err
+			}
+			ep.EpisodeNumber = maximum + 1
+		} else {
+			ep.EpisodeNumber = *number
+		}
+		if err := tx.Omit(clause.Associations).Create(ep).Error; err != nil {
+			return err
+		}
+		if len(ep.Pages) > 0 {
+			for i := range ep.Pages {
+				ep.Pages[i].EpisodeID = ep.ID
+			}
+			return tx.Create(&ep.Pages).Error
+		}
+		return nil
+	}))
+}
+
+// Only supplied fields are updated; counters and loaded associations stay intact.
+func (r *episodeRepository) UpdateFields(id, seriesID uint64, fields map[string]interface{}, pages []models.Page) error {
+	return episodeWriteError(r.db.Transaction(func(tx *gorm.DB) error {
+		if err := lockEpisodeSeries(tx, seriesID); err != nil {
+			return err
+		}
+		if fields["status"] == "published" {
+			fields["published_at"] = gorm.Expr("CASE WHEN status <> 'published' OR published_at IS NULL THEN NOW() ELSE published_at END")
+		}
+		result := tx.Model(&models.Episode{}).Where("id = ? AND series_id = ? AND deleted_at IS NULL", id, seriesID).Updates(fields)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		if pages != nil {
+			if err := tx.Where("episode_id = ?", id).Delete(&models.Page{}).Error; err != nil {
+				return err
+			}
+			if len(pages) > 0 {
+				for i := range pages {
+					pages[i].EpisodeID = id
+				}
+				return tx.Create(&pages).Error
+			}
+		}
+		return nil
+	}))
 }
 
 func (r *episodeRepository) Update(ep *models.Episode) error {
-	return r.db.Save(ep).Error
+	return r.UpdateFields(ep.ID, ep.SeriesID, map[string]interface{}{
+		"title": ep.Title, "episode_number": ep.EpisodeNumber, "price_coins": ep.PriceCoins,
+		"status": ep.Status, "au_script": ep.AuScript, "music_url": ep.MusicURL, "music_title": ep.MusicTitle,
+	}, nil)
 }
 
 func (r *episodeRepository) SoftDelete(id uint64) error {

@@ -4,29 +4,89 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
+import 'google_auth_client.dart';
 import 'websocket_service.dart';
 import '../theme/app_theme.dart';
 import '../constants/api_endpoints.dart';
+import '../utils/user_message.dart';
 
 /// Singleton ApiService instance for token sync
 final _api = ApiService();
 
+/// Seam HTTP untuk [AuthProvider].
+///
+/// Provider ini aslinya memanggil method statik [ApiService] langsung, yang
+/// tidak bisa dipalsukan di test. Semuanya sekarang lewat interface kecil ini;
+/// default-nya ([ApiServiceAuthApi]) meneruskan 1:1 ke [ApiService] sehingga
+/// perilaku produksi tidak berubah sedikit pun, sementara test cukup inject
+/// objek palsu tanpa jaringan.
+///
+/// [connectRealtime] sengaja ikut masuk seam: ia adalah bagian dari "sesi baru
+/// terbentuk" (WebSocketService().connect()) dan test tidak boleh membuka
+/// socket sungguhan.
+abstract class AuthApi {
+  Future<ApiResponse> get(String endpoint, {Map<String, dynamic>? queryParams});
+  Future<ApiResponse> post(String endpoint, {Map<String, dynamic>? body});
+  Future<ApiResponse> put(String endpoint, {Map<String, dynamic>? body});
+  void connectRealtime();
+}
+
+class ApiServiceAuthApi implements AuthApi {
+  const ApiServiceAuthApi();
+
+  @override
+  Future<ApiResponse> get(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+  }) => ApiService.get(
+    endpoint,
+    queryParams: queryParams,
+    forceRefresh: endpoint == ApiEndpoints.me,
+  );
+
+  @override
+  Future<ApiResponse> post(String endpoint, {Map<String, dynamic>? body}) =>
+      ApiService.post(endpoint, body: body);
+
+  @override
+  Future<ApiResponse> put(String endpoint, {Map<String, dynamic>? body}) =>
+      ApiService.put(endpoint, body: body);
+
+  @override
+  void connectRealtime() {}
+}
+
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
   bool _isLoggedIn = false;
+  int _sessionVersion = 0;
   String? _token;
   Map<String, dynamic>? _user;
   String? _errorMessage;
-  Color _primaryColor = const Color(0xFFC084FC);
-  ThemeMode _themeMode = ThemeMode.dark;
+  Color _primaryColor = const Color(0xFF8B5CF6);
+  ThemeMode _themeMode = ThemeMode.light;
+  AppThemePreset _designPreset = AppThemePreset.popPanel;
 
-  AuthProvider() {
+  /// Transport HTTP (default: ApiService asli).
+  final AuthApi _http;
+
+  /// Seam token Google. Defaultnya [UnconfiguredGoogleAuthClient] — lihat
+  /// `google_auth_client.dart` untuk cara menggantinya.
+  final GoogleAuthClient _googleAuthClient;
+
+  bool _googleAuthEnabledOnServer = false;
+  bool _googleAuthConfigChecked = false;
+  String? _googleClientId;
+
+  AuthProvider({GoogleAuthClient? googleAuthClient, AuthApi? http})
+    : _googleAuthClient = googleAuthClient ?? defaultGoogleAuthClient,
+      _http = http ?? const ApiServiceAuthApi() {
     _loadLocalTheme();
-    // Wire up 401 interceptor: if any API call returns 401,
-    // automatically log out the user so they don't get stuck.
+    // Expired credentials must be cleared locally. Calling logout() here
+    // sends another authenticated request and can recursively trigger a 401.
     ApiService.onForceLogout = () {
-      if (_isLoggedIn) {
-        logout();
+      if (_token != null || _isLoggedIn) {
+        unawaited(_clearSession());
       }
     };
   }
@@ -43,6 +103,145 @@ class AuthProvider extends ChangeNotifier {
   Color get primaryColor => _primaryColor;
   ThemeMode get themeMode => _themeMode;
   bool get isDarkMode => _themeMode == ThemeMode.dark;
+  AppThemePreset get designPreset => _designPreset;
+
+  // ─── Google sign-in ───
+
+  /// Client id yang dilaporkan backend (informasi belaka; app tidak memvalidasi
+  /// token sendiri, itu tugas server).
+  String? get googleClientId => _googleClientId;
+
+  /// Sudah pernah tanya backend? Dipakai untuk tidak mengulang GET config tiap
+  /// tombol ditekan.
+  bool get googleAuthConfigChecked => _googleAuthConfigChecked;
+
+  /// Apakah backend mengaktifkan Google sign-in (hasil GET terakhir).
+  bool get googleAuthEnabledOnServer => _googleAuthEnabledOnServer;
+
+  /// Gerbang tampilan tombol Google di layar auth.
+  ///
+  /// Backend adalah pemilik kebenaran (`GET auth/google/config -> enabled`).
+  /// Override `.env` (`GOOGLE_AUTH_FORCE_BUTTON=true`) hanya memaksa tombolnya
+  /// tampil supaya layout bisa digarap sebelum kredensial ada; menekan tombol
+  /// itu tetap lewat [googleSignIn] dan tetap kena gerbang backend, jadi tidak
+  /// ada login "palsu" yang bisa terjadi.
+  bool get googleSignInEnabled =>
+      _googleAuthEnabledOnServer || googleAuthButtonDebugOverride;
+
+  /// Tanya backend apakah Google sign-in aktif.
+  ///
+  /// Kegagalan (404 karena route belum ada, server mati, JSON aneh) BUKAN
+  /// jawaban: tombol tetap tersembunyi tanpa dialog, tetapi hasilnya tidak
+  /// di-cache. Dengan begitu satu kali offline saat layar login dibuka tidak
+  /// mematikan tombol Google untuk seluruh sesi — percobaan berikutnya (layar
+  /// dibuka lagi, atau [googleSignIn] dipanggil) bertanya ulang ke server.
+  Future<bool> refreshGoogleAuthConfig() async {
+    // null = server tidak memberi jawaban; jangan menimpa jawaban terakhir.
+    bool? enabled;
+    String? clientId;
+    try {
+      final response = await _http.get(ApiEndpoints.googleConfig);
+      if (response.success) {
+        final payload = _payload(response.data);
+        enabled = _isTruthy(payload['enabled']);
+        final rawId = payload['client_id'];
+        if (rawId is String && rawId.trim().isNotEmpty) clientId = rawId.trim();
+      }
+    } catch (_) {
+      // Offline / endpoint belum ada: biarkan jawaban terakhir (bila ada) berlaku.
+    }
+    if (enabled != null) {
+      _googleAuthEnabledOnServer = enabled;
+      _googleClientId = clientId;
+      _googleAuthConfigChecked = true;
+      notifyListeners();
+    }
+    return _googleAuthEnabledOnServer;
+  }
+
+  /// Login dengan Google.
+  ///
+  /// Alur: (a) tanya backend `GET auth/google/config` — kalau `enabled` false,
+  /// berhenti di sini dengan pesan yang jelas; (b) minta Google ID token lewat
+  /// [GoogleAuthClient] (seam); (c) `POST auth/google` bertukar ID token dengan
+  /// session; (d) simpan sesi lewat [_persistSession] — jalur yang SAMA persis
+  /// dengan [login], termasuk WebSocket.
+  Future<bool> googleSignIn() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      // (a) Gerbang server. Jangan pakai cache kalau belum pernah tanya.
+      final enabled = _googleAuthConfigChecked
+          ? _googleAuthEnabledOnServer
+          : await refreshGoogleAuthConfig();
+      if (!enabled) {
+        _errorMessage = 'Google sign-in belum diaktifkan di server.';
+        notifyListeners();
+        return false;
+      }
+
+      // (b) Token dari seam. null = user membatalkan atau platform tidak
+      // tersedia. Keduanya BUKAN error: kembali diam-diam tanpa snackbar
+      // (spinner tetap dimatikan oleh finally).
+      final idToken = await _googleAuthClient.requestIdToken();
+      if (idToken == null || idToken.trim().isEmpty) {
+        return false;
+      }
+
+      // (c) Tukar ID token dengan session (backend yang memverifikasi token).
+      final response = await _http.post(
+        ApiEndpoints.googleSignIn,
+        body: {'id_token': idToken},
+      );
+      final data = response.data;
+
+      if (response.success) {
+        // (d) Persis jalur login email/password: satu tempat persist sesi.
+        await _persistSession(_payload(data), applyServerTheme: true);
+        notifyListeners();
+        return true;
+      } else {
+        _errorMessage = data == null
+            ? userMessage(response)
+            : _extractError(data is Map<String, dynamic> ? data : {});
+        notifyListeners();
+        return false;
+      }
+    } on SocketException {
+      _errorMessage =
+          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      notifyListeners();
+      return false;
+    } on TimeoutException {
+      _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
+      notifyListeners();
+      return false;
+    } on FormatException {
+      _errorMessage = 'Format response tidak valid.';
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = 'Terjadi kesalahan: ${e.toString()}';
+      debugPrint('Google sign-in error: $e');
+      notifyListeners();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  static bool _isTruthy(dynamic value) {
+    if (value is bool) return value;
+    if (value is num) return value != 0;
+    if (value is String) {
+      final v = value.trim().toLowerCase();
+      return v == '1' || v == 'true' || v == 'yes' || v == 'on';
+    }
+    return false;
+  }
 
   /// Register a new user
   Future<bool> register({
@@ -73,26 +272,24 @@ class AuthProvider extends ChangeNotifier {
         if (bio != null && bio.isNotEmpty) body['bio'] = bio;
       }
 
-      final response = await ApiService.post('auth/register', body: body);
+      final response = await _http.post(ApiEndpoints.register, body: body);
       final data = response.data;
 
       if (response.success) {
-        _token = data['access_token'];
-        _user = data['user'];
-        _isLoggedIn = true;
-        // Sync tokens to ApiService (register now issues a token pair too).
-        if (_token != null) await _api.setToken(_token!);
-        if (data['refresh_token'] != null) await _api.setRefreshToken(data['refresh_token']);
-        await _saveSession();
-        notifyListeners();
+        // Jalur persist sesi yang sama dengan login/google (tema lokal tidak
+        // boleh tertimpa saat registrasi).
+        await _persistSession(_payload(data), applyServerTheme: false);
         return true;
       } else {
-        _errorMessage = data == null ? response.message : _extractError(data is Map<String, dynamic> ? data : {});
+        _errorMessage = data == null
+            ? userMessage(response)
+            : _extractError(data is Map<String, dynamic> ? data : {});
         notifyListeners();
         return false;
       }
     } catch (e) {
-      _errorMessage = 'Tidak dapat terhubung ke server. Pastikan backend berjalan.';
+      _errorMessage =
+          'Tidak dapat terhubung ke server. Pastikan backend berjalan.';
       notifyListeners();
       return false;
     } finally {
@@ -108,32 +305,25 @@ class AuthProvider extends ChangeNotifier {
     notifyListeners();
 
     try {
-      final response = await ApiService.post('auth/login', body: {'email': email, 'password': password});
+      final response = await _http.post(
+        ApiEndpoints.login,
+        body: {'email': email, 'password': password},
+      );
       final data = response.data;
 
       if (response.success) {
-        _token = data['access_token'];
-        _user = data['user'];
-        _isLoggedIn = true;
-        _primaryColor = AppTheme.getColorFromHex(_user?['theme_color']);
-        _themeMode = (_user?['theme_preference'] == 'light') ? ThemeMode.light : ThemeMode.dark;
-        await _saveLocalTheme();
-        // Sync tokens to ApiService so HTTP requests include Bearer header and
-        // can auto-refresh when the access token expires.
-        if (_token != null) await _api.setToken(_token!);
-        if (data['refresh_token'] != null) await _api.setRefreshToken(data['refresh_token']);
-        await _saveSession();
-        // Connect to Go WebSocket for real-time notifications
-        WebSocketService().connect();
-        notifyListeners();
+        await _persistSession(_payload(data), applyServerTheme: true);
         return true;
       } else {
-        _errorMessage = data == null ? response.message : _extractError(data is Map<String, dynamic> ? data : {});
+        _errorMessage = data == null
+            ? userMessage(response)
+            : _extractError(data is Map<String, dynamic> ? data : {});
         notifyListeners();
         return false;
       }
     } on SocketException {
-      _errorMessage = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      _errorMessage =
+          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
       notifyListeners();
       return false;
     } on TimeoutException {
@@ -157,7 +347,9 @@ class AuthProvider extends ChangeNotifier {
 
   /// Check if user has a saved token (auto-login on app start)
   Future<bool> checkToken() async {
+    final sessionVersion = _sessionVersion;
     final prefs = await SharedPreferences.getInstance();
+    if (sessionVersion != _sessionVersion) return false;
     final savedToken = prefs.getString('auth_token');
     final savedUser = prefs.getString('auth_user');
 
@@ -172,43 +364,69 @@ class AuthProvider extends ChangeNotifier {
 
     // Verify token is still valid by calling /auth/me (returns the user at data root)
     try {
-      final response = await ApiService.get('auth/me');
+      final response = await _http
+          .get(ApiEndpoints.me)
+          .timeout(const Duration(seconds: 6));
+      if (sessionVersion != _sessionVersion) return false;
       if (response.success) {
-        final data = response.data;
-        _user = data is Map<String, dynamic> ? data : _user;
+        final payload = _payload(response.data);
+        _token = _api.token;
+        _user = payload.isNotEmpty ? payload : _user;
         _isLoggedIn = true;
-        _primaryColor = AppTheme.getColorFromHex(_user?['theme_color']);
-        _themeMode = (_user?['theme_preference'] == 'light') ? ThemeMode.light : ThemeMode.dark;
+        _applyServerTheme();
         await _saveLocalTheme();
         await _saveSession(); // refresh user data
         // Connect to Go WebSocket for real-time notifications
-        WebSocketService().connect();
+        _http.connectRealtime();
         notifyListeners();
         return true;
-      } else {
-        // Token expired or invalid
+      }
+      if (response.isUnauthorized || response.statusCode == 403) {
         await _clearSession();
         return false;
       }
-    } catch (e) {
-      // Server unreachable — still allow offline session
-      _isLoggedIn = true;
-      notifyListeners();
-      return true;
+      // ApiService returns network failures as ApiResponse, not exceptions.
+      // A timeout, rate limit or server outage is not proof of invalid auth.
+    } catch (_) {
+      if (sessionVersion != _sessionVersion) return false;
+    }
+    if (sessionVersion != _sessionVersion || _api.token == null) return false;
+    _token = _api.token;
+    _isLoggedIn = true;
+    notifyListeners();
+    return true;
+  }
+
+  /// Terapkan preferensi tema dari server tanpa menimpa pilihan lokal saat
+  /// server tidak mengirim `theme_color` (mis. backend lama). Aksen lokal yang
+  /// sudah dipilih lewat pemilih tema harus tetap dipakai.
+  void _applyServerTheme() {
+    final hex = _user?['theme_color'];
+    if (hex is String && hex.trim().isNotEmpty) {
+      _primaryColor = AppTheme.getColorFromHex(hex);
+    }
+    final pref = _user?['theme_preference'];
+    if (pref == 'light') {
+      _themeMode = ThemeMode.light;
+    } else if (pref == 'dark') {
+      _themeMode = ThemeMode.dark;
     }
   }
 
   /// Refresh user profile data from server
   Future<bool> refreshProfile() async {
+    final sessionVersion = _sessionVersion;
     try {
-      final response = await ApiService.get('auth/me');
+      final response = await _http.get(ApiEndpoints.me);
+      if (sessionVersion != _sessionVersion || !_isLoggedIn) return false;
       if (response.success) {
-        final data = response.data;
-        if (data is Map<String, dynamic>) _user = data;
-        _primaryColor = AppTheme.getColorFromHex(_user?['theme_color']);
-        _themeMode = (_user?['theme_preference'] == 'light') ? ThemeMode.light : ThemeMode.dark;
+        final payload = _payload(response.data);
+        if (payload.isNotEmpty) _user = payload;
+        _applyServerTheme();
         await _saveLocalTheme();
+        if (sessionVersion != _sessionVersion) return false;
         await _saveSession();
+        if (sessionVersion != _sessionVersion) return false;
         notifyListeners();
         return true;
       }
@@ -220,24 +438,19 @@ class AuthProvider extends ChangeNotifier {
 
   /// Logout
   Future<void> logout() async {
+    final sessionVersion = _sessionVersion;
     try {
-      await ApiService.post('auth/logout', body: {});
+      await _http.post(ApiEndpoints.logout, body: {});
     } catch (_) {
       // Ignore network errors on logout
     }
-    _token = null;
-    _user = null;
-    _isLoggedIn = false;
-    _errorMessage = null;
-    await _api.clearToken();
-    WebSocketService().disconnect();
-    await _clearSession();
-    notifyListeners();
+    if (sessionVersion == _sessionVersion) await _clearSession();
   }
 
   // Profile existence helpers
   bool get hasReaderProfile =>
-      (_user?['has_reader_profile'] == true) || (_user?['name'] != null && (_user!['name'] as String).isNotEmpty);
+      (_user?['has_reader_profile'] == true) ||
+      (_user?['name'] != null && (_user!['name'] as String).isNotEmpty);
   bool get hasAuthorProfile =>
       (_user?['has_author_profile'] == true) ||
       (_user?['pen_name'] != null && (_user!['pen_name'] as String).isNotEmpty);
@@ -269,28 +482,42 @@ class AuthProvider extends ChangeNotifier {
         body['name'] = name;
       }
 
-      final response = await ApiService.post('auth/switch-role', body: body);
+      final response = await _http.post(ApiEndpoints.switchRole, body: body);
       final data = response.data;
 
       if (response.success) {
-        // Update local user data with the fresh user data returned from API
-        if (data != null && data['user'] != null) {
-          _user = {..._user!, ...data['user']};
-          await _saveSession();
+        final payload = _payload(data);
+        // Role ikut di dalam claim JWT, jadi backend menerbitkan token pair
+        // baru saat switch-role. Tanpa menyimpannya, endpoint author tetap 403.
+        if (payload['user'] is Map) {
+          _user = {
+            ..._user ?? {},
+            ...Map<String, dynamic>.from(payload['user'] as Map),
+          };
         }
+        if (payload['access_token'] != null) {
+          _token = payload['access_token'];
+          await _api.setToken(_token!);
+        }
+        if (payload['refresh_token'] != null) {
+          await _api.setRefreshToken(payload['refresh_token']);
+        }
+        await _saveSession();
         return true;
       } else {
         _errorMessage = _extractError(data is Map<String, dynamic> ? data : {});
         return false;
       }
     } on SocketException {
-      _errorMessage = 'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      _errorMessage =
+          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
       return false;
     } on TimeoutException {
       _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
       return false;
     } catch (e) {
-      _errorMessage = 'Tidak dapat memproses permintaan ubah role: ${e.toString()}';
+      _errorMessage =
+          'Tidak dapat memproses permintaan ubah role: ${e.toString()}';
       debugPrint('Switch role error: $e');
       return false;
     } finally {
@@ -299,17 +526,66 @@ class AuthProvider extends ChangeNotifier {
     }
   }
 
-  /// Save token + user to SharedPreferences
+  /// SATU-SATUNYA tempat sesi hasil autentikasi ditulis.
+  ///
+  /// Dipakai [login], [register], dan [googleSignIn] supaya cara masuk aplikasi
+  /// tidak menentukan cara sesinya disimpan: token access + refresh ke
+  /// [ApiService] (header Bearer + auto-refresh 401), token & user ke
+  /// SharedPreferences, lalu WebSocket realtime dinyalakan. Menambah jalur
+  /// login baru = panggil helper ini, jangan menyalin bloknya lagi.
+  ///
+  /// [applyServerTheme] mempertahankan perilaku lama: hanya login (dan
+  /// googleSignIn) yang menyamakan tema dengan preferensi server, registrasi
+  /// tidak boleh menimpa tema lokal yang sudah dipilih user.
+  Future<void> _persistSession(
+    Map<String, dynamic> payload, {
+    required bool applyServerTheme,
+  }) async {
+    _sessionVersion++;
+    _token = payload['access_token'];
+    _user = payload['user'];
+    _isLoggedIn = true;
+
+    if (applyServerTheme) {
+      _applyServerTheme();
+      await _saveLocalTheme();
+    }
+
+    // Sync tokens ke ApiService agar request berikutnya membawa header Bearer
+    // dan 401 bisa di-refresh otomatis.
+    if (_token != null) await _api.setToken(_token!);
+    if (payload['refresh_token'] != null) {
+      await _api.setRefreshToken(payload['refresh_token']);
+    }
+    await _saveSession();
+
+    // Sesi baru = hubungkan WebSocket notifikasi (Go), lewat seam supaya test
+    // tidak membuka socket sungguhan.
+    _http.connectRealtime();
+    notifyListeners();
+  }
+
+  /// ApiService owns token persistence; profile/theme saves only store the user.
   Future<void> _saveSession() async {
+    final sessionVersion = _sessionVersion;
     final prefs = await SharedPreferences.getInstance();
-    if (_token != null) await prefs.setString('auth_token', _token!);
+    if (sessionVersion != _sessionVersion) return;
+    _token = _api.token;
     if (_user != null) await prefs.setString('auth_user', jsonEncode(_user));
   }
 
   /// Clear saved session
   Future<void> _clearSession() async {
+    _sessionVersion++;
+    _token = null;
+    _user = null;
+    _isLoggedIn = false;
+    _errorMessage = null;
+    final clearingTokens = _api.clearToken();
+    WebSocketService().disconnect();
+    notifyListeners();
+    await clearingTokens;
     final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_token');
     await prefs.remove('auth_user');
   }
 
@@ -318,6 +594,7 @@ class AuthProvider extends ChangeNotifier {
     final prefs = await SharedPreferences.getInstance();
     final savedMode = prefs.getString('theme_preference');
     final savedColor = prefs.getString('theme_color');
+    final savedPreset = prefs.getString('design_preset');
 
     if (savedMode != null) {
       _themeMode = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
@@ -325,13 +602,71 @@ class AuthProvider extends ChangeNotifier {
     if (savedColor != null) {
       _primaryColor = AppTheme.getColorFromHex(savedColor);
     }
+    if (savedPreset != null) {
+      _designPreset = AppThemePreset.fromStorage(savedPreset);
+    }
     notifyListeners();
   }
 
   Future<void> _saveLocalTheme() async {
     final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('theme_preference', _themeMode == ThemeMode.light ? 'light' : 'dark');
+    await prefs.setString(
+      'theme_preference',
+      _themeMode == ThemeMode.light ? 'light' : 'dark',
+    );
     await prefs.setString('theme_color', AppTheme.colorToHex(_primaryColor));
+    await prefs.setString('design_preset', _designPreset.name);
+  }
+
+  /// Terapkan preset tampilan: signature accent + brightness bawaan preset.
+  /// Preferensi tetap tersimpan lokal walau user sedang offline; sinkronisasi
+  /// ke backend bersifat best-effort dan tidak membatalkan pilihan user.
+  Future<void> applyDesignPreset(AppThemePreset preset) async {
+    _designPreset = preset;
+    _themeMode = preset.nativeBrightness == Brightness.dark
+        ? ThemeMode.dark
+        : ThemeMode.light;
+    _primaryColor = AppTheme.signatureAccent(preset, preset.nativeBrightness);
+    await _saveLocalTheme();
+    notifyListeners();
+
+    final hex = AppTheme.colorToHex(_primaryColor);
+    final pref = _themeMode == ThemeMode.dark ? 'dark' : 'light';
+    if (_user != null) {
+      _user!['theme_color'] = hex;
+      _user!['theme_preference'] = pref;
+      await _saveSession();
+    }
+    unawaited(_syncThemeToServer(themeColorHex: hex, themePreference: pref));
+  }
+
+  Future<void> _syncThemeToServer({
+    String? themeColorHex,
+    String? themePreference,
+  }) async {
+    try {
+      final body = <String, dynamic>{};
+      if (themeColorHex != null) body['theme_color'] = themeColorHex;
+      if (themePreference != null) body['theme_preference'] = themePreference;
+      if (body.isEmpty) return;
+      // Rute update profil menerima PUT (JSON) dan POST (multipart). Pakai PUT
+      // agar ringan; fallback ke POST untuk binary backend yang lebih lama.
+      var res = await _http.put(ApiEndpoints.updateProfile, body: body);
+      if (!res.success) {
+        res = await _http.post(ApiEndpoints.updateProfile, body: body);
+      }
+    } catch (_) {
+      // Offline / server menolak — pilihan lokal tetap dipakai.
+    }
+  }
+
+  /// Backend Go membungkus semua respons sebagai {success, message, data:{...}},
+  /// sedangkan ApiResponse.data menyimpan envelope utuh — ambil isi `data`.
+  Map<String, dynamic> _payload(dynamic body) {
+    if (body is Map && body['data'] is Map) {
+      return Map<String, dynamic>.from(body['data'] as Map);
+    }
+    return body is Map<String, dynamic> ? body : <String, dynamic>{};
   }
 
   /// Extract error message from Laravel JSON response
@@ -357,7 +692,10 @@ class AuthProvider extends ChangeNotifier {
 
     try {
       final hex = AppTheme.colorToHex(color);
-      final response = await ApiService.post(ApiEndpoints.updateProfile, body: {'theme_color': hex});
+      final response = await _http.post(
+        ApiEndpoints.updateProfile,
+        body: {'theme_color': hex},
+      );
       if (response.success) {
         if (_user != null) _user!['theme_color'] = hex;
         await _saveSession();
@@ -377,29 +715,62 @@ class AuthProvider extends ChangeNotifier {
   }
 
   /// Toggle between light and dark theme mode
+  /// Toggle between light and dark theme mode
   Future<bool> toggleThemeMode() async {
-    final newMode = _themeMode == ThemeMode.dark ? ThemeMode.light : ThemeMode.dark;
-    final oldMode = _themeMode;
+    final newMode = _themeMode == ThemeMode.dark
+        ? ThemeMode.light
+        : ThemeMode.dark;
+    return setThemeMode(newMode);
+  }
+
+  /// Explicitly set theme mode (light or dark)
+  Future<bool> setThemeMode(ThemeMode newMode) async {
+    final newBrightness = newMode == ThemeMode.dark
+        ? Brightness.dark
+        : Brightness.light;
     _themeMode = newMode;
+
+    // Kalau accent masih accent bawaan preset, ikutkan pergantian brightness
+    final signatureLight = AppTheme.signatureAccent(
+      _designPreset,
+      Brightness.light,
+    );
+    final signatureDark = AppTheme.signatureAccent(
+      _designPreset,
+      Brightness.dark,
+    );
+    final usesSignature =
+        _primaryColor == signatureLight || _primaryColor == signatureDark;
+    if (usesSignature) {
+      _primaryColor = AppTheme.signatureAccent(_designPreset, newBrightness);
+    }
+
+    // SIMPAN PREFERENSI LOKAL SEGERA & NOTIFIKASI
+    await _saveLocalTheme();
     notifyListeners();
 
-    try {
-      final pref = newMode == ThemeMode.light ? 'light' : 'dark';
-      final response = await ApiService.post(ApiEndpoints.updateProfile, body: {'theme_preference': pref});
-      if (response.success) {
-        if (_user != null) _user!['theme_preference'] = pref;
-        await _saveSession();
-        await _saveLocalTheme();
-        return true;
-      } else {
-        _themeMode = oldMode;
-        notifyListeners();
-        return false;
+    // Sinkronkan ke server secara background bila user sedang login,
+    // TANPA membatalkan atau me-revert pilihan user bila jaringan/server gagal!
+    if (_isLoggedIn) {
+      try {
+        final pref = newMode == ThemeMode.light ? 'light' : 'dark';
+        final body = <String, dynamic>{'theme_preference': pref};
+        if (usesSignature) {
+          body['theme_color'] = AppTheme.colorToHex(_primaryColor);
+        }
+        final response = await _http.post(
+          ApiEndpoints.updateProfile,
+          body: body,
+        );
+        if (response.success && _user != null) {
+          _user!['theme_preference'] = pref;
+          if (usesSignature) _user!['theme_color'] = body['theme_color'];
+          await _saveSession();
+        }
+      } catch (_) {
+        // Gagal jaringan tidak boleh membatalkan UI pengguna
       }
-    } catch (_) {
-      _themeMode = oldMode;
-      notifyListeners();
-      return false;
     }
+    return true;
   }
 }

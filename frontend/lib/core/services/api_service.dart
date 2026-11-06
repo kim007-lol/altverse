@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:async';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../constants/api_constants.dart';
@@ -11,22 +12,54 @@ class ApiService {
   factory ApiService() => _instance;
   ApiService._internal();
 
-  static const Duration _timeout = Duration(seconds: 30);
+  static const Duration _timeout = Duration(seconds: 12);
+
+  /// Unggah aset episode bisa besar (PNG halaman mentah) dan server sempat
+  /// mengompresi/transcode sebelum menjawab, jadi plafon request JSON biasa
+  /// terlalu ketat untuk jalur ini.
+  static const Duration _uploadTimeout = Duration(seconds: 180);
+  final http.Client _client = IOClient(
+    HttpClient()
+      ..idleTimeout = const Duration(seconds: 6)
+      ..connectionTimeout = const Duration(seconds: 8)
+      ..maxConnectionsPerHost = 6,
+  );
   String? _token;
   String? _refreshToken;
+  int _sessionVersion = 0;
+  int _cacheVersion = 0;
 
   /// Guards against a thundering herd of refreshes: concurrent 401s all await
   /// the same in-flight refresh instead of each firing their own.
-  Future<bool>? _refreshInFlight;
+  Future<ApiResponse>? _refreshInFlight;
+
+  /// Singleflight deduplication untuk GET identik yang sedang berjalan agar
+  /// beberapa widget di layar yang sama tidak mengirim request ganda ke server.
+  final Map<String, Future<ApiResponse>> _inFlightGet = {};
+
+  /// L1 fresh cache untuk GET agar perpindahan tab/halaman terasa instan (0ms)
+  /// tanpa memicu request jaringan berulang. Dihapus saat ada mutasi.
+  final Map<String, ({ApiResponse response, DateTime expiresAt})> _getCache =
+      {};
+  static const Duration _getCacheTtl = Duration(minutes: 5);
+
+  /// L2 stale-while-revalidate cache yang bertahan lintas mutasi dan TTL selama
+  /// sesi pengguna aktif, sehingga halaman yang pernah dibuka langsung tampil
+  /// instan tanpa layar loading sambil menyegarkan data di background.
+  final Map<String, ApiResponse> _staleCache = {};
 
   /// Callback invoked when the session cannot be recovered (refresh failed or
   /// no refresh token). AuthProvider sets this to trigger a logout.
   static void Function()? onForceLogout;
 
-  /// In-memory cache for pre-signed image URLs (path → {url, expiry}).
-  static final Map<String, _CachedUrl> _imageUrlCache = {};
-
   Future<void> setToken(String token) async {
+    if (_token != token) {
+      _sessionVersion++;
+      _getCache.clear();
+      _staleCache.clear();
+      _inFlightGet.clear();
+      _refreshInFlight = null;
+    }
     _token = token;
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString('auth_token', token);
@@ -38,8 +71,13 @@ class ApiService {
   }
 
   Future<void> clearToken() async {
+    _sessionVersion++;
+    _refreshInFlight = null;
     _token = null;
     _refreshToken = null;
+    _getCache.clear();
+    _staleCache.clear();
+    _inFlightGet.clear();
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('auth_token');
     await prefs.remove('refresh_token');
@@ -67,19 +105,43 @@ class ApiService {
 
   // ─── Static HTTP Methods (delegate to singleton) ───
 
-  static Future<ApiResponse> get(String endpoint, {Map<String, dynamic>? queryParams}) async {
-    return _instance._get(endpoint, queryParams: queryParams);
+  static ApiResponse? getCached(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+  }) {
+    return _instance._getCached(endpoint, queryParams: queryParams);
   }
 
-  static Future<ApiResponse> post(String endpoint, {Map<String, dynamic>? body}) async {
+  static Future<ApiResponse> get(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+    bool forceRefresh = false,
+  }) async {
+    return _instance._get(
+      endpoint,
+      queryParams: queryParams,
+      forceRefresh: forceRefresh,
+    );
+  }
+
+  static Future<ApiResponse> post(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
     return _instance._post(endpoint, body: body);
   }
 
-  static Future<ApiResponse> put(String endpoint, {Map<String, dynamic>? body}) async {
+  static Future<ApiResponse> put(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
     return _instance._put(endpoint, body: body);
   }
 
-  static Future<ApiResponse> patch(String endpoint, {Map<String, dynamic>? body}) async {
+  static Future<ApiResponse> patch(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
     return _instance._patch(endpoint, body: body);
   }
 
@@ -89,48 +151,56 @@ class ApiService {
 
   // ─── Image URL Helper ───
 
-  /// Returns a full image URL served via the Go Image Proxy.
+  /// Returns a full public online URL from Cloudflare R2 (`R2_PUBLIC_URL`).
   ///
-  /// The Go proxy fetches from R2 on first access, then serves from
-  /// an in-memory LRU cache on subsequent requests — much faster than
-  /// streaming through PHP/Laravel.
+  /// Mendukung:
+  /// - key relatif bucket (`episodes/...`, `covers/...`, `avatars/...`, `banners/...`, `au-modern/...`, `docs/...`)
+  /// - skema internal `r2://<key>`
+  /// - URL R2 `pub-f5ef4dcb047c458ba79723646fa83618.r2.dev` (otomatis ikut berubah bila `R2_PUBLIC_URL` diganti ke custom domain)
+  /// - URL lokal lama (`/images/<key>`) yang langsung diarahkan ke R2 publik online.
   static String getImageUrl(String? path) {
-    if (path == null || path.isEmpty) return '';
-    if (path.startsWith('http://') || path.startsWith('https://')) return path;
-    // Strip leading slash if present
-    final cleanPath = path.startsWith('/') ? path.substring(1) : path;
-    return '${ApiConstants.imageBaseUrl}/images/$cleanPath';
+    if (path == null || path.trim().isEmpty) return '';
+    final raw = path.trim();
+    final r2Base = ApiConstants.r2PublicUrl;
+
+    if (raw.startsWith('r2://')) {
+      final key = raw.substring(5).replaceFirst(RegExp(r'^/+'), '');
+      return '$r2Base/$key';
+    }
+
+    if (raw.startsWith('http://') || raw.startsWith('https://')) {
+      if (raw.startsWith(ApiConstants.defaultR2PublicUrl) &&
+          r2Base != ApiConstants.defaultR2PublicUrl) {
+        final suffix = raw.substring(ApiConstants.defaultR2PublicUrl.length);
+        return '$r2Base$suffix';
+      }
+      final imgIdx = raw.indexOf('/images/');
+      if (imgIdx != -1 &&
+          (raw.contains('127.0.0.1') ||
+              raw.contains('localhost') ||
+              raw.contains('10.0.2.2') ||
+              raw.contains('192.168.'))) {
+        final key = raw.substring(imgIdx + '/images/'.length);
+        return '$r2Base/$key';
+      }
+      return raw;
+    }
+
+    var cleanPath = raw.startsWith('/') ? raw.substring(1) : raw;
+    if (cleanPath.startsWith('images/')) {
+      cleanPath = cleanPath.substring('images/'.length);
+    }
+    return '$r2Base/$cleanPath';
   }
 
-  /// Fetches a pre-signed GET URL from the backend.
-  /// Cached in-memory for 50 minutes (URLs are valid for 60 min).
+  /// Resolves an image path to a URL served by the Go image proxy.
+  /// Sebelumnya sempat mencoba endpoint pre-signed `public/image-url` yang
+  /// tidak pernah didaftarkan di backend — setiap panggilan 404 lalu jatuh ke
+  /// proxy ini juga, jadi round-trip-nya dihapus.
   static Future<String> getPresignedImageUrl(String? path) async {
     if (path == null || path.isEmpty) return '';
     if (path.startsWith('http://') || path.startsWith('https://')) return path;
-
-    final cleanPath = path.startsWith('/') ? path.substring(1) : path;
-
-    // Check cache
-    final cached = _imageUrlCache[cleanPath];
-    if (cached != null && cached.expiry.isAfter(DateTime.now())) {
-      return cached.url;
-    }
-
-    // Fetch from backend
-    try {
-      final res = await get('public/image-url', queryParams: {'path': cleanPath});
-      if (res.success && res.data != null && res.data['url'] != null) {
-        final url = res.data['url'] as String;
-        _imageUrlCache[cleanPath] = _CachedUrl(
-          url: url,
-          expiry: DateTime.now().add(const Duration(minutes: 50)),
-        );
-        return url;
-      }
-    } catch (_) {}
-
-    // Fallback to Go image proxy
-    return '${ApiConstants.imageBaseUrl}/images/$cleanPath';
+    return getImageUrl(path);
   }
 
   // ─── Multipart Upload ───
@@ -141,158 +211,390 @@ class ApiService {
     Map<String, String>? fields,
     Map<String, File>? files,
     String method = 'POST',
+    Duration? timeout,
   }) async {
-    try {
-      final cleanEndpoint = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
-      final uri = Uri.parse('${ApiConstants.baseUrl}/$cleanEndpoint');
-      final request = http.MultipartRequest(method, uri);
+    final cleanEndpoint = endpoint.startsWith('/')
+        ? endpoint.substring(1)
+        : endpoint;
+    final uri = Uri.parse('${ApiConstants.baseUrl}/$cleanEndpoint');
 
-      // Add auth header
+    // Request dibangun ulang tiap percobaan: MultipartRequest tidak bisa dikirim
+    // dua kali, sedangkan _send perlu mengulang setelah refresh token.
+    Future<http.Response> doRequest() async {
+      final request = http.MultipartRequest(method, uri);
       if (_instance._token != null) {
         request.headers['Authorization'] = 'Bearer ${_instance._token}';
       }
       request.headers['Accept'] = 'application/json';
 
-      // Add fields
       if (fields != null) {
         request.fields.addAll(fields);
       }
-
-      // Add files
       if (files != null) {
         for (final entry in files.entries) {
-          request.files.add(await http.MultipartFile.fromPath(entry.key, entry.value.path));
+          request.files.add(
+            await http.MultipartFile.fromPath(entry.key, entry.value.path),
+          );
         }
       }
 
-      final streamedResponse = await request.send();
-      final response = await http.Response.fromStream(streamedResponse);
-      return await _instance._handleResponse(response);
-    } catch (e) {
-      return ApiResponse(success: false, message: 'Network error: ${e.toString()}');
+      final streamedResponse = await request.send().timeout(
+        timeout ?? _uploadTimeout,
+      );
+      return http.Response.fromStream(streamedResponse);
     }
+
+    // Lewat _send supaya upload juga ikut di-refresh saat token kedaluwarsa,
+    // sama seperti request JSON lainnya.
+    _instance._invalidateCacheFor(endpoint);
+    return _instance
+        ._send(doRequest)
+        .then((res) => _instance._completeMutation(endpoint, res));
   }
 
-  // ─── R2 Direct Upload ───
+  // ─── Upload aset episode ───
 
-  /// Upload a file directly to R2 using a pre-signed URL.
-  static Future<ApiResponse> uploadToR2(String signedUrl, File file, {String contentType = 'image/jpeg'}) async {
-    try {
-      final bytes = await file.readAsBytes();
-      final response = await http.put(Uri.parse(signedUrl), headers: {'Content-Type': contentType}, body: bytes);
-
-      if (response.statusCode >= 200 && response.statusCode < 300) {
-        return ApiResponse(success: true, message: 'Upload successful', statusCode: response.statusCode);
-      } else {
-        return ApiResponse(
-          success: false,
-          message: 'Upload failed: ${response.statusCode}',
-          statusCode: response.statusCode,
-        );
-      }
-    } catch (e) {
-      return ApiResponse(success: false, message: 'Upload error: ${e.toString()}');
-    }
+  /// Kirim satu file ke backend untuk disimpan ke R2.
+  ///
+  /// Alur lama (minta presigned URL lalu PUT langsung ke bucket) dihapus:
+  /// file yang tidak lewat server tidak pernah disniff, tidak dibatasi, dan
+  /// tidak dikompresi. Sekarang backend yang memproses, jadi payload berisi
+  /// `path`, `public_url`, `stored_bytes`, `savings_percent`, dan `note`.
+  static Future<ApiResponse> uploadMedia(File file, {String field = 'file'}) {
+    return multipart(ApiConstants.uploadMedia, files: {field: file});
   }
 
   // ─── Internal Instance Methods ───
-  
-  Uri _buildUri(String endpoint) {
-    final cleanEndpoint = endpoint.startsWith('/') ? endpoint.substring(1) : endpoint;
-    return Uri.parse('${ApiConstants.baseUrl}/$cleanEndpoint');
+
+  Uri _buildUri(String endpoint, {Map<String, dynamic>? queryParams}) {
+    final cleanEndpoint = endpoint.startsWith('/')
+        ? endpoint.substring(1)
+        : endpoint;
+    var uri = Uri.parse('${ApiConstants.baseUrl}/$cleanEndpoint');
+    if (queryParams != null && queryParams.isNotEmpty) {
+      final merged = <String, String>{
+        ...uri.queryParameters,
+        ...queryParams.map((key, value) => MapEntry(key, value.toString())),
+      };
+      uri = uri.replace(queryParameters: merged);
+    }
+    return uri;
   }
 
-  Future<ApiResponse> _get(String endpoint, {Map<String, dynamic>? queryParams}) {
-    var uri = _buildUri(endpoint);
-    if (queryParams != null && queryParams.isNotEmpty) {
-      uri = uri.replace(queryParameters: queryParams.map((key, value) => MapEntry(key, value.toString())));
+  ApiResponse? _getCached(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+  }) {
+    final cacheKey = _buildUri(endpoint, queryParams: queryParams).toString();
+    final fresh = _getCache[cacheKey];
+    if (fresh != null) return fresh.response;
+    return _staleCache[cacheKey];
+  }
+
+  Future<ApiResponse> _get(
+    String endpoint, {
+    Map<String, dynamic>? queryParams,
+    bool forceRefresh = false,
+  }) {
+    final uri = _buildUri(endpoint, queryParams: queryParams);
+    final cacheKey = uri.toString();
+    debugPrint('[api] _get calling: $uri');
+    if (!forceRefresh) {
+      final cached = _getCache[cacheKey];
+      if (cached != null && DateTime.now().isBefore(cached.expiresAt)) {
+        return Future.value(cached.response);
+      }
     }
-    // _headers is re-read on each call so a post-refresh retry uses the new token.
-    return _send(() => http.get(uri, headers: _headers).timeout(_timeout));
+    final inFlight = _inFlightGet[cacheKey];
+    if (inFlight != null) return inFlight;
+
+    final sessionVersion = _sessionVersion;
+    final cacheVersion = _cacheVersion;
+    late final Future<ApiResponse> future;
+    future = _send(() => _client.get(uri, headers: _headers).timeout(_timeout))
+        .then((res) {
+          if (res.success &&
+              sessionVersion == _sessionVersion &&
+              cacheVersion == _cacheVersion) {
+            if (_getCache.length > 200) {
+              _getCache.remove(_getCache.keys.first);
+            }
+            if (_staleCache.length > 250) {
+              _staleCache.remove(_staleCache.keys.first);
+            }
+            _getCache[cacheKey] = (
+              response: res,
+              expiresAt: DateTime.now().add(_getCacheTtl),
+            );
+            _staleCache[cacheKey] = res;
+          }
+          return res;
+        })
+        .whenComplete(() {
+          // Map.remove returns the stored Future. Returning it from whenComplete
+          // makes this request await itself, so every uncached GET hangs forever.
+          if (identical(_inFlightGet[cacheKey], future)) {
+            _inFlightGet.remove(cacheKey);
+          }
+        });
+
+    _inFlightGet[cacheKey] = future;
+    return future;
+  }
+
+  void _invalidateCacheFor(String endpoint) {
+    _cacheVersion++;
+    _inFlightGet.clear();
+    final ep = endpoint.toLowerCase();
+    if (ep.contains('auth/login') ||
+        ep.contains('auth/logout') ||
+        ep.contains('auth/register')) {
+      _getCache.clear();
+      _staleCache.clear();
+      return;
+    }
+    if (ep.contains('notifications') || ep.contains('track/read')) {
+      _removeMatchingKeys(
+        (k) => k.contains('/reader/history') || k.contains('/notifications'),
+      );
+      return;
+    }
+    if (ep.contains('bookmark')) {
+      _removeMatchingKeys(
+        (k) => k.contains('bookmark') || k.contains('library'),
+      );
+      return;
+    }
+    if (ep.contains('series') ||
+        ep.contains('episode') ||
+        ep.contains('pages')) {
+      _removeMatchingKeys(
+        (k) =>
+            k.contains('series') ||
+            k.contains('episode') ||
+            k.contains('author') ||
+            k.contains('/reader/fyp') ||
+            k.contains('/reader/search'),
+      );
+      return;
+    }
+    if (ep.contains('profile')) {
+      _removeMatchingKeys(
+        (k) => k.contains('profile') || k.contains('auth/me'),
+      );
+      return;
+    }
+    final segment = ep.split('/').where((s) => s.isNotEmpty).take(2).join('/');
+    if (segment.isNotEmpty) {
+      _removeMatchingKeys((k) => k.contains(segment));
+    }
+  }
+
+  void _removeMatchingKeys(bool Function(String key) predicate) {
+    _getCache.removeWhere((k, _) => predicate(k));
+    _staleCache.removeWhere((k, _) => predicate(k));
   }
 
   Future<ApiResponse> _post(String endpoint, {Map<String, dynamic>? body}) {
+    _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
     final encoded = body != null ? jsonEncode(body) : null;
-    return _send(() => http.post(uri, headers: _headers, body: encoded).timeout(_timeout));
+    final isSignIn = const [
+      'auth/login',
+      'auth/register',
+      'auth/google',
+    ].any((path) => uri.path.endsWith('/$path'));
+    return _send(
+      () =>
+          _client.post(uri, headers: _headers, body: encoded).timeout(_timeout),
+      recoverSession: !isSignIn,
+    ).then((res) => _completeMutation(endpoint, res));
   }
 
   Future<ApiResponse> _put(String endpoint, {Map<String, dynamic>? body}) {
+    _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
     final encoded = body != null ? jsonEncode(body) : null;
-    return _send(() => http.put(uri, headers: _headers, body: encoded).timeout(_timeout));
+    return _send(
+      () =>
+          _client.put(uri, headers: _headers, body: encoded).timeout(_timeout),
+    ).then((res) => _completeMutation(endpoint, res));
   }
 
   Future<ApiResponse> _patch(String endpoint, {Map<String, dynamic>? body}) {
+    _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
     final encoded = body != null ? jsonEncode(body) : null;
-    return _send(() => http.patch(uri, headers: _headers, body: encoded).timeout(_timeout));
+    return _send(
+      () => _client
+          .patch(uri, headers: _headers, body: encoded)
+          .timeout(_timeout),
+    ).then((res) => _completeMutation(endpoint, res));
   }
 
   Future<ApiResponse> _delete(String endpoint) {
+    _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
-    return _send(() => http.delete(uri, headers: _headers).timeout(_timeout));
+    return _send(
+      () => _client.delete(uri, headers: _headers).timeout(_timeout),
+    ).then((res) => _completeMutation(endpoint, res));
+  }
+
+  ApiResponse _completeMutation(String endpoint, ApiResponse res) {
+    if (res.success) _invalidateCacheFor(endpoint);
+    return res;
   }
 
   /// Runs an HTTP request and, on a 401 with a stored refresh token, transparently
   /// refreshes the access token (single-flight) and retries the request once.
-  /// If refresh fails, the session is unrecoverable and onForceLogout fires.
-  Future<ApiResponse> _send(Future<http.Response> Function() doRequest) async {
+  /// Only rejected credentials expire a session; a refresh outage is retryable.
+  Future<ApiResponse> _send(
+    Future<http.Response> Function() doRequest, {
+    bool recoverSession = true,
+  }) async {
+    final sessionVersion = _sessionVersion;
+    final sentToken = _token;
     http.Response response;
     try {
       response = await doRequest();
+      debugPrint(
+        '[api] HTTP response: ${response.statusCode} (body len=${response.body.length})',
+      );
     } on TimeoutException {
-      return ApiResponse(success: false, message: 'Request timeout. Please try again.');
+      debugPrint('[api] HTTP timeout');
+      return ApiResponse(
+        success: false,
+        message: 'Koneksi lambat. Coba lagi ya.',
+      );
     } catch (e) {
-      return ApiResponse(success: false, message: 'Network error: ${e.toString()}');
+      debugPrint('[api] request failed: $e');
+      return ApiResponse(
+        success: false,
+        message:
+            'Tidak bisa terhubung ke server. Periksa koneksimu lalu coba lagi.',
+      );
     }
 
-    if (response.statusCode == 401 && _refreshToken != null && _refreshToken!.isNotEmpty) {
-      final refreshed = await _refreshAccessToken();
-      if (refreshed) {
+    if (sessionVersion != _sessionVersion) return _sessionChanged();
+    if (response.statusCode == 502 ||
+        response.statusCode == 503 ||
+        response.statusCode == 504) {
+      await Future<void>.delayed(const Duration(milliseconds: 350));
+      if (sessionVersion != _sessionVersion) return _sessionChanged();
+      try {
+        response = await doRequest();
+      } catch (_) {}
+    }
+
+    if (sessionVersion != _sessionVersion) return _sessionChanged();
+    if (response.statusCode == 401 && recoverSession) {
+      // A delayed 401 can arrive after another request already rotated tokens.
+      // Reuse that token instead of consuming another refresh-token rotation.
+      var canRetry = _token != null && sentToken != _token;
+      if (!canRetry) {
+        if (_refreshToken == null || _refreshToken!.isEmpty) {
+          await loadRefreshToken();
+        }
+        if (sessionVersion != _sessionVersion) return _sessionChanged();
+        if (_refreshToken != null && _refreshToken!.isNotEmpty) {
+          final refreshed = await _refreshAccessToken();
+          if (sessionVersion != _sessionVersion) return _sessionChanged();
+          canRetry = refreshed.success;
+          if (!canRetry) {
+            if (refreshed.isUnauthorized || refreshed.statusCode == 403) {
+              onForceLogout?.call();
+            }
+            return refreshed;
+          }
+        }
+      }
+      if (canRetry) {
         try {
           response = await doRequest();
         } on TimeoutException {
-          return ApiResponse(success: false, message: 'Request timeout. Please try again.');
-        } catch (e) {
-          return ApiResponse(success: false, message: 'Network error: ${e.toString()}');
+          return ApiResponse(
+            success: false,
+            message: 'Koneksi lambat. Coba lagi ya.',
+          );
+        } catch (_) {
+          return ApiResponse(
+            success: false,
+            message:
+                'Tidak bisa terhubung ke server. Periksa koneksimu lalu coba lagi.',
+          );
         }
-      } else {
-        onForceLogout?.call();
       }
+      if (sessionVersion != _sessionVersion) return _sessionChanged();
+      if (response.statusCode == 401) onForceLogout?.call();
     }
     return _handleResponse(response);
   }
 
+  ApiResponse _sessionChanged() => ApiResponse(
+    success: false,
+    message: 'Sesi telah berubah. Silakan coba lagi.',
+  );
+
   /// Single-flight refresh: concurrent callers share one in-flight refresh.
-  Future<bool> _refreshAccessToken() {
-    return _refreshInFlight ??= _doRefresh().whenComplete(() => _refreshInFlight = null);
+  Future<ApiResponse> _refreshAccessToken() {
+    if (_refreshInFlight != null) return _refreshInFlight!;
+    late final Future<ApiResponse> future;
+    future = _doRefresh().whenComplete(() {
+      if (identical(_refreshInFlight, future)) _refreshInFlight = null;
+    });
+    _refreshInFlight = future;
+    return future;
   }
 
-  Future<bool> _doRefresh() async {
+  Future<ApiResponse> _doRefresh() async {
+    final sessionVersion = _sessionVersion;
     try {
-      final resp = await http
+      final resp = await _client
           .post(
             _buildUri('auth/refresh'),
-            headers: {'Content-Type': 'application/json', 'Accept': 'application/json'},
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+            },
             body: jsonEncode({'refresh_token': _refreshToken}),
           )
           .timeout(_timeout);
-      if (resp.statusCode == 200) {
-        final body = jsonDecode(resp.body);
-        final data = body is Map ? body['data'] : null;
-        if (data is Map && data['access_token'] != null) {
-          await setToken(data['access_token'] as String);
-          if (data['refresh_token'] != null) {
-            await setRefreshToken(data['refresh_token'] as String);
-          }
-          return true;
+      if (sessionVersion != _sessionVersion) return _sessionChanged();
+      final result = await _handleResponse(resp);
+      if (!result.success) return result;
+      final data = result.payload;
+      if (data is Map &&
+          data['access_token'] is String &&
+          (data['access_token'] as String).isNotEmpty &&
+          (data['refresh_token'] == null || data['refresh_token'] is String)) {
+        final prefs = await SharedPreferences.getInstance();
+        if (sessionVersion != _sessionVersion) return _sessionChanged();
+        // Rotation keeps the same account/cache scope, unlike setToken(login).
+        _token = data['access_token'] as String;
+        _refreshToken = data['refresh_token'] as String? ?? _refreshToken;
+        await prefs.setString('auth_token', _token!);
+        if (sessionVersion != _sessionVersion) return _sessionChanged();
+        if (_refreshToken != null) {
+          await prefs.setString('refresh_token', _refreshToken!);
         }
+        return result;
       }
     } catch (_) {}
-    return false;
+    return ApiResponse(
+      success: false,
+      message: 'Tidak dapat memperbarui sesi. Coba lagi ya.',
+    );
   }
 
+  /// Ambang payload yang layak di-decode di isolate lain.
+  ///
+  /// `compute` spawns isolate baru untuk setiap panggilan dan harus menyalin
+  /// body string ke sana, jadi biaya tetapnya beberapa milidetik. Sebagian
+  /// besar respons app ini kecil (auth/me, unread-count, wallet, toggle like/
+  /// follow/bookmark, progress) — di bawah ambang ini jsonDecode inline justru
+  /// lebih cepat. Payload besar seperti feed /reader/fyp dan daftar halaman
+  /// episode (puluhan-ratusan KB) tetap masuk isolate supaya UI frame tidak
+  /// tersendat.
   Future<ApiResponse> _handleResponse(http.Response response) async {
     final statusCode = response.statusCode;
 
@@ -301,7 +603,8 @@ class ApiService {
     // directly; an expired token there surfaces as a normal 401 ApiResponse.
 
     try {
-      final data = await compute(jsonDecode, response.body);
+      final body = response.body;
+      final data = jsonDecode(body);
 
       if (statusCode >= 200 && statusCode < 300) {
         return ApiResponse(
@@ -311,27 +614,34 @@ class ApiService {
           statusCode: statusCode,
         );
       } else {
+        // `errors` bisa datang sebagai String dari beberapa handler lama;
+        // cast implisit ke Map akan melempar TypeError dan menutupi pesan asli.
+        final rawErrors = data is Map ? data['errors'] : null;
         return ApiResponse(
           success: false,
           data: data,
-          message: data is Map ? (data['message'] ?? 'Request failed') : 'Request failed',
+          message: data is Map
+              ? (data['message'] ?? 'Request failed')
+              : 'Request failed',
           statusCode: statusCode,
-          errors: data is Map ? data['errors'] : null,
+          errors: rawErrors is Map<String, dynamic>
+              ? rawErrors
+              : rawErrors == null
+              ? null
+              : {'message': rawErrors},
         );
       }
     } catch (e) {
-      return ApiResponse(success: false, message: 'Failed to parse response', statusCode: statusCode);
+      return ApiResponse(
+        success: false,
+        message: 'Failed to parse response',
+        statusCode: statusCode,
+      );
     }
   }
 }
 
 /// Internal cache entry for pre-signed image URLs.
-class _CachedUrl {
-  final String url;
-  final DateTime expiry;
-  _CachedUrl({required this.url, required this.expiry});
-}
-
 class ApiResponse {
   final bool success;
   final dynamic data;
@@ -339,7 +649,24 @@ class ApiResponse {
   final int? statusCode;
   final Map<String, dynamic>? errors;
 
-  ApiResponse({required this.success, this.data, required this.message, this.statusCode, this.errors});
+  ApiResponse({
+    required this.success,
+    this.data,
+    required this.message,
+    this.statusCode,
+    this.errors,
+  });
+
+  /// Backend membungkus semua respons sebagai {success, message, data: ...}.
+  /// [data] menyimpan envelope utuh; [payload] adalah isi `data` — Map, List,
+  /// atau apa pun yang dikirim server. Pakai [payload] untuk membaca field
+  /// hasil, dan [data] kalau butuh envelope (mis. `data['meta']`).
+  dynamic get payload {
+    if (data is Map && (data as Map).containsKey('data')) {
+      return (data as Map)['data'];
+    }
+    return data;
+  }
 
   bool get isUnauthorized => statusCode == 401;
   bool get isValidationError => statusCode == 422;

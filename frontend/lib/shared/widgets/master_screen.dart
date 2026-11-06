@@ -3,6 +3,8 @@ import 'package:provider/provider.dart';
 import '../../core/services/auth_provider.dart';
 import '../../core/services/api_service.dart';
 import '../../core/constants/api_endpoints.dart';
+import '../../core/theme/app_theme.dart';
+import '../../core/widgets/pop_panel.dart';
 import '../../features/reader/screens/home_screen.dart';
 import '../../features/reader/screens/search_screen.dart';
 import '../../features/reader/screens/library_screen.dart';
@@ -29,24 +31,35 @@ class _MasterScreenState extends State<MasterScreen> {
   int _currentIndex =
       0; // Default landing = Home (reader) or Dashboard (author)
   String? _currentRole;
+  final Set<int> _visitedReaderTabs = {0};
+  final Set<int> _visitedAuthorTabs = {0};
+  final Map<int, Widget> _cachedReaderWidgets = {};
+  final Map<int, Widget> _cachedAuthorWidgets = {};
   final GlobalKey<AuthorDashboardScreenState> _dashboardKey = GlobalKey();
+  final GlobalKey<SeriesManagementScreenState> _seriesKey = GlobalKey();
   int _draftCount = 0;
 
   @override
   void initState() {
     super.initState();
     _currentRole = widget.role;
-    if (widget.role == 'author') _fetchCounts();
+    if (widget.role == 'author') {
+      final cached = ApiService.getCached(ApiEndpoints.authorSeriesCounts);
+      if (cached != null && cached.success && cached.payload is Map) {
+        _draftCount = (cached.payload['draft'] as num?)?.toInt() ?? 0;
+      }
+      _fetchCounts();
+    }
   }
 
   Future<void> _fetchCounts() async {
     try {
       final response = await ApiService.get(ApiEndpoints.authorSeriesCounts);
       if (response.success) {
-        final data = response.data;
-        if (mounted) {
+        final data = response.payload;
+        if (mounted && data is Map) {
           setState(() {
-            _draftCount = data['draft'] ?? 0;
+            _draftCount = (data['draft'] as num?)?.toInt() ?? 0;
           });
         }
       }
@@ -65,6 +78,14 @@ class _MasterScreenState extends State<MasterScreen> {
           setState(() {
             _currentIndex = 0;
             _currentRole = role;
+            _visitedReaderTabs
+              ..clear()
+              ..add(0);
+            _visitedAuthorTabs
+              ..clear()
+              ..add(0);
+            _cachedReaderWidgets.clear();
+            _cachedAuthorWidgets.clear();
           });
         }
       });
@@ -80,21 +101,104 @@ class _MasterScreenState extends State<MasterScreen> {
     return _buildAuthorScaffold(role, theme);
   }
 
-  // ─── Reader Layout (unchanged) ───
+  // ─── Reader Layout (Tactile Pop Panel Dock) ───
   Widget _buildReaderScaffold(String role, ThemeData theme) {
-    final tabs = _readerTabs(role);
-    final safeIndex = _currentIndex.clamp(0, tabs.length - 1);
+    final safeIndex = _currentIndex.clamp(0, _readerNavItems.length - 1);
+    _visitedReaderTabs.add(safeIndex);
+    final tabs = _readerTabs(role, safeIndex);
+    final tokens = AppTheme.tokensOf(context);
+
     return Scaffold(
+      backgroundColor: tokens.background,
       body: IndexedStack(index: safeIndex, children: tabs),
-      bottomNavigationBar: NavigationBarTheme(
-        data: _navBarThemeData(theme),
-        child: NavigationBar(
-          height: 70,
-          backgroundColor: theme.scaffoldBackgroundColor,
-          elevation: 0,
-          selectedIndex: _currentIndex,
-          onDestinationSelected: (i) => setState(() => _currentIndex = i),
-          destinations: _readerDestinations,
+      bottomNavigationBar: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          child: PopPanel(
+            borderRadius: tokens.cardRadius + 6,
+            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 8),
+            shadowOffset: const Offset(0, 4),
+            color: tokens.surface,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: List.generate(_readerNavItems.length, (i) {
+                final dest = _readerNavItems[i];
+                final isSelected = safeIndex == i;
+                return _buildComicNavItem(
+                  index: i,
+                  icon: dest.icon,
+                  activeIcon: dest.activeIcon,
+                  label: dest.label,
+                  isSelected: isSelected,
+                  tokens: tokens,
+                );
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildComicNavItem({
+    required int index,
+    required IconData icon,
+    required IconData activeIcon,
+    required String label,
+    required bool isSelected,
+    required AppThemeTokens tokens,
+  }) {
+    return GestureDetector(
+      onTap: () => setState(() => _currentIndex = index),
+      behavior: HitTestBehavior.opaque,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 2),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          padding: EdgeInsets.symmetric(
+            horizontal: isSelected ? 12 : 10,
+            vertical: 8,
+          ),
+          decoration: BoxDecoration(
+            color: isSelected ? tokens.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(tokens.controlRadius),
+            boxShadow: isSelected
+                ? [
+                    BoxShadow(
+                      color: tokens.accent.withAlpha(60),
+                      offset: const Offset(0, 2),
+                      blurRadius: 6,
+                    ),
+                  ]
+                : null,
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                isSelected ? activeIcon : icon,
+                size: 20,
+                color: isSelected
+                    ? AppTheme.onColor(tokens.accent)
+                    : tokens.textSecondary,
+              ),
+              if (isSelected) ...[
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: AppTheme.onColor(tokens.accent),
+                    letterSpacing: -0.2,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );
@@ -102,23 +206,53 @@ class _MasterScreenState extends State<MasterScreen> {
 
   // ─── Author Layout (5-tab: Dashboard, Series, FAB, Analytics, Profile) ───
   Widget _buildAuthorScaffold(String role, ThemeData theme) {
-    final tabs = _authorTabs(role);
-    final safeIndex = _currentIndex.clamp(0, tabs.length - 1);
+    final safeIndex = _currentIndex.clamp(0, 3);
+    _visitedAuthorTabs.add(safeIndex);
+    final tabs = _authorTabs(role, safeIndex);
+    final tokens = AppTheme.tokensOf(context);
+
     return Scaffold(
+      backgroundColor: tokens.background,
       body: IndexedStack(index: safeIndex, children: tabs),
-      floatingActionButton: FloatingActionButton(
-        onPressed: () => _showUploadBottomSheet(context, theme),
-        backgroundColor: theme.primaryColor,
-        elevation: 4,
-        child: const Icon(Icons.add_rounded, color: Colors.white, size: 28),
+      floatingActionButton: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(28),
+          boxShadow: tokens.hardShadow
+              ? [
+                  BoxShadow(
+                    color: tokens.border,
+                    offset: const Offset(3, 3),
+                    blurRadius: 0,
+                  ),
+                ]
+              : null,
+        ),
+        child: FloatingActionButton(
+          onPressed: () => _showUploadBottomSheet(context, theme),
+          backgroundColor: tokens.accent,
+          elevation: 0,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(28),
+            side: BorderSide(color: tokens.border, width: tokens.borderWidth),
+          ),
+          child: Icon(Icons.add_rounded, color: AppTheme.onColor(tokens.accent), size: 28),
+        ),
       ),
       floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
       bottomNavigationBar: BottomAppBar(
         shape: const CircularNotchedRectangle(),
         notchMargin: 8,
-        color: theme.scaffoldBackgroundColor,
+        color: tokens.surface,
         elevation: 0,
-        child: SizedBox(
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(
+              top: BorderSide(
+                color: tokens.border,
+                width: tokens.borderWidth,
+              ),
+            ),
+          ),
           height: 60,
           child: Row(
             mainAxisAlignment: MainAxisAlignment.spaceAround,
@@ -128,7 +262,7 @@ class _MasterScreenState extends State<MasterScreen> {
                 activeIcon: Icons.dashboard_rounded,
                 label: 'Dashboard',
                 isActive: safeIndex == 0,
-                theme: theme,
+                tokens: tokens,
                 onTap: () => setState(() => _currentIndex = 0),
               ),
               _AuthorNavItem(
@@ -137,8 +271,14 @@ class _MasterScreenState extends State<MasterScreen> {
                 label: 'Series',
                 isActive: safeIndex == 1,
                 badge: _draftCount > 0 ? _draftCount : null,
-                theme: theme,
-                onTap: () => setState(() => _currentIndex = 1),
+                tokens: tokens,
+                onTap: () {
+                  final alreadyVisited = _visitedAuthorTabs.contains(1);
+                  setState(() => _currentIndex = 1);
+                  if (alreadyVisited) {
+                    _seriesKey.currentState?.fetchSeries(silent: true);
+                  }
+                },
               ),
               const SizedBox(width: 48), // FAB placeholder
               _AuthorNavItem(
@@ -146,7 +286,7 @@ class _MasterScreenState extends State<MasterScreen> {
                 activeIcon: Icons.analytics_rounded,
                 label: 'Analytics',
                 isActive: safeIndex == 2,
-                theme: theme,
+                tokens: tokens,
                 onTap: () => setState(() => _currentIndex = 2),
               ),
               _AuthorNavItem(
@@ -154,7 +294,7 @@ class _MasterScreenState extends State<MasterScreen> {
                 activeIcon: Icons.person_rounded,
                 label: 'Profile',
                 isActive: safeIndex == 3,
-                theme: theme,
+                tokens: tokens,
                 onTap: () => setState(() => _currentIndex = 3),
               ),
             ],
@@ -166,87 +306,95 @@ class _MasterScreenState extends State<MasterScreen> {
 
   // ─── Upload FAB Bottom Sheet ───
   void _showUploadBottomSheet(BuildContext ctx, ThemeData theme) {
+    final tokens = AppTheme.tokensOf(ctx);
     showModalBottomSheet(
       context: ctx,
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      backgroundColor: tokens.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(tokens.cardRadius + 8)),
+        side: BorderSide(color: tokens.border, width: tokens.borderWidth),
       ),
       builder: (_) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(24, 20, 24, 16),
+          padding: const EdgeInsets.fromLTRB(24, 20, 24, 20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               // Drag handle
               Container(
-                width: 40,
-                height: 4,
+                width: 48,
+                height: 5,
                 decoration: BoxDecoration(
-                  color: Colors.grey[300],
-                  borderRadius: BorderRadius.circular(2),
+                  color: tokens.border,
+                  borderRadius: BorderRadius.circular(3),
                 ),
               ),
-              const SizedBox(height: 20),
-              Text(
-                'Buat Konten Baru',
-                style: TextStyle(
-                  fontSize: 18,
-                  fontWeight: FontWeight.bold,
-                  color: theme.textTheme.bodyLarge?.color,
-                ),
+              const SizedBox(height: 18),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: tokens.accentSecondary,
+                      borderRadius: BorderRadius.circular(tokens.controlRadius - 4),
+                      border: Border.all(color: tokens.border, width: tokens.borderWidth),
+                    ),
+                    child: Icon(Icons.palette_rounded, size: 18, color: tokens.textPrimary),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Buat Konten Baru',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
               // ─── Create New Series ───
               _BottomSheetOption(
                 icon: Icons.add_circle_outline_rounded,
                 title: 'Buat Series Baru',
                 subtitle: 'Mulai seri baru dari awal',
-                color: theme.primaryColor,
+                color: tokens.accent,
                 onTap: () {
                   Navigator.pop(ctx);
                   _openCreateSeries();
                 },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
 
               // ─── Add Episode to Existing ───
               _BottomSheetOption(
                 icon: Icons.post_add_rounded,
                 title: 'Tambah Episode',
                 subtitle: 'Tambah episode ke series yang ada',
-                color: Colors.orange,
+                color: tokens.accentSecondary,
                 onTap: () {
                   Navigator.pop(ctx);
                   // Navigate to Series tab (index 1) so author can choose
                   setState(() => _currentIndex = 1);
                 },
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
 
-              // ─── AU Builder (Coming Soon) ───
+              // ─── AU Studio (Context-First Hub) ───
               _BottomSheetOption(
                 icon: Icons.auto_awesome_rounded,
-                title: 'AU Builder',
-                subtitle: 'Chat-based stories (Coming Soon)',
-                color: theme.primaryColor,
-                trailing: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: theme.primaryColor.withAlpha(20),
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                  child: Text(
-                    'Soon',
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: theme.primaryColor,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                title: 'AU Studio',
+                subtitle: 'Kanvas AU Klasik & Simulasi HP AU Modern',
+                color: tokens.surfaceAlt,
+                trailing: PopTag(
+                  label: 'STUDIO',
+                  backgroundColor: tokens.accentSecondary,
+                  textColor: tokens.textPrimary,
+                  fontSize: 9.5,
+                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
                 ),
                 onTap: () {
                   Navigator.pop(ctx);
@@ -278,79 +426,113 @@ class _MasterScreenState extends State<MasterScreen> {
     );
     // Refresh dashboard and counts when returning
     _dashboardKey.currentState?.fetchDashboardData();
+    _seriesKey.currentState?.fetchSeries();
     _fetchCounts();
   }
 
-  List<Widget> _readerTabs(String role) {
+  List<Widget> _readerTabs(String role, int safeIndex) {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final userId = authProvider.user?['id'];
-    return [
-      const ReaderHomeScreen(),
-      const SearchScreen(),
-      const LeaderboardScreen(),
-      const LibraryScreen(),
-      userId != null
-          ? ReaderProfileScreen(userId: userId)
-          : const LoginScreen(),
-    ];
-  }
+    final userId = (authProvider.user?['id'] as num?)?.toInt();
 
-  List<Widget> _authorTabs(String role) {
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final userId = authProvider.user?['id'];
-    return [
-      AuthorDashboardScreen(key: _dashboardKey),
-      const SeriesManagementScreen(),
-      const AnalyticsScreen(),
-      userId != null
-          ? AuthorProfileScreen(authorId: userId)
-          : const LoginScreen(),
-    ];
-  }
+    if (!_cachedReaderWidgets.containsKey(safeIndex)) {
+      _cachedReaderWidgets[safeIndex] = _createReaderWidget(safeIndex, userId);
+    }
 
-  NavigationBarThemeData _navBarThemeData(ThemeData theme) {
-    return NavigationBarThemeData(
-      indicatorColor: theme.primaryColor.withAlpha(30),
-      labelTextStyle: WidgetStateProperty.resolveWith((states) {
-        if (states.contains(WidgetState.selected)) {
-          return TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            color: theme.primaryColor,
-          );
-        }
-        return TextStyle(fontSize: 11, color: Colors.grey[600]);
-      }),
+    return List.generate(
+      _readerNavItems.length,
+      (i) => _cachedReaderWidgets[i] ?? const SizedBox.shrink(),
     );
   }
 
-  static const _readerDestinations = [
-    NavigationDestination(
-      icon: Icon(Icons.home_outlined),
-      selectedIcon: Icon(Icons.home_rounded),
+  Widget _createReaderWidget(int index, int? userId) {
+    switch (index) {
+      case 0:
+        return const ReaderHomeScreen();
+      case 1:
+        return const SearchScreen();
+      case 2:
+        return const LeaderboardScreen();
+      case 3:
+        return const LibraryScreen();
+      case 4:
+        return userId != null
+            ? ReaderProfileScreen(userId: userId)
+            : const LoginScreen();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  List<Widget> _authorTabs(String role, int safeIndex) {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    final userId = (authProvider.user?['id'] as num?)?.toInt();
+
+    if (!_cachedAuthorWidgets.containsKey(safeIndex)) {
+      _cachedAuthorWidgets[safeIndex] = _createAuthorWidget(safeIndex, userId);
+    }
+
+    return List.generate(
+      4,
+      (i) => _cachedAuthorWidgets[i] ?? const SizedBox.shrink(),
+    );
+  }
+
+  Widget _createAuthorWidget(int index, int? userId) {
+    switch (index) {
+      case 0:
+        return AuthorDashboardScreen(key: _dashboardKey);
+      case 1:
+        return SeriesManagementScreen(key: _seriesKey);
+      case 2:
+        return const AnalyticsScreen();
+      case 3:
+        return userId != null
+            ? AuthorProfileScreen(authorId: userId)
+            : const LoginScreen();
+      default:
+        return const SizedBox.shrink();
+    }
+  }
+
+  static const _readerNavItems = [
+    _ReaderNavItemData(
+      icon: Icons.home_outlined,
+      activeIcon: Icons.home_rounded,
       label: 'Home',
     ),
-    NavigationDestination(
-      icon: Icon(Icons.explore_outlined),
-      selectedIcon: Icon(Icons.explore_rounded),
+    _ReaderNavItemData(
+      icon: Icons.explore_outlined,
+      activeIcon: Icons.explore_rounded,
       label: 'Discover',
     ),
-    NavigationDestination(
-      icon: Icon(Icons.emoji_events_outlined),
-      selectedIcon: Icon(Icons.emoji_events_rounded),
+    _ReaderNavItemData(
+      icon: Icons.emoji_events_outlined,
+      activeIcon: Icons.emoji_events_rounded,
       label: 'Ranking',
     ),
-    NavigationDestination(
-      icon: Icon(Icons.collections_bookmark_outlined),
-      selectedIcon: Icon(Icons.collections_bookmark),
+    _ReaderNavItemData(
+      icon: Icons.collections_bookmark_outlined,
+      activeIcon: Icons.collections_bookmark_rounded,
       label: 'Library',
     ),
-    NavigationDestination(
-      icon: Icon(Icons.person_outline_rounded),
-      selectedIcon: Icon(Icons.person_rounded),
+    _ReaderNavItemData(
+      icon: Icons.person_outline_rounded,
+      activeIcon: Icons.person_rounded,
       label: 'Profile',
     ),
   ];
+}
+
+class _ReaderNavItemData {
+  final IconData icon;
+  final IconData activeIcon;
+  final String label;
+
+  const _ReaderNavItemData({
+    required this.icon,
+    required this.activeIcon,
+    required this.label,
+  });
 }
 
 // ─── Author Nav Item with Optional Badge ───
@@ -360,7 +542,7 @@ class _AuthorNavItem extends StatelessWidget {
   final String label;
   final bool isActive;
   final int? badge;
-  final ThemeData theme;
+  final AppThemeTokens tokens;
   final VoidCallback onTap;
 
   const _AuthorNavItem({
@@ -369,16 +551,16 @@ class _AuthorNavItem extends StatelessWidget {
     required this.label,
     required this.isActive,
     this.badge,
-    required this.theme,
+    required this.tokens,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
-    final color = isActive ? theme.primaryColor : Colors.grey[500]!;
+    final color = isActive ? tokens.accent : tokens.textSecondary;
     return InkWell(
       onTap: onTap,
-      borderRadius: BorderRadius.circular(12),
+      borderRadius: BorderRadius.circular(tokens.controlRadius),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         child: Column(
@@ -398,15 +580,16 @@ class _AuthorNavItem extends StatelessWidget {
                         vertical: 1,
                       ),
                       decoration: BoxDecoration(
-                        color: Colors.redAccent,
+                        color: tokens.accent,
                         borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: tokens.border, width: 1),
                       ),
                       child: Text(
                         badge! > 99 ? '99+' : badge!.toString(),
-                        style: const TextStyle(
-                          color: Colors.white,
+                        style: TextStyle(
+                          color: AppTheme.onColor(tokens.accent),
                           fontSize: 9,
-                          fontWeight: FontWeight.bold,
+                          fontWeight: FontWeight.w800,
                         ),
                       ),
                     ),
@@ -417,9 +600,10 @@ class _AuthorNavItem extends StatelessWidget {
             Text(
               label,
               style: TextStyle(
+                fontFamily: tokens.displayFamily,
                 fontSize: 10,
                 color: color,
-                fontWeight: isActive ? FontWeight.w600 : FontWeight.normal,
+                fontWeight: isActive ? FontWeight.w800 : FontWeight.w600,
               ),
             ),
           ],
@@ -449,58 +633,59 @@ class _BottomSheetOption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.transparent,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: Theme.of(context).dividerColor),
+    final tokens = AppTheme.tokensOf(context);
+
+    return PopPanel(
+      onTap: onTap,
+      color: tokens.surfaceAlt,
+      borderRadius: tokens.cardRadius,
+      shadowOffset: const Offset(2, 2),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      child: Row(
+        children: [
+          Container(
+            width: 42,
+            height: 42,
+            decoration: BoxDecoration(
+              color: color.withAlpha(200),
+              borderRadius: BorderRadius.circular(tokens.controlRadius),
+              border: Border.all(color: tokens.border, width: tokens.borderWidth),
+            ),
+            child: Icon(icon, color: AppTheme.onColor(color), size: 22),
           ),
-          child: Row(
-            children: [
-              Container(
-                width: 44,
-                height: 44,
-                decoration: BoxDecoration(
-                  color: color.withAlpha(20),
-                  borderRadius: BorderRadius.circular(12),
-                ),
-                child: Icon(icon, color: color, size: 22),
-              ),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 14,
-                        fontWeight: FontWeight.w600,
-                        color: Theme.of(context).textTheme.bodyLarge?.color,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-                    ),
-                  ],
-                ),
-              ),
-              trailing ??
-                  Icon(
-                    Icons.chevron_right_rounded,
-                    size: 20,
-                    color: Colors.grey[400],
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
                   ),
-            ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFontFamily,
+                    fontSize: 12,
+                    color: tokens.textSecondary,
+                  ),
+                ),
+              ],
+            ),
           ),
-        ),
+          trailing ??
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 20,
+                color: tokens.textSecondary,
+              ),
+        ],
       ),
     );
   }

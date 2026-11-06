@@ -1,12 +1,19 @@
 package author
 
 import (
+	"mime/multipart"
 	"strconv"
+	"strings"
 
 	"aureader/backend/controllers"
 	"aureader/backend/dto"
+	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/models"
+	"aureader/backend/pkg/media"
+	"aureader/backend/pkg/platformsettings"
+	"aureader/backend/pkg/r2"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -14,10 +21,22 @@ import (
 
 type SeriesController struct {
 	seriesSvc services.SeriesService
+	storage   *r2.Client // nil bila R2 tidak dikonfigurasi
 }
 
-func NewSeriesController(seriesSvc services.SeriesService) *SeriesController {
-	return &SeriesController{seriesSvc: seriesSvc}
+// authorSeriesView menyertakan phone_config untuk author pemilik seri (di
+// models.Series diberi json:"-" agar tidak bocor ke pembaca publik).
+type authorSeriesView struct {
+	models.Series
+	PhoneConfig *string `json:"phone_config,omitempty"`
+}
+
+func toAuthorSeriesView(s models.Series) authorSeriesView {
+	return authorSeriesView{Series: s, PhoneConfig: s.PhoneConfig}
+}
+
+func NewSeriesController(seriesSvc services.SeriesService, storage *r2.Client) *SeriesController {
+	return &SeriesController{seriesSvc: seriesSvc, storage: storage}
 }
 
 func (h *SeriesController) ListMySeries(c *gin.Context) {
@@ -28,28 +47,132 @@ func (h *SeriesController) ListMySeries(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Series fetched", series, page, perPage, total)
+	views := make([]authorSeriesView, len(series))
+	for i := range series {
+		views[i] = toAuthorSeriesView(series[i])
+	}
+	helper.Paginated(c, "Series fetched", views, page, perPage, total)
 }
 
-func (h *SeriesController) CreateSeries(c *gin.Context) {
-	var req dto.CreateSeriesRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+func (h *SeriesController) GetSeries(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "ID seri tidak valid.", nil)
 		return
 	}
-
-	authorID := uint64(middleware.GetUserID(c))
-	series, err := h.seriesSvc.Create(authorID, services.CreateSeriesInput{
-		Title:    req.Title,
-		Synopsis: req.Synopsis,
-		Type:     req.Type,
-		GenreIDs: req.GenreIDs,
-	})
+	series, err := h.seriesSvc.GetByID(id)
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Created(c, "Series created", series)
+	if series == nil || series.AuthorID != uint64(middleware.GetUserID(c)) {
+		helper.Forbidden(c, "Seri ini bukan milik Anda.")
+		return
+	}
+	helper.OK(c, "Series fetched", toAuthorSeriesView(*series))
+}
+
+func (h *SeriesController) CreateSeries(c *gin.Context) {
+	input, err := h.createInput(c)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	if strings.TrimSpace(input.Title) == "" {
+		helper.UnprocessableEntity(c, gin.H{"title": "Judul series wajib diisi."})
+		return
+	}
+
+	authorID := uint64(middleware.GetUserID(c))
+	series, err := h.seriesSvc.Create(authorID, input)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	helper.Created(c, "Series created", toAuthorSeriesView(*series))
+}
+
+// createInput menerima JSON maupun multipart. Klien Flutter mengirim multipart
+// (karena ada file cover) dengan nama field yang berbeda dari DTO — `description`
+// alih-alih `synopsis`, `genre` (nama) alih-alih `genre_ids`, dan tanpa `type`.
+func (h *SeriesController) createInput(c *gin.Context) (services.CreateSeriesInput, error) {
+	if !strings.HasPrefix(c.GetHeader("Content-Type"), "multipart/form-data") {
+		var req dto.CreateSeriesRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			return services.CreateSeriesInput{}, errorhandler.NewValidation("Data series belum lengkap.")
+		}
+		return services.CreateSeriesInput{
+			Title:       req.Title,
+			Synopsis:    req.Synopsis,
+			CoverURL:    req.CoverURL,
+			Type:        req.Type,
+			AuType:      req.AuType,
+			PhoneConfig: req.PhoneConfig,
+			Characters:  req.Characters,
+			GenreIDs:    req.GenreIDs,
+		}, nil
+	}
+
+	var input services.CreateSeriesInput
+	input.Title = strings.TrimSpace(c.PostForm("title"))
+	if v := firstNonEmptyForm(c, "synopsis", "description"); v != "" {
+		input.Synopsis = &v
+	}
+	input.Type = strings.TrimSpace(c.PostForm("type"))
+	input.AuType = strings.TrimSpace(c.PostForm("au_type"))
+	if pc := strings.TrimSpace(c.PostForm("phone_config")); pc != "" {
+		input.PhoneConfig = &pc
+	}
+	if ch := strings.TrimSpace(c.PostForm("characters")); ch != "" {
+		input.Characters = &ch
+	}
+	if g := strings.TrimSpace(c.PostForm("genre")); g != "" {
+		input.GenreNames = []string{g}
+	}
+
+	if fh, err := c.FormFile("cover"); err == nil && fh != nil {
+		url, err := h.storeCover(c, fh)
+		if err != nil {
+			return input, err
+		}
+		input.CoverURL = &url
+	}
+
+	return input, nil
+}
+
+// storeCover memproses cover lewat pipeline media (sniff + kompresi + batas
+// ukuran) lalu menyimpan hasilnya ke prefix covers/.
+func (h *SeriesController) storeCover(c *gin.Context, fh *multipart.FileHeader) (string, error) {
+	if h.storage == nil {
+		return "", errorhandler.NewServiceUnavailable(
+			"Unggah cover belum bisa dipakai saat ini. Coba lagi nanti.")
+	}
+	policy := platformsettings.Current().Media()
+
+	data, err := helper.ReadPart(fh, policy.IngestLimit(media.KindImage))
+	if err != nil {
+		return "", errorhandler.NewValidation(helper.MediaErrorMessage(err, policy))
+	}
+	url, _, _, err := h.storage.StoreProcessed(
+		c.Request.Context(), "covers", fh.Filename, fh.Header.Get("Content-Type"), data, policy, media.KindImage)
+	if err != nil {
+		if helper.IsRejectedUpload(err) {
+			return "", errorhandler.NewValidation(helper.MediaErrorMessage(err, policy))
+		}
+		return "", errorhandler.NewServiceUnavailable("Cover gagal diunggah. Coba lagi nanti.")
+	}
+	return url, nil
+}
+
+// firstNonEmptyForm mengambil nilai form pertama yang terisi dari beberapa nama.
+func firstNonEmptyForm(c *gin.Context, keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(c.PostForm(k)); v != "" {
+			return v
+		}
+	}
+	return ""
 }
 
 func (h *SeriesController) UpdateSeries(c *gin.Context) {
@@ -61,28 +184,41 @@ func (h *SeriesController) UpdateSeries(c *gin.Context) {
 
 	var req dto.UpdateSeriesRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		helper.UnprocessableEntity(c, err.Error())
+		helper.UnprocessableEntity(c, err)
 		return
+	}
+
+	if req.Status != nil {
+		normalized, ok := dto.NormalizeSeriesStatus(*req.Status)
+		if !ok {
+			helper.UnprocessableEntity(c, gin.H{"status": "Status series tidak dikenali."})
+			return
+		}
+		req.Status = &normalized
 	}
 
 	authorID := uint64(middleware.GetUserID(c))
 	series, err := h.seriesSvc.Update(seriesID, authorID, services.UpdateSeriesInput{
-		Title:     req.Title,
-		Synopsis:  req.Synopsis,
-		CoverURL:  req.CoverURL,
-		BannerURL: req.BannerURL,
-		Status:    req.Status,
-		Type:      req.Type,
-		GenreIDs:  req.GenreIDs,
+		Title:       req.Title,
+		Synopsis:    req.Synopsis,
+		CoverURL:    req.CoverURL,
+		BannerURL:   req.BannerURL,
+		Status:      req.Status,
+		Type:        req.Type,
+		AuType:      req.AuType,
+		PhoneConfig: req.PhoneConfig,
+		Characters:  req.Characters,
+		GenreIDs:    req.GenreIDs,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Series updated", series)
+	helper.OK(c, "Series updated", toAuthorSeriesView(*series))
 }
 
-// PublishSeries sets a series status to "published" (POST /author/series/:id/publish).
+// PublishSeries menerbitkan seri: draft -> ongoing (POST /author/series/:id/publish).
+// "published" bukan nilai enum cnt_series_status, jadi tidak boleh dipakai di sini.
 func (h *SeriesController) PublishSeries(c *gin.Context) {
 	seriesID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
@@ -90,7 +226,7 @@ func (h *SeriesController) PublishSeries(c *gin.Context) {
 		return
 	}
 	authorID := uint64(middleware.GetUserID(c))
-	published := "published"
+	published := "ongoing"
 	series, err := h.seriesSvc.Update(seriesID, authorID, services.UpdateSeriesInput{
 		Status: &published,
 	})

@@ -10,10 +10,15 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/badge_visuals.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
+import '../../../core/utils/user_message.dart';
+import '../../../core/widgets/loading_screen.dart';
 import '../../gamification/screens/gamification_dashboard_screen.dart';
 import 'my_comments_screen.dart';
 import 'theme_color_screen.dart';
+import 'design_theme_screen.dart';
 import 'badge_collection_screen.dart';
 import 'wallet_screen.dart';
 import '../../shared/screens/reports_screen.dart';
@@ -28,7 +33,11 @@ class ReaderProfileScreen extends StatefulWidget {
   State<ReaderProfileScreen> createState() => _ReaderProfileScreenState();
 }
 
-class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTickerProviderStateMixin {
+class _ReaderProfileScreenState extends State<ReaderProfileScreen>
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin<ReaderProfileScreen> {
+  @override
+  bool get wantKeepAlive => true;
+
   bool _isLoading = true;
   bool _hasError = false;
   Map<String, dynamic>? _data;
@@ -39,6 +48,14 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
   @override
   void initState() {
     super.initState();
+    final cached = ApiService.getCached(ApiEndpoints.readerProfilePublic(widget.userId));
+    if (cached != null && cached.success && cached.payload is Map) {
+      final body = Map<String, dynamic>.from(cached.payload as Map);
+      _data = body;
+      _isFollowing = body['is_following'] == true;
+      _isSelf = body['is_self'] == true;
+      _isLoading = false;
+    }
     _fetchProfile();
   }
 
@@ -46,18 +63,29 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
     try {
       final res = await ApiService.get(ApiEndpoints.readerProfilePublic(widget.userId));
       if (res.success && mounted) {
-        final body = res.data;
+        final body = res.payload;
         setState(() {
-          _data = body;
-          _isFollowing = body['is_following'] ?? false;
-          _isSelf = body['is_self'] ?? false;
+          _data = body is Map ? Map<String, dynamic>.from(body) : _data;
+          _isFollowing = body is Map ? (body['is_following'] ?? false) : _isFollowing;
+          _isSelf = body is Map ? (body['is_self'] ?? false) : _isSelf;
+          _hasError = _data == null;
           _isLoading = false;
         });
       } else {
-        if (mounted) setState(() => _hasError = true);
+        if (mounted) {
+          setState(() {
+            if (_data == null) _hasError = true;
+            _isLoading = false;
+          });
+        }
       }
     } catch (_) {
-      if (mounted) setState(() => _hasError = true);
+      if (mounted) {
+        setState(() {
+          if (_data == null) _hasError = true;
+          _isLoading = false;
+        });
+      }
     }
   }
 
@@ -70,7 +98,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
     try {
       final res = await ApiService.post(ApiEndpoints.followToggle(widget.userId), body: {});
       if (res.success) {
-        final data = res.data;
+        final data = res.payload;
         if (mounted) setState(() => _isFollowing = data['following'] ?? !was);
       } else {
         if (mounted) setState(() => _isFollowing = was);
@@ -89,6 +117,14 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
     if (n >= 1000000) return '${(n / 1000000).toStringAsFixed(1)}M';
     if (n >= 1000) return '${(n / 1000).toStringAsFixed(1)}K';
     return n.toString();
+  }
+
+  // The public profile payload has no coins field; for the signed-in user the
+  // wallet balance lives in AuthProvider.
+  int _selfCoins(Map<String, dynamic> user) {
+    final authCoins = (context.read<AuthProvider>().user?['coins'] as num?)?.toInt();
+    final payloadCoins = (user['coins'] as num?)?.toInt();
+    return authCoins ?? payloadCoins ?? 0;
   }
 
   Color _supporterColor(String? name) {
@@ -210,10 +246,11 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
   // ═══════════════════════════════════════════════════
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
 
     if (_isLoading) {
-      return const Scaffold(body: Center(child: CircularProgressIndicator()));
+      return const LoadingScreen();
     }
     if (_hasError || _data == null) {
       return Scaffold(
@@ -233,14 +270,31 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
       );
     }
 
-    final user = _data!['user'] as Map<String, dynamic>;
-    final xp = _data!['xp'] as Map<String, dynamic>? ?? {};
-    final badges = (_data!['badges'] as List?) ?? [];
-    final stats = _data!['stats'] as Map<String, dynamic>? ?? {};
+    // The public/self reader profile endpoints return a flat user object,
+    // while older payloads nested it under user/xp/stats. Accept both so the
+    // tab never crashes on a null cast.
+    final raw = _data!;
+    final user = (raw['user'] as Map<String, dynamic>?) ?? raw;
+    final xp = (raw['xp'] as Map<String, dynamic>?) ??
+        <String, dynamic>{
+          'level': raw['level'] ?? user['level'] ?? 1,
+          'current_xp': raw['exp_points'] ?? user['exp_points'] ?? 0,
+          'next_level_xp': ((raw['level'] ?? user['level'] ?? 1) as num) * 100,
+        };
+    final badges = (raw['badges'] as List?) ?? const [];
+    final stats = (raw['stats'] as Map<String, dynamic>?) ??
+        <String, dynamic>{
+          'following': raw['following_count'] ?? user['following_count'] ?? 0,
+          'followers': raw['followers_count'] ?? user['followers_count'] ?? 0,
+          'bookmarks': raw['bookmarks_count'] ?? 0,
+          'unlocked': raw['unlocked_count'] ?? 0,
+        };
     final supporterLevel = user['supporter_level'] as Map<String, dynamic>?;
 
     final name = user['name'] ?? 'User';
-    final handle = '@${user['username'] ?? 'user'}';
+    final username = user['username'] ??
+        (user['email'] is String ? (user['email'] as String).split('@').first : null);
+    final handle = '@${username ?? 'user'}';
     final bio = user['bio'] ?? '';
     final avatarUrl = ApiService.getImageUrl(user['avatar_url']);
 
@@ -257,14 +311,23 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
 
     final pinnedBadges = badges.where((b) => b['is_pinned'] == true).toList();
     final socialLinks = _parseSocialLinks(user['social_links']);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       appBar: AppBar(
-        title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
+        title: Text(
+          name,
+          style: TextStyle(
+            fontFamily: tokens.displayFamily,
+            fontWeight: FontWeight.w700,
+            fontSize: 18,
+            color: tokens.textPrimary,
+          ),
+        ),
         centerTitle: true,
         elevation: 0,
-        backgroundColor: theme.scaffoldBackgroundColor,
+        backgroundColor: tokens.background,
         surfaceTintColor: Colors.transparent,
       ),
       body: SingleChildScrollView(
@@ -279,36 +342,44 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                 alignment: Alignment.center,
                 children: [
                   Container(
-                    width: 104,
-                    height: 104,
+                    width: 108,
+                    height: 108,
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
-                      border: Border.all(color: supporterName != null ? supporterCol : Colors.grey.shade300, width: 3),
-                      boxShadow: supporterName != null
-                          ? [BoxShadow(color: supporterCol.withAlpha(60), blurRadius: 12, spreadRadius: 2)]
-                          : [],
+                      border: Border.all(
+                        color: supporterName != null ? supporterCol : tokens.border,
+                        width: tokens.borderWidth + 1,
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: tokens.isDark ? Colors.black45 : const Color(0x10000000),
+                          offset: const Offset(0, 3),
+                          blurRadius: 8,
+                        ),
+                      ],
                     ),
                     child: CircleAvatar(
                       radius: 52,
-                      backgroundColor: theme.cardColor,
+                      backgroundColor: tokens.surfaceSecondary,
                       backgroundImage: avatarUrl.isNotEmpty ? CachedNetworkImageProvider(avatarUrl, maxWidth: 300) : null,
-                      child: avatarUrl.isEmpty ? Icon(Icons.person, size: 52, color: Colors.grey[400]) : null,
+                      child: avatarUrl.isEmpty ? Icon(Icons.person, size: 52, color: tokens.textSecondary) : null,
                     ),
                   ),
                   if (pinnedBadges.isNotEmpty)
                     Positioned(
-                      bottom: -4,
+                      bottom: -6,
                       child: Row(
                         children: pinnedBadges.take(2).map((b) {
-                          return Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 2.0),
-                            child: CachedNetworkImage(
-                              imageUrl: ApiService.getImageUrl(b['icon_url']),
-                              memCacheWidth: 100,
-                              width: 28,
-                              height: 28,
-                              errorWidget: (context, url, error) => const SizedBox(),
+                          final visual = badgeVisualFor(b);
+                          return Container(
+                            margin: const EdgeInsets.symmetric(horizontal: 2),
+                            padding: const EdgeInsets.all(4),
+                            decoration: BoxDecoration(
+                              color: tokens.surface,
+                              shape: BoxShape.circle,
+                              border: Border.all(color: tokens.border, width: 1.5),
                             ),
+                            child: Icon(visual.icon, size: 16, color: visual.color),
                           );
                         }).toList(),
                       ),
@@ -326,26 +397,20 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                     overflow: TextOverflow.ellipsis,
                     maxLines: 1,
                     style: TextStyle(
-                      fontSize: 26,
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 24,
                       fontWeight: FontWeight.w800,
                       letterSpacing: -0.5,
-                      color: theme.textTheme.displayLarge?.color,
+                      color: tokens.textPrimary,
                     ),
                   ),
                 ),
                 const SizedBox(width: 8),
-                Icon(Icons.menu_book_rounded, size: 20, color: Colors.grey[600]),
-                if (pinnedBadges.isNotEmpty) const SizedBox(width: 8),
                 ...pinnedBadges.take(2).map((b) {
+                  final visual = badgeVisualFor(b);
                   return Padding(
                     padding: const EdgeInsets.only(right: 6.0),
-                    child: CachedNetworkImage(
-                      imageUrl: ApiService.getImageUrl(b['icon_url']),
-                      memCacheWidth: 100,
-                      width: 24,
-                      height: 24,
-                      errorWidget: (context, url, error) => const SizedBox(),
-                    ),
+                    child: Icon(visual.icon, size: 22, color: visual.color),
                   );
                 }),
               ],
@@ -353,35 +418,24 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
             if (handle != '@user')
               Padding(
                 padding: const EdgeInsets.only(top: 4.0),
-                child: Text(handle, style: TextStyle(fontSize: 14, color: Colors.grey[600])),
+                child: Text(
+                  handle,
+                  style: TextStyle(
+                    fontSize: 14,
+                    color: tokens.textSecondary,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
               ),
 
             // Supporter Tier Badge
             if (supporterName != null)
               Padding(
                 padding: const EdgeInsets.only(top: 8.0),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  decoration: BoxDecoration(
-                    color: supporterCol.withAlpha(20),
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: supporterCol.withAlpha(50)),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(Icons.diamond_rounded, size: 14, color: supporterCol),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${supporterName.toString().toUpperCase()} SUPPORTER',
-                        style: TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.bold,
-                          color: supporterCol,
-                        ),
-                      ),
-                    ],
-                  ),
+                child: PopTag(
+                  label: '${supporterName.toString().toUpperCase()} SUPPORTER',
+                  isAccent: true,
+                  fontSize: 11,
                 ),
               ),
 
@@ -392,7 +446,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                 child: Text(
                   bio,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: Colors.grey[600], height: 1.4),
+                  style: TextStyle(fontSize: 13, color: tokens.textSecondary, height: 1.4),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -404,84 +458,83 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
             const SizedBox(height: 20),
 
             // Edit Profile / Share / Follow
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                if (_isSelf) ...[
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      onPressed: () => _showEditProfileSheet(context, theme, user),
-                      icon: const Icon(Icons.edit_outlined, size: 18),
-                      label: const Text('Edit Profile'),
-                      style: OutlinedButton.styleFrom(
-                        padding: const EdgeInsets.symmetric(vertical: 14),
-                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 24),
+              child: Row(
+                children: [
+                  if (_isSelf) ...[
+                    Expanded(
+                      child: PopButton(
+                        label: 'Edit Profile',
+                        icon: Icons.edit_outlined,
+                        isPrimary: false,
+                        onPressed: () => _showEditProfileSheet(context, theme, user),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  OutlinedButton.icon(
-                    onPressed: () async {
-                      final url = 'https://aureader.com/u/${widget.userId}';
-                      // ignore: deprecated_member_use
-                      await Share.share('Check out my profile on AU Reader!\n$url', subject: 'AU Reader Profile');
-                    },
-                    icon: const Icon(Icons.share_outlined, size: 18),
-                    label: const Text('Share'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: PopButton(
+                        label: 'Share',
+                        icon: Icons.share_outlined,
+                        isPrimary: false,
+                        onPressed: () async {
+                          final url = 'https://aureader.com/u/${widget.userId}';
+                          // ignore: deprecated_member_use
+                          await Share.share('Check out my profile on AU Reader!\n$url', subject: 'AU Reader Profile');
+                        },
+                      ),
                     ),
-                  ),
-                ] else ...[
-                  FilledButton.icon(
-                    onPressed: _toggleFollow,
-                    icon: Icon(_isFollowing ? Icons.check : Icons.person_add, size: 18),
-                    label: Text(_isFollowing ? 'Following' : 'Follow'),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: _isFollowing ? Colors.grey[300] : theme.primaryColor,
-                      foregroundColor: _isFollowing ? Colors.grey[700] : theme.colorScheme.onPrimary,
-                      padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ] else ...[
+                    Expanded(
+                      child: PopButton(
+                        label: _isFollowing ? 'Following' : 'Follow',
+                        icon: _isFollowing ? Icons.check : Icons.person_add,
+                        isPrimary: !_isFollowing,
+                        onPressed: _toggleFollow,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
 
-            const SizedBox(height: 30),
+            const SizedBox(height: 24),
 
             // ═══════════════════════════════════════════════════
             // 2. READER STATS
             // ═══════════════════════════════════════════════════
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                children: [
-                  _buildStatColumn('Following', _formatCount(followingCount)),
-                  _buildStatDivider(),
-                  _buildStatColumn('Bookmarks', _formatCount(stats['bookmarks'] ?? 0)),
-                  _buildStatDivider(),
-                  _buildStatColumn('Unlocked', _formatCount(unlockedCount)),
-                ],
+              child: PopPanel(
+                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(3, 3),
+                backgroundColor: tokens.surface,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: [
+                    _buildStatColumn('Following', _formatCount(followingCount), tokens),
+                    _buildStatDivider(tokens),
+                    _buildStatColumn('Bookmarks', _formatCount(stats['bookmarks'] ?? 0), tokens),
+                    _buildStatDivider(tokens),
+                    _buildStatColumn('Unlocked', _formatCount(unlockedCount), tokens),
+                  ],
+                ),
               ),
             ),
 
-            const SizedBox(height: 30),
+            const SizedBox(height: 20),
 
             // ═══════════════════════════════════════════════════
             // 3. XP PROGRESS & GAMIFICATION
             // ═══════════════════════════════════════════════════
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: Colors.grey.withAlpha(25),
-                  borderRadius: BorderRadius.circular(16),
-                  boxShadow: [BoxShadow(color: Colors.black.withAlpha(5), blurRadius: 10, offset: const Offset(0, 4))],
-                ),
+              child: PopPanel(
+                padding: const EdgeInsets.all(18),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(3, 3),
+                backgroundColor: tokens.surface,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -490,25 +543,53 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                       children: [
                         Row(
                           children: [
-                            Icon(Icons.stars_rounded, color: theme.primaryColor),
+                            Icon(Icons.stars_rounded, color: tokens.accent, size: 22),
                             const SizedBox(width: 8),
-                            const Text('XP Progress', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                            Text(
+                              'XP Progress',
+                              style: TextStyle(
+                                fontFamily: tokens.displayFamily,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 16,
+                                color: tokens.textPrimary,
+                              ),
+                            ),
                           ],
                         ),
-                        Text(
-                          'Level $level',
-                          style: TextStyle(fontWeight: FontWeight.w800, color: theme.primaryColor, fontSize: 16),
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceSecondary,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: tokens.border, width: 1.5),
+                          ),
+                          child: Text(
+                            'Level $level',
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.accent,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
                       ],
                     ),
-                    const SizedBox(height: 16),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
-                      child: LinearProgressIndicator(
-                        value: xpProgress.toDouble(),
-                        minHeight: 10,
-                        backgroundColor: Colors.grey.withAlpha(30),
-                        valueColor: AlwaysStoppedAnimation(theme.primaryColor),
+                    const SizedBox(height: 14),
+                    Container(
+                      height: 12,
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceSecondary,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: tokens.border, width: 1.5),
+                      ),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: xpProgress.toDouble(),
+                          backgroundColor: Colors.transparent,
+                          valueColor: AlwaysStoppedAnimation(tokens.accent),
+                        ),
                       ),
                     ),
                     const SizedBox(height: 8),
@@ -517,7 +598,11 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                       children: [
                         Text(
                           '$currentXp / $nextLevelXp XP',
-                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.grey[500]),
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textSecondary,
+                          ),
                         ),
                       ],
                     ),
@@ -548,7 +633,8 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                   itemCount: badges.length,
                   itemBuilder: (context, i) {
                     final badge = badges[i];
-                    final bColor = AppTheme.getColorFromHex(badge['color']);
+                    final visual = badgeVisualFor(badge);
+                    final bColor = visual.color;
                     return GestureDetector(
                       onTap: () => _showBadgeDetail(context, badge),
                       child: Container(
@@ -565,7 +651,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                                 border: Border.all(color: bColor.withAlpha(120)),
                               ),
                               child: Center(
-                                child: Text(badge['icon'] ?? badge['icon_url'] ?? '🏆', style: TextStyle(fontSize: 20, color: bColor)),
+                                child: Icon(visual.icon, size: 22, color: bColor),
                               ),
                             ),
                             const SizedBox(height: 4),
@@ -602,7 +688,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                 icon: Icons.monetization_on_rounded,
                 iconColor: Colors.amber[600]!,
                 title: 'My Wallet & Coins',
-                subtitle: 'Coin balance: ${user['coins'] ?? 0}',
+                subtitle: 'Coin balance: ${_selfCoins(user)}',
                 onTap: () {
                   Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
                 },
@@ -680,9 +766,17 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                 },
               ),
               _buildListTile(
+                icon: Icons.style_rounded,
+                iconColor: tokens.accent,
+                title: 'Tema & Gaya Desain',
+                subtitle: 'Pilih Pop Panel, Ink & Paper, atau Midnight Ink',
+                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DesignThemeScreen())),
+              ),
+              _buildListTile(
                 icon: Icons.palette_outlined,
-                iconColor: Colors.purple[400]!,
-                title: 'Tema Warna',
+                iconColor: Colors.deepOrangeAccent,
+                title: 'Tema Warna Aksen',
+                subtitle: 'Kustomisasi warna tombol & sorotan',
                 onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThemeColorScreen())),
               ),
               _buildListTile(
@@ -728,25 +822,38 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
   // HELPER WIDGETS
   // ═══════════════════════════════════════════════════
 
-  Widget _buildStatColumn(String label, String value) {
+  Widget _buildStatColumn(String label, String value, AppThemeTokens tokens) {
     return Column(
       children: [
-        Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: tokens.displayFamily,
+            fontSize: 20,
+            fontWeight: FontWeight.w800,
+            color: tokens.textPrimary,
+          ),
+        ),
         const SizedBox(height: 4),
         Text(
           label,
-          style: TextStyle(fontSize: 13, color: Colors.grey[600], fontWeight: FontWeight.w500),
+          style: TextStyle(
+            fontSize: 12,
+            color: tokens.textSecondary,
+            fontWeight: FontWeight.w600,
+          ),
         ),
       ],
     );
   }
 
-  Widget _buildStatDivider() {
-    return Container(width: 1, height: 40, color: Colors.grey.withAlpha(50));
+  Widget _buildStatDivider(AppThemeTokens tokens) {
+    return Container(width: 1.5, height: 36, color: tokens.border);
   }
 
   void _showBadgeDetail(BuildContext context, Map<String, dynamic> badge) {
-    final bColor = AppTheme.getColorFromHex(badge['color']);
+    final visual = badgeVisualFor(badge);
+    final bColor = visual.color;
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
@@ -765,7 +872,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                   border: Border.all(color: bColor, width: 2),
                 ),
                 child: Center(
-                  child: Text(badge['icon'] ?? badge['icon_url'] ?? '🏆', style: TextStyle(fontSize: 28, color: bColor)),
+                  child: Icon(visual.icon, size: 30, color: bColor),
                 ),
               ),
               const SizedBox(height: 12),
@@ -798,17 +905,60 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
     String? subtitle,
     required VoidCallback onTap,
   }) {
-    return ListTile(
-      contentPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 4),
-      leading: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(color: iconColor.withAlpha(20), borderRadius: BorderRadius.circular(12)),
-        child: Icon(icon, color: iconColor, size: 24),
+    final tokens = AppTheme.tokensOf(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 4),
+      child: PopPanel(
+        onTap: onTap,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        borderRadius: tokens.buttonRadius,
+        shadowOffset: const Offset(2, 2),
+        borderWidth: tokens.borderWidth,
+        backgroundColor: tokens.surface,
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(8),
+              decoration: BoxDecoration(
+                color: iconColor.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: tokens.border, width: 1.5),
+              ),
+              child: Icon(icon, color: iconColor, size: 20),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  if (subtitle != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: tokens.textSecondary,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            Icon(Icons.chevron_right_rounded, color: tokens.textSecondary, size: 20),
+          ],
+        ),
       ),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 15)),
-      subtitle: subtitle != null ? Text(subtitle, style: TextStyle(color: Colors.grey[500], fontSize: 12)) : null,
-      trailing: const Icon(Icons.chevron_right_rounded, color: Colors.grey),
-      onTap: onTap,
     );
   }
 
@@ -959,7 +1109,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                                   'username': usernameCtrl.text.trim().toLowerCase(),
                                   'name': nameCtrl.text.trim(),
                                   'bio': bioCtrl.text.trim(),
-                                  'social_links': jsonEncode({
+                                  'author_social_links': jsonEncode({
                                     'instagram': {
                                       'url': igCtrl.text.trim(),
                                       'is_visible': igCtrl.text.trim().isNotEmpty,
@@ -1006,7 +1156,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                                   if (ctx.mounted) {
                                     ScaffoldMessenger.of(ctx).showSnackBar(
                                       SnackBar(
-                                        content: Text('Gagal: ${response.message}'),
+                                        content: Text(userMessage(response)),
                                         backgroundColor: Colors.red,
                                       ),
                                     );
@@ -1017,7 +1167,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen> with SingleTi
                                 if (ctx.mounted) {
                                   ScaffoldMessenger.of(
                                     ctx,
-                                  ).showSnackBar(SnackBar(content: Text('Error: $e'), backgroundColor: Colors.red));
+                                  ).showSnackBar(SnackBar(content: Text(errorMessage(e)), backgroundColor: Colors.red));
                                 }
                               } finally {
                                 isSaving.value = false;

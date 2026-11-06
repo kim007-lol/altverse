@@ -3,7 +3,9 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/utils/money_rules.dart';
 import '../../shared/widgets/author_tier_badge.dart';
+import 'author_pro_screen.dart';
 
 class AnalyticsScreen extends StatefulWidget {
   const AnalyticsScreen({super.key});
@@ -12,7 +14,11 @@ class AnalyticsScreen extends StatefulWidget {
   State<AnalyticsScreen> createState() => _AnalyticsScreenState();
 }
 
-class _AnalyticsScreenState extends State<AnalyticsScreen> {
+class _AnalyticsScreenState extends State<AnalyticsScreen>
+    with AutomaticKeepAliveClientMixin<AnalyticsScreen> {
+  @override
+  bool get wantKeepAlive => true;
+
   bool _isLoading = true;
   String _selectedRange = '7d';
   final List<String> _ranges = ['7d', '30d', '90d'];
@@ -26,11 +32,42 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   @override
   void initState() {
     super.initState();
+    _seedFromCache();
     _fetchAll();
   }
 
+  void _seedFromCache() {
+    final overviewResp = ApiService.getCached(
+      '${ApiEndpoints.authorAnalyticsOverview}?range=$_selectedRange',
+    );
+    final trendResp = ApiService.getCached(
+      '${ApiEndpoints.authorAnalyticsTrend}?range=$_selectedRange',
+    );
+    final topSeriesResp = ApiService.getCached(ApiEndpoints.authorAnalyticsTopSeries);
+    final topEpisodesResp = ApiService.getCached(ApiEndpoints.authorAnalyticsTopEpisodes);
+
+    if (overviewResp != null && overviewResp.success && overviewResp.payload is Map) {
+      _overview = Map<String, dynamic>.from(overviewResp.payload as Map);
+      _isLoading = false;
+    }
+    if (trendResp != null && trendResp.success && trendResp.payload is Map) {
+      final rawViews = (trendResp.payload as Map)['views'];
+      _trendViews = List<int>.from(
+        (rawViews as List? ?? const []).map((v) => (v as num).toInt()),
+      );
+    }
+    if (topSeriesResp != null && topSeriesResp.success && topSeriesResp.payload is List) {
+      _topSeries = List<dynamic>.from(topSeriesResp.payload as List);
+    }
+    if (topEpisodesResp != null && topEpisodesResp.success && topEpisodesResp.payload is List) {
+      _topEpisodes = List<dynamic>.from(topEpisodesResp.payload as List);
+    }
+  }
+
   Future<void> _fetchAll() async {
-    setState(() => _isLoading = true);
+    if (_overview.isEmpty && mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
       final results = await Future.wait([
         ApiService.get(
@@ -50,20 +87,23 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
       final topEpisodesResp = results[3];
 
       setState(() {
-        if (overviewResp.success) {
-          _overview = overviewResp.data is Map<String, dynamic> ? overviewResp.data : {};
+        if (overviewResp.success && overviewResp.payload is Map) {
+          _overview = Map<String, dynamic>.from(overviewResp.payload as Map);
         }
         if (trendResp.success) {
-          final trendData = trendResp.data ?? {};
+          final trendData = trendResp.payload;
+          final rawViews = trendData is Map ? trendData['views'] : null;
           _trendViews = List<int>.from(
-            (trendData['views'] ?? []).map((v) => (v as num).toInt()),
+            (rawViews as List? ?? const []).map((v) => (v as num).toInt()),
           );
         }
         if (topSeriesResp.success) {
-          _topSeries = topSeriesResp.data is List ? topSeriesResp.data : [];
+          _topSeries = topSeriesResp.payload is List ? topSeriesResp.payload : [];
         }
         if (topEpisodesResp.success) {
-          _topEpisodes = topEpisodesResp.data is List ? topEpisodesResp.data : [];
+          _topEpisodes = topEpisodesResp.payload is List
+              ? topEpisodesResp.payload
+              : [];
         }
         _isLoading = false;
       });
@@ -73,16 +113,35 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
   }
 
   void _onRangeChanged(String range) {
+    if ((range == '30d' || range == '90d') &&
+        !MoneyRules.current.isAuthorPro) {
+      AuthorProPaywall.showGate(
+        context,
+        featureTitle: 'Analitik Mendalam 30 & 90 Hari',
+        description:
+            'Akun Free Author hanya dapat mengakses analitik 7 hari terakhir. Upgrade ke Author Pro untuk membuka tren performa 30 dan 90 hari penuh.',
+      );
+      return;
+    }
     setState(() => _selectedRange = range);
     _fetchAll();
   }
 
   Future<void> _exportAnalytics() async {
+    if (!MoneyRules.current.isAuthorPro) {
+      await AuthorProPaywall.showGate(
+        context,
+        featureTitle: 'Ekspor Laporan Analitik (CSV)',
+        description:
+            'Unduh laporan lengkap analitik seri dan episode dalam format CSV khusus untuk pelanggan Author Pro.',
+      );
+      return;
+    }
     try {
       final res = await ApiService.get('${ApiEndpoints.analyticsExport}?range=$_selectedRange');
       if (res.success && mounted) {
-        final data = res.data;
-        final downloadUrl = data['download_url'] ?? data['url'];
+        final data = res.payload;
+        final downloadUrl = data is Map ? (data['download_url'] ?? data['url']) : null;
         if (downloadUrl != null) {
           ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export berhasil! Download: $downloadUrl')));
         } else {
@@ -118,6 +177,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
 
     return Scaffold(
@@ -421,11 +481,19 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
               spacing: 6,
               runSpacing: 4,
               children: benefits.map((b) {
-                final label = switch (b) {
-                  'can_customize_banner' => '🎨 Banner',
-                  'can_tip' => '💰 Tipping',
-                  'is_verified' => '✅ Verified',
-                  _ => b,
+                final (label, icon, iconColor) = switch (b) {
+                  'can_customize_banner' => (
+                    'Banner',
+                    Icons.palette_rounded,
+                    Colors.pink,
+                  ),
+                  'can_tip' => ('Tipping', Icons.paid_rounded, Colors.amber),
+                  'is_verified' => (
+                    'Verified',
+                    Icons.verified_rounded,
+                    Colors.blue,
+                  ),
+                  _ => (b, Icons.local_offer_outlined, theme.primaryColor),
                 };
                 return Container(
                   padding: const EdgeInsets.symmetric(
@@ -436,13 +504,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                     color: theme.primaryColor.withAlpha(20),
                     borderRadius: BorderRadius.circular(8),
                   ),
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 10,
-                      color: theme.primaryColor,
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(icon, size: 12, color: iconColor),
+                      const SizedBox(width: 4),
+                      Text(
+                        label,
+                        style: TextStyle(
+                          fontSize: 10,
+                          color: theme.primaryColor,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
                   ),
                 );
               }).toList(),
@@ -493,11 +568,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
     required.forEach((key, reqValue) {
       final curValue = current[key];
       final label = switch (key) {
-        'followers' => '👥 Followers',
-        'published_episodes' => '📖 Published Episodes',
-        'total_views' => '👁 Total Views',
-        'has_archived_series' => '📚 Completed Series',
+        'followers' => 'Followers',
+        'published_episodes' => 'Published Episodes',
+        'total_views' => 'Total Views',
+        'has_archived_series' => 'Completed Series',
         _ => key,
+      };
+      final icon = switch (key) {
+        'followers' => Icons.group_rounded,
+        'published_episodes' => Icons.menu_book_rounded,
+        'total_views' => Icons.visibility_rounded,
+        'has_archived_series' => Icons.library_books_rounded,
+        _ => Icons.flag_rounded,
       };
 
       if (reqValue is bool) {
@@ -543,10 +625,26 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text(
-                      label,
-                      style: TextStyle(fontSize: 11, color: Colors.grey[600]),
+                    Flexible(
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(icon, size: 12, color: Colors.grey[600]),
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              label,
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: Colors.grey[600],
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
+                      ),
                     ),
+                    const SizedBox(width: 8),
                     Text(
                       '${_formatNumber(curNum)} / ${_formatNumber(reqNum)}',
                       style: TextStyle(
@@ -614,7 +712,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen> {
           Text(text, style: TextStyle(fontSize: 13, color: Colors.grey[500])),
           const SizedBox(height: 4),
           Text(
-            'Start publishing to see analytics 📊',
+            'Start publishing to see analytics',
             style: TextStyle(fontSize: 11, color: Colors.grey[500]),
           ),
         ],

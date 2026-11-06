@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
 import '../../../shared/widgets/au_card.dart';
 import 'series_detail_screen.dart';
 import 'collections_screen.dart';
@@ -13,7 +15,10 @@ class LibraryScreen extends StatefulWidget {
 }
 
 class _LibraryScreenState extends State<LibraryScreen>
-    with SingleTickerProviderStateMixin {
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin<LibraryScreen> {
+  @override
+  bool get wantKeepAlive => true;
+
   late TabController _tabController;
 
   // Bookmarks (Saved Series)
@@ -28,30 +33,69 @@ class _LibraryScreenState extends State<LibraryScreen>
   List<dynamic> _unlocked = [];
   bool _unlockedLoading = true;
 
+  final Set<int> _visitedSubTabs = {0};
+
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 4, vsync: this);
+    _tabController.addListener(_onSubTabChanged);
+    _seedFromCache();
     _fetchHistory();
-    _fetchBookmarks();
-    _fetchUnlocked();
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onSubTabChanged);
     _tabController.dispose();
     super.dispose();
   }
 
+  void _onSubTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    final idx = _tabController.index;
+    if (_visitedSubTabs.add(idx)) {
+      if (idx == 1) _fetchBookmarks();
+      if (idx == 2) _fetchUnlocked();
+      if (idx == 3 && mounted) setState(() {});
+    }
+  }
+
+  void _seedFromCache() {
+    final hist = ApiService.getCached(ApiEndpoints.readingHistory);
+    if (hist != null && hist.success) {
+      _history = _extractList(hist);
+      _historyLoading = false;
+    }
+    final bm = ApiService.getCached(ApiEndpoints.bookmarks);
+    if (bm != null && bm.success) {
+      _bookmarks = _extractList(bm);
+      _bookmarksLoading = false;
+    }
+    final unl = ApiService.getCached(ApiEndpoints.unlockedEpisodes);
+    if (unl != null && unl.success) {
+      _unlocked = _extractList(unl);
+      _unlockedLoading = false;
+    }
+  }
+
+  List<dynamic> _extractList(ApiResponse res) {
+    final p = res.payload;
+    if (p is List) return p;
+    if (p is Map && p['data'] is List) return p['data'] as List<dynamic>;
+    final d = res.data;
+    if (d is Map && d['data'] is List) return d['data'] as List<dynamic>;
+    return [];
+  }
+
   Future<void> _fetchBookmarks() async {
     if (!mounted) return;
-    setState(() => _bookmarksLoading = true);
+    if (_bookmarks.isEmpty) setState(() => _bookmarksLoading = true);
     try {
       final res = await ApiService.get(ApiEndpoints.bookmarks);
       if (res.success && mounted) {
-        final body = res.data;
         setState(() {
-          _bookmarks = body['data'] ?? [];
+          _bookmarks = _extractList(res);
           _bookmarksLoading = false;
         });
       } else if (mounted) {
@@ -64,13 +108,12 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Future<void> _fetchHistory() async {
     if (!mounted) return;
-    setState(() => _historyLoading = true);
+    if (_history.isEmpty) setState(() => _historyLoading = true);
     try {
       final res = await ApiService.get(ApiEndpoints.readingHistory);
       if (res.success && mounted) {
-        final body = res.data;
         setState(() {
-          _history = body['data'] ?? [];
+          _history = _extractList(res);
           _historyLoading = false;
         });
       } else if (mounted) {
@@ -83,13 +126,12 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   Future<void> _fetchUnlocked() async {
     if (!mounted) return;
-    setState(() => _unlockedLoading = true);
+    if (_unlocked.isEmpty) setState(() => _unlockedLoading = true);
     try {
       final res = await ApiService.get(ApiEndpoints.unlockedEpisodes);
       if (res.success && mounted) {
-        final body = res.data;
         setState(() {
-          _unlocked = body['data'] ?? [];
+          _unlocked = _extractList(res);
           _unlockedLoading = false;
         });
       } else if (mounted) {
@@ -116,44 +158,73 @@ class _LibraryScreenState extends State<LibraryScreen>
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       body: SafeArea(
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            // Header
+            // Header with PopSectionTitle
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Text(
-                'My Library',
-                style: TextStyle(
-                  fontSize: 24,
-                  fontWeight: FontWeight.bold,
-                  color: theme.textTheme.displayLarge?.color,
-                ),
+              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
+              child: PopSectionTitle(
+                title: 'My Library',
+                subtitle: 'Koleksi & riwayat bacaanmu',
               ),
             ),
 
-            // Tabs
-            TabBar(
-              controller: _tabController,
-              labelColor: theme.primaryColor,
-              unselectedLabelColor: Colors.grey[500],
-              indicatorColor: theme.primaryColor,
-              indicatorSize: TabBarIndicatorSize.tab,
-              labelStyle: const TextStyle(
-                fontWeight: FontWeight.w600,
-                fontSize: 14,
+            // PopPanel Styled Tabs
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: tokens.borderWidth,
+                  ),
+                ),
+                child: TabBar(
+                  controller: _tabController,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    color: tokens.accent,
+                    borderRadius: BorderRadius.circular(tokens.buttonRadius - 3),
+                    boxShadow: [
+                      BoxShadow(
+                        color: tokens.accent.withAlpha(50),
+                        offset: const Offset(0, 1),
+                        blurRadius: 4,
+                      ),
+                    ],
+                  ),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: tokens.textSecondary,
+                  dividerColor: Colors.transparent,
+                  labelStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                  unselectedLabelStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                  tabs: const [
+                    Tab(text: 'Continue'),
+                    Tab(text: 'Saved'),
+                    Tab(text: 'Unlocked'),
+                    Tab(text: 'Koleksi'),
+                  ],
+                ),
               ),
-              tabs: const [
-                Tab(text: 'Continue'),
-                Tab(text: 'Saved'),
-                Tab(text: 'Unlocked'),
-                Tab(text: 'Koleksi'),
-              ],
             ),
 
             // Tab Content
@@ -161,10 +232,12 @@ class _LibraryScreenState extends State<LibraryScreen>
               child: TabBarView(
                 controller: _tabController,
                 children: [
-                  _buildHistoryTab(theme),
-                  _buildBookmarksTab(theme),
-                  _buildUnlockedTab(theme),
-                  const CollectionsScreen(),
+                  _buildHistoryTab(theme, tokens),
+                  _buildBookmarksTab(theme, tokens),
+                  _buildUnlockedTab(theme, tokens),
+                  _visitedSubTabs.contains(3)
+                      ? const CollectionsScreen()
+                      : const SizedBox.shrink(),
                 ],
               ),
             ),
@@ -175,23 +248,25 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   // ─── History (Continue Reading) Tab ───
-  Widget _buildHistoryTab(ThemeData theme) {
+  Widget _buildHistoryTab(ThemeData theme, AppThemeTokens tokens) {
     if (_historyLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
 
     if (_history.isEmpty) {
       return _buildEmptyState(
-        'Belum ada riwayat',
-        'Mulai baca series untuk melanjutkan progress-mu!',
+        'Belum Ada Riwayat',
+        'Mulai baca series seru untuk melanjutkan progress membacamu di sini.',
         Icons.menu_book_rounded,
+        tokens,
       );
     }
 
     return RefreshIndicator(
+      color: tokens.accent,
       onRefresh: _fetchHistory,
       child: ListView.builder(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         itemCount: _history.length,
         itemBuilder: (context, i) {
           final item = _history[i];
@@ -230,23 +305,25 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   // ─── Bookmarks (Saved Series) Tab ───
-  Widget _buildBookmarksTab(ThemeData theme) {
+  Widget _buildBookmarksTab(ThemeData theme, AppThemeTokens tokens) {
     if (_bookmarksLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
 
     if (_bookmarks.isEmpty) {
       return _buildEmptyState(
-        'Belum ada serial tersimpan',
-        'Bookmark series favoritmu agar mudah ditemukan!',
+        'Belum Ada Serial Tersimpan',
+        'Bookmark series favoritmu agar mudah ditemukan kembali kapan pun!',
         Icons.bookmark_border_rounded,
+        tokens,
       );
     }
 
     return RefreshIndicator(
+      color: tokens.accent,
       onRefresh: _fetchBookmarks,
       child: ListView.builder(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         itemCount: _bookmarks.length,
         itemBuilder: (context, i) {
           final series = _bookmarks[i];
@@ -290,23 +367,25 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   // ─── Unlocked (Purchased Episodes) Tab ───
-  Widget _buildUnlockedTab(ThemeData theme) {
+  Widget _buildUnlockedTab(ThemeData theme, AppThemeTokens tokens) {
     if (_unlockedLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
 
     if (_unlocked.isEmpty) {
       return _buildEmptyState(
-        'Belum ada episode di-unlock',
-        'Episode berbayar yang kamu beli dengan koin akan muncul di sini.',
+        'Belum Ada Episode Di-Unlock',
+        'Episode berbayar yang kamu beli dengan koin akan langsung muncul di sini.',
         Icons.lock_open_rounded,
+        tokens,
       );
     }
 
     return RefreshIndicator(
+      color: tokens.accent,
       onRefresh: _fetchUnlocked,
       child: ListView.builder(
-        padding: const EdgeInsets.all(20),
+        padding: const EdgeInsets.all(16),
         itemCount: _unlocked.length,
         itemBuilder: (context, i) {
           final episode = _unlocked[i];
@@ -344,30 +423,66 @@ class _LibraryScreenState extends State<LibraryScreen>
   }
 
   // ─── Empty State ───
-  Widget _buildEmptyState(String title, String subtitle, IconData icon) {
+  Widget _buildEmptyState(
+    String title,
+    String subtitle,
+    IconData icon,
+    AppThemeTokens tokens,
+  ) {
     return Center(
       child: Padding(
-        padding: const EdgeInsets.all(40),
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(icon, size: 64, color: Colors.grey[300]),
-            const SizedBox(height: 16),
-            Text(
-              title,
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.bold,
-                color: Colors.grey[600],
+        padding: const EdgeInsets.all(32),
+        child: PopPanel(
+          padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 32),
+          borderRadius: tokens.cardRadius,
+          shadowOffset: const Offset(3, 3),
+          backgroundColor: tokens.surface,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Container(
+                width: 68,
+                height: 68,
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: tokens.borderWidth,
+                  ),
+                ),
+                child: Center(
+                  child: Icon(
+                    icon,
+                    size: 34,
+                    color: tokens.textSecondary,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 8),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: Colors.grey[400]),
-            ),
-          ],
+              const SizedBox(height: 16),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontFamily: tokens.displayFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                subtitle,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 13,
+                  color: tokens.textSecondary,
+                  height: 1.4,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );

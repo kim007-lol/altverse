@@ -2,6 +2,8 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
 import 'reader_guide_screen.dart';
 import '../../reader/screens/reader_profile_screen.dart';
 import '../../reader/screens/author_profile_screen.dart';
@@ -13,7 +15,11 @@ class LeaderboardScreen extends StatefulWidget {
   State<LeaderboardScreen> createState() => _LeaderboardScreenState();
 }
 
-class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTickerProviderStateMixin {
+class _LeaderboardScreenState extends State<LeaderboardScreen>
+    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin<LeaderboardScreen> {
+  @override
+  bool get wantKeepAlive => true;
+
   late TabController _tabController;
 
   // Data
@@ -23,48 +29,120 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
   List<dynamic> _topAuthors = [];
   Map<String, dynamic>? _season;
   bool _isLoading = true;
+  final Set<int> _loadedSubTabs = {};
 
   @override
   void initState() {
     super.initState();
     _tabController = TabController(length: 3, vsync: this);
-    _fetchAll();
+    _tabController.addListener(_onSubTabChanged);
+    _seedFromCache();
+    _fetchTab(0);
   }
 
   @override
   void dispose() {
+    _tabController.removeListener(_onSubTabChanged);
     _tabController.dispose();
     super.dispose();
   }
 
-  Future<void> _fetchAll() async {
-    setState(() => _isLoading = true);
+  void _onSubTabChanged() {
+    if (_tabController.indexIsChanging) return;
+    final idx = _tabController.index;
+    if (!_loadedSubTabs.contains(idx)) {
+      _fetchTab(idx);
+    }
+  }
+
+  void _seedFromCache() {
+    final ov = ApiService.getCached(ApiEndpoints.leaderboardOverview);
+    if (ov != null && ov.success && ov.payload is Map) {
+      _overview = Map<String, dynamic>.from(ov.payload as Map);
+      if (_overview['season'] is Map) {
+        _season = Map<String, dynamic>.from(_overview['season'] as Map);
+      }
+      _isLoading = false;
+    }
+    final xp = ApiService.getCached(ApiEndpoints.leaderboardTopXp);
+    if (xp != null && xp.success) {
+      final p = xp.payload;
+      _topXp = p is List ? List.from(p) : (p is Map && p['data'] is List ? List.from(p['data'] as List) : []);
+      _isLoading = false;
+    }
+    final sup = ApiService.getCached(ApiEndpoints.leaderboardTopSupporters);
+    if (sup != null && sup.success) {
+      final p = sup.payload;
+      _topSupporters = p is List ? List.from(p) : (p is Map && p['data'] is List ? List.from(p['data'] as List) : []);
+    }
+    final auth = ApiService.getCached(ApiEndpoints.leaderboardTopAuthors);
+    if (auth != null && auth.success) {
+      final p = auth.payload;
+      _topAuthors = p is List ? List.from(p) : (p is Map && p['data'] is List ? List.from(p['data'] as List) : []);
+    }
+  }
+
+  Future<void> _fetchAll() => _fetchTab(_tabController.index);
+
+  Future<void> _fetchTab(int tabIndex) async {
+    _loadedSubTabs.add(tabIndex);
+    if (_overview.isEmpty && _topXp.isEmpty && mounted) {
+      setState(() => _isLoading = true);
+    }
     try {
-      final results = await Future.wait([
-        ApiService.get(ApiEndpoints.leaderboardOverview),
-        ApiService.get(ApiEndpoints.leaderboardTopXp),
-        ApiService.get(ApiEndpoints.leaderboardTopSupporters),
-        ApiService.get(ApiEndpoints.leaderboardTopAuthors),
-      ]);
-
-      if (mounted) {
+      if (tabIndex == 0) {
+        final results = await Future.wait([
+          ApiService.get(ApiEndpoints.leaderboardOverview),
+          ApiService.get(ApiEndpoints.leaderboardTopXp),
+        ]);
+        if (!mounted) return;
         setState(() {
-          _overview = results[0].data is Map<String, dynamic> ? results[0].data : {};
-          final xpBody = results[1].data;
-          _topXp = xpBody['data'] ?? [];
-          _season = xpBody['season'];
-
-          final supporterBody = results[2].data;
-          _topSupporters = supporterBody['data'] ?? [];
-          // Use season from supporter if xp didn't have one
-          _season ??= supporterBody['season'];
-
-          final authorBody = results[3].data;
-          _topAuthors = authorBody['data'] ?? [];
-          _season ??= authorBody['season'];
-
+          if (results[0].success && results[0].payload is Map) {
+            _overview = Map<String, dynamic>.from(results[0].payload as Map);
+            if (_overview['season'] is Map) {
+              _season = Map<String, dynamic>.from(_overview['season'] as Map);
+            }
+          }
+          if (results[1].success) {
+            final xpPayload = results[1].payload;
+            _topXp = xpPayload is List
+                ? xpPayload
+                : (xpPayload is Map && xpPayload['data'] is List
+                    ? xpPayload['data']
+                    : []);
+          }
           _isLoading = false;
         });
+      } else if (tabIndex == 1) {
+        final res = await ApiService.get(ApiEndpoints.leaderboardTopSupporters);
+        if (!mounted) return;
+        if (res.success) {
+          final supporterBody = res.payload;
+          setState(() {
+            _topSupporters = supporterBody is List
+                ? supporterBody
+                : ((supporterBody is Map ? supporterBody['data'] : null) ?? []);
+            if (supporterBody is Map && supporterBody['season'] is Map) {
+              _season ??= Map<String, dynamic>.from(supporterBody['season'] as Map);
+            }
+            _isLoading = false;
+          });
+        }
+      } else if (tabIndex == 2) {
+        final res = await ApiService.get(ApiEndpoints.leaderboardTopAuthors);
+        if (!mounted) return;
+        if (res.success) {
+          final authorBody = res.payload;
+          setState(() {
+            _topAuthors = authorBody is List
+                ? authorBody
+                : ((authorBody is Map ? authorBody['data'] : null) ?? []);
+            if (authorBody is Map && authorBody['season'] is Map) {
+              _season ??= Map<String, dynamic>.from(authorBody['season'] as Map);
+            }
+            _isLoading = false;
+          });
+        }
       }
     } catch (_) {
       if (mounted) setState(() => _isLoading = false);
@@ -73,40 +151,72 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    super.build(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       body: SafeArea(
         child: Column(
           children: [
             // ─── Header ───
-            _buildHeader(theme),
+            _buildHeader(tokens),
             // ─── My Rank Card ───
-            if (!_isLoading) _buildMyRankCard(theme),
-            // ─── Tabs ───
-            TabBar(
-              controller: _tabController,
-              labelColor: theme.primaryColor,
-              unselectedLabelColor: Colors.grey[500],
-              indicatorColor: theme.primaryColor,
-              labelStyle: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-              tabs: const [
-                Tab(text: 'Top XP'),
-                Tab(text: 'Top Supporter'),
-                Tab(text: 'Top Author'),
-              ],
+            if (!_isLoading) _buildMyRankCard(tokens),
+            // ─── Comic Pill Tabs ───
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+              child: Container(
+                padding: const EdgeInsets.all(4),
+                decoration: BoxDecoration(
+                  color: tokens.surfaceSecondary,
+                  borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                  border: Border.all(
+                    color: tokens.border,
+                    width: tokens.borderWidth,
+                  ),
+                ),
+                child: TabBar(
+                  controller: _tabController,
+                  indicatorSize: TabBarIndicatorSize.tab,
+                  indicator: BoxDecoration(
+                    color: tokens.accent,
+                    borderRadius: BorderRadius.circular(tokens.buttonRadius - 3),
+                    border: Border.all(color: tokens.border, width: 1.5),
+                  ),
+                  labelColor: Colors.white,
+                  unselectedLabelColor: tokens.textSecondary,
+                  dividerColor: Colors.transparent,
+                  labelStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 12,
+                  ),
+                  unselectedLabelStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    fontWeight: FontWeight.w600,
+                    fontSize: 12,
+                  ),
+                  tabs: const [
+                    Tab(text: 'Top XP'),
+                    Tab(text: 'Top Supporter'),
+                    Tab(text: 'Top Author'),
+                  ],
+                ),
+              ),
             ),
             // ─── Tab Views ───
             Expanded(
               child: _isLoading
-                  ? const Center(child: CircularProgressIndicator())
+                  ? Center(
+                      child: CircularProgressIndicator(color: tokens.accent),
+                    )
                   : TabBarView(
                       controller: _tabController,
                       children: [
-                        _buildRankList(_topXp, 'xp'),
-                        _buildRankList(_topSupporters, 'supporter'),
-                        _buildRankList(_topAuthors, 'author'),
+                        _buildRankList(_topXp, 'xp', tokens),
+                        _buildRankList(_topSupporters, 'supporter', tokens),
+                        _buildRankList(_topAuthors, 'author', tokens),
                       ],
                     ),
             ),
@@ -116,46 +226,44 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
     );
   }
 
-  Widget _buildHeader(ThemeData theme) {
-    final daysLeft = _season != null ? DateTime.parse(_season!['end_date']).difference(DateTime.now()).inDays : 0;
+  Widget _buildHeader(AppThemeTokens tokens) {
+    final daysLeft = _season != null
+        ? DateTime.parse(_season!['end_date']).difference(DateTime.now()).inDays
+        : 0;
 
     return Padding(
-      padding: const EdgeInsets.fromLTRB(20, 12, 12, 8),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
       child: Row(
         children: [
-          Icon(Icons.emoji_events_rounded, color: Colors.amber[700], size: 28),
-          const SizedBox(width: 10),
           Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Leaderboard',
-                  style: TextStyle(
-                    fontSize: 22,
-                    fontWeight: FontWeight.bold,
-                    color: Theme.of(context).textTheme.bodyLarge?.color,
-                  ),
-                ),
-                if (_season != null)
-                  Text(
-                    '${_season!['name']} · $daysLeft hari lagi',
-                    style: TextStyle(fontSize: 12, color: Colors.grey[500]),
-                  ),
-              ],
+            child: PopSectionTitle(
+              title: 'Leaderboard',
+              subtitle: _season != null
+                  ? '${_season!['name']} • $daysLeft hari lagi'
+                  : 'Peringkat pembaca & author teratas',
             ),
           ),
-          IconButton(
-            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReaderGuideScreen())),
-            icon: Icon(Icons.school_outlined, color: theme.primaryColor, size: 22),
-            tooltip: 'Reader Guide',
+          PopPanel(
+            onTap: () => Navigator.push(
+              context,
+              MaterialPageRoute(builder: (_) => const ReaderGuideScreen()),
+            ),
+            padding: const EdgeInsets.all(8),
+            borderRadius: tokens.buttonRadius,
+            shadowOffset: const Offset(2, 2),
+            backgroundColor: tokens.surface,
+            child: Icon(
+              Icons.school_outlined,
+              color: tokens.accent,
+              size: 20,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildMyRankCard(ThemeData theme) {
+  Widget _buildMyRankCard(AppThemeTokens tokens) {
     final mySeasonXp = _overview['my_season_xp'];
     final mySeasonSpending = _overview['my_season_spending'];
     final mySeasonEarning = _overview['my_season_earning'];
@@ -169,86 +277,131 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
 
     final supporterLevel = _overview['my_supporter_level'];
 
-    return Container(
-      margin: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(colors: [theme.primaryColor.withAlpha(15), theme.primaryColor.withAlpha(40)]),
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: theme.primaryColor.withAlpha(40)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              // Supporter Badge
-              if (supporterLevel != null) ...[
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+      child: PopPanel(
+        padding: const EdgeInsets.all(14),
+        borderRadius: tokens.cardRadius,
+        shadowOffset: const Offset(3, 3),
+        borderWidth: tokens.borderWidth,
+        backgroundColor: tokens.surface,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                if (supporterLevel != null) ...[
+                  PopTag(
+                    label: (supporterLevel['name'] ?? '').toString().toUpperCase(),
+                    isAccent: true,
+                    fontSize: 10,
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                   decoration: BoxDecoration(
-                    color: _parseColor(supporterLevel['color']).withAlpha(30),
-                    borderRadius: BorderRadius.circular(8),
+                    color: tokens.surfaceSecondary,
+                    borderRadius: BorderRadius.circular(6),
+                    border: Border.all(
+                      color: tokens.border,
+                      width: 1.5,
+                    ),
                   ),
                   child: Text(
-                    supporterLevel['name'] ?? '',
+                    'Level $myLevel',
                     style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w600,
-                      color: _parseColor(supporterLevel['color']),
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
                     ),
                   ),
                 ),
-                const SizedBox(width: 8),
-              ],
-              Text(
-                'Lv.$myLevel',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.grey[800]),
-              ),
-              const Spacer(),
-            ],
-          ),
-          const SizedBox(height: 10),
-          // XP Progress Bar
-          Row(
-            children: [
-              Text('XP $totalXp / $nextLevelXp', style: TextStyle(fontSize: 11, color: Colors.grey[600])),
-              const SizedBox(width: 8),
-              Expanded(
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: nextLevelXp > 0 ? (totalXp / nextLevelXp).clamp(0.0, 1.0) : 0,
-                    minHeight: 6,
-                    backgroundColor: Colors.grey[200],
-                    color: theme.primaryColor,
+                const Spacer(),
+                Text(
+                  'XP $totalXp / $nextLevelXp',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: tokens.textSecondary,
                   ),
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          // Season Stats Row
-          Row(
-            children: [
-              _buildStatChip(icon: Icons.bolt_rounded, label: '$seasonXp XP', color: Colors.orange),
-              const SizedBox(width: 8),
-              _buildStatChip(icon: Icons.monetization_on_outlined, label: '$seasonSpent spent', color: Colors.green),
-              if (seasonEarned > 0) ...[
-                const SizedBox(width: 8),
-                _buildStatChip(icon: Icons.savings_outlined, label: '$seasonEarned earned', color: Colors.blue),
               ],
-            ],
-          ),
-        ],
+            ),
+            const SizedBox(height: 10),
+            // Tactile XP Progress Bar
+            Container(
+              height: 10,
+              decoration: BoxDecoration(
+                color: tokens.surfaceSecondary,
+                borderRadius: BorderRadius.circular(5),
+                border: Border.all(
+                  color: tokens.border,
+                  width: 1.5,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(3),
+                child: LinearProgressIndicator(
+                  value: nextLevelXp > 0
+                      ? (totalXp / nextLevelXp).clamp(0.0, 1.0)
+                      : 0,
+                  backgroundColor: Colors.transparent,
+                  valueColor: AlwaysStoppedAnimation(tokens.accent),
+                ),
+              ),
+            ),
+            const SizedBox(height: 10),
+            // Season Stats Row
+            Row(
+              children: [
+                _buildStatChip(
+                  icon: Icons.bolt_rounded,
+                  label: '$seasonXp XP',
+                  color: Colors.amber[800]!,
+                  tokens: tokens,
+                ),
+                const SizedBox(width: 8),
+                _buildStatChip(
+                  icon: Icons.monetization_on_outlined,
+                  label: '$seasonSpent spent',
+                  color: Colors.green[700]!,
+                  tokens: tokens,
+                ),
+                if (seasonEarned > 0) ...[
+                  const SizedBox(width: 8),
+                  _buildStatChip(
+                    icon: Icons.savings_outlined,
+                    label: '$seasonEarned earned',
+                    color: Colors.blue[700]!,
+                    tokens: tokens,
+                  ),
+                ],
+              ],
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _buildStatChip({required IconData icon, required String label, required Color color}) {
+  Widget _buildStatChip({
+    required IconData icon,
+    required String label,
+    required Color color,
+    required AppThemeTokens tokens,
+  }) {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: color.withAlpha(20), borderRadius: BorderRadius.circular(8)),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSecondary,
+        borderRadius: BorderRadius.circular(6),
+        border: Border.all(
+          color: tokens.border,
+          width: 1.5,
+        ),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -256,47 +409,69 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
           const SizedBox(width: 4),
           Text(
             label,
-            style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: tokens.textPrimary,
+            ),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildRankList(List<dynamic> items, String type) {
+  Widget _buildRankList(
+    List<dynamic> items,
+    String type,
+    AppThemeTokens tokens,
+  ) {
     if (items.isEmpty) {
       return Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.leaderboard_outlined, size: 48, color: Colors.grey[300]),
+            Icon(
+              Icons.leaderboard_outlined,
+              size: 48,
+              color: tokens.textSecondary.withValues(alpha: 0.4),
+            ),
             const SizedBox(height: 8),
-            Text('Belum ada data', style: TextStyle(color: Colors.grey[400], fontSize: 14)),
+            Text(
+              'Belum ada data',
+              style: TextStyle(
+                fontFamily: tokens.displayFamily,
+                color: tokens.textSecondary,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
           ],
         ),
       );
     }
 
     return RefreshIndicator(
+      color: tokens.accent,
       onRefresh: _fetchAll,
       child: ListView.builder(
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
         itemCount: items.length,
         itemBuilder: (context, index) {
           final item = items[index];
-          return _buildRankTile(item, index + 1, type, Theme.of(context));
+          return _buildRankTile(item, index + 1, type, tokens);
         },
       ),
     );
   }
 
-  Widget _buildRankTile(Map<String, dynamic> item, int rank, String type, ThemeData theme) {
-    // Extract user data (shape differs between endpoints)
+  Widget _buildRankTile(
+    Map<String, dynamic> item,
+    int rank,
+    String type,
+    AppThemeTokens tokens,
+  ) {
     final userData = item['user'] ?? item['author'] ?? item;
 
-    // Different persona per leaderboard type:
-    // - Top XP & Top Supporter: show Reader identity (name + avatar_url)
-    // - Top Author: show Author identity (pen_name + author_avatar_url)
     final String name;
     final String? avatar;
     if (type == 'author') {
@@ -307,7 +482,6 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
       avatar = userData['avatar_url'];
     }
 
-    // Stat value — updated for new season-based leaderboards
     String statValue;
     IconData statIcon;
     Color statColor;
@@ -315,7 +489,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
     if (type == 'xp') {
       statValue = '${_formatNumber(item['xp'] ?? 0)} XP';
       statIcon = Icons.bolt_rounded;
-      statColor = Colors.orange[700]!;
+      statColor = Colors.amber[800]!;
     } else if (type == 'supporter') {
       statValue = '${_formatNumber(item['total_spent'] ?? 0)} Coins';
       statIcon = Icons.monetization_on_outlined;
@@ -326,115 +500,161 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
       statColor = Colors.blue[700]!;
     }
 
-    // Rank medal
-    Widget rankWidget;
-    if (rank <= 3) {
-      final colors = [Colors.amber[700]!, Colors.grey[400]!, Colors.brown[400]!];
-      final icons = [Icons.looks_one_rounded, Icons.looks_two_rounded, Icons.looks_3_rounded];
-      rankWidget = Icon(icons[rank - 1], color: colors[rank - 1], size: 28);
-    } else {
-      rankWidget = SizedBox(
-        width: 28,
-        child: Text(
-          '#$rank',
-          textAlign: TextAlign.center,
-          style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey[500]),
-        ),
-      );
-    }
-
-    // Supporter badge (for Top XP and Top Supporter tabs)
     final supporterLevel = userData['supporter_level'] ?? item['supporter_level'];
     String? badgeName;
-    Color? badgeColor;
     if (supporterLevel != null) {
       badgeName = supporterLevel['name'];
-      badgeColor = _parseColor(supporterLevel['color']);
     }
-
-    // Author tier (for Top Author tab)
     final authorTier = userData['author_tier'] ?? item['author_tier'];
 
-    // Resolve the target user id for profile navigation. Entry exposes a flat
-    // `user_id`; nested user/author objects fall back to their own `id`.
-    final int? targetId = _asInt(item['user_id']) ?? _asInt(userData['id']) ?? _asInt(userData['author_id']);
+    final int? targetId = _asInt(item['user_id']) ??
+        _asInt(userData['id']) ??
+        _asInt(userData['author_id']);
 
-    return InkWell(
-      borderRadius: BorderRadius.circular(12),
-      onTap: targetId == null ? null : () => _openProfile(targetId, type),
-      child: Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-      decoration: BoxDecoration(
-        color: rank <= 3 ? Colors.amber.withAlpha(10) : Colors.white,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: rank <= 3 ? Colors.amber.withAlpha(40) : Colors.grey.withAlpha(30)),
-      ),
-      child: Row(
-        children: [
-          rankWidget,
-          const SizedBox(width: 12),
-          // Avatar
-          CircleAvatar(
-            radius: 20,
-            backgroundColor: Colors.grey[200],
-            backgroundImage: avatar != null ? NetworkImage(ApiService.getImageUrl(avatar)) : null,
-            child: avatar == null ? Icon(Icons.person, color: Colors.grey[400], size: 20) : null,
-          ),
-          const SizedBox(width: 12),
-          // Name + Badge/Tier
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  name,
-                  style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
+    final isPodium = rank <= 3;
+    final podiumColors = [
+      const Color(0xFFFFD54F), // Gold
+      const Color(0xFFCFD8DC), // Silver
+      const Color(0xFFFFCC80), // Bronze
+    ];
+    final podiumAccent = isPodium ? podiumColors[rank - 1] : tokens.surface;
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: PopPanel(
+        onTap: targetId == null ? null : () => _openProfile(targetId, type),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+        borderRadius: tokens.cardRadius,
+        shadowOffset: isPodium ? const Offset(2.5, 2.5) : const Offset(1.5, 1.5),
+        borderWidth: tokens.borderWidth,
+        backgroundColor: isPodium ? podiumAccent.withValues(alpha: 0.35) : tokens.surface,
+        child: Row(
+          children: [
+            // Rank Badge
+            Container(
+              width: 32,
+              height: 32,
+              decoration: BoxDecoration(
+                color: isPodium ? podiumAccent : tokens.surfaceSecondary,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: tokens.border,
+                  width: 1.5,
                 ),
-                if (type == 'author' && authorTier != null) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    authorTier.toString().toUpperCase(),
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: theme.primaryColor),
+              ),
+              child: Center(
+                child: Text(
+                  '#$rank',
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
                   ),
-                ] else if (badgeName != null) ...[
-                  const SizedBox(height: 2),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Avatar with ink border
+            Container(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(
+                  color: tokens.border,
+                  width: 1.5,
+                ),
+              ),
+              child: CircleAvatar(
+                radius: 18,
+                backgroundColor: tokens.surfaceSecondary,
+                backgroundImage: avatar != null
+                    ? NetworkImage(ApiService.getImageUrl(avatar))
+                    : null,
+                child: avatar == null
+                    ? Icon(Icons.person, color: tokens.textSecondary, size: 18)
+                    : null,
+              ),
+            ),
+            const SizedBox(width: 10),
+            // Name + Badge/Tier
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
                   Text(
-                    badgeName,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w500, color: badgeColor ?? Colors.grey),
+                    name,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  if (type == 'author' && authorTier != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      authorTier.toString().toUpperCase(),
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w700,
+                        color: tokens.accent,
+                      ),
+                    ),
+                  ] else if (badgeName != null) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      badgeName,
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w600,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            // Stat pill
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: BoxDecoration(
+                color: tokens.surfaceSecondary,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(
+                  color: tokens.border,
+                  width: 1.2,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(statIcon, size: 14, color: statColor),
+                  const SizedBox(width: 4),
+                  Text(
+                    statValue,
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                 ],
-              ],
-            ),
-          ),
-          // Stat
-          Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(statIcon, size: 16, color: statColor),
-              const SizedBox(width: 4),
-              Text(
-                statValue,
-                style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: statColor),
               ),
-            ],
-          ),
-        ],
-      ),
+            ),
+          ],
+        ),
       ),
     );
   }
 
-  // Coerce a dynamic JSON value (int or numeric string) into an int, or null.
   int? _asInt(dynamic value) {
     if (value == null) return null;
     if (value is int) return value;
     return int.tryParse(value.toString());
   }
 
-  // Route to the proper profile screen based on the active leaderboard tab.
   void _openProfile(int id, String type) {
     final Widget screen = type == 'author'
         ? AuthorProfileScreen(authorId: id)
@@ -450,12 +670,5 @@ class _LeaderboardScreenState extends State<LeaderboardScreen> with SingleTicker
       return '${(num / 1000).toStringAsFixed(1)}K';
     }
     return num.toString();
-  }
-
-  Color _parseColor(String? hex) {
-    if (hex == null || hex.isEmpty) return Colors.grey;
-    hex = hex.replaceFirst('#', '');
-    if (hex.length == 6) hex = 'FF$hex';
-    return Color(int.parse(hex, radix: 16));
   }
 }

@@ -4,8 +4,13 @@ import 'package:provider/provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/utils/money_rules.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/loading_screen.dart';
+import '../../../core/widgets/pop_panel.dart';
 import '../../shared/providers/notification_provider.dart';
 import 'author_notification_screen.dart';
+import 'author_pro_screen.dart';
 import 'episode_management_screen.dart';
 import 'withdrawal_screen.dart';
 
@@ -16,16 +21,24 @@ class AuthorDashboardScreen extends StatefulWidget {
   State<AuthorDashboardScreen> createState() => AuthorDashboardScreenState();
 }
 
-class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
+class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
+    with AutomaticKeepAliveClientMixin<AuthorDashboardScreen> {
+  @override
+  bool get wantKeepAlive => true;
+
   bool _isLoading = true;
   String? _errorMessage;
 
   Map<String, dynamic>? _stats;
   List<dynamic> _allSeries = [];
+  bool _isAuthorPro = MoneyRules.current.isAuthorPro;
+  int _proDaysLeft = MoneyRules.current.authorProDaysLeft;
+  String _proExpiryLabel = MoneyRules.current.formattedProExpiry;
 
   @override
   void initState() {
     super.initState();
+    _seedFromCache();
     fetchDashboardData();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
@@ -34,12 +47,71 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
     });
   }
 
+  void _seedFromCache() {
+    final cachedDash = ApiService.getCached(ApiEndpoints.authorDashboard);
+    final cachedSeries = ApiService.getCached(ApiEndpoints.authorSeries);
+    if (cachedSeries != null && cachedSeries.success && cachedSeries.payload is List) {
+      _allSeries = List<dynamic>.from(cachedSeries.payload as List);
+    }
+    if (cachedDash != null && cachedDash.success) {
+      _applyDashboardPayload(cachedDash.payload, _allSeries);
+      _isLoading = false;
+    }
+  }
+
+  void _applyDashboardPayload(dynamic data, List<dynamic> allSeries) {
+    final stats = (data is Map ? data['stats'] : null) ?? {};
+    final proMeta = (data is Map ? data['author_pro'] : null);
+    if (proMeta is Map) {
+      _isAuthorPro = proMeta['is_active'] == true;
+      _proDaysLeft = (proMeta['days_left'] as num?)?.toInt() ??
+          MoneyRules.current.authorProDaysLeft;
+      final rawUntil = proMeta['until']?.toString();
+      if (rawUntil != null && rawUntil.isNotEmpty) {
+        final dt = DateTime.tryParse(rawUntil);
+        if (dt != null) {
+          final d = dt.toLocal();
+          const months = [
+            'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
+            'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
+          ];
+          _proExpiryLabel = '${d.day} ${months[d.month - 1]} ${d.year}';
+        }
+      }
+    }
+
+    int totalEpisodes = 0;
+    for (final s in allSeries) {
+      if (s is Map) {
+        totalEpisodes += (s['episodes_count'] as num?)?.toInt() ?? 0;
+      }
+    }
+
+    _stats = {
+      'total_views': (stats['total_views'] as num?)?.toInt() ?? 0,
+      'followers': (stats['followers'] as num?)?.toInt() ??
+          (stats['total_followers'] as num?)?.toInt() ??
+          0,
+      'total_series': (stats['total_series'] as num?)?.toInt() ?? allSeries.length,
+      'total_episodes': (stats['total_episodes'] as num?)?.toInt() ?? totalEpisodes,
+    };
+  }
+
   // ─── Data Fetching ───
-  Future<void> fetchDashboardData() async {
+  Future<void> fetchDashboardData({bool forceRefresh = false}) async {
+    MoneyRules.refresh().then((_) {
+      if (mounted) {
+        setState(() {
+          _isAuthorPro = MoneyRules.current.isAuthorPro;
+          _proDaysLeft = MoneyRules.current.authorProDaysLeft;
+          _proExpiryLabel = MoneyRules.current.formattedProExpiry;
+        });
+      }
+    });
     try {
       final results = await Future.wait([
-        ApiService.get(ApiEndpoints.authorDashboard),
-        ApiService.get(ApiEndpoints.authorSeries),
+        ApiService.get(ApiEndpoints.authorDashboard, forceRefresh: forceRefresh),
+        ApiService.get(ApiEndpoints.authorSeries, forceRefresh: forceRefresh),
       ]);
       if (!mounted) return;
 
@@ -47,43 +119,37 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
       final seriesResponse = results[1];
 
       if (dashResponse.success) {
-        final data = dashResponse.data;
-        final stats = data['stats'] ?? {};
-
-        List<dynamic> allSeries = [];
-        if (seriesResponse.success) {
-          allSeries = seriesResponse.data is List ? seriesResponse.data : [];
-        }
-
-        int totalEpisodes = 0;
-        for (var s in allSeries) {
-          totalEpisodes += (s['episodes_count'] ?? 0) as int;
+        List<dynamic> allSeries = _allSeries;
+        if (seriesResponse.success && seriesResponse.payload is List) {
+          allSeries = List<dynamic>.from(seriesResponse.payload as List);
         }
 
         setState(() {
-          _stats = {
-            'total_views': stats['total_views'] ?? 0,
-            'followers': stats['followers'] ?? stats['total_followers'] ?? 0,
-            'total_series': stats['total_series'] ?? allSeries.length,
-            'total_episodes': totalEpisodes,
-          };
           _allSeries = allSeries;
+          _applyDashboardPayload(dashResponse.payload, allSeries);
+          _errorMessage = null;
           _isLoading = false;
         });
-      } else {
+      } else if (_stats == null) {
         setState(() {
           _errorMessage =
               'Gagal memuat data dari server (${dashResponse.statusCode})';
           _isLoading = false;
         });
+      } else {
+        setState(() => _isLoading = false);
       }
     } catch (e) {
       if (!mounted) return;
-      setState(() {
-        _errorMessage =
-            'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
-        _isLoading = false;
-      });
+      if (_stats == null) {
+        setState(() {
+          _errorMessage =
+              'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+          _isLoading = false;
+        });
+      } else {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
@@ -102,14 +168,13 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final theme = Theme.of(context);
 
     if (_isLoading) {
-      return Scaffold(
+      return LoadingScreen(
+        color: theme.primaryColor,
         backgroundColor: theme.scaffoldBackgroundColor,
-        body: Center(
-          child: CircularProgressIndicator(color: theme.primaryColor),
-        ),
       );
     }
 
@@ -152,73 +217,120 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
       );
     }
 
+    final tokens = AppTheme.tokensOf(context);
+
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       body: SafeArea(
-        child: RefreshIndicator(
-          onRefresh: fetchDashboardData,
-          color: theme.primaryColor,
-          child: SingleChildScrollView(
-            physics: const AlwaysScrollableScrollPhysics(),
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                // ─── Greeting + Notification ───
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        child: Stack(
+          children: [
+            RefreshIndicator(
+              onRefresh: fetchDashboardData,
+              color: tokens.accent,
+              child: SingleChildScrollView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            'Hi, Author 👋',
-                            style: TextStyle(
-                              fontSize: 22,
-                              fontWeight: FontWeight.bold,
-                              color: theme.textTheme.bodyLarge?.color,
+                    // ─── Greeting + Notification ───
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                runSpacing: 4,
+                                children: [
+                                  Text(
+                                    'Hi, Author',
+                                    style: TextStyle(
+                                      fontFamily: tokens.displayFamily,
+                                      fontSize: 24,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.5,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                  Tooltip(
+                                    message: _isAuthorPro
+                                        ? 'Author Pro Aktif (Sisa $_proDaysLeft Hari, s/d $_proExpiryLabel). Ketuk untuk detail.'
+                                        : 'Akun Free dikenakan potongan 20% saat tarik dana. Ketuk untuk upgrade ke Author Pro (0% potongan).',
+                                    child: GestureDetector(
+                                      onTap: _openAuthorProScreen,
+                                      child: PopTag(
+                                        label: _isAuthorPro
+                                            ? 'AUTHOR PRO • $_proDaysLeft HARI'
+                                            : 'FREE AUTHOR • UPGRADE PRO',
+                                        icon: _isAuthorPro
+                                            ? Icons.workspace_premium_rounded
+                                            : Icons.arrow_upward_rounded,
+                                        backgroundColor: _isAuthorPro
+                                            ? tokens.accent
+                                            : tokens.accentSecondary,
+                                        textColor: _isAuthorPro
+                                            ? Colors.white
+                                            : tokens.textPrimary,
+                                        fontSize: 9.5,
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                'Continue building your story today.',
+                                style: TextStyle(
+                                  fontFamily: AppTheme.bodyFontFamily,
+                                  fontSize: 13,
+                                  color: tokens.textSecondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                    PopPanel(
+                      borderRadius: 20,
+                      padding: EdgeInsets.zero,
+                      shadowOffset: const Offset(2, 2),
+                      color: tokens.surface,
+                      child: IconButton(
+                        onPressed: () {
+                          Navigator.push(
+                            context,
+                            MaterialPageRoute(
+                              builder: (_) => const AuthorNotificationScreen(),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          Text(
-                            'Continue building your story today.',
-                            style: TextStyle(
-                              fontSize: 13,
-                              color: Colors.grey[500],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: () {
-                        Navigator.push(
-                          context,
-                          MaterialPageRoute(
-                            builder: (_) => const AuthorNotificationScreen(),
-                          ),
-                        ).then((_) {
-                          if (context.mounted) {
-                            context.read<NotificationProvider>().fetchUnreadCount();
-                          }
-                        });
-                      },
-                      icon: Consumer<NotificationProvider>(
-                        builder: (context, notifProvider, child) {
-                          if (notifProvider.unreadCount > 0) {
-                            return Badge(
-                              label: Text(notifProvider.unreadCount > 99 ? '99+' : notifProvider.unreadCount.toString()),
-                              child: Icon(Icons.notifications_outlined, color: Colors.grey[700]),
-                            );
-                          }
-                          return Icon(Icons.notifications_outlined, color: Colors.grey[700]);
+                          ).then((_) {
+                            if (context.mounted) {
+                              context.read<NotificationProvider>().fetchUnreadCount();
+                            }
+                          });
                         },
+                        icon: Consumer<NotificationProvider>(
+                          builder: (context, notifProvider, child) {
+                            if (notifProvider.unreadCount > 0) {
+                              return Badge(
+                                label: Text(notifProvider.unreadCount > 99 ? '99+' : notifProvider.unreadCount.toString()),
+                                child: Icon(Icons.notifications_none_rounded, color: tokens.textPrimary),
+                              );
+                            }
+                            return Icon(Icons.notifications_none_rounded, color: tokens.textPrimary);
+                          },
+                        ),
                       ),
                     ),
                   ],
                 ),
-                const SizedBox(height: 24),
+                const SizedBox(height: 20),
 
                 // ─── Quick Stats Cards ───
                 Row(
@@ -226,17 +338,17 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
                     _StatCard(
                       title: 'Total Views',
                       value: _formatNumber(_stats!['total_views']),
-                      icon: Icons.visibility_outlined,
-                      color: Colors.blue,
-                      theme: theme,
+                      icon: Icons.visibility_rounded,
+                      color: tokens.accent,
+                      tokens: tokens,
                     ),
                     const SizedBox(width: 12),
                     _StatCard(
                       title: 'Followers',
                       value: _formatNumber(_stats!['followers']),
-                      icon: Icons.people_outline,
-                      color: theme.primaryColor,
-                      theme: theme,
+                      icon: Icons.people_rounded,
+                      color: tokens.accentSecondary,
+                      tokens: tokens,
                     ),
                   ],
                 ),
@@ -246,17 +358,17 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
                     _StatCard(
                       title: 'Total Series',
                       value: _stats!['total_series'].toString(),
-                      icon: Icons.auto_stories_outlined,
-                      color: Colors.orange,
-                      theme: theme,
+                      icon: Icons.auto_stories_rounded,
+                      color: tokens.accentSecondary,
+                      tokens: tokens,
                     ),
                     const SizedBox(width: 12),
                     _StatCard(
                       title: 'Episodes',
                       value: _stats!['total_episodes'].toString(),
-                      icon: Icons.layers_outlined,
-                      color: Colors.teal,
-                      theme: theme,
+                      icon: Icons.layers_rounded,
+                      color: tokens.accent,
+                      tokens: tokens,
                     ),
                   ],
                 ),
@@ -267,138 +379,141 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
                   builder: (context) {
                     final user = context.watch<AuthProvider>().user;
                     final coins = user?['coins'] ?? 0;
-                    return GestureDetector(
+                    return PopPanel(
                       onTap: () {
                         Navigator.push(context, MaterialPageRoute(builder: (_) => const WithdrawalScreen()));
                       },
-                      child: Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(20),
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            colors: [Colors.green.shade700, Colors.green.shade400],
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
+                      color: tokens.surface,
+                      borderRadius: tokens.cardRadius,
+                      shadowOffset: const Offset(4, 4),
+                      padding: const EdgeInsets.all(18),
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: tokens.accentSecondary,
+                              borderRadius: BorderRadius.circular(tokens.controlRadius),
+                              border: Border.all(color: tokens.border, width: tokens.borderWidth),
+                            ),
+                            child: Icon(Icons.monetization_on_rounded, color: tokens.textPrimary, size: 28),
                           ),
-                          borderRadius: BorderRadius.circular(16),
-                        ),
-                        child: Row(
-                          children: [
-                            const Icon(Icons.account_balance_wallet, color: Colors.white, size: 32),
-                            const SizedBox(width: 16),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  const Text('Pendapatan', style: TextStyle(color: Colors.white70, fontSize: 13)),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    '$coins Coins',
-                                    style: const TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold),
+                          const SizedBox(width: 14),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  'Pendapatan Koin',
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.bodyFontFamily,
+                                    color: tokens.textSecondary,
+                                    fontSize: 12,
                                   ),
-                                  Text(
-                                    '≈ Rp ${_formatNumber(coins * 70)}',
-                                    style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  '$coins Coins',
+                                  style: TextStyle(
+                                    fontFamily: tokens.displayFamily,
+                                    color: tokens.textPrimary,
+                                    fontSize: 20,
+                                    fontWeight: FontWeight.w800,
                                   ),
-                                ],
-                              ),
+                                ),
+                                Text(
+                                  '≈ Rp ${_formatNumber(MoneyRules.toRupiah(coins))}',
+                                  style: TextStyle(
+                                    fontFamily: AppTheme.bodyFontFamily,
+                                    color: tokens.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
                             ),
-                            Container(
-                              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                              decoration: BoxDecoration(
-                                color: Colors.white.withValues(alpha: 0.2),
-                                borderRadius: BorderRadius.circular(20),
-                              ),
-                              child: const Text('Tarik Dana', style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-                            ),
-                          ],
-                        ),
+                          ),
+                          PopButton(
+                            text: 'Tarik',
+                            icon: Icons.account_balance_wallet_rounded,
+                            isFullWidth: false,
+                            height: 38,
+                            padding: const EdgeInsets.symmetric(horizontal: 14),
+                            fontSize: 12,
+                            backgroundColor: tokens.accent,
+                            onPressed: () {
+                              Navigator.push(context, MaterialPageRoute(builder: (_) => const WithdrawalScreen()));
+                            },
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
-                const SizedBox(height: 28),
+                const SizedBox(height: 24),
 
                 // ─── Draft Reminder Section ───
                 if (_drafts.isNotEmpty) ...[
-                  _sectionHeader(
-                    'Drafts (${_drafts.length})',
-                    Icons.edit_note_rounded,
-                    Colors.blueGrey,
+                  PopSectionTitle(
+                    title: 'Drafts (${_drafts.length})',
+                    icon: Icons.edit_note_rounded,
                   ),
-                  const SizedBox(height: 10),
-                  ..._drafts
-                      .take(3)
-                      .map(
+                  const SizedBox(height: 6),
+                  ..._drafts.take(3).map(
                         (s) => _QuickSeriesCard(
                           title: s['title'] ?? 'No Title',
-                          subtitle:
-                              '${s['episodes_count'] ?? 0} episodes • Draft',
+                          subtitle: '${s['episodes_count'] ?? 0} episodes · Draft',
                           coverUrl: s['cover_url'],
-                          statusColor: Colors.blueGrey,
-                          theme: theme,
+                          tokens: tokens,
                           onTap: () => _openSeriesDetail(s),
                         ),
                       ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                 ],
 
                 // ─── Scheduled Section ───
                 if (_scheduled.isNotEmpty) ...[
-                  _sectionHeader(
-                    'Scheduled (${_scheduled.length})',
-                    Icons.schedule_rounded,
-                    Colors.orange,
+                  PopSectionTitle(
+                    title: 'Scheduled (${_scheduled.length})',
+                    icon: Icons.schedule_rounded,
                   ),
-                  const SizedBox(height: 10),
-                  ..._scheduled
-                      .take(2)
-                      .map(
+                  const SizedBox(height: 6),
+                  ..._scheduled.take(2).map(
                         (s) => _QuickSeriesCard(
                           title: s['title'] ?? 'No Title',
-                          subtitle:
-                              '${s['episodes_count'] ?? 0} episodes • Scheduled',
+                          subtitle: '${s['episodes_count'] ?? 0} episodes · Scheduled',
                           coverUrl: s['cover_url'],
-                          statusColor: Colors.orange,
-                          theme: theme,
+                          tokens: tokens,
                           onTap: () => _openSeriesDetail(s),
                         ),
                       ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 16),
                 ],
 
                 // ─── Performance Snapshot ───
-                _sectionHeader(
-                  'Performance',
-                  Icons.trending_up_rounded,
-                  Colors.green,
+                const PopSectionTitle(
+                  title: 'Performance Snapshot',
+                  icon: Icons.trending_up_rounded,
                 ),
-                const SizedBox(height: 10),
-                Container(
-                  width: double.infinity,
+                const SizedBox(height: 6),
+                PopPanel(
+                  color: tokens.surfaceAlt,
+                  borderRadius: tokens.cardRadius,
+                  shadowOffset: const Offset(3, 3),
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(
-                    color: theme.cardColor,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: Colors.grey.withAlpha(30)),
-                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Row(
                         children: [
-                          Icon(
-                            Icons.auto_stories_outlined,
-                            size: 16,
-                            color: Colors.grey[500],
-                          ),
-                          const SizedBox(width: 6),
+                          Icon(Icons.auto_stories_rounded, size: 16, color: tokens.accent),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Total ${_allSeries.length} series • ${_stats!['total_episodes']} episodes',
+                              'Total ${_allSeries.length} series · ${_stats!['total_episodes']} episodes',
                               style: TextStyle(
+                                fontFamily: AppTheme.bodyFontFamily,
                                 fontSize: 13,
-                                color: Colors.grey[600],
+                                color: tokens.textPrimary,
                               ),
                             ),
                           ),
@@ -407,18 +522,15 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
                       const SizedBox(height: 8),
                       Row(
                         children: [
-                          Icon(
-                            Icons.visibility_outlined,
-                            size: 16,
-                            color: Colors.grey[500],
-                          ),
-                          const SizedBox(width: 6),
+                          Icon(Icons.visibility_rounded, size: 16, color: tokens.accent),
+                          const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               '${_formatNumber(_stats!['total_views'])} views total',
                               style: TextStyle(
+                                fontFamily: AppTheme.bodyFontFamily,
                                 fontSize: 13,
-                                color: Colors.grey[600],
+                                color: tokens.textPrimary,
                               ),
                             ),
                           ),
@@ -426,36 +538,44 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
                       ),
                       if (_allSeries.isNotEmpty) ...[
                         const SizedBox(height: 12),
-                        const Divider(height: 1),
+                        Container(height: tokens.borderWidth, color: tokens.border),
                         const SizedBox(height: 12),
                         Text(
-                          'Top Series',
+                          'TOP SERIES',
                           style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: Colors.grey[700],
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.5,
+                            color: tokens.textSecondary,
                           ),
                         ),
                         const SizedBox(height: 8),
                         ..._topSeries().map(
                           (s) => Padding(
-                            padding: const EdgeInsets.only(bottom: 4),
+                            padding: const EdgeInsets.only(bottom: 6),
                             child: Row(
                               children: [
                                 Expanded(
                                   child: Text(
                                     s['title'] ?? '',
-                                    style: const TextStyle(fontSize: 13),
+                                    style: TextStyle(
+                                      fontFamily: tokens.displayFamily,
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w700,
+                                      color: tokens.textPrimary,
+                                    ),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
-                                Text(
-                                  '${_formatNumber(s['total_views'] ?? 0)} views',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[500],
-                                  ),
+                                PopTag(
+                                  label: '${_formatNumber(s['total_views'] ?? 0)} VIEWS',
+                                  icon: Icons.visibility_rounded,
+                                  backgroundColor: tokens.surface,
+                                  textColor: tokens.textSecondary,
+                                  fontSize: 9,
+                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                                 ),
                               ],
                             ),
@@ -469,6 +589,103 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
               ],
             ),
           ),
+        ),
+            Positioned(
+              left: 16,
+              right: 16,
+              bottom: 12,
+              child: _buildFloatingAuthorProCard(tokens),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void _openAuthorProScreen() async {
+    await Navigator.push(
+      context,
+      MaterialPageRoute(builder: (_) => const AuthorProScreen()),
+    );
+    fetchDashboardData();
+  }
+
+  Widget _buildFloatingAuthorProCard(AppThemeTokens tokens) {
+    final tooltipText = _isAuthorPro
+        ? 'Status Author Pro aktif s/d $_proExpiryLabel (Sisa $_proDaysLeft Hari). Potongan penarikan 0% & seluruh fitur Pro terbuka.'
+        : 'Upgrade ke Author Pro mulai Rp 29.000/bln untuk menikmati potongan penarikan 0%, Studio AU Modern tanpa batas, dan analitik penuh.';
+
+    return Tooltip(
+      message: tooltipText,
+      child: PopPanel(
+        onTap: _openAuthorProScreen,
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        borderRadius: tokens.cardRadius,
+        shadowOffset: const Offset(4, 4),
+        color: tokens.surface,
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(9),
+              decoration: BoxDecoration(
+                color: _isAuthorPro
+                    ? Colors.green.withValues(alpha: 0.18)
+                    : Colors.amber.withValues(alpha: 0.24),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tokens.border, width: 1.5),
+              ),
+              child: Icon(
+                Icons.workspace_premium_rounded,
+                color: _isAuthorPro ? Colors.green.shade800 : tokens.accent,
+                size: 22,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _isAuthorPro
+                        ? 'Author Pro Aktif • Sisa $_proDaysLeft Hari'
+                        : 'Upgrade ke Author Pro',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    _isAuthorPro
+                        ? 'Aktif s/d $_proExpiryLabel • Potongan tarik dana 0%'
+                        : 'Potongan tarik dana 0% & Studio AU tanpa batas',
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 11,
+                      color: tokens.textSecondary,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            PopButton(
+              text: _isAuthorPro ? 'Durasi Pro' : 'Upgrade Pro',
+              isFullWidth: false,
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              fontSize: 11,
+              backgroundColor: tokens.accent,
+              onPressed: _openAuthorProScreen,
+            ),
+          ],
         ),
       ),
     );
@@ -497,78 +714,65 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen> {
     fetchDashboardData();
   }
 
-  Widget _sectionHeader(String title, IconData icon, Color color) {
-    return Row(
-      children: [
-        Container(
-          padding: const EdgeInsets.all(6),
-          decoration: BoxDecoration(
-            color: color.withAlpha(20),
-            borderRadius: BorderRadius.circular(8),
-          ),
-          child: Icon(icon, size: 16, color: color),
-        ),
-        const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
-        ),
-      ],
-    );
-  }
 }
 
-// ─── Stat Card (reused) ───
+// ─── Stat Card (PopPanel Styled) ───
 class _StatCard extends StatelessWidget {
   final String title;
   final String value;
   final IconData icon;
   final Color color;
-  final ThemeData theme;
+  final AppThemeTokens tokens;
 
   const _StatCard({
     required this.title,
     required this.value,
     required this.icon,
     required this.color,
-    required this.theme,
+    required this.tokens,
   });
 
   @override
   Widget build(BuildContext context) {
     return Expanded(
-      child: Container(
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(
-          color: theme.cardColor,
-          borderRadius: BorderRadius.circular(16),
-        ),
+      child: PopPanel(
+        color: tokens.surface,
+        borderRadius: tokens.cardRadius,
+        shadowOffset: const Offset(3, 3),
+        padding: const EdgeInsets.all(14),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.all(8),
               decoration: BoxDecoration(
-                color: color.withAlpha(25),
-                borderRadius: BorderRadius.circular(12),
+                color: color.withAlpha(160),
+                borderRadius: BorderRadius.circular(tokens.controlRadius),
+                border: Border.all(color: tokens.border, width: tokens.borderWidth),
               ),
-              child: Icon(icon, color: color, size: 22),
+              child: Icon(icon, color: AppTheme.onColor(color), size: 20),
             ),
-            const SizedBox(width: 12),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
                     value,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.bold,
-                      fontSize: 18,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w800,
+                      fontSize: 17,
+                      color: tokens.textPrimary,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
                   Text(
                     title,
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 11,
+                      color: tokens.textSecondary,
+                    ),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -586,91 +790,89 @@ class _QuickSeriesCard extends StatelessWidget {
   final String title;
   final String subtitle;
   final String? coverUrl;
-  final Color statusColor;
-  final ThemeData theme;
+  final AppThemeTokens tokens;
   final VoidCallback onTap;
 
   const _QuickSeriesCard({
     required this.title,
     required this.subtitle,
     this.coverUrl,
-    required this.statusColor,
-    required this.theme,
+    required this.tokens,
     required this.onTap,
   });
 
   @override
   Widget build(BuildContext context) {
     final resolvedCoverUrl = ApiService.getImageUrl(coverUrl);
-    return GestureDetector(
+    return PopPanel(
       onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 8),
-        padding: const EdgeInsets.all(12),
-        decoration: BoxDecoration(
-          color: theme.cardColor,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: Colors.grey.withAlpha(30)),
-        ),
-        child: Row(
-          children: [
-            ClipRRect(
-              borderRadius: BorderRadius.circular(10),
-              child: resolvedCoverUrl.isNotEmpty
-                  ? Image.network(
-                      resolvedCoverUrl,
-                      height: 48,
-                      width: 36,
-                      fit: BoxFit.cover,
-                      errorBuilder: (c, e, s) => _miniPlaceholder(),
-                    )
-                  : _miniPlaceholder(),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(10),
+      borderRadius: tokens.cardRadius,
+      shadowOffset: const Offset(2, 2),
+      child: Row(
+        children: [
+          Container(
+            height: 48,
+            width: 36,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(tokens.controlRadius - 4),
+              border: Border.all(color: tokens.border, width: tokens.borderWidth),
+              color: tokens.surfaceAlt,
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    title,
-                    style: const TextStyle(
-                      fontWeight: FontWeight.w600,
-                      fontSize: 13,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+            clipBehavior: Clip.antiAlias,
+            child: resolvedCoverUrl.isNotEmpty
+                ? Image.network(
+                    resolvedCoverUrl,
+                    fit: BoxFit.cover,
+                    errorBuilder: (c, e, s) => _miniPlaceholder(),
+                  )
+                : _miniPlaceholder(),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 13,
+                    color: tokens.textPrimary,
                   ),
-                  const SizedBox(height: 2),
-                  Text(
-                    subtitle,
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontFamily: AppTheme.bodyFontFamily,
+                    fontSize: 11,
+                    color: tokens.textSecondary,
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            Icon(
-              Icons.chevron_right_rounded,
-              size: 20,
-              color: Colors.grey[400],
-            ),
-          ],
-        ),
+          ),
+          Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: tokens.textSecondary,
+          ),
+        ],
       ),
     );
   }
 
   Widget _miniPlaceholder() {
-    return Container(
-      height: 48,
-      width: 36,
-      decoration: BoxDecoration(
-        color: theme.primaryColor.withAlpha(20),
-        borderRadius: BorderRadius.circular(10),
-      ),
+    return Center(
       child: Icon(
-        Icons.auto_stories,
+        Icons.auto_stories_rounded,
         size: 16,
-        color: theme.primaryColor.withAlpha(100),
+        color: tokens.textSecondary,
       ),
     );
   }
