@@ -1,81 +1,220 @@
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
+import '../../../core/utils/money_rules.dart';
+import '../../../core/utils/user_message.dart';
+import 'author_pro_screen.dart';
+import 'classic_studio_screen.dart';
+import 'modern_studio_screen.dart';
 import 'page_editor_screen.dart';
 
 class EpisodeManagementScreen extends StatefulWidget {
   final int seriesId;
   final String seriesTitle;
+  final bool autoCreateNextEpisode;
 
-  const EpisodeManagementScreen({super.key, required this.seriesId, required this.seriesTitle});
+  const EpisodeManagementScreen({
+    super.key,
+    required this.seriesId,
+    required this.seriesTitle,
+    this.autoCreateNextEpisode = false,
+  });
 
   @override
-  State<EpisodeManagementScreen> createState() => _EpisodeManagementScreenState();
+  State<EpisodeManagementScreen> createState() =>
+      _EpisodeManagementScreenState();
 }
 
 class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   final List<_EpisodeDraft> _episodes = [];
   bool _isLoading = true;
   String? _errorMessage;
+  String _auType = 'classic';
+  dynamic _phoneConfig;
+  dynamic _characters;
+  bool _didTriggerAutoCreate = false;
 
   @override
   void initState() {
     super.initState();
-    _fetchEpisodes();
+    _seedFromCache();
+    _fetchSeriesMetaAndEpisodes();
   }
 
-  @override
-  void dispose() {
-    super.dispose();
+  List<dynamic> _extractEpisodeItems(dynamic payload) {
+    if (payload is List) return payload;
+    if (payload is Map && payload['data'] is List) {
+      return payload['data'] as List;
+    }
+    return const [];
+  }
+
+  bool _metadataReady = false;
+  String _seriesStatus = 'draft';
+
+  void _applySeriesMeta(dynamic payload) {
+    final items = payload is Map ? [payload] : payload;
+    if (items is! List) return;
+    for (final item in items) {
+      if (item is Map && item['id'] == widget.seriesId) {
+        _auType = (item['au_type'] ?? 'classic').toString().toLowerCase();
+        _phoneConfig = item['phone_config'];
+        _characters = item['characters'];
+        _seriesStatus = (item['status'] ?? 'draft').toString();
+        _metadataReady = true;
+        break;
+      }
+    }
+  }
+
+  void _applyEpisodesPayload(dynamic payload) {
+    final data = _extractEpisodeItems(payload);
+    _episodes.clear();
+    for (final item in data) {
+      if (item is! Map) continue;
+      _episodes.add(
+        _EpisodeDraft(
+          id: (item['id'] as num?)?.toInt() ?? 0,
+          title: (item['title'] ?? 'Untitled').toString(),
+          episodeNumber: (item['episode_number'] as num?) ?? 1,
+          status: (item['status'] ?? 'draft').toString(),
+          pagesCount: (item['pages_count'] as num?)?.toInt() ?? 0,
+          coverUrl: item['cover_url']?.toString(),
+          publishedAt: item['published_at']?.toString(),
+          isPremium: item['is_premium'] == true,
+          coinPrice: (item['coin_price'] as num?)?.toInt() ?? 0,
+          auScript: item['au_script']?.toString(),
+        ),
+      );
+    }
+  }
+
+  void _seedFromCache() {
+    final cachedSeries = ApiService.getCached(
+      ApiEndpoints.authorSeriesUpdate(widget.seriesId),
+    );
+    if (cachedSeries != null && cachedSeries.success) {
+      _applySeriesMeta(cachedSeries.payload);
+    }
+    final cachedEps = ApiService.getCached(
+      ApiEndpoints.authorEpisodes(widget.seriesId),
+    );
+    if (cachedEps != null && cachedEps.success) {
+      _applyEpisodesPayload(cachedEps.payload);
+      _isLoading = false;
+    }
+  }
+
+  Future<void> _fetchSeriesMetaAndEpisodes() async {
+    MoneyRules.refresh();
+    await Future.wait([
+      ApiService.get(
+        ApiEndpoints.authorSeriesUpdate(widget.seriesId),
+        forceRefresh: true,
+      ).then((sRes) {
+        if (sRes.success && mounted) {
+          setState(() => _applySeriesMeta(sRes.payload));
+        }
+      }),
+      _fetchEpisodes(),
+    ]);
+    if (!mounted) return;
+    if (!_metadataReady) {
+      setState(() {
+        _errorMessage =
+            'Gagal memuat data seri. Coba lagi sebelum membuka editor.';
+        _isLoading = false;
+      });
+      return;
+    }
+    if (widget.autoCreateNextEpisode &&
+        !_didTriggerAutoCreate &&
+        mounted &&
+        _metadataReady &&
+        _errorMessage == null) {
+      _didTriggerAutoCreate = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        final existingDraft = _episodes
+            .where((e) => e.status == 'draft')
+            .lastOrNull;
+        if (existingDraft != null) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text('Melanjutkan draft: ${existingDraft.title}'),
+              duration: const Duration(seconds: 2),
+            ),
+          );
+          _openPageEditor(existingDraft);
+        } else {
+          _addEpisode();
+        }
+      });
+    }
   }
 
   Future<void> _fetchEpisodes() async {
     try {
-      final response = await ApiService.get(ApiEndpoints.authorEpisodes(widget.seriesId));
+      final response = await ApiService.get(
+        ApiEndpoints.authorEpisodes(widget.seriesId),
+        forceRefresh: true,
+      );
+      if (!mounted) return;
       if (response.success) {
-        final List<dynamic> data = response.data;
+        final items = [..._extractEpisodeItems(response.payload)];
+        final envelope = response.data;
+        final meta = envelope is Map ? envelope['meta'] : null;
+        final lastPage = meta is Map
+            ? (meta['last_page'] as num?)?.toInt() ?? 1
+            : 1;
+        for (var page = 2; page <= lastPage; page++) {
+          final next = await ApiService.get(
+            ApiEndpoints.authorEpisodes(widget.seriesId),
+            queryParams: {'page': page},
+            forceRefresh: true,
+          );
+          if (!mounted) return;
+          if (!next.success) throw Exception(userMessage(next));
+          items.addAll(_extractEpisodeItems(next.payload));
+        }
         setState(() {
-          _episodes.clear();
-          for (var item in data) {
-            _episodes.add(
-              _EpisodeDraft(
-                id: item['id'],
-                title: item['title'] ?? 'Untitled',
-                episodeNumber: item['episode_number'] ?? 1,
-                status: item['status'] ?? 'draft',
-                pagesCount: item['pages_count'] ?? 0,
-                coverUrl: item['cover_url'],
-                publishedAt: item['published_at'],
-                isPremium: item['is_premium'] ?? false,
-                coinPrice: item['coin_price'] ?? 0,
-              ),
-            );
-          }
+          _applyEpisodesPayload(items);
+          _errorMessage = null;
+          _isLoading = false;
+        });
+      } else if (_episodes.isEmpty) {
+        setState(() {
+          _errorMessage =
+              'Gagal mengambil data episode (${response.statusCode})';
           _isLoading = false;
         });
       } else {
-        setState(() {
-          _errorMessage = 'Gagal mengambil data episode (${response.statusCode})';
-          _isLoading = false;
-        });
+        setState(() => _isLoading = false);
       }
     } catch (e) {
-      setState(() {
-        _errorMessage = 'Gagal terhubung ke server. Periksa koneksi Anda.';
-        _isLoading = false;
-      });
+      if (!mounted) return;
+      if (_episodes.isEmpty) {
+        setState(() {
+          _errorMessage = 'Gagal terhubung ke server. Periksa koneksi Anda.';
+          _isLoading = false;
+        });
+      } else {
+        setState(() => _isLoading = false);
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       appBar: AppBar(
         leading: IconButton(
-          icon: Icon(Icons.arrow_back, color: theme.iconTheme.color),
+          icon: Icon(Icons.arrow_back, color: tokens.textPrimary),
           onPressed: () => Navigator.pop(context),
         ),
         title: Column(
@@ -83,74 +222,158 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           children: [
             Text(
               'Manajemen Episode',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: theme.textTheme.titleLarge?.color),
+              style: TextStyle(
+                fontFamily: tokens.displayFamily,
+                fontWeight: FontWeight.w700,
+                fontSize: 18,
+                color: tokens.textPrimary,
+              ),
             ),
             Text(
               widget.seriesTitle,
-              style: TextStyle(fontSize: 12, color: Colors.grey[400], fontWeight: FontWeight.normal),
+              style: TextStyle(
+                fontSize: 12,
+                color: tokens.textSecondary,
+                fontWeight: FontWeight.normal,
+              ),
             ),
           ],
         ),
-        backgroundColor: theme.scaffoldBackgroundColor,
+        backgroundColor: tokens.background,
         elevation: 0,
-        actions: [IconButton(icon: const Icon(Icons.add_box_rounded), onPressed: () => _addEpisode())],
+        surfaceTintColor: Colors.transparent,
+        actions: [
+          IconButton(
+            icon: Icon(Icons.add_box_rounded, color: tokens.accent),
+            onPressed: () => _addEpisode(),
+            tooltip: 'Tambah Episode',
+          ),
+        ],
       ),
       body: _isLoading
-          ? const Center(child: CircularProgressIndicator())
+          ? Center(child: CircularProgressIndicator(color: tokens.accent))
           : _errorMessage != null
           ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
-                  const SizedBox(height: 16),
-                  Text(_errorMessage!),
-                  const SizedBox(height: 16),
-                  ElevatedButton(
-                    onPressed: () {
-                      setState(() {
-                        _isLoading = true;
-                        _errorMessage = null;
-                      });
-                      _fetchEpisodes();
-                    },
-                    child: const Text('Coba Lagi'),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: PopPanel(
+                  padding: const EdgeInsets.all(24),
+                  borderRadius: tokens.cardRadius,
+                  shadowOffset: const Offset(3, 3),
+                  backgroundColor: tokens.surface,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.error_outline_rounded,
+                        size: 44,
+                        color: Colors.red[400],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        _errorMessage!,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(color: tokens.textPrimary),
+                      ),
+                      const SizedBox(height: 16),
+                      PopButton(
+                        label: 'Coba Lagi',
+                        isPrimary: true,
+                        onPressed: () {
+                          setState(() {
+                            _isLoading = true;
+                            _errorMessage = null;
+                          });
+                          _fetchSeriesMetaAndEpisodes();
+                        },
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             )
           : _episodes.isEmpty
           ? Center(
-              child: Column(
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Icon(Icons.auto_stories, size: 60, color: Colors.grey[300]),
-                  const SizedBox(height: 16),
-                  const Text('Belum ada episode'),
-                  const SizedBox(height: 16),
-                  ElevatedButton.icon(
-                    onPressed: () => _addEpisode(),
-                    icon: const Icon(Icons.add),
-                    label: const Text('Buat Episode Pertama'),
-                    style: ElevatedButton.styleFrom(backgroundColor: theme.primaryColor, foregroundColor: Colors.white),
+              child: Padding(
+                padding: const EdgeInsets.all(32),
+                child: PopPanel(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 24,
+                    vertical: 32,
                   ),
-                ],
+                  borderRadius: tokens.cardRadius,
+                  shadowOffset: const Offset(3, 3),
+                  backgroundColor: tokens.surface,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 68,
+                        height: 68,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: tokens.border,
+                            width: tokens.borderWidth,
+                          ),
+                        ),
+                        child: Icon(
+                          Icons.auto_stories,
+                          size: 34,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Belum Ada Episode',
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Text(
+                        'Buat episode pertamamu dan upload halaman cerita sekarang!',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      PopButton(
+                        label: 'Buat Episode Pertama',
+                        icon: Icons.add_rounded,
+                        isPrimary: true,
+                        onPressed: () => _addEpisode(),
+                      ),
+                    ],
+                  ),
+                ),
               ),
             )
           : RefreshIndicator(
-              onRefresh: _fetchEpisodes,
+              color: tokens.accent,
+              onRefresh: _fetchSeriesMetaAndEpisodes,
               child: ListView.builder(
-                padding: const EdgeInsets.all(20),
+                padding: const EdgeInsets.all(16),
                 itemCount: _episodes.length,
                 itemBuilder: (context, i) {
                   final episode = _episodes[i];
                   return _EpisodeTile(
                     episode: episode,
-                    theme: theme,
+                    tokens: tokens,
                     onTap: () => _openPreview(episode),
                     onEdit: () => _openPageEditor(episode),
                     onSettings: () => _openSettings(episode),
-                    onPublish: episode.status == 'draft' && episode.pagesCount > 0
+                    onPublish:
+                        episode.status == 'draft' &&
+                            (episode.pagesCount > 0 ||
+                                (episode.auScript != null &&
+                                    episode.auScript!.isNotEmpty))
                         ? () => _publishEpisode(episode)
                         : null,
                     onDelete: () => _deleteEpisode(episode, i),
@@ -162,92 +385,151 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   }
 
   Future<void> _addEpisode() async {
+    if (_auType == 'modern' &&
+        !MoneyRules.current.isAuthorPro &&
+        _episodes.length >= 3) {
+      await AuthorProPaywall.showGate(
+        context,
+        featureTitle: 'Kuota Episode AU Modern Penuh (3/3)',
+        description:
+            'Akun Free Author dibatasi maksimal 3 episode untuk seri AU Modern Interaktif. Upgrade ke Author Pro untuk membuat episode AU Modern tanpa batas.',
+      );
+      return;
+    }
     final titleCtrl = TextEditingController();
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     final title = await showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (ctx) => Padding(
-        padding: EdgeInsets.fromLTRB(24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+        padding: EdgeInsets.fromLTRB(
+          20,
+          20,
+          20,
+          MediaQuery.of(ctx).viewInsets.bottom + 24,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('New Episode', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            const SizedBox(height: 16),
-            TextField(
-              controller: titleCtrl,
-              decoration: InputDecoration(
-                hintText: 'e.g. Episode 1: The Beginning',
-                hintStyle: TextStyle(color: Colors.grey[400], fontSize: 13),
-                filled: true,
-                fillColor: Theme.of(context).cardColor,
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            PopSectionTitle(
+              title: 'New Episode',
+              subtitle: 'Beri judul untuk episode terbarumu',
+            ),
+            const SizedBox(height: 14),
+            PopPanel(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+              borderRadius: tokens.inputRadius,
+              shadowOffset: const Offset(2, 2),
+              backgroundColor: tokens.surface,
+              child: TextField(
+                controller: titleCtrl,
+                style: TextStyle(
+                  fontFamily: tokens.fontFamily,
+                  fontSize: 14,
+                  color: tokens.textPrimary,
+                ),
+                decoration: InputDecoration(
+                  hintText: 'mis. Episode 1: Awal Mula Petualangan',
+                  hintStyle: TextStyle(
+                    fontFamily: tokens.fontFamily,
+                    color: tokens.textSecondary,
+                    fontSize: 13,
+                  ),
+                  border: InputBorder.none,
+                  isDense: true,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 12),
+                ),
               ),
             ),
             const SizedBox(height: 20),
-            SizedBox(
-              width: double.infinity,
-              child: ElevatedButton(
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: theme.primaryColor,
-                  foregroundColor: Colors.white,
-                  elevation: 0,
-                  padding: const EdgeInsets.symmetric(vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                ),
-                onPressed: () {
-                  Navigator.pop(ctx, titleCtrl.text.trim());
-                },
-                child: const Text('Add Episode', style: TextStyle(fontWeight: FontWeight.bold)),
-              ),
+            PopButton(
+              label: 'Tambah Episode',
+              icon: Icons.add_circle_outline_rounded,
+              isPrimary: true,
+              onPressed: () {
+                Navigator.pop(ctx, titleCtrl.text.trim());
+              },
             ),
           ],
         ),
       ),
     );
 
-    if (title == null || title.isEmpty) return;
+    if (!mounted || title == null || title.isEmpty) return;
 
     setState(() => _isLoading = true);
     try {
-      final response = await ApiService.post(ApiEndpoints.authorEpisodes(widget.seriesId), body: {'title': title});
+      final response = await ApiService.post(
+        ApiEndpoints.authorEpisodes(widget.seriesId),
+        body: {'title': title},
+      );
       if (response.success) {
-        await _fetchEpisodes();
-        // Open page editor for this new episode
-        final newEp = _episodes.lastOrNull;
-        if (newEp != null && mounted) {
-          _openPageEditor(newEp);
+        final payload = response.payload;
+        if (payload is! Map || payload['id'] is! num) {
+          throw const FormatException(
+            'Respons episode tidak valid. Muat ulang daftar episode.',
+          );
         }
+        final newEp = _EpisodeDraft(
+          id: (payload['id'] as num).toInt(),
+          title: (payload['title'] ?? title).toString(),
+          episodeNumber: (payload['episode_number'] as num?) ?? 1,
+          status: (payload['status'] ?? 'draft').toString(),
+          auScript: payload['au_script']?.toString(),
+        );
+        await _fetchEpisodes();
+        if (mounted) _openPageEditor(newEp);
       } else {
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
         if (mounted) {
           ScaffoldMessenger.of(
             context,
-          ).showSnackBar(SnackBar(content: Text('Gagal membuat episode: ${response.message}')));
+          ).showSnackBar(SnackBar(content: Text(userMessage(response))));
         }
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() => _isLoading = false);
+      final message = e is FormatException
+          ? e.message
+          : 'Gagal membuat episode. Periksa koneksi Anda.';
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(message)));
     }
   }
 
   void _openPreview(_EpisodeDraft episode) async {
+    if (_auType == 'modern' ||
+        (episode.auScript != null &&
+            episode.auScript!.trim().isNotEmpty &&
+            episode.pagesCount == 0)) {
+      _openPageEditor(episode);
+      return;
+    }
     if (episode.id == null || episode.pagesCount == 0) {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada halaman untuk di-preview')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Belum ada halaman untuk di-preview')),
+      );
       return;
     }
     setState(() => _isLoading = true);
     try {
-      final response = await ApiService.get(ApiEndpoints.authorPages(episode.id!));
+      final response = await ApiService.get(
+        ApiEndpoints.authorPages(episode.id!),
+      );
       if (mounted) setState(() => _isLoading = false);
 
       if (response.success) {
-        final List<dynamic> data = response.data;
-        final pages = data.map((p) => ApiService.getImageUrl(p['image_path'])).toList();
+        final List<dynamic> data = response.payload as List? ?? [];
+        final pages = data
+            .map((p) => ApiService.getImageUrl(p['image_path']))
+            .toList();
         if (mounted) {
           Navigator.of(context).push(
             MaterialPageRoute(
@@ -257,7 +539,9 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         }
       } else {
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal memuat halaman preview')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Gagal memuat halaman preview')),
+          );
         }
       }
     } catch (_) {
@@ -266,127 +550,360 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   }
 
   void _openPageEditor(_EpisodeDraft episode) async {
-    if (episode.id == null) return;
-    await Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => PageEditorScreen(episodeId: episode.id!, episodeTitle: episode.title),
-      ),
-    );
-    // Refresh after returning
-    _fetchEpisodes();
-  }
+    if (episode.id == null || !mounted) return;
+    if (!_metadataReady) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+            'Data seri belum siap. Muat ulang sebelum membuka editor.',
+          ),
+        ),
+      );
+      return;
+    }
+    if (_auType == 'modern') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ModernStudioScreen(
+            seriesId: widget.seriesId,
+            episodeId: episode.id!,
+            episodeTitle: episode.title,
+            initialPhoneConfig: _phoneConfig,
+            initialAuScript: episode.auScript,
+            isAuthorPro: MoneyRules.current.isAuthorPro,
+          ),
+        ),
+      );
+      _fetchSeriesMetaAndEpisodes();
+      return;
+    }
 
-  void _openSettings(_EpisodeDraft episode) async {
-    if (episode.id == null) return;
-    
-    bool isPremium = episode.isPremium;
-    final priceCtrl = TextEditingController(text: episode.coinPrice > 0 ? episode.coinPrice.toString() : '5');
-    final titleCtrl = TextEditingController(text: episode.title);
-    
-    final theme = Theme.of(context);
-
-    await showModalBottomSheet<bool>(
+    final tokens = AppTheme.tokensOf(context);
+    final mode = await showModalBottomSheet<String>(
       context: context,
-      isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setModalState) => Padding(
-          padding: EdgeInsets.fromLTRB(24, 24, 24, MediaQuery.of(ctx).viewInsets.bottom + 24),
+      backgroundColor: tokens.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text('Pengaturan Episode', style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-              const SizedBox(height: 16),
-              TextField(
-                controller: titleCtrl,
-                decoration: InputDecoration(
-                  labelText: 'Judul Episode',
-                  filled: true,
-                  fillColor: theme.cardColor,
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+              PopSectionTitle(
+                title: 'Pilih Mode Editor AU Klasik',
+                subtitle: 'Episode: ${episode.title}',
+              ),
+              const SizedBox(height: 14),
+              PopPanel(
+                onTap: () => Navigator.pop(ctx, 'canvas'),
+                padding: const EdgeInsets.all(14),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: Row(
+                  children: [
+                    Icon(Icons.forum_outlined, color: tokens.accent, size: 24),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Kanvas AU Klasik (In-App Builder)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Susun bubble chat WA, tweet X, narasi novel & bank karakter',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-              const SizedBox(height: 16),
-              Container(
-                decoration: BoxDecoration(
-                  color: isPremium ? Colors.orange.withValues(alpha: 0.1) : theme.cardColor,
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(color: isPremium ? Colors.orange : Colors.transparent),
+              const SizedBox(height: 10),
+              PopPanel(
+                onTap: () => Navigator.pop(ctx, 'images'),
+                padding: const EdgeInsets.all(14),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.collections_outlined,
+                      color: tokens.textPrimary,
+                      size: 24,
+                    ),
+                    const SizedBox(width: 12),
+                    const Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Upload Gambar Cepat (Quick Upload)',
+                            style: TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 13.5,
+                            ),
+                          ),
+                          SizedBox(height: 2),
+                          Text(
+                            'Unggah gambar screenshot chat atau halaman yang sudah jadi',
+                            style: TextStyle(fontSize: 11.5),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted || mode == null) return;
+    if (mode == 'canvas') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => ClassicStudioScreen(
+            seriesId: widget.seriesId,
+            episodeId: episode.id!,
+            episodeTitle: episode.title,
+            initialAuScript: episode.auScript,
+            initialCharacters: _characters,
+          ),
+        ),
+      );
+    } else {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) => PageEditorScreen(
+            episodeId: episode.id!,
+            episodeTitle: episode.title,
+          ),
+        ),
+      );
+    }
+    _fetchSeriesMetaAndEpisodes();
+  }
+
+  void _openSettings(_EpisodeDraft episode) async {
+    if (episode.id == null) return;
+
+    bool isPremium = episode.isPremium;
+    bool isScheduled = episode.status == 'scheduled';
+    final priceCtrl = TextEditingController(
+      text: episode.coinPrice > 0 ? episode.coinPrice.toString() : '5',
+    );
+    final titleCtrl = TextEditingController(text: episode.title);
+    final tokens = AppTheme.tokensOf(context);
+
+    await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setModalState) => Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            20,
+            20,
+            MediaQuery.of(ctx).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              PopSectionTitle(
+                title: 'Pengaturan Episode',
+                subtitle:
+                    'Status: ${isScheduled
+                        ? 'Scheduled'
+                        : episode.status == 'published'
+                        ? 'Published'
+                        : 'Draft'}',
+              ),
+              const SizedBox(height: 14),
+              PopPanel(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
+                borderRadius: tokens.inputRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: tokens.surface,
+                child: TextField(
+                  controller: titleCtrl,
+                  decoration: const InputDecoration(
+                    labelText: 'Judul Episode',
+                    border: InputBorder.none,
+                    isDense: true,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              PopPanel(
+                padding: EdgeInsets.zero,
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: isPremium
+                    ? Colors.amber.withValues(alpha: 0.15)
+                    : tokens.surface,
                 child: SwitchListTile(
-                  title: const Text('Episode Premium', style: TextStyle(fontWeight: FontWeight.bold)),
-                  subtitle: const Text('Pembaca harus membeli dengan koin untuk membaca episode ini.'),
+                  title: Text(
+                    'Episode Premium',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: const Text(
+                    'Pembaca harus membeli dengan koin untuk membaca episode ini.',
+                    style: TextStyle(fontSize: 12),
+                  ),
                   value: isPremium,
-                  activeTrackColor: Colors.orange,
+                  activeTrackColor: tokens.accent,
                   onChanged: (val) => setModalState(() => isPremium = val),
                 ),
               ),
+              const SizedBox(height: 12),
+              PopPanel(
+                padding: EdgeInsets.zero,
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: isScheduled
+                    ? tokens.accent.withValues(alpha: 0.12)
+                    : tokens.surface,
+                child: SwitchListTile(
+                  title: Text(
+                    'Jadwalkan Rilis Otomatis [PRO]',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                    ),
+                  ),
+                  subtitle: Text(
+                    MoneyRules.current.isAuthorPro
+                        ? 'Tandai episode sebagai terjadwal (Scheduled).'
+                        : 'Khusus pelanggan Author Pro. Ketuk untuk membuka.',
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  value: isScheduled,
+                  activeTrackColor: tokens.accent,
+                  onChanged: (val) {
+                    if (!MoneyRules.current.isAuthorPro) {
+                      Navigator.pop(ctx);
+                      AuthorProPaywall.showGate(
+                        context,
+                        featureTitle: 'Penjadwalan Rilis Episode Otomatis',
+                        description:
+                            'Fitur penjadwalan rilis episode otomatis hanya tersedia untuk pelanggan Author Pro.',
+                      );
+                      return;
+                    }
+                    setModalState(() => isScheduled = val);
+                  },
+                ),
+              ),
               if (isPremium) ...[
-                const SizedBox(height: 16),
-                TextField(
-                  controller: priceCtrl,
-                  keyboardType: TextInputType.number,
-                  decoration: InputDecoration(
-                    labelText: 'Harga (Koin)',
-                    prefixIcon: const Icon(Icons.monetization_on, color: Colors.amber),
-                    filled: true,
-                    fillColor: theme.cardColor,
-                    border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                const SizedBox(height: 14),
+                PopPanel(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 2,
+                  ),
+                  borderRadius: tokens.inputRadius,
+                  shadowOffset: const Offset(2, 2),
+                  backgroundColor: tokens.surface,
+                  child: TextField(
+                    controller: priceCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(
+                      labelText: 'Harga (Koin)',
+                      prefixIcon: Icon(
+                        Icons.monetization_on,
+                        color: Colors.amber,
+                        size: 20,
+                      ),
+                      border: InputBorder.none,
+                      isDense: true,
+                    ),
                   ),
                 ),
               ],
-              const SizedBox(height: 24),
-              SizedBox(
-                width: double.infinity,
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: theme.primaryColor,
-                    foregroundColor: Colors.white,
-                    padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  ),
-                  onPressed: () async {
-                    final newTitle = titleCtrl.text.trim();
-                    final newPrice = int.tryParse(priceCtrl.text) ?? 5;
-                    
-                    if (newTitle.isEmpty) return;
+              const SizedBox(height: 20),
+              PopButton(
+                label: 'Simpan Pengaturan',
+                icon: Icons.save_rounded,
+                isPrimary: true,
+                onPressed: () async {
+                  final newTitle = titleCtrl.text.trim();
+                  final newPrice = int.tryParse(priceCtrl.text) ?? 5;
 
-                    Navigator.pop(ctx, true);
-                    
-                    setState(() => _isLoading = true);
-                    try {
-                      final response = await ApiService.patch(
-                        ApiEndpoints.authorEpisodeUpdate(episode.id!),
-                        body: {
-                          'title': newTitle,
-                          'is_premium': isPremium,
-                          'coin_price': isPremium ? newPrice : 0,
-                        },
-                      );
-                      
-                      if (response.success) {
-                        _fetchEpisodes();
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('Pengaturan episode disimpan!'), backgroundColor: Colors.green),
-                          );
-                        }
-                      } else {
-                        setState(() => _isLoading = false);
-                        if (mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(response.message), backgroundColor: Colors.red),
-                          );
-                        }
+                  if (newTitle.isEmpty) return;
+
+                  Navigator.pop(ctx, true);
+
+                  setState(() => _isLoading = true);
+                  try {
+                    final response = await ApiService.patch(
+                      ApiEndpoints.authorEpisodeUpdate(episode.id!),
+                      body: {
+                        'title': newTitle,
+                        'is_premium': isPremium,
+                        'coin_price': isPremium ? newPrice : 0,
+                        if (MoneyRules.current.isAuthorPro)
+                          'status': isScheduled
+                              ? 'scheduled'
+                              : episode.status == 'scheduled'
+                              ? 'draft'
+                              : episode.status,
+                      },
+                    );
+
+                    if (response.success) {
+                      _fetchEpisodes();
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Pengaturan episode disimpan!'),
+                            backgroundColor: Colors.green,
+                          ),
+                        );
                       }
-                    } catch (e) {
-                      setState(() => _isLoading = false);
+                    } else {
+                      if (mounted) setState(() => _isLoading = false);
+                      if (mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(userMessage(response)),
+                            backgroundColor: Colors.red,
+                          ),
+                        );
+                      }
                     }
-                  },
-                  child: const Text('Simpan Pengaturan', style: TextStyle(fontWeight: FontWeight.bold)),
-                ),
+                  } catch (e) {
+                    if (mounted) setState(() => _isLoading = false);
+                  }
+                },
               ),
             ],
           ),
@@ -399,11 +916,21 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     if (episode.id == null) return;
     setState(() => _isLoading = true);
     try {
-      final response = await ApiService.post(ApiEndpoints.authorEpisodePublish(episode.id!), body: {});
+      final response = await ApiService.post(
+        ApiEndpoints.authorEpisodePublish(episode.id!),
+        body: {},
+      );
       if (response.success) {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Episode berhasil dipublish! 🎉'), backgroundColor: Colors.green),
+            SnackBar(
+              content: Text(
+                _seriesStatus == 'draft'
+                    ? 'Episode diterbitkan. Terbitkan juga serinya agar terlihat oleh pembaca.'
+                    : 'Episode berhasil diterbitkan.',
+              ),
+              backgroundColor: Colors.green,
+            ),
           );
         }
         _fetchEpisodes();
@@ -411,11 +938,13 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         setState(() => _isLoading = false);
         final body = response.data;
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(body['message'] ?? 'Gagal publish')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(body['message'] ?? 'Gagal publish')),
+          );
         }
       }
     } catch (e) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 
@@ -425,9 +954,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         title: const Text('Hapus Episode?'),
-        content: Text('Apakah kamu yakin ingin menghapus "${episode.title}"? Semua halaman akan ikut terhapus.'),
+        content: Text(
+          'Apakah kamu yakin ingin menghapus "${episode.title}"? Semua halaman akan ikut terhapus.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Batal'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
             child: const Text('Hapus', style: TextStyle(color: Colors.red)),
@@ -440,17 +974,21 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
 
     setState(() => _isLoading = true);
     try {
-      final response = await ApiService.delete(ApiEndpoints.authorEpisodeDelete(episode.id!));
+      final response = await ApiService.delete(
+        ApiEndpoints.authorEpisodeDelete(episode.id!),
+      );
       if (response.success) {
         _fetchEpisodes();
       } else {
-        setState(() => _isLoading = false);
+        if (mounted) setState(() => _isLoading = false);
         if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal menghapus episode')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(content: Text('Gagal menghapus episode')),
+          );
         }
       }
     } catch (_) {
-      setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 }
@@ -459,13 +997,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
 class _EpisodeDraft {
   int? id;
   String title;
-  int episodeNumber;
+  num episodeNumber;
   String status;
   int pagesCount;
   String? coverUrl;
   String? publishedAt;
   bool isPremium;
   int coinPrice;
+  String? auScript;
 
   _EpisodeDraft({
     this.id,
@@ -477,13 +1016,14 @@ class _EpisodeDraft {
     this.publishedAt,
     this.isPremium = false,
     this.coinPrice = 0,
+    this.auScript,
   });
 }
 
 // ─── Episode Tile Widget ───
 class _EpisodeTile extends StatelessWidget {
   final _EpisodeDraft episode;
-  final ThemeData theme;
+  final AppThemeTokens tokens;
   final VoidCallback onTap;
   final VoidCallback onEdit;
   final VoidCallback onSettings;
@@ -492,7 +1032,7 @@ class _EpisodeTile extends StatelessWidget {
 
   const _EpisodeTile({
     required this.episode,
-    required this.theme,
+    required this.tokens,
     required this.onTap,
     required this.onEdit,
     required this.onSettings,
@@ -506,42 +1046,47 @@ class _EpisodeTile extends StatelessWidget {
     String statusText;
     switch (episode.status) {
       case 'published':
-        statusColor = Colors.green;
+        statusColor = Colors.green[700]!;
         statusText = 'Published';
         break;
       case 'scheduled':
-        statusColor = Colors.orange;
+        statusColor = Colors.orange[800]!;
         statusText = 'Scheduled';
         break;
       default:
-        statusColor = Colors.grey;
+        statusColor = Colors.grey[600]!;
         statusText = 'Draft';
     }
 
-    return GestureDetector(
-      onTap: onTap,
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(14),
-        decoration: BoxDecoration(
-          color: theme.cardColor,
-          borderRadius: BorderRadius.circular(14),
-          border: episode.status == 'published' ? Border.all(color: Colors.green.withAlpha(30)) : null,
-        ),
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 10),
+      child: PopPanel(
+        onTap: onTap,
+        padding: const EdgeInsets.all(12),
+        borderRadius: tokens.cardRadius,
+        shadowOffset: const Offset(2.5, 2.5),
+        borderWidth: tokens.borderWidth,
+        backgroundColor: tokens.surface,
         child: Row(
           children: [
             // Episode Number Badge
             Container(
-              width: 40,
-              height: 40,
+              width: 44,
+              height: 44,
               decoration: BoxDecoration(
-                color: theme.primaryColor.withAlpha(20),
+                color: tokens.surfaceSecondary,
                 borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tokens.border, width: 1.5),
               ),
               child: Center(
                 child: Text(
-                  'Ep${episode.episodeNumber}',
-                  style: TextStyle(fontWeight: FontWeight.bold, fontSize: 11, color: theme.primaryColor),
+                  'Ep.${episode.episodeNumber}',
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 11,
+                    color: tokens.textPrimary,
+                  ),
                 ),
               ),
             ),
@@ -551,8 +1096,13 @@ class _EpisodeTile extends StatelessWidget {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    episode.title, 
-                    style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                    episode.title,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14,
+                      color: tokens.textPrimary,
+                    ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -562,18 +1112,19 @@ class _EpisodeTile extends StatelessWidget {
                     spacing: 8,
                     runSpacing: 4,
                     children: [
-                      Text('${episode.pagesCount} halaman', style: TextStyle(fontSize: 12, color: Colors.grey[500])),
+                      Text(
+                        '${episode.pagesCount} halaman',
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
                       if (episode.isPremium)
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(Icons.lock, size: 12, color: Colors.orange[400]),
-                            const SizedBox(width: 2),
-                            Text(
-                              '${episode.coinPrice} Coins',
-                              style: TextStyle(fontSize: 11, color: Colors.orange[600], fontWeight: FontWeight.bold),
-                            ),
-                          ],
+                        PopTag(
+                          label: '${episode.coinPrice} Coins',
+                          isAccent: true,
+                          fontSize: 9,
                         ),
                     ],
                   ),
@@ -583,35 +1134,55 @@ class _EpisodeTile extends StatelessWidget {
             // Status badge
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              decoration: BoxDecoration(color: statusColor.withAlpha(25), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(
+                color: statusColor.withValues(alpha: 0.15),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: tokens.border, width: 1.2),
+              ),
               child: Text(
                 statusText,
-                style: TextStyle(fontSize: 10, color: statusColor, fontWeight: FontWeight.w600),
+                style: TextStyle(
+                  fontSize: 10,
+                  color: statusColor,
+                  fontWeight: FontWeight.w700,
+                ),
               ),
             ),
             const SizedBox(width: 4),
             // Edit Pages button
             IconButton(
-              icon: Icon(Icons.edit_note, size: 20, color: theme.primaryColor),
+              icon: Icon(Icons.edit_note, size: 20, color: tokens.accent),
               onPressed: onEdit,
               tooltip: 'Edit Pages',
             ),
             // Settings button
             IconButton(
-              icon: Icon(Icons.settings_outlined, size: 20, color: Colors.grey[600]),
+              icon: Icon(
+                Icons.settings_outlined,
+                size: 18,
+                color: tokens.textSecondary,
+              ),
               onPressed: onSettings,
               tooltip: 'Episode Settings',
             ),
             // Publish button (only for drafts with pages)
             if (onPublish != null)
               IconButton(
-                icon: Icon(Icons.publish_rounded, size: 20, color: Colors.green[600]),
+                icon: Icon(
+                  Icons.publish_rounded,
+                  size: 20,
+                  color: Colors.green[700],
+                ),
                 onPressed: onPublish,
                 tooltip: 'Publish',
               ),
             // Delete button
             IconButton(
-              icon: Icon(Icons.delete_outline, size: 18, color: Colors.red[400]),
+              icon: Icon(
+                Icons.delete_outline,
+                size: 18,
+                color: Colors.red[400],
+              ),
               onPressed: onDelete,
             ),
           ],

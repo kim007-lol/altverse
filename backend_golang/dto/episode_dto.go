@@ -2,19 +2,33 @@ package dto
 
 type CreateEpisodeRequest struct {
 	Title         string   `json:"title"          binding:"required,min=1,max=512"`
-	EpisodeNumber float64  `json:"episode_number" binding:"omitempty,min=0"`
+	EpisodeNumber *float64 `json:"episode_number" binding:"omitempty,min=0,max=999999.99"`
 	CoinPrice     int      `json:"coin_price"     binding:"omitempty,min=0"`
 	IsPremium     *bool    `json:"is_premium"`
 	ImageURLs     []string `json:"image_urls"`
+	AuScript      *string  `json:"au_script"`
 }
 
 type UpdateEpisodeRequest struct {
 	Title         *string  `json:"title"          binding:"omitempty,min=1,max=512"`
-	EpisodeNumber *float64 `json:"episode_number" binding:"omitempty,min=0"`
+	EpisodeNumber *float64 `json:"episode_number" binding:"omitempty,min=0,max=999999.99"`
 	CoinPrice     *int     `json:"coin_price"     binding:"omitempty,min=0"`
 	IsPremium     *bool    `json:"is_premium"`
 	Status        *string  `json:"status"         binding:"omitempty,oneof=draft published scheduled"`
 	ImageURLs     []string `json:"image_urls"`
+	// Musik latar: klien kirim path (string kosong = hapus musik). Pointer
+	// supaya field yang tidak dikirim tidak menimpa nilai lama.
+	MusicPath  *string `json:"music_path"`
+	MusicURL   *string `json:"music_url"`
+	MusicTitle *string `json:"music_title"`
+	AuScript   *string `json:"au_script"`
+}
+
+func (r UpdateEpisodeRequest) ResolveMusicPath() *string {
+	if r.MusicPath != nil {
+		return r.MusicPath
+	}
+	return r.MusicURL
 }
 
 // ResolvePrice maps the (is_premium, coin_price) pair to an effective coin price:

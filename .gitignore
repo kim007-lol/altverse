@@ -1,3 +1,58 @@
+# ─────────────────────────────────────────────────────────────────────────────
+# Secrets — JANGAN PERNAH di-commit. Kalau salah satu file ini pernah masuk
+# history, rotasi kredensialnya: menghapus file tidak menghapus jejaknya.
+# ─────────────────────────────────────────────────────────────────────────────
+.env
+.env.*
+!.env.example
+**/.env
+**/.env.*
+!**/.env.example
+*service-account*.json
+**/google-services.json
+**/GoogleService-Info.plist
+*.pem
+*.key
+*.p12
+*.jks
+
+# ─── Scratch / temp ───
 /tmp/
-*.log
 /tmp_cleanup*.php
+*.log
+*.tmp
+
+# ─── Build artifacts ───
+aureader-dev.exe
+*.exe
+*.exe~
+__pycache__/
+*.pyc
+.tsbuildinfo
+
+# ─── Dependency & build output ───
+node_modules/
+.next/
+.dart_tool/
+/build/
+
+# ─── Tooling / editor lokal ───
+.superpowers/
+.kilo/
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# ─── Output alat analisis (graphify) ───
+graphify-out/
+
+# ─── Aset brainstorming (bukan bagian produk) ───
+vibe_images/
+frontend/artifacts/
+
+# ─── Objek dev storage lokal (DevStorage R2 saat kredensial kosong) ───
+backend_golang/uploads/
+
+# Local recon/scratch artifacts - never commit (may contain captures)
+_recon/

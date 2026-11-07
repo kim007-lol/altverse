@@ -1,42 +1,28 @@
 {
   "recommendations": [
-    // PHP & Laravel
-    "bmewburn.vscode-intelephense-client",
-    "amiralizadeh9480.laravel-extra-intellisense",
-    "onecentlin.laravel-blade",
-    "onecentlin.laravel5-snippets",
-    "ryannaddy.laravel-artisan",
-    
-    // Flutter & Dart
+    // Go backend (backend_golang/)
+    "golang.go",
+
+    // Flutter & Dart (frontend/)
     "dart-code.dart-code",
     "dart-code.flutter",
-    
+
+    // Next.js / TypeScript (web_admin/, web_app/)
+    "dbaeumer.vscode-eslint",
+    "esbenp.prettier-vscode",
+
     // Database
     "cweijan.vscode-postgresql-client2",
-    "mtxr.sqltools",
-    
+
     // Git
     "eamodio.gitlens",
     "mhutchie.git-graph",
-    
-    // Code Quality
+
+    // Code quality
     "editorconfig.editorconfig",
-    "esbenp.prettier-vscode",
-    "dbaeumer.vscode-eslint",
-    
-    // Utilities
-    "christian-kohler.path-intellisense",
-    "formulahendry.auto-rename-tag",
     "streetsidesoftware.code-spell-checker",
-    "wayou.vscode-todo-highlight",
-    "gruntfuggly.todo-tree",
-    
+
     // Markdown
-    "yzhang.markdown-all-in-one",
-    "davidanson.vscode-markdownlint",
-    
-    // Theme (Optional)
-    "pkief.material-icon-theme",
-    "github.github-vscode-theme"
+    "yzhang.markdown-all-in-one"
   ]
 }
