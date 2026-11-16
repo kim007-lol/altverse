@@ -23,7 +23,7 @@ func NewDashboardController(db *gorm.DB) *DashboardController {
 
 // dashboardQueryTimeout plafon SATU agregat. Query yang sebelumnya jalan
 // berurutan sekarang berjalan paralel, jadi latensi endpoint turun dari jumlah
-// seluruh query menjadi yang terberat — dan context deadline-lah yang membuat
+// seluruh query menjadi yang terberat - dan context deadline-lah yang membuat
 // Postgres benar-benar membatalkan query lambat (mis. COUNT penuh di
 // trx_top_ups) alih-alih membiarkannya menggantung sampai admin menyerah.
 const dashboardQueryTimeout = 5 * time.Second
@@ -42,7 +42,10 @@ type dayCount struct {
 
 // recentTopup sepuluh transaksi top-up terakhir.
 type recentTopup struct {
+	ID        uint64  `gorm:"column:id"         json:"id"`
 	OrderID   string  `gorm:"column:order_id"   json:"order_id"`
+	OrderType string  `gorm:"column:order_type" json:"order_type"`
+	ProDays   int     `gorm:"column:pro_days"   json:"pro_days"`
 	AmountIDR float64 `gorm:"column:amount_idr" json:"amount_idr"`
 	Coins     int     `gorm:"column:coins"      json:"coins"`
 	Status    string  `gorm:"column:status"     json:"status"`
@@ -50,7 +53,7 @@ type recentTopup struct {
 }
 
 // dashboardMetrics hasil seluruh agregat. Tidak ada dua goroutine yang menulis
-// field yang sama, dan fieldnya baru dibaca setelah WaitGroup.Wait() — edge
+// field yang sama, dan fieldnya baru dibaca setelah WaitGroup.Wait() - edge
 // happens-before dari WaitGroup itulah yang membuat pembacaan ini aman, bukan
 // kebetulan urutan eksekusi.
 type dashboardMetrics struct {
@@ -92,7 +95,7 @@ type dashboardAggregate struct {
 // runDashboardAggregates menjalankan semua agregat di goroutine terpisah dengan
 // deadline per query, dibatasi dashboardMaxWorkers yang aktif bersamaan.
 //
-// Soal race: yang dibagi antar goroutine hanya ConnPool (sql.DB — memang safe
+// Soal race: yang dibagi antar goroutine hanya ConnPool (sql.DB - memang safe
 // for concurrent use). newSession dipanggil sekali per goroutine dan harus
 // mengembalikan *gorm.DB dengan Statement sendiri: h.db.WithContext menyalin
 // Statement (Clauses map + SQL buffer + Vars) sebelum dipakai, sedangkan rantai
@@ -179,10 +182,13 @@ func (h *DashboardController) GetOverview(c *gin.Context) {
 		// Top-up transactions in the last 7 days.
 		{"recent_topups", func(db *gorm.DB) error {
 			return db.Raw(`
-				SELECT midtrans_order_id AS order_id, amount_idr, coins_requested AS coins, status,
+				SELECT id, midtrans_order_id AS order_id,
+				       CASE WHEN midtrans_order_id LIKE 'PRO-%' THEN 'author_pro' ELSE 'coin' END AS order_type,
+				       CASE WHEN midtrans_order_id LIKE 'PRO-%' THEN coins_requested ELSE 0 END AS pro_days,
+				       amount_idr, coins_requested AS coins, status,
 				       TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS created_at
 				FROM trx_top_ups
-				ORDER BY created_at DESC LIMIT 10
+				ORDER BY trx_top_ups.created_at DESC, trx_top_ups.id DESC LIMIT 10
 			`).Scan(&m.recentTopups).Error
 		}},
 	}

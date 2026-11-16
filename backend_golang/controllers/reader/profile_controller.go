@@ -10,21 +10,45 @@ import (
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/models"
 	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
+	"aureader/backend/repositories"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
 )
 
 type ProfileController struct {
-	userSvc services.UserService
-	storage *r2.Client // nil bila R2 tidak dikonfigurasi
+	userSvc      services.UserService
+	storage      *r2.Client // nil bila R2 tidak dikonfigurasi
+	roleProfiles repositories.RoleProfileRepository
 }
 
-func NewProfileController(userSvc services.UserService, storage *r2.Client) *ProfileController {
-	return &ProfileController{userSvc: userSvc, storage: storage}
+func NewProfileController(userSvc services.UserService, storage *r2.Client, roleProfiles repositories.RoleProfileRepository) *ProfileController {
+	return &ProfileController{userSvc: userSvc, storage: storage, roleProfiles: roleProfiles}
+}
+
+// annotateProfiles mengisi penanda has_author_profile / has_reader_profile dari
+// tabel profil per-peran. Klien memakai penanda ini untuk menampilkan label
+// author dengan benar tanpa menebak dari pen_name.
+func (h *ProfileController) annotateProfiles(user *models.User) {
+	if user == nil || h.roleProfiles == nil {
+		return
+	}
+	rows, err := h.roleProfiles.FindAll(user.ID)
+	if err != nil {
+		return
+	}
+	for _, p := range rows {
+		switch p.Role {
+		case models.RoleAuthor:
+			user.HasAuthorProfile = true
+		case models.RoleReader:
+			user.HasReaderProfile = true
+		}
+	}
 }
 
 func (h *ProfileController) GetProfile(c *gin.Context) {
@@ -34,12 +58,13 @@ func (h *ProfileController) GetProfile(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	h.annotateProfiles(user)
 	helper.OK(c, "Profile fetched", user)
 }
 
 // UpdateProfile menerima JSON maupun multipart/form-data. Klien Flutter mengirim
 // multipart (dengan file avatar) dari layar profil, dan JSON dari penyimpanan
-// preferensi tema — keduanya harus jalan.
+// preferensi tema - keduanya harus jalan.
 func (h *ProfileController) UpdateProfile(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 
@@ -64,13 +89,14 @@ func (h *ProfileController) UpdateProfile(c *gin.Context) {
 	}
 
 	h.applyAndRespond(c, userID, services.UpdateProfileInput{
+		Role:            req.ProfileRole,
 		Name:            req.Name,
 		PenName:         req.PenName,
 		Bio:             req.Bio,
 		ThemePreference: req.ThemePreference,
 		Username:        req.Username,
 		ThemeColor:      req.ThemeColor,
-		SocialLinks:     req.AuthorSocialLinks,
+		SocialLinks:     req.EffectiveSocialLinks(),
 	})
 }
 
@@ -80,6 +106,7 @@ func (h *ProfileController) applyAndRespond(c *gin.Context, userID uint64, input
 		controllers.HandleErr(c, err)
 		return
 	}
+	h.annotateProfiles(user)
 	helper.OK(c, "Profile updated", user)
 }
 
@@ -88,10 +115,16 @@ func isMultipart(c *gin.Context) bool {
 }
 
 // inputFromMultipart memetakan nama field yang dipakai klien Flutter ke input
-// service. Klien memakai beberapa alias (author_bio/bio, author_social_links).
+// service. Klien memakai beberapa alias (author_bio/bio, social_links/author_social_links).
 func (h *ProfileController) inputFromMultipart(c *gin.Context, userID uint64) (services.UpdateProfileInput, error) {
+	_ = userID
 	var input services.UpdateProfileInput
 
+	if v, ok := firstFormValue(c, "profile_role", "role"); ok {
+		if v == models.RoleReader || v == models.RoleAuthor {
+			input.Role = &v
+		}
+	}
 	if v, ok := formValue(c, "name"); ok {
 		input.Name = &v
 	}
@@ -101,7 +134,7 @@ func (h *ProfileController) inputFromMultipart(c *gin.Context, userID uint64) (s
 	if v, ok := formValue(c, "pen_name"); ok {
 		input.PenName = &v
 	}
-	if v, ok := firstFormValue(c, "author_bio", "bio"); ok {
+	if v, ok := firstFormValueAllowEmpty(c, "author_bio", "bio"); ok {
 		input.Bio = &v
 	}
 	if v, ok := formValue(c, "theme_color"); ok {
@@ -113,22 +146,21 @@ func (h *ProfileController) inputFromMultipart(c *gin.Context, userID uint64) (s
 		}
 		input.ThemePreference = &v
 	}
-	if v, ok := formValue(c, "author_social_links"); ok {
+	if v, ok := firstFormValue(c, "social_links", "author_social_links"); ok {
 		if !json.Valid([]byte(v)) {
-			return input, errInvalid("author_social_links bukan JSON yang valid")
+			return input, errInvalid("social_links bukan JSON yang valid")
 		}
 		input.SocialLinks = &v
 	}
 
-	// Avatar opsional: kalau ada file, unggah ke R2 dan simpan URL-nya.
+	// Avatar opsional: kalau ada file, unggah ke R2 dan teruskan URL-nya ke
+	// UpdateProfile agar tersimpan pada profil peran yang tepat.
 	if fileHeader, err := c.FormFile("avatar"); err == nil && fileHeader != nil {
 		url, err := h.storeUpload(c, fileHeader, "avatars")
 		if err != nil {
 			return input, err
 		}
-		if err := h.userSvc.UpdateAvatar(userID, url); err != nil {
-			return input, err
-		}
+		input.AvatarURL = &url
 	}
 
 	return input, nil
@@ -195,7 +227,7 @@ func (h *ProfileController) DeleteBanner(c *gin.Context) {
 	helper.NoContent(c, "Banner deleted")
 }
 
-// Me is the auth/me alias — returns the authenticated user's profile.
+// Me is the auth/me alias - returns the authenticated user's profile.
 func (h *ProfileController) Me(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	user, err := h.userSvc.GetProfile(userID)
@@ -203,6 +235,7 @@ func (h *ProfileController) Me(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	h.annotateProfiles(user)
 	helper.OK(c, "User fetched", user)
 }
 
@@ -240,6 +273,15 @@ func firstFormValue(c *gin.Context, keys ...string) (string, bool) {
 	for _, k := range keys {
 		if v, ok := formValue(c, k); ok {
 			return v, true
+		}
+	}
+	return "", false
+}
+
+func firstFormValueAllowEmpty(c *gin.Context, keys ...string) (string, bool) {
+	for _, k := range keys {
+		if v, ok := c.GetPostForm(k); ok {
+			return strings.TrimSpace(v), true
 		}
 	}
 	return "", false

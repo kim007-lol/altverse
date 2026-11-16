@@ -73,7 +73,22 @@ func DefaultPolicy() Policy {
 		MaxAudioBytes:         12 << 20,
 		MaxEdge:               2048,
 		JPEGQuality:           88,
-		PassThroughUnderBytes: 350 << 10,
+		PassThroughUnderBytes: 500 << 10,
+		MaxAudioSeconds:       600,
+		AudioBitrateKbps:      128,
+		CompressEnabled:       true,
+	}
+}
+
+// ClassicSlidePolicy returns the 1080px-width slide compression caps (up to
+// 1080x1920 for 9:16 stories) used by the unified AU Classic studio and reader.
+func ClassicSlidePolicy() Policy {
+	return Policy{
+		MaxImageBytes:         2 << 20,
+		MaxAudioBytes:         12 << 20,
+		MaxEdge:               1920,
+		JPEGQuality:           85,
+		PassThroughUnderBytes: 500 << 10,
 		MaxAudioSeconds:       600,
 		AudioBitrateKbps:      128,
 		CompressEnabled:       true,

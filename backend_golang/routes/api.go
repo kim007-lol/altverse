@@ -40,9 +40,14 @@ type Controllers struct {
 	Notif          *readerCtrl.NotificationController
 	DeviceToken    *readerCtrl.DeviceTokenController
 	Google         *sharedCtrl.GoogleAuthController
+	PasswordReset  *sharedCtrl.PasswordResetController
 	Unlock         *readerCtrl.UnlockController
 	Collection     *readerCtrl.CollectionController
 	AuthUpload     *authorCtrl.UploadController
+	AuSchema       *authorCtrl.AuSchemaController
+	ClassicStudio  *authorCtrl.ClassicStudioController
+	ClassicReader  *readerCtrl.ClassicReaderController
+	AuProgress     *readerCtrl.AuProgressController
 }
 
 // Register memasang rute. Rate limit sengaja per-keranjang (lihat
@@ -74,12 +79,25 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		// /config SELALU 200, bahkan saat fitur mati: itulah sinyal yang dipakai
 		// aplikasi untuk menampilkan atau menyembunyikan tombol, jadi endpoint ini
 		// tidak boleh ikut 503. Tiga endpoint alur membalas 503 selama
-		// GOOGLE_CLIENT_ID kosong — idiom yang sama dengan upload saat R2 kosong.
+		// GOOGLE_CLIENT_ID kosong - idiom yang sama dengan upload saat R2 kosong.
 		// SignIn ditukar di keranjang auth (10/menit) karena ia menerbitkan sesi.
 		auth.GET("/google/config", ctrl.Google.Config)
 		auth.POST("/google", strict, ctrl.Google.SignIn)
+		auth.GET("/google/status", middleware.Auth(), ctrl.Google.Status)
+		auth.POST("/google/link", middleware.Auth(), strict, ctrl.Google.Link)
 		auth.GET("/google/url", ctrl.Google.AuthorizeURL)
 		auth.GET("/google/callback", ctrl.Google.Callback)
+
+		// ── Lupa password (reset lewat email) ─────────────────────────────────
+		// forgot & reset ditukar di keranjang auth (10/menit) karena keduanya
+		// memicu efek samping (kirim email / ganti sandi + cabut sesi). validate
+		// hanya baca status token, cukup keranjang API umum. Fitur mati (SMTP
+		// kosong) dibalas 503 oleh service, bukan di sini.
+		if ctrl.PasswordReset != nil {
+			auth.POST("/forgot-password", strict, ctrl.PasswordReset.ForgotPassword)
+			auth.POST("/reset-password", strict, ctrl.PasswordReset.ResetPassword)
+			auth.GET("/reset-password/validate", ctrl.PasswordReset.ValidateResetToken)
+		}
 	}
 
 	// ── Public: Discovery ────────────────────────────────────────────────────
@@ -92,10 +110,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 	v1.GET("/genres", ctrl.Discover.ListGenres)
 	v1.GET("/public/genres", ctrl.Discover.ListGenres) // Flutter contract alias
 
-	// ── Public: Comments & likes (read-only) ─────────────────────────────────
-	v1.GET("/episodes/:id/comments", ctrl.Social.GetComments)
-
-	// ── Webhook (no auth — Midtrans calls this) ───────────────────────────────
+	// ── Webhook (no auth - Midtrans calls this) ───────────────────────────────
 	// Webhook punya keranjang sendiri supaya lonjakan notifikasi pembayaran
 	// tidak memakan kuota reader, dan sebaliknya: reader tidak boleh membuat
 	// Midtrans terkena 429 lalu stop mengirim notif.
@@ -113,13 +128,31 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		optAuthed.GET("/leaderboard/overview", ctrl.Gam.GetLeaderboardOverview)
 		optAuthed.GET("/leaderboard/top-supporters", ctrl.Gam.GetTopSupporters)
 		optAuthed.GET("/leaderboard/top-authors", ctrl.Gam.GetTopAuthors)
+		optAuthed.GET("/leaderboard/rewards", ctrl.Gam.GetSeasonRewards)
 
 		// Public Reader Discovery (enriched with continue_reading/personalized data if authenticated)
+		searchLim := middleware.Limit(middleware.BucketSearch)
 		optAuthed.GET("/reader/fyp", ctrl.Discover.GetFYP)
-		optAuthed.GET("/reader/search", ctrl.Discover.Search)
-		optAuthed.GET("/reader/search/suggestions", ctrl.Discover.GetSearchSuggestions)
+		optAuthed.GET("/reader/search", searchLim, ctrl.Discover.Search)
+		optAuthed.GET("/reader/search/suggestions", searchLim, ctrl.Discover.GetSearchSuggestions)
 		optAuthed.GET("/reader/series/:id", ctrl.Discover.GetSeries)
 		optAuthed.GET("/reader/series/:id/episodes", ctrl.Discover.ListEpisodes)
+		optAuthed.GET("/reader/series/:id/episodes/:episodeId", ctrl.Reading.ReadEpisodeNested)
+
+		// Komentar episode bersifat publik (tamu boleh membaca), tetapi login
+		// opsional penting: tanpa itu viewerID selalu 0 dan status is_liked
+		// setiap komentar selalu false, sehingga like komentar tidak pernah
+		// terlihat meski tersimpan.
+		optAuthed.GET("/episodes/:id/comments", ctrl.Social.GetComments)
+		if ctrl.ClassicReader != nil {
+			optAuthed.GET("/reader/series/:id/masterlist", ctrl.ClassicReader.GetSeriesMasterlist)
+			optAuthed.GET("/reader/panels/:panelUid/comments", ctrl.ClassicReader.ListPanelComments)
+		}
+
+		// Public Gamification discovery (guest sees full active catalog, auth sees personalized progress/earned)
+		optAuthed.GET("/missions", ctrl.Gam.GetMissions)
+		optAuthed.GET("/wallet/badges", ctrl.Gam.GetWalletBadges)
+		optAuthed.GET("/gamification/badges", ctrl.Gam.GetAllBadges)
 	}
 
 	// ── Authenticated: Reader ────────────────────────────────────────────────
@@ -137,9 +170,9 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authed.POST("/episodes/:id/progress", ctrl.Reading.UpdateProgress)
 		authed.GET("/user/history", ctrl.Reading.GetHistory)
 
-		// Social: follows
-		authed.POST("/users/:id/follow", writeLim, ctrl.Social.Follow)
-		authed.DELETE("/users/:id/follow", writeLim, ctrl.Social.Unfollow)
+		// Social: follows - aksi follow/unfollow hanya untuk Reader (Author hanya punya Followers)
+		authed.POST("/users/:id/follow", middleware.ReaderOnly(), writeLim, ctrl.Social.Follow)
+		authed.DELETE("/users/:id/follow", middleware.ReaderOnly(), ctrl.Social.Unfollow)
 		authed.GET("/users/:id/followers", ctrl.Social.GetFollowers)
 		authed.GET("/users/:id/following", ctrl.Social.GetFollowing)
 
@@ -149,7 +182,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authed.GET("/user/bookmarks", ctrl.Social.GetBookmarks)
 
 		// Social: likes
-		authed.POST("/series/:id/like", writeLim, ctrl.Social.ToggleSeriesLike)
+		authed.POST("/series/:id/like", writeLim, ctrl.Social.LikeSeries)
 		authed.POST("/episodes/:id/like", writeLim, ctrl.Social.ToggleEpisodeLike)
 
 		// Social: comments
@@ -196,34 +229,48 @@ func Register(r *gin.Engine, ctrl Controllers) {
 
 		// Reader reading & content
 		authed.GET("/reader/history", ctrl.Reading.GetHistory)
-		authed.GET("/reader/series/:id/episodes/:episodeId", ctrl.Reading.ReadEpisodeNested)
-		authed.POST("/reader/series/:id/like", writeLim, ctrl.Social.ToggleSeriesLike)
+		authed.POST("/reader/series/:id/like", writeLim, ctrl.Social.LikeSeries)
 		authed.POST("/reader/series/:id/episodes/:episodeId/like", writeLim, ctrl.Social.ToggleEpisodeLikeNested)
 		authed.POST("/reader/series/:id/episodes/:episodeId/progress", ctrl.Reading.UpdateProgress)
+
+		// Sinkronisasi posisi baca AU lintas perangkat. Auto-save klien tetap
+		// jalur utama; endpoint ini jaring pengamannya.
+		if ctrl.AuProgress != nil {
+			authed.GET("/reader/series/:id/episodes/:episodeId/au-progress", ctrl.AuProgress.Get)
+			authed.PUT("/reader/series/:id/episodes/:episodeId/au-progress", writeLim, ctrl.AuProgress.Save)
+		}
+		if ctrl.ClassicReader != nil {
+			authed.POST("/reader/panels/:panelUid/bookmark", writeLim, ctrl.ClassicReader.BookmarkPanel)
+			authed.DELETE("/reader/panels/:panelUid/bookmark", writeLim, ctrl.ClassicReader.UnbookmarkPanel)
+			authed.GET("/reader/bookmarks/panels", ctrl.ClassicReader.ListBookmarkedPanels)
+			authed.POST("/reader/panels/:panelUid/comments", writeLim, ctrl.ClassicReader.CreatePanelComment)
+			authed.DELETE("/reader/panel-comments/:commentId", writeLim, ctrl.ClassicReader.DeletePanelComment)
+		}
 
 		// Episode unlock / paywall
 		authed.GET("/reader/episodes/unlocked", ctrl.Unlock.ListUnlocked)
 		authed.POST("/reader/episodes/:id/unlock", finLim, ctrl.Unlock.Unlock)
 
-		// Reader social — follow (self-scoped + toggle/check)
-		authed.GET("/reader/following", ctrl.Social.GetMyFollowing)
-		authed.GET("/reader/followers", ctrl.Social.GetMyFollowers)
-		authed.POST("/reader/follow/:userId/toggle", writeLim, ctrl.Social.ToggleFollow)
-		authed.GET("/reader/follow/:userId/check", ctrl.Social.CheckFollow)
+		// Reader social - follow (self-scoped + toggle/check). Hanya mode Reader
+		// yang boleh mengikuti Author; Author memakai /author/followers.
+		authed.GET("/reader/following", middleware.ReaderOnly(), ctrl.Social.GetMyFollowing)
+		authed.GET("/reader/followers", middleware.AuthorOnly(), ctrl.Social.GetMyFollowers)
+		authed.POST("/reader/follow/:userId/toggle", middleware.ReaderOnly(), writeLim, ctrl.Social.ToggleFollow)
+		authed.GET("/reader/follow/:userId/check", middleware.ReaderOnly(), ctrl.Social.CheckFollow)
+		authed.POST("/reader/authors/:userId/follow", middleware.ReaderOnly(), writeLim, ctrl.Social.ToggleFollow)
+		authed.DELETE("/reader/authors/:userId/follow", middleware.ReaderOnly(), writeLim, ctrl.Social.Unfollow)
 
-		// Reader social — bookmarks (toggle/check)
+		// Reader social - bookmarks (toggle/check)
 		authed.GET("/reader/bookmarks", ctrl.Social.GetBookmarks)
 		authed.POST("/reader/bookmarks/:seriesId/toggle", writeLim, ctrl.Social.ToggleBookmark)
 		authed.GET("/reader/bookmarks/:seriesId/check", ctrl.Social.CheckBookmark)
 
 		// Gamification aliases
 		authed.GET("/gamification/daily-status", ctrl.Gam.DailyStatus)
-		authed.GET("/missions", ctrl.Gam.GetMissions)
 		authed.POST("/missions/:missionId/claim", finLim, ctrl.Gam.ClaimMissionByParam)
 		authed.POST("/missions/claim-all", finLim, ctrl.Gam.ClaimAllMissions)
 
 		// Badges (Flutter contract: /wallet/badges + /users/badges/:id/pin)
-		authed.GET("/wallet/badges", ctrl.Gam.GetWalletBadges)
 		authed.POST("/users/badges/:id/pin", writeLim, ctrl.Gam.PinBadge)
 
 		// Tier progress
@@ -283,6 +330,12 @@ func Register(r *gin.Engine, ctrl Controllers) {
 	// ── Author ────────────────────────────────────────────────────────────────
 	authorGroup := v1.Group("/author", middleware.Auth(), middleware.AuthorOnly())
 	{
+		// Kontrak skema AU Modern. Kedua UI (Flutter dan web) membacanya dari
+		// sini supaya katalog adegan, aplikasi, dan batas kuota tidak pernah
+		// berbeda antar UI.
+		if ctrl.AuSchema != nil {
+			authorGroup.GET("/au/schema", ctrl.AuSchema.Get)
+		}
 		authorGroup.GET("/series", ctrl.AuthSeries.ListMySeries)
 		authorGroup.POST("/series", ctrl.AuthSeries.CreateSeries)
 		authorGroup.GET("/series/:id", ctrl.AuthSeries.GetSeries)
@@ -301,7 +354,9 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authorGroup.GET("/analytics/top-episodes", ctrl.AuthDash.TopEpisodes)
 		authorGroup.GET("/analytics/export", ctrl.AuthDash.ExportAnalytics)
 
-		// Banner profil author (gambar disimpan di R2).
+		// Banner profil author (gambar disimpan di R2) & manajemen pengikut author.
+		authorGroup.GET("/followers", ctrl.Social.GetMyFollowers)
+		authorGroup.DELETE("/followers/:followerId", writeLim, ctrl.Social.RemoveMyFollower)
 		authorGroup.POST("/banner", middleware.Limit(middleware.BucketUpload), ctrl.Profile.UploadBanner)
 		authorGroup.DELETE("/banner", writeLim, ctrl.Profile.DeleteBanner)
 
@@ -340,6 +395,29 @@ func Register(r *gin.Engine, ctrl Controllers) {
 			authorGroup.DELETE("/pages/:id", disabled)
 			authorGroup.PATCH("/episodes/:id/reorder", disabled)
 		}
+
+		// ── AU Classic Studio (Live-Linked Cast, Panels, Render Sync, ZIP) ────
+		if ctrl.ClassicStudio != nil {
+			authorGroup.GET("/classic/schema", ctrl.ClassicStudio.GetSchema)
+			authorGroup.GET("/series/:id/classic-characters", ctrl.ClassicStudio.ListCharacters)
+			authorGroup.POST("/series/:id/classic-characters", writeLim, ctrl.ClassicStudio.UpsertCharacter)
+			authorGroup.PUT("/series/:id/classic-characters/:charKey", writeLim, ctrl.ClassicStudio.UpdateCharacter)
+			authorGroup.DELETE("/series/:id/classic-characters/:charKey", writeLim, ctrl.ClassicStudio.DeleteCharacter)
+			authorGroup.GET("/series/:id/classic-assets", ctrl.ClassicStudio.ListSeriesAssets)
+			authorGroup.POST("/series/:id/classic-assets", middleware.ConcurrencyThrottle(16), middleware.Limit(middleware.BucketUpload), ctrl.ClassicStudio.UploadSeriesAsset)
+			authorGroup.DELETE("/series/:id/classic-assets/:assetId", writeLim, ctrl.ClassicStudio.DeleteSeriesAsset)
+			authorGroup.GET("/episodes/:id/classic-studio", ctrl.ClassicStudio.GetEpisodeStudio)
+			authorGroup.PUT("/episodes/:id/classic-settings", writeLim, ctrl.ClassicStudio.UpdateEpisodeSettings)
+			authorGroup.GET("/episodes/:id/panels", ctrl.ClassicStudio.ListPanels)
+			authorGroup.POST("/episodes/:id/panels", writeLim, ctrl.ClassicStudio.CreatePanel)
+			authorGroup.POST("/episodes/:id/panels/upload-slides", writeLim, ctrl.ClassicStudio.UploadEpisodeSlides)
+			authorGroup.PUT("/panels/:panelId", writeLim, ctrl.ClassicStudio.UpdatePanel)
+			authorGroup.POST("/panels/:panelId/duplicate", writeLim, ctrl.ClassicStudio.DuplicatePanel)
+			authorGroup.DELETE("/panels/:panelId", writeLim, ctrl.ClassicStudio.DeletePanel)
+			authorGroup.PATCH("/episodes/:id/panels/reorder", writeLim, ctrl.ClassicStudio.ReorderPanels)
+			authorGroup.POST("/panels/:panelId/render-upload", middleware.ConcurrencyThrottle(16), middleware.Limit(middleware.BucketUpload), ctrl.ClassicStudio.RenderUploadPanel)
+			authorGroup.GET("/episodes/:id/export-zip", ctrl.ClassicStudio.ExportEpisodeZip)
+		}
 	}
 
 	// ── Admin ─────────────────────────────────────────────────────────────────
@@ -350,9 +428,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 	gam := v1.Group("/gamification", middleware.Auth())
 	{
 		gam.GET("/xp", ctrl.Gam.GetMyXP)
-		gam.GET("/missions", ctrl.Gam.GetMissions)
 		gam.POST("/missions/claim", ctrl.Gam.ClaimMission)
-		gam.GET("/badges", ctrl.Gam.GetAllBadges)
 		gam.GET("/badges/me", ctrl.Gam.GetMyBadges)
 		gam.GET("/leaderboard", ctrl.Gam.GetCurrentLeaderboard)
 		gam.GET("/leaderboard/:season_id", ctrl.Gam.GetSeasonLeaderboard)

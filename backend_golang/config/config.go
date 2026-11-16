@@ -1,10 +1,14 @@
 package config
 
 import (
+	"errors"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/joho/godotenv"
 )
@@ -75,7 +79,7 @@ type Config struct {
 	//
 	// SAMA seperti R2 & Midtrans: kosong berarti belum dikonfigurasi, dan fitur
 	// menganggap dirinya mati. Bedanya, di sini "kosong" adalah keadaan TERPILIH
-	// hari ini — kredensial Google Cloud belum dibuat owner. Interface-nya sudah
+	// hari ini - kredensial Google Cloud belum dibuat owner. Interface-nya sudah
 	// lengkap, jadi mengisi GOOGLE_CLIENT_ID (+ secret untuk alur web) adalah satu-
 	// satunya yang dibutuhkan untuk menyalakan fitur; tidak ada kode yang berubah.
 	//
@@ -99,6 +103,23 @@ type Config struct {
 	// (2 menit) yang ditetapkan pkg/googleauth.
 	GoogleClockSkewSecs int
 
+	// SMTP untuk email transaksional (reset password). Kosong berarti fitur
+	// email mati - idiom yang sama dengan R2/Google: endpoint terkait membalas
+	// 503, bukan diam-diam gagal. Kompatibel dengan relay apa pun (Brevo,
+	// Resend, SendGrid, SMTP hosting): host + port + kredensial opsional.
+	SMTPHost     string
+	SMTPPort     int
+	SMTPUsername string
+	SMTPPassword string
+	SMTPFrom     string // alamat pengirim, mis. no-reply@domain
+	SMTPFromName string // nama tampilan pengirim
+
+	// WebAppURL adalah origin aplikasi web (Next.js) tempat link reset password
+	// dibuka; kosong diturunkan dari APP_URL (lihat PasswordResetBaseURL).
+	WebAppURL string
+	// PasswordResetTTLMinutes umur link reset password; 0 memakai default 30.
+	PasswordResetTTLMinutes int
+
 	// Rate Limiting
 	RateLimitRequests int
 	RateLimitPeriod   string // "S" = second, "M" = minute, "H" = hour
@@ -120,6 +141,63 @@ func Load() *Config {
 		log.Println("[CONFIG] No .env file found, reading from OS environment")
 	}
 
+	dbHost := getEnv("DB_HOST", "127.0.0.1")
+	dbPort := getEnv("DB_PORT", "5432")
+	dbUser := getEnv("DB_USER", "postgres")
+	dbPassword := getEnv("DB_PASSWORD", "")
+	dbName := getEnv("DB_NAME", "au_reader")
+	dbSSLMode := getEnv("DB_SSLMODE", "disable")
+
+	if rawDBURL := os.Getenv("DATABASE_URL"); rawDBURL != "" {
+		if u, err := url.Parse(rawDBURL); err == nil {
+			if h := u.Hostname(); h != "" {
+				dbHost = h
+			}
+			if p := u.Port(); p != "" {
+				dbPort = p
+			}
+			if u.User != nil {
+				dbUser = u.User.Username()
+				if pass, ok := u.User.Password(); ok {
+					dbPassword = pass
+				}
+			}
+			if trimmed := strings.TrimPrefix(u.Path, "/"); trimmed != "" {
+				dbName = trimmed
+			}
+			if ssl := u.Query().Get("sslmode"); ssl != "" {
+				dbSSLMode = ssl
+			}
+		}
+	}
+
+	redisHost := getEnv("REDIS_HOST", "127.0.0.1")
+	redisPort := getEnv("REDIS_PORT", "6379")
+	redisPassword := getEnv("REDIS_PASSWORD", "")
+	if addr := os.Getenv("REDIS_ADDR"); addr != "" {
+		if h, p, err := net.SplitHostPort(addr); err == nil {
+			redisHost = h
+			redisPort = p
+		} else {
+			redisHost = addr
+		}
+	}
+	if rawRedis := os.Getenv("REDIS_URL"); rawRedis != "" {
+		if u, err := url.Parse(rawRedis); err == nil {
+			if h := u.Hostname(); h != "" {
+				redisHost = h
+			}
+			if p := u.Port(); p != "" {
+				redisPort = p
+			}
+			if u.User != nil {
+				if pass, ok := u.User.Password(); ok {
+					redisPassword = pass
+				}
+			}
+		}
+	}
+
 	App = &Config{
 		// App
 		AppEnv:  getEnv("APP_ENV", "development"),
@@ -127,21 +205,21 @@ func Load() *Config {
 		AppURL:  getEnv("APP_URL", "http://localhost:8080"),
 
 		// Database
-		DBHost:     getEnv("DB_HOST", "127.0.0.1"),
-		DBPort:     getEnv("DB_PORT", "5432"),
-		DBUser:     getEnv("DB_USER", "postgres"),
-		DBPassword: getEnv("DB_PASSWORD", ""),
-		DBName:     getEnv("DB_NAME", "au_reader"),
-		DBSSLMode:  getEnv("DB_SSLMODE", "disable"),
+		DBHost:     dbHost,
+		DBPort:     dbPort,
+		DBUser:     dbUser,
+		DBPassword: dbPassword,
+		DBName:     dbName,
+		DBSSLMode:  dbSSLMode,
 
 		DBConnectTimeoutSecs:   getEnvInt("DB_CONNECT_TIMEOUT_SECS", 5),
 		DBStatementTimeoutSecs: getEnvInt("DB_STATEMENT_TIMEOUT_SECS", 30),
 		DBIdleTxTimeoutSecs:    getEnvInt("DB_IDLE_TX_TIMEOUT_SECS", 60),
 
 		// Redis
-		RedisHost:     getEnv("REDIS_HOST", "127.0.0.1"),
-		RedisPort:     getEnv("REDIS_PORT", "6379"),
-		RedisPassword: getEnv("REDIS_PASSWORD", ""),
+		RedisHost:     redisHost,
+		RedisPort:     redisPort,
+		RedisPassword: redisPassword,
 		RedisDB:       getEnvInt("REDIS_DB", 0),
 
 		// JWT
@@ -154,7 +232,7 @@ func Load() *Config {
 		R2AccessKeyID:     getEnv("R2_ACCESS_KEY_ID", ""),
 		R2SecretAccessKey: getEnv("R2_SECRET_ACCESS_KEY", ""),
 		R2BucketName:      getEnv("R2_BUCKET_NAME", "aureader"),
-		R2PublicURL:       strings.TrimRight(getEnv("R2_PUBLIC_URL", ""), "/"),
+		R2PublicURL:       strings.TrimRight(getEnv("R2_PUBLIC_URL", getEnv("R2_PUBLIC_BASE_URL", "")), "/"),
 		R2Endpoint:        strings.TrimRight(getEnv("R2_ENDPOINT", ""), "/"),
 		R2APIToken:        getEnv("R2_API_TOKEN", ""),
 
@@ -169,7 +247,7 @@ func Load() *Config {
 		MidtransClientKey:  getEnv("MIDTRANS_CLIENT_KEY", ""),
 		MidtransProduction: getEnvBool("MIDTRANS_IS_PRODUCTION", false),
 
-		// Google Sign-In / OAuth — sengaja tidak punya default: kosong = mati.
+		// Google Sign-In / OAuth - sengaja tidak punya default: kosong = mati.
 		GoogleClientID:          getEnv("GOOGLE_CLIENT_ID", ""),
 		GoogleAndroidClientID:   getEnv("GOOGLE_ANDROID_CLIENT_ID", ""),
 		GoogleIOSClientID:       getEnv("GOOGLE_IOS_CLIENT_ID", ""),
@@ -178,6 +256,16 @@ func Load() *Config {
 		GoogleReturnURL:         getEnv("GOOGLE_RETURN_URL", ""),
 		GoogleLinkExistingEmail: getEnvBool("GOOGLE_LINK_EXISTING_EMAIL", false),
 		GoogleClockSkewSecs:     getEnvInt("GOOGLE_CLOCK_SKEW_SECS", 0),
+
+		// SMTP / reset password
+		SMTPHost:                getEnv("SMTP_HOST", ""),
+		SMTPPort:                getEnvInt("SMTP_PORT", 587),
+		SMTPUsername:            getEnv("SMTP_USERNAME", ""),
+		SMTPPassword:            getEnv("SMTP_PASSWORD", ""),
+		SMTPFrom:                getEnv("SMTP_FROM", ""),
+		SMTPFromName:            getEnv("SMTP_FROM_NAME", "Altverse"),
+		WebAppURL:               strings.TrimRight(getEnv("WEB_APP_URL", ""), "/"),
+		PasswordResetTTLMinutes: getEnvInt("PASSWORD_RESET_TTL_MINUTES", 30),
 
 		// Rate Limiting
 		RateLimitRequests: getEnvInt("RATE_LIMIT_REQUESTS", 60),
@@ -195,14 +283,30 @@ func Load() *Config {
 	}
 
 	// Fail-closed di production: secret default bersifat publik (ada di repo)
-	// sehingga siapa pun bisa menerbitkan JWT yang valid bila dipakai.
+	// sehingga siapa pun bisa menerbitkan JWT yang valid bila dipakai. Secret
+	// dev yang sudah beredar juga ditolak supaya .env lokal tidak pernah bisa
+	// dipakai menerbitkan sesi production.
 	if App.IsProduction() {
-		if App.JWTSecret == "" || App.JWTSecret == "change-this-super-secret-key" || len(App.JWTSecret) < 32 {
-			log.Fatalf("[CONFIG] JWT_SECRET production tidak aman: isi nilai acak minimal 32 karakter.")
+		if err := productionJWTSecretError(App.JWTSecret); err != nil {
+			log.Fatalf("[CONFIG] %v", err)
 		}
 	}
 
 	return App
+}
+
+// productionJWTSecretError menolak secret yang tidak layak untuk production:
+// kosong, default repo, secret dev yang sudah diketahui, atau terlalu pendek.
+// Dipisah dari Load() supaya bisa diuji tanpa mematikan proses test.
+func productionJWTSecretError(secret string) error {
+	switch secret {
+	case "", "change-this-super-secret-key", "dGhpcy1pcy1hLWRldi1vbmx5LWp3dC1zZWNyZXQtY2hhbmdlLWluLXByb2Q=":
+		return errors.New("JWT_SECRET production tidak aman: isi nilai acak minimal 32 karakter.")
+	}
+	if len(secret) < 32 {
+		return errors.New("JWT_SECRET production tidak aman: isi nilai acak minimal 32 karakter.")
+	}
+	return nil
 }
 
 // IsProduction returns true if the app is running in production mode.
@@ -230,9 +334,10 @@ func (c *Config) AllowedOriginsList() []string {
 // ─── Google Sign-In ──────────────────────────────────────────────────────────
 
 // GoogleAudiences adalah daftar client id yang sah sebagai claim `aud` pada
-// id_token. Aplikasi mobile mengirim token yang audience-nya client id PLATFORM
-// (Android/iOS), bukan client id web — karena itu ketiganya diterima dan
-// pemilihannya cukup diisi lewat GOOGLE_*_CLIENT_ID.
+// id_token. SDK native yang memakai serverClientId (Android/iOS Flutter)
+// menghasilkan token dengan aud = client id WEB serverClientId-nya, bukan
+// client id platform; ketiganya tetap diterima supaya konfigurasi apa pun
+// (web saja, platform saja, atau campuran) lolos verifikasi yang sah.
 func (c *Config) GoogleAudiences() []string {
 	seen := make(map[string]bool, 3)
 	out := make([]string, 0, 3)
@@ -277,7 +382,7 @@ func (c *Config) GoogleCallbackURL() string {
 
 // GoogleAppReturnURL adalah tempat browser dilempar setelah callback berhasil.
 // Token dikirim sebagai URL fragment, jadi yang membacanya adalah halaman/deep
-// link aplikasi — bukan access log server.
+// link aplikasi - bukan access log server.
 func (c *Config) GoogleAppReturnURL() string {
 	// Slash penutup dibuang untuk kedua sumber: fragment token ditempel langsung
 	// ("...callback#access_token=..."), jadi bentuk dengan dan tanpa slash tidak
@@ -288,10 +393,91 @@ func (c *Config) GoogleAppReturnURL() string {
 	return strings.TrimRight(strings.TrimSpace(c.AppURL), "/")
 }
 
+// SmtpEnabled true bila host dan alamat pengirim terisi. Username/password
+// opsional (relay lokal tanpa auth untuk dev), tapi produksi harus memakainya.
+func (c *Config) SmtpEnabled() bool {
+	return strings.TrimSpace(c.SMTPHost) != "" && strings.TrimSpace(c.SMTPFrom) != ""
+}
+
+// PasswordResetBaseURL adalah origin tempat halaman /reset-password berada.
+// WEB_APP_URL menang karena aplikasi web biasanya berbeda origin dengan API;
+// kosong diturunkan dari APP_URL supaya konfigurasi minimal tetap jalan.
+func (c *Config) PasswordResetBaseURL() string {
+	if u := strings.TrimRight(strings.TrimSpace(c.WebAppURL), "/"); u != "" {
+		return u
+	}
+	return strings.TrimRight(strings.TrimSpace(c.AppURL), "/")
+}
+
+// PasswordResetTTL adalah umur link reset password. Nilai nol/negatif memakai
+// default 30 menit: cukup untuk membuka email, tidak terlalu panjang untuk
+// token yang bisa bocor lewat forward email.
+func (c *Config) PasswordResetTTL() time.Duration {
+	minutes := c.PasswordResetTTLMinutes
+	if minutes <= 0 {
+		minutes = 30
+	}
+	return time.Duration(minutes) * time.Minute
+}
+
+// IsLocalOrigin melaporkan apakah rawURL menunjuk ke alamat lokal: loopback,
+// IP privat/LAN, link-local, hostname tanpa titik (intranet), atau akhiran
+// .local/.localhost. URL kosong, rusak, tanpa host, atau berskema selain
+// http/https dianggap lokal (fail-closed). Dipakai untuk menolak link reset
+// password yang menunjuk ke mesin developer di production.
+func IsLocalOrigin(rawURL string) bool {
+	u, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || u.Host == "" {
+		return true
+	}
+	if u.Scheme != "http" && u.Scheme != "https" {
+		return true
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return true
+	}
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") {
+		return true
+	}
+	if ip := net.ParseIP(host); ip != nil {
+		return ip.IsLoopback() || ip.IsPrivate() || ip.IsLinkLocalUnicast() || ip.IsUnspecified()
+	}
+	// Hostname tanpa titik (mis. "http://serverku") hanya bisa resolusi di
+	// jaringan lokal; domain publik selalu punya titik.
+	return !strings.Contains(host, ".")
+}
+
+// ProductionResetBlockReason mengembalikan alasan fitur reset password harus
+// dimatikan di production; string kosong berarti aman. Di development selalu
+// kosong supaya uji lokal dengan localhost/relay tanpa auth tetap jalan.
+//
+// Dua aturan production:
+//  1. Link reset harus membuka origin publik lewat https. Token di URL tidak
+//     boleh dikirim lewat http polos, dan tidak boleh menunjuk ke localhost/LAN
+//     (data lokal bocor ke email pengguna publik).
+//  2. Relay SMTP wajib ber-autentikasi; tanpa username/password fitur mati.
+func (c *Config) ProductionResetBlockReason() string {
+	if !c.IsProduction() {
+		return ""
+	}
+	base := c.PasswordResetBaseURL()
+	if IsLocalOrigin(base) {
+		return "WEB_APP_URL/APP_URL masih alamat lokal; isi WEB_APP_URL dengan origin web produksi (https) agar link reset tidak menunjuk ke localhost/LAN."
+	}
+	if u, err := url.Parse(base); err != nil || u.Scheme != "https" {
+		return "Link reset production wajib https; WEB_APP_URL saat ini bukan https."
+	}
+	if strings.TrimSpace(c.SMTPUsername) == "" || strings.TrimSpace(c.SMTPPassword) == "" {
+		return "SMTP_USERNAME/SMTP_PASSWORD kosong; production wajib memakai relay SMTP ber-autentikasi."
+	}
+	return ""
+}
+
 // DBDsn builds the PostgreSQL DSN string for GORM.
 //
 // Parameter waktu di bawah dikirim sebagai session parameter saat koneksi
-// dibuka, jadi tiap koneksi baru di pool membawanya — tidak ada query yang
+// dibuka, jadi tiap koneksi baru di pool membawanya - tidak ada query yang
 // lolos hanya karena pemanggilnya lupa WithContext.
 func (c *Config) DBDsn() string {
 	dsn := "host=" + c.DBHost +

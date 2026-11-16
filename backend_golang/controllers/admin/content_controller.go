@@ -1,7 +1,9 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"aureader/backend/controllers"
@@ -149,4 +151,74 @@ func (h *ContentController) RestoreSeries(c *gin.Context) {
 		})
 	}
 	helper.OK(c, "Series restored", gin.H{"series_id": seriesID})
+}
+
+// GetSeriesDetail returns full moderation metadata and episode breakdown for one series.
+func (h *ContentController) GetSeriesDetail(c *gin.Context) {
+	seriesID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid series id", nil)
+		return
+	}
+	type seriesDetail struct {
+		ID          uint64     `gorm:"column:id"           json:"id"`
+		Title       string     `gorm:"column:title"        json:"title"`
+		Slug        string     `gorm:"column:slug"         json:"slug"`
+		Synopsis    *string    `gorm:"column:synopsis"     json:"synopsis"`
+		AuthorID    uint64     `gorm:"column:author_id"    json:"author_id"`
+		AuthorName  string     `gorm:"column:author_name"  json:"author_name"`
+		AuthorEmail string     `gorm:"column:author_email" json:"author_email"`
+		Type        string     `gorm:"column:type"         json:"type"`
+		AUType      string     `gorm:"column:au_type"      json:"au_type"`
+		AgeRating   string     `gorm:"column:age_rating"   json:"age_rating"`
+		CoverURL    *string    `gorm:"column:cover_url"    json:"cover_url"`
+		Status      string     `gorm:"column:status"       json:"status"`
+		TotalViews  int64      `gorm:"column:total_views"  json:"total_views"`
+		TotalLikes  int64      `gorm:"column:total_likes"  json:"total_likes"`
+		CreatedAt   time.Time  `gorm:"column:created_at"   json:"created_at"`
+		UpdatedAt   time.Time  `gorm:"column:updated_at"   json:"updated_at"`
+		DeletedAt   *time.Time `gorm:"column:deleted_at"   json:"deleted_at"`
+	}
+	var series seriesDetail
+	res := h.db.Table("cnt_series s").
+		Joins("LEFT JOIN usr_users u ON u.id = s.author_id").
+		Select(`s.id, s.title, s.slug, s.synopsis, s.author_id, COALESCE(u.name, '') AS author_name,
+		        COALESCE(u.email, '') AS author_email, s.type, s.au_type, COALESCE(s.age_rating, 'all') AS age_rating,
+		        s.cover_url, s.status, s.total_views, s.total_likes, s.created_at, s.updated_at, s.deleted_at`).
+		Where("s.id = ?", seriesID).
+		Take(&series)
+	if res.Error != nil {
+		if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+			helper.NotFound(c, "series not found")
+			return
+		}
+		helper.InternalError(c, "failed to load series detail")
+		return
+	}
+
+	type epRow struct {
+		ID            uint64     `gorm:"column:id"             json:"id"`
+		EpisodeNumber float64    `gorm:"column:episode_number" json:"episode_number"`
+		Title         string     `gorm:"column:title"          json:"title"`
+		Status        string     `gorm:"column:status"         json:"status"`
+		PriceCoins    int        `gorm:"column:price_coins"    json:"coin_price"`
+		TotalViews    int64      `gorm:"column:total_views"    json:"total_views"`
+		PagesCount    int64      `gorm:"column:pages_count"    json:"pages_count"`
+		PublishedAt   *time.Time `gorm:"column:published_at"   json:"published_at"`
+		CreatedAt     time.Time  `gorm:"column:created_at"     json:"created_at"`
+		DeletedAt     *time.Time `gorm:"column:deleted_at"     json:"deleted_at"`
+	}
+	episodes := make([]epRow, 0)
+	h.db.Table("cnt_episodes e").
+		Select(`e.id, e.episode_number, e.title, e.status, e.price_coins, e.total_views,
+		        (SELECT COUNT(*) FROM cnt_pages p WHERE p.episode_id = e.id) AS pages_count,
+		        e.published_at, e.created_at, e.deleted_at`).
+		Where("e.series_id = ?", seriesID).
+		Order("e.episode_number ASC, e.id ASC").
+		Scan(&episodes)
+
+	helper.OK(c, "Series detail fetched", gin.H{
+		"series":   series,
+		"episodes": episodes,
+	})
 }

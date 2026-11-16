@@ -28,7 +28,7 @@ import (
 //
 // Pola ConnPool palsu diambil dari repositories/list_order_test.go: GORM
 // menyusun statement lalu kena error dari pool, sehingga jalur query handler
-// bisa dijalankan sungguhan tanpa koneksi — dan tanpa kemungkinan menulis ke
+// bisa dijalankan sungguhan tanpa koneksi - dan tanpa kemungkinan menulis ke
 // database mana pun.
 
 var errPoolMati = errors.New("admin test: ConnPool palsu tidak boleh menyentuh database")
@@ -192,7 +192,7 @@ func decodeOverview(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
 }
 
 // TestGetOverviewFullShapeWhenEveryQueryFails membiakkan perilaku lama: ketika
-// semua agregat gagal, klien tetap terima 200 dengan SEMUA kunci bernilai nol —
+// semua agregat gagal, klien tetap terima 200 dengan SEMUA kunci bernilai nol -
 // tidak ada kunci yang hilang dan tidak ada 500.
 func TestGetOverviewFullShapeWhenEveryQueryFails(t *testing.T) {
 	gin.SetMode(gin.TestMode)
@@ -260,7 +260,7 @@ func TestFailingAggregateDoesNotWipeTheOthers(t *testing.T) {
 }
 
 // TestPanicInOneAggregateDoesNotSinkTheRequest: goroutine agregat berada di
-// luar middleware recovery Gin — tanpa pemulihan, satu panic mematikan proses.
+// luar middleware recovery Gin - tanpa pemulihan, satu panic mematikan proses.
 func TestPanicInOneAggregateDoesNotSinkTheRequest(t *testing.T) {
 	db := newFailingDB(t)
 
@@ -368,7 +368,7 @@ func TestRequestCancellationReachesQuery(t *testing.T) {
 }
 
 // TestAggregatesRunConcurrentlyWithinWorkerLimit: latensi endpoint harus
-// mendekati agregat terlambat, bukan jumlah semuanya — itu alasan utama query
+// mendekati agregat terlambat, bukan jumlah semuanya - itu alasan utama query
 // ini diparalelkan. Batas worker dijaga supaya pool 25 koneksi tidak dimakan
 // satu request dashboard.
 func TestAggregatesRunConcurrentlyWithinWorkerLimit(t *testing.T) {

@@ -10,6 +10,7 @@ import (
 	"aureader/backend/controllers"
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
+	"aureader/backend/middleware"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -19,7 +20,7 @@ import (
 //
 // Aturan pentingnya: GET /auth/google/config SELALU membalas 200, termasuk saat
 // kredensial belum ada. Endpoint itulah yang dipakai aplikasi untuk memutuskan
-// tombol Google ditampilkan atau tidak — 503 di sana berarti aplikasi harus
+// tombol Google ditampilkan atau tidak - 503 di sana berarti aplikasi harus
 // menebak, dan tebakannya bisa salah.
 //
 // Tiga endpoint alur Google (/auth/google, /auth/google/url,
@@ -35,7 +36,7 @@ type GoogleAuthController struct {
 }
 
 // NewGoogleAuthController merangkai controller. googleSvc boleh nil (mis. rakitan
-// test/admin) — setiap handler lalu membalas 503 kecuali /config.
+// test/admin) - setiap handler lalu membalas 503 kecuali /config.
 func NewGoogleAuthController(
 	cfg *config.Config,
 	googleSvc services.GoogleAuthService,
@@ -57,22 +58,36 @@ func (h *GoogleAuthController) unavailable(c *gin.Context) {
 	helper.ServiceUnavailable(c, "Login Google belum dikonfigurasi di server.")
 }
 
-// Config: GET /auth/google/config — publik, tidak pernah 503.
+// Config: GET /auth/google/config - publik, tidak pernah 503.
 //
-// Body: {"enabled": bool, "client_id": string, "android_client_id": string,
-// "ios_client_id": string}. Field tetap ada (kosong) saat enabled false supaya
-// bentuk respons tidak berubah-ubah dan klien cukup memeriksa `enabled`.
-// Ketiganya dikirim karena aplikasi mobile butuh client id PLATFORM-nya sendiri
-// untuk SDK Google, bukan client id web.
+// Body: {"enabled": bool, "web_enabled": bool, "oauth_enabled": bool,
+// "client_id": string, "android_client_id": string, "ios_client_id": string}.
+// Field tetap ada (kosong/false) saat fitur mati supaya bentuk respons tidak
+// berubah-ubah.
+//
+// enabled = alur id_token hidup (SDK mobile dan GIS web): cukup client id +
+// verifier, TIDAK butuh client secret. web_enabled menuntut client id WEB
+// karena GIS hanya bisa initialize dengannya. oauth_enabled hanya untuk alur
+// authorization-code lama (butuh secret + callback URL). Client id per platform
+// dikirim karena aplikasi mobile butuh client id PLATFORM-nya sendiri untuk SDK
+// Google, bukan client id web.
 func (h *GoogleAuthController) Config(c *gin.Context) {
 	response := gin.H{
 		"enabled":           false,
+		"web_enabled":       false,
+		"oauth_enabled":     false,
 		"client_id":         "",
 		"android_client_id": "",
 		"ios_client_id":     "",
 	}
 	if h.cfg != nil {
-		response["enabled"] = h.enabled()
+		enabled := h.enabled()
+		webID := strings.TrimSpace(h.cfg.GoogleClientID)
+		response["enabled"] = enabled
+		response["web_enabled"] = enabled && webID != ""
+		response["oauth_enabled"] = enabled && webID != "" &&
+			strings.TrimSpace(h.cfg.GoogleClientSecret) != "" &&
+			strings.TrimSpace(h.cfg.GoogleCallbackURL()) != ""
 		response["client_id"] = h.cfg.GooglePublicClientID()
 		response["android_client_id"] = h.cfg.GoogleAndroidClientID
 		response["ios_client_id"] = h.cfg.GoogleIOSClientID
@@ -80,7 +95,7 @@ func (h *GoogleAuthController) Config(c *gin.Context) {
 	helper.OK(c, "Konfigurasi login Google", response)
 }
 
-// SignIn: POST /auth/google — id_token dari SDK Google aplikasi mobile.
+// SignIn: POST /auth/google - id_token dari SDK Google aplikasi mobile.
 //
 // Balikan sama persis dengan /auth/login (user + access_token + refresh_token),
 // sehingga penyimpanan sesi di klien tidak perlu dua jalur.
@@ -101,7 +116,7 @@ func (h *GoogleAuthController) SignIn(c *gin.Context) {
 		return
 	}
 	// `required` hanya menolak string kosong, bukan spasi. Token berisi spasi
-	// tidak mungkin lolos verifikasi Google, jadi ditolak di sini sebagai 422 —
+	// tidak mungkin lolos verifikasi Google, jadi ditolak di sini sebagai 422 -
 	// tanpa memanggil verifier dan tanpa memicu efek gamifikasi.
 	idToken := strings.TrimSpace(req.IdToken)
 	if idToken == "" {
@@ -117,10 +132,77 @@ func (h *GoogleAuthController) SignIn(c *gin.Context) {
 	h.respondSession(c, result)
 }
 
-// AuthorizeURL: GET /auth/google/url — membangun URL consent + state anti-CSRF.
+// Status: GET /api/v1/auth/google/status (authed).
+func (h *GoogleAuthController) Status(c *gin.Context) {
+	userID := uint64(middleware.GetUserID(c))
+	if userID == 0 {
+		helper.Unauthorized(c, "Unauthorized")
+		return
+	}
+	enabled := h.enabled()
+	resp := gin.H{
+		"enabled": enabled,
+		"linked":  false,
+		"email":   "",
+	}
+	if h.google != nil {
+		status, err := h.google.LinkStatus(c.Request.Context(), userID)
+		if err != nil {
+			controllers.HandleErr(c, err)
+			return
+		}
+		if status != nil {
+			resp["linked"] = status.Linked
+			resp["email"] = status.Email
+		}
+	}
+	helper.OK(c, "Status tautan Google", resp)
+}
+
+// Link: POST /api/v1/auth/google/link (authed).
+func (h *GoogleAuthController) Link(c *gin.Context) {
+	if !h.enabled() {
+		h.unavailable(c)
+		return
+	}
+	userID := uint64(middleware.GetUserID(c))
+	if userID == 0 {
+		helper.Unauthorized(c, "Unauthorized")
+		return
+	}
+
+	var req struct {
+		IdToken string `json:"id_token" binding:"required"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		helper.UnprocessableEntity(c, err)
+		return
+	}
+	idToken := strings.TrimSpace(req.IdToken)
+	if idToken == "" {
+		helper.UnprocessableEntity(c, map[string][]string{"id_token": {"id_token Google wajib diisi."}})
+		return
+	}
+
+	status, err := h.google.LinkWithIDToken(c.Request.Context(), userID, idToken)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	email := ""
+	if status != nil {
+		email = status.Email
+	}
+	helper.OK(c, "Akun Google berhasil ditautkan.", gin.H{
+		"linked": true,
+		"email":  email,
+	})
+}
+
+// AuthorizeURL: GET /auth/google/url - membangun URL consent + state anti-CSRF.
 //
 // state dikirim ke klien hanya untuk ikut dibawa ke Google; nilai aslinya
-// tersimpan di server, jadi klien tidak bisa memilih state sendiri — itulah yang
+// tersimpan di server, jadi klien tidak bisa memilih state sendiri - itulah yang
 // membuat CSRF-nya tidak bisa dipalsukan.
 func (h *GoogleAuthController) AuthorizeURL(c *gin.Context) {
 	if !h.enabled() {
@@ -140,7 +222,7 @@ func (h *GoogleAuthController) AuthorizeURL(c *gin.Context) {
 	})
 }
 
-// Callback: GET /auth/google/callback?code=&state= — titik balik dari Google.
+// Callback: GET /auth/google/callback?code=&state= - titik balik dari Google.
 //
 // Hasilnya redirect, bukan JSON: yang memanggilnya browser. Token kita kirim
 // lewat URL fragment (#access_token=…), bukan query string: fragment tidak pernah

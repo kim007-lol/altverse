@@ -306,7 +306,7 @@ func TestAuthorizationURLExtraParams(t *testing.T) {
 }
 
 // Endpoint kustom yang sudah membawa query string tidak boleh dipakai dengan "?"
-// kedua — kalau pemisahnya salah, seluruh parameter setelahnya dianggap satu nilai.
+// kedua - kalau pemisahnya salah, seluruh parameter setelahnya dianggap satu nilai.
 func TestAuthorizationURLKeepsExistingQueryString(t *testing.T) {
 	client, err := NewOAuthClient(OAuthConfig{
 		ClientID: testClientID, ClientSecret: testClientSecret, RedirectURI: testRedirectURI,
@@ -425,7 +425,7 @@ func TestExchangeCodeSendsFormAndParsesTokens(t *testing.T) {
 	if form.Get("redirect_uri") != testRedirectURI {
 		t.Errorf("form redirect_uri = %q", form.Get("redirect_uri"))
 	}
-	// Secret dikirim lewat form (bukan URL) — tetap harus ada, dan lewat POST.
+	// Secret dikirim lewat form (bukan URL) - tetap harus ada, dan lewat POST.
 	if form.Get("client_secret") != testClientSecret {
 		t.Errorf("client_secret tidak ikut dikirim ke endpoint token")
 	}

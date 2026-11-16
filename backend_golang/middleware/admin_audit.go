@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -40,7 +41,7 @@ type teeReadCloser struct {
 
 // AdminAudit logs every non-GET admin action after the handler completes.
 // It reads the authenticated user from the JWT (set by Auth middleware) and
-// persists a row to adm_audit_logs. Failures are silent — audit must not
+// persists a row to adm_audit_logs. Failures are silent - audit must not
 // break the actual request.
 func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -70,6 +71,22 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 		// Derive a human-readable action from method + path.
 		action := deriveAction(c.Request.Method, c.FullPath())
 		targetType, targetID := extractTarget(c.FullPath(), c)
+		if targetType == "topups" && targetID != "" {
+			var orderCode string
+			if err := db.Table("trx_top_ups").Select("midtrans_order_id").Where("id = ?", targetID).Scan(&orderCode).Error; err == nil && orderCode != "" {
+				var obj map[string]any
+				if jsonErr := json.Unmarshal([]byte(bodySnippet), &obj); jsonErr == nil && obj != nil {
+					obj["order_id"] = orderCode
+					if b, mErr := json.Marshal(obj); mErr == nil {
+						bodySnippet = string(b)
+					}
+				} else if strings.TrimSpace(bodySnippet) == "" {
+					bodySnippet = fmt.Sprintf(`{"order_id":%q}`, orderCode)
+				} else {
+					bodySnippet = fmt.Sprintf("%s | order_id=%s", bodySnippet, orderCode)
+				}
+			}
+		}
 
 		// Fetch admin name (best-effort).
 		var adminName string
@@ -85,7 +102,7 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 			IPAddress:  c.ClientIP(),
 			StatusCode: c.Writer.Status(),
 		}
-		// Fire-and-forget — do not block response.
+		// Fire-and-forget - do not block response.
 		go db.Create(&log)
 	}
 }

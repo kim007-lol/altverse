@@ -3,6 +3,10 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +15,7 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/r2"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -21,6 +26,7 @@ type CoinController struct {
 	db       *gorm.DB
 	userSvc  services.UserService
 	notifSvc services.NotificationService
+	storage  *r2.Client
 }
 
 func NewCoinController(db *gorm.DB, userSvc services.UserService, notif ...services.NotificationService) *CoinController {
@@ -29,6 +35,11 @@ func NewCoinController(db *gorm.DB, userSvc services.UserService, notif ...servi
 		ns = notif[0]
 	}
 	return &CoinController{db: db, userSvc: userSvc, notifSvc: ns}
+}
+
+func (h *CoinController) WithStorage(storage *r2.Client) *CoinController {
+	h.storage = storage
+	return h
 }
 
 // errAdminInsufficientCoins dikembalikan dari dalam transaksi supaya pesan 400
@@ -49,7 +60,7 @@ func (h *CoinController) AdjustCoins(c *gin.Context) {
 
 	var req struct {
 		Amount int    `json:"amount"  binding:"required"`
-		Reason string `json:"reason"  binding:"required"`
+		Reason string `json:"reason"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
@@ -58,6 +69,13 @@ func (h *CoinController) AdjustCoins(c *gin.Context) {
 	if req.Amount == 0 {
 		helper.BadRequest(c, "amount tidak boleh 0", nil)
 		return
+	}
+	if req.Reason == "" {
+		if req.Amount > 0 {
+			req.Reason = "Suntik Koin Manual Admin"
+		} else {
+			req.Reason = "Pengurangan Koin Manual Admin"
+		}
 	}
 
 	adminID := uint64(middleware.GetUserID(c))
@@ -242,6 +260,138 @@ func (h *CoinController) ListTopUps(c *gin.Context) {
 	helper.Paginated(c, "Top-ups fetched", rows, page, perPage, total)
 }
 
+func extractProofKey(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if strings.HasPrefix(strings.ToLower(trimmed), "r2://") {
+		trimmed = strings.TrimPrefix(trimmed[5:], "/")
+	} else if strings.HasPrefix(strings.ToLower(trimmed), "http://") || strings.HasPrefix(strings.ToLower(trimmed), "https://") {
+		if u, err := url.Parse(trimmed); err == nil {
+			trimmed = strings.TrimPrefix(u.Path, "/")
+		}
+	}
+	trimmed = strings.TrimPrefix(trimmed, "/")
+	for _, pfx := range []string{"api/v1/images/", "api/images/", "images/"} {
+		if strings.HasPrefix(trimmed, pfx) {
+			trimmed = strings.TrimPrefix(trimmed, pfx)
+			break
+		}
+	}
+	if strings.Contains(trimmed, "..") || strings.ContainsAny(trimmed, "\\?#") {
+		return ""
+	}
+	if strings.HasPrefix(trimmed, "proofs/") {
+		return trimmed
+	}
+	return ""
+}
+
+// GetTopUpDetail returns a single QRIS top-up / Author Pro order with user & ledger context.
+func (h *CoinController) GetTopUpDetail(c *gin.Context) {
+	topupID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid topup id", nil)
+		return
+	}
+	type detailRow struct {
+		ID                    uint64     `gorm:"column:id"                      json:"id"`
+		UserID                uint64     `gorm:"column:user_id"                 json:"user_id"`
+		UserName              string     `gorm:"column:user_name"               json:"user_name"`
+		UserEmail             string     `gorm:"column:user_email"              json:"user_email"`
+		OrderID               string     `gorm:"column:order_id"                json:"order_id"`
+		OrderType             string     `gorm:"column:order_type"              json:"order_type"`
+		ProDays               int        `gorm:"column:pro_days"                json:"pro_days"`
+		CoinsRequested        int        `gorm:"column:coins_requested"         json:"coins_requested"`
+		AmountIDR             float64    `gorm:"column:amount_idr"              json:"amount_idr"`
+		ProofURL              *string    `gorm:"column:proof_url"               json:"proof_url"`
+		Status                string     `gorm:"column:status"                  json:"status"`
+		MidtransTransactionID *string    `gorm:"column:midtrans_transaction_id" json:"transaction_id"`
+		PaidAt                *time.Time `gorm:"column:paid_at"                 json:"paid_at"`
+		CreatedAt             time.Time  `gorm:"column:created_at"              json:"created_at"`
+		UpdatedAt             time.Time  `gorm:"column:updated_at"              json:"updated_at"`
+	}
+	var row detailRow
+	res := h.db.Table("trx_top_ups t").
+		Joins("LEFT JOIN usr_users u ON u.id = t.user_id").
+		Select(`t.id, t.user_id, COALESCE(u.name, '') AS user_name, COALESCE(u.email, '') AS user_email,
+		        t.midtrans_order_id AS order_id,
+		        CASE WHEN t.midtrans_order_id LIKE 'PRO-%' THEN 'author_pro' ELSE 'coin' END AS order_type,
+		        CASE WHEN t.midtrans_order_id LIKE 'PRO-%' THEN t.coins_requested ELSE 0 END AS pro_days,
+		        t.coins_requested, t.amount_idr, t.payment_url AS proof_url, t.status,
+		        t.midtrans_transaction_id, t.paid_at, t.created_at, t.updated_at`).
+		Where("t.id = ?", topupID).
+		Take(&row)
+	if res.Error != nil {
+		if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+			helper.NotFound(c, "Top-up order not found")
+			return
+		}
+		helper.InternalError(c, "failed to load top-up order")
+		return
+	}
+	hasProof := row.ProofURL != nil && strings.TrimSpace(*row.ProofURL) != ""
+	helper.OK(c, "Top-up detail fetched", gin.H{
+		"order":     row,
+		"has_proof": hasProof,
+		"proof_api": fmt.Sprintf("/admin/topups/%d/proof", row.ID),
+	})
+}
+
+// GetTopUpProof streams an uploaded payment proof securely to an authenticated admin.
+func (h *CoinController) GetTopUpProof(c *gin.Context) {
+	if h.storage == nil {
+		helper.ServiceUnavailable(c, "penyimpanan objek (R2) belum dikonfigurasi")
+		return
+	}
+	topupID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid topup id", nil)
+		return
+	}
+	var topup models.TopUp
+	if err := h.db.Where("id = ?", topupID).First(&topup).Error; err != nil {
+		helper.NotFound(c, "Top-up order not found")
+		return
+	}
+	if topup.PaymentURL == nil || strings.TrimSpace(*topup.PaymentURL) == "" {
+		helper.NotFound(c, "Bukti transfer belum diunggah")
+		return
+	}
+	key := extractProofKey(*topup.PaymentURL)
+	if key == "" {
+		helper.NotFound(c, "Path bukti transfer tidak valid")
+		return
+	}
+	stream, openErr := h.storage.Open(c.Request.Context(), key, 0, 0)
+	if openErr != nil || stream == nil {
+		helper.NotFound(c, "File bukti transfer tidak ditemukan di penyimpanan")
+		return
+	}
+	defer stream.Body.Close()
+
+	ct := strings.TrimSpace(stream.ContentType)
+	if ct == "" {
+		switch strings.ToLower(path.Ext(key)) {
+		case ".png":
+			ct = "image/png"
+		case ".webp":
+			ct = "image/webp"
+		default:
+			ct = "image/jpeg"
+		}
+	}
+	c.Header("Cache-Control", "private, no-store")
+	c.Header("X-Content-Type-Options", "nosniff")
+	c.Status(http.StatusOK)
+	c.Header("Content-Type", ct)
+	if stream.Size > 0 {
+		c.Header("Content-Length", strconv.FormatInt(stream.Size, 10))
+	}
+	_, _ = io.Copy(c.Writer, stream.Body)
+}
+
 // ProcessTopUp approves or rejects a pending QRIS order (Coin Top-Up or Author Pro) atomically.
 // POST /admin/topups/:id/process  Body: {"approved": true|false}
 func (h *CoinController) ProcessTopUp(c *gin.Context) {
@@ -252,7 +402,7 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 	}
 
 	var req struct {
-		Approved bool `json:"approved"`
+		Approved *bool `json:"approved" binding:"required"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
@@ -269,7 +419,7 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 		}
 		processedTopup = topup
 
-		if req.Approved {
+		if *req.Approved {
 			txID := fmt.Sprintf("QRIS-ADM-%d-%d", adminID, time.Now().UnixNano())
 			res := tx.Model(&models.TopUp{}).
 				Where("id = ? AND status = 'pending'", topup.ID).
@@ -358,7 +508,7 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 
 	if h.notifSvc != nil && processedTopup.UserID > 0 {
 		tu := processedTopup
-		approved := req.Approved
+		approved := *req.Approved
 		helper.SafeGo("process-topup-notification", func() {
 			isPro := strings.HasPrefix(tu.MidtransOrderID, "PRO-")
 			if approved {
@@ -388,7 +538,7 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 					UserID: tu.UserID,
 					Type:   "announcement",
 					Title:  "Pembayaran QRIS Belum Dapat Diverifikasi",
-					Body:   fmt.Sprintf("Pesanan #%s ditolak karena bukti transfer belum sesuai. Silakan hubungi WhatsApp Admin 085755334065.", tu.MidtransOrderID),
+					Body:   fmt.Sprintf("Pesanan #%s ditolak karena bukti transfer belum sesuai. Jika sudah membayar, hubungi Admin lewat halaman Bantuan dengan menyertakan nomor pesanan dan bukti transfer. Jangan membayar ulang.", tu.MidtransOrderID),
 					Data:   map[string]any{"category": "topup_rejected", "order_id": tu.MidtransOrderID},
 				})
 			}
@@ -396,7 +546,7 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 	}
 
 	statusStr := "failed"
-	if req.Approved {
+	if *req.Approved {
 		statusStr = "success"
 	}
 	helper.OK(c, "Top-up processed", gin.H{

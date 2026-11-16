@@ -331,3 +331,46 @@ func TestCacheStatsReportsUsage(t *testing.T) {
 		t.Errorf("body = %s", w.Body.String())
 	}
 }
+
+func TestProxyRejectsSpoofedHTMLAndSVGAndSetsCSP(t *testing.T) {
+	validPNG := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("p", 128))
+	ctrl, _ := newProxyTBucket(t,
+		map[string][]byte{
+			"covers/spoof-html.png": []byte("<html><script>alert(1)</script></html>"),
+			"covers/spoof-svg.png":  []byte(`<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"></svg>`),
+			"classic/panel-1.png":   validPNG,
+			"proofs/receipt.png":    validPNG,
+		},
+		map[string]string{
+			"covers/spoof-html.png": "image/png",
+			"covers/spoof-svg.png":  "image/png",
+			"classic/panel-1.png":   "image/png",
+			"proofs/receipt.png":    "image/png",
+		})
+
+	for _, spoof := range []string{"/images/covers/spoof-html.png", "/images/covers/spoof-svg.png"} {
+		w := doGet(ctrl, spoof, nil)
+		if got := w.Header().Get("Content-Type"); got != "application/octet-stream" {
+			t.Errorf("%s: Content-Type = %q, want application/octet-stream", spoof, got)
+		}
+		if disp := w.Header().Get("Content-Disposition"); !strings.HasPrefix(disp, "attachment") {
+			t.Errorf("%s: Content-Disposition = %q, want attachment", spoof, disp)
+		}
+		if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {
+			t.Errorf("%s: missing strict CSP sandbox header, got %q", spoof, csp)
+		}
+	}
+
+	okResp := doGet(ctrl, "/images/classic/panel-1.png", nil)
+	if okResp.Code != http.StatusOK {
+		t.Fatalf("classic/panel-1.png status = %d, want 200", okResp.Code)
+	}
+	if csp := okResp.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "default-src 'none'") {
+		t.Errorf("classic image missing strict CSP sandbox header, got %q", csp)
+	}
+
+	proofResp := doGet(ctrl, "/images/proofs/receipt.png", nil)
+	if proofResp.Code != http.StatusNotFound {
+		t.Errorf("proofs prefix must remain blocked (404), got %d", proofResp.Code)
+	}
+}

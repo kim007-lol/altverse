@@ -1,16 +1,20 @@
 package author
 
 import (
-	"log"
+	"context"
+	"errors"
+	"fmt"
 	"path"
 	"strconv"
 	"strings"
+	"time"
 
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
+	"aureader/backend/repositories"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -22,12 +26,36 @@ import (
 // ukuran dari admin, lalu kompresi/transcode. Hasilnya, tidak ada aset episode
 // yang masuk bucket dalam bentuk mentah.
 type UploadController struct {
-	storage *r2.Client
-	db      *gorm.DB
+	storage               *r2.Client
+	db                    *gorm.DB
+	mediaRepo             repositories.MediaObjectRepository
+	masterlistInvalidator func(seriesID uint64)
 }
 
 func NewUploadController(storage *r2.Client, db *gorm.DB) *UploadController {
 	return &UploadController{storage: storage, db: db}
+}
+
+// WithMediaRegistry wires SHA-256 deduplication and reference release on delete.
+func (h *UploadController) WithMediaRegistry(repo repositories.MediaObjectRepository) *UploadController {
+	h.mediaRepo = repo
+	return h
+}
+
+// WithMasterlistInvalidator clears cached series masterlists when pages change.
+func (h *UploadController) WithMasterlistInvalidator(fn func(seriesID uint64)) *UploadController {
+	h.masterlistInvalidator = fn
+	return h
+}
+
+func (h *UploadController) invalidateSeriesForEpisode(episodeID uint64) {
+	if h.masterlistInvalidator == nil || h.db == nil || episodeID == 0 {
+		return
+	}
+	var seriesID uint64
+	if err := h.db.Table("cnt_episodes").Select("series_id").Where("id = ?", episodeID).Scan(&seriesID).Error; err == nil && seriesID > 0 {
+		h.masterlistInvalidator(seriesID)
+	}
 }
 
 // uploadPrefix is the only bucket prefix this controller writes to. CreatePage
@@ -53,11 +81,20 @@ func (h *UploadController) Limits(c *gin.Context) {
 func limitsPayload() gin.H {
 	s := platformsettings.Current()
 	p := s.Media()
+	d := media.DefaultPolicy()
+	maxImageBytes := p.MaxImageBytes
+	if maxImageBytes <= 0 {
+		maxImageBytes = d.MaxImageBytes
+	}
+	maxAudioBytes := p.MaxAudioBytes
+	if maxAudioBytes <= 0 {
+		maxAudioBytes = d.MaxAudioBytes
+	}
 	return gin.H{
-		"max_image_mb":            s.MaxImageMB,
-		"max_audio_mb":            s.MaxAudioMB,
-		"max_image_bytes":         p.MaxImageBytes,
-		"max_audio_bytes":         p.MaxAudioBytes,
+		"max_image_mb":            max(s.MaxImageMB, 1),
+		"max_audio_mb":            max(s.MaxAudioMB, 1),
+		"max_image_bytes":         maxImageBytes,
+		"max_audio_bytes":         maxAudioBytes,
 		"ingest_image_bytes":      p.IngestLimit(media.KindImage),
 		"ingest_audio_bytes":      p.IngestLimit(media.KindAudio),
 		"image_max_edge":          p.MaxEdge,
@@ -83,23 +120,44 @@ func (h *UploadController) UploadMedia(c *gin.Context) {
 	}
 	policy := platformsettings.Current().Media()
 
-	// Satu plafon ingest untuk kedua jenis file: tipe baruKnown setelah byte
-	// dibaca, jadi batas per-kind ditegakkan di media.Process.
-	ingest := policy.IngestLimit(media.KindImage)
-	if audio := policy.IngestLimit(media.KindAudio); audio > ingest {
-		ingest = audio
+	// ReadUpload must install its body cap BEFORE PostForm parses multipart.
+	// Use the larger ingest allowance (default 32/48 MiB): legacy clients omit
+	// kind, and client labels must not decide resource policy. media.Process
+	// enforces the sniffed type's ingest limit and the existing stored caps.
+	limit := max(policy.IngestLimit(media.KindImage), policy.IngestLimit(media.KindAudio))
+	if limit <= 0 {
+		defaults := media.DefaultPolicy()
+		limit = max(defaults.IngestLimit(media.KindImage), defaults.IngestLimit(media.KindAudio))
 	}
-
-	file, err := helper.ReadUpload(c, "file", ingest)
+	file, err := helper.ReadUpload(c, "file", limit)
 	if err != nil {
 		helper.RejectUpload(c, err, policy)
 		return
 	}
 
-	url, key, rep, err := h.storage.StoreProcessed(
-		c.Request.Context(), uploadPrefix, file.Filename, file.Declared, file.Bytes, policy,
-		media.KindImage, media.KindAudio,
+	kind := strings.TrimSpace(c.PostForm("kind"))
+	if kind != "" && !allowedUploadKinds[kind] {
+		helper.UnprocessableEntity(c, map[string][]string{"kind": {"Jenis unggahan tidak dikenal. Pilihan: cover, page, music, avatar, banner, wallpaper, icon, audio, image."}})
+		return
+	}
+
+	var (
+		url, key string
+		rep      media.Report
+		deduped  bool
 	)
+	if h.mediaRepo != nil {
+		url, key, rep, deduped, err = h.storage.StoreProcessedDedup(
+			c.Request.Context(), uploadPrefix, file.Filename, file.Declared, file.Bytes, policy,
+			repositories.NewR2MediaDedupAdapter(h.mediaRepo),
+			media.KindImage, media.KindAudio,
+		)
+	} else {
+		url, key, rep, err = h.storage.StoreProcessed(
+			c.Request.Context(), uploadPrefix, file.Filename, file.Declared, file.Bytes, policy,
+			media.KindImage, media.KindAudio,
+		)
+	}
 	if err != nil {
 		if helper.IsRejectedUpload(err) {
 			helper.RejectUpload(c, err, policy)
@@ -112,6 +170,7 @@ func (h *UploadController) UploadMedia(c *gin.Context) {
 	helper.OK(c, "File diproses dan tersimpan", gin.H{
 		"path":             key,
 		"public_url":       url,
+		"url":              url,
 		"kind":             rep.Kind,
 		"mime":             rep.MIME,
 		"width":            rep.Width,
@@ -122,6 +181,7 @@ func (h *UploadController) UploadMedia(c *gin.Context) {
 		"savings_percent":  rep.SavingsPercent(),
 		"encoder":          rep.Encoder,
 		"note":             rep.Note,
+		"deduplicated":     deduped,
 	})
 }
 
@@ -161,7 +221,7 @@ func (h *UploadController) ListPages(c *gin.Context) {
 		Where("episode_id = ?", episodeID).
 		Order("page_number ASC").Scan(&rows)
 
-	helper.OK(c, "Pages fetched", gin.H{"data": rows})
+	helper.OK(c, "Pages fetched", rows)
 }
 
 type createPageRequest struct {
@@ -169,10 +229,8 @@ type createPageRequest struct {
 	FileSize  int    `json:"file_size"`
 }
 
-// validImagePath memastikan path halaman berasal dari alur upload kita: key
-// relatif di dalam prefix episodes/, bukan URL dengan skema asing. Tanpa ini,
-// klien bisa menyimpan "javascript:..." atau URL domain penyerang ke
-// cnt_pages.image_url, yang lalu dirender ke pembaca.
+// validImagePath memastikan path halaman berasal dari prefix halaman upload
+// (episodes/ atau classic/), bukan skema asing atau path privat.
 func validImagePath(p string) bool {
 	if p == "" || len(p) > 512 {
 		return false
@@ -184,7 +242,7 @@ func validImagePath(p string) bool {
 	if strings.Contains(p, "://") || strings.Contains(p, ":") {
 		return false
 	}
-	if !strings.HasPrefix(p, uploadPrefix+"/") {
+	if !strings.HasPrefix(p, uploadPrefix+"/") && !strings.HasPrefix(p, "classic/") {
 		return false
 	}
 	return isImageKey(p)
@@ -257,6 +315,7 @@ func (h *UploadController) CreatePage(c *gin.Context) {
 		helper.InternalError(c, "gagal menyimpan halaman")
 		return
 	}
+	h.invalidateSeriesForEpisode(episodeID)
 
 	helper.Created(c, "Page created", gin.H{
 		"page": gin.H{"id": row.ID, "page_order": row.PageNumber},
@@ -284,30 +343,146 @@ func (h *UploadController) DeletePage(c *gin.Context) {
 		return
 	}
 
-	// Ambil key-nya lebih dulu supaya objek R2 bisa ikut dihapus: baris metadata
-	// yang hilang sementara file-nya tertinggal menumpuk biaya storage dan
-	// tidak bisa ditemukan lagi.
-	var imageURL string
-	h.db.Table("cnt_pages").Select("image_url").Where("id = ?", pageID).Scan(&imageURL)
-
-	if err := h.db.Table("cnt_pages").Where("id = ?", pageID).Delete(nil).Error; err != nil {
+	var pageMeta struct {
+		EpisodeID  uint64  `gorm:"column:episode_id"`
+		ImageURL   string  `gorm:"column:image_url"`
+		PageNumber int     `gorm:"column:page_number"`
+		PanelID    *uint64 `gorm:"column:panel_id"`
+	}
+	if err := h.db.Transaction(func(tx *gorm.DB) error {
+		if e := tx.Table("cnt_pages").Select("episode_id, image_url, page_number, panel_id").Where("id = ?", pageID).Take(&pageMeta).Error; e != nil {
+			return e
+		}
+		if e := tx.Table("cnt_pages").Where("id = ?", pageID).Delete(nil).Error; e != nil {
+			return e
+		}
+		// Hapus panel Classic yang tertaut ke halaman ini agar panel terhapus
+		// tidak tertinggal dalam status stale dan menghalangi publish / hidup lagi.
+		var linkedPanels []struct {
+			ID       uint64 `gorm:"column:id"`
+			Position int    `gorm:"column:position"`
+		}
+		if pageMeta.PanelID != nil && *pageMeta.PanelID > 0 {
+			_ = tx.Table("classic_panels").Select("id, position").
+				Where("episode_id = ? AND (page_id = ? OR id = ?)", pageMeta.EpisodeID, pageID, *pageMeta.PanelID).
+				Find(&linkedPanels).Error
+		} else {
+			_ = tx.Table("classic_panels").Select("id, position").
+				Where("episode_id = ? AND page_id = ?", pageMeta.EpisodeID, pageID).
+				Find(&linkedPanels).Error
+		}
+		if len(linkedPanels) > 0 {
+			ids := make([]uint64, len(linkedPanels))
+			for i, lp := range linkedPanels {
+				ids[i] = lp.ID
+			}
+			if e := tx.Table("classic_panels").Where("id IN ?", ids).Delete(nil).Error; e != nil {
+				return e
+			}
+			// Renumber panel posisi secara padat setelah penghapusan.
+			var remPanels []uint64
+			if e := tx.Table("classic_panels").Where("episode_id = ?", pageMeta.EpisodeID).
+				Order("position ASC, id ASC").Pluck("id", &remPanels).Error; e != nil {
+				return e
+			}
+			const offset = 100000
+			if len(remPanels) > 0 {
+				if e := tx.Exec("UPDATE classic_panels SET position = position + ? WHERE episode_id = ?", offset, pageMeta.EpisodeID).Error; e != nil {
+					return e
+				}
+				for idx, pid := range remPanels {
+					if e := tx.Table("classic_panels").Where("id = ?", pid).Update("position", idx+1).Error; e != nil {
+						return e
+					}
+				}
+			}
+		}
+		// Rapikan urutan page_number agar berurutan 1..N dan sinkron dengan studio.
+		var remPages []uint64
+		if e := tx.Table("cnt_pages").Where("episode_id = ?", pageMeta.EpisodeID).
+			Order("page_number ASC, id ASC").Pluck("id", &remPages).Error; e != nil {
+			return e
+		}
+		const pageOffset = 100000
+		if len(remPages) > 0 {
+			if e := tx.Exec("UPDATE cnt_pages SET page_number = page_number + ? WHERE episode_id = ?", pageOffset, pageMeta.EpisodeID).Error; e != nil {
+				return e
+			}
+			for idx, pid := range remPages {
+				if e := tx.Table("cnt_pages").Where("id = ?", pid).Update("page_number", idx+1).Error; e != nil {
+					return e
+				}
+			}
+		}
+		return nil
+	}); err != nil {
 		helper.InternalError(c, "gagal menghapus halaman")
 		return
 	}
 
-	if h.storage != nil && validImagePath(imageURL) {
-		if delErr := h.storage.Delete(c.Request.Context(), imageURL); delErr != nil {
-			log.Printf("[UPLOAD] gagal menghapus objek halaman %s: %v", imageURL, delErr)
+	if cleanKey := strings.TrimSpace(pageMeta.ImageURL); cleanKey != "" && h.mediaRepo != nil {
+		var remaining int64
+		_ = h.db.Raw(`
+			SELECT
+				(SELECT COUNT(*) FROM cnt_pages p JOIN cnt_episodes e ON e.id = p.episode_id WHERE e.deleted_at IS NULL AND p.image_url = ?) +
+				(SELECT COUNT(*) FROM classic_panels cp JOIN cnt_episodes e ON e.id = cp.episode_id WHERE e.deleted_at IS NULL AND cp.render_r2_key = ?) +
+				(SELECT COUNT(*) FROM classic_series_assets WHERE r2_key = ?)
+		`, cleanKey, cleanKey, cleanKey).Scan(&remaining).Error
+
+		shouldRelease := remaining == 0
+		if !shouldRelease {
+			if obj, fErr := h.mediaRepo.FindByKey(c.Request.Context(), cleanKey); fErr == nil && obj != nil && int64(obj.RefCount) > remaining {
+				shouldRelease = true
+			}
+		}
+		if shouldRelease {
+			h.releaseMediaRef(c.Request.Context(), cleanKey)
 		}
 	}
+	h.invalidateSeriesForEpisode(pageMeta.EpisodeID)
 	helper.NoContent(c, "Page deleted")
 }
 
+func (h *UploadController) releaseMediaRef(ctx context.Context, r2Key string) {
+	if h.mediaRepo == nil || strings.TrimSpace(r2Key) == "" {
+		return
+	}
+	_, _, _ = h.mediaRepo.ReleaseRef(ctx, strings.TrimSpace(r2Key), 24*time.Hour)
+}
+
+type reorderPageItem struct {
+	ID    uint64 `json:"id"`
+	Order int    `json:"order"`
+}
+
 type reorderRequest struct {
-	Pages []struct {
-		ID    uint64 `json:"id"`
-		Order int    `json:"order"`
-	} `json:"pages"`
+	Pages []reorderPageItem `json:"pages"`
+}
+
+var errInvalidReorderPages = errors.New("daftar halaman tidak sesuai dengan episode ini")
+
+func validateReorderPagesRequest(req reorderRequest, maxPages int) ([]uint64, error) {
+	if len(req.Pages) == 0 {
+		return nil, errors.New("daftar halaman tidak boleh kosong")
+	}
+	if len(req.Pages) > maxPages {
+		return nil, fmt.Errorf("maksimal %d halaman per episode", maxPages)
+	}
+	ids := make([]uint64, 0, len(req.Pages))
+	seenIDs := make(map[uint64]bool, len(req.Pages))
+	seenOrders := make(map[int]bool, len(req.Pages))
+	for _, p := range req.Pages {
+		if p.ID == 0 || seenIDs[p.ID] {
+			return nil, errors.New("id halaman tidak valid atau duplikat")
+		}
+		if p.Order < 1 || p.Order > maxPages || seenOrders[p.Order] {
+			return nil, fmt.Errorf("urutan halaman harus unik antara 1 sampai %d", maxPages)
+		}
+		seenIDs[p.ID] = true
+		seenOrders[p.Order] = true
+		ids = append(ids, p.ID)
+	}
+	return ids, nil
 }
 
 // ReorderPages: PATCH author/episodes/:id/reorder → set ulang page_number.
@@ -328,10 +503,24 @@ func (h *UploadController) ReorderPages(c *gin.Context) {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
+	ids, err := validateReorderPagesRequest(req, maxPagesPerEpisode)
+	if err != nil {
+		helper.UnprocessableEntity(c, gin.H{"pages": err.Error()})
+		return
+	}
 
 	// page_number unik per (episode, number); untuk menghindari bentrok UNIQUE
 	// saat menukar urutan, offset dulu ke ruang angka besar lalu set final.
 	err = h.db.Transaction(func(tx *gorm.DB) error {
+		var ownedCount int64
+		if e := tx.Table("cnt_pages").
+			Where("episode_id = ? AND id IN ?", episodeID, ids).
+			Count(&ownedCount).Error; e != nil {
+			return e
+		}
+		if ownedCount != int64(len(ids)) {
+			return errInvalidReorderPages
+		}
 		const offset = 100000
 		for _, p := range req.Pages {
 			if e := tx.Table("cnt_pages").
@@ -349,9 +538,17 @@ func (h *UploadController) ReorderPages(c *gin.Context) {
 		}
 		return nil
 	})
+	if errors.Is(err, errInvalidReorderPages) {
+		helper.UnprocessableEntity(c, gin.H{"pages": err.Error()})
+		return
+	}
 	if err != nil {
 		helper.InternalError(c, "gagal menyusun ulang halaman")
 		return
 	}
+	h.invalidateSeriesForEpisode(episodeID)
 	helper.NoContent(c, "Pages reordered")
 }
+
+// allowedUploadKinds membatasi nilai field kind pada unggahan.
+var allowedUploadKinds = map[string]bool{"cover": true, "page": true, "music": true, "avatar": true, "banner": true, "wallpaper": true, "icon": true, "audio": true, "image": true}

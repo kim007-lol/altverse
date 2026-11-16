@@ -15,6 +15,7 @@ import (
 // Response is the standard JSON envelope for all API responses.
 type Response struct {
 	Success bool        `json:"success"`
+	Code    string      `json:"code,omitempty"`
 	Message string      `json:"message"`
 	Data    interface{} `json:"data,omitempty"`
 	Errors  interface{} `json:"errors,omitempty"`
@@ -109,7 +110,7 @@ func Unauthorized(c *gin.Context, message string) {
 // Forbidden sends a 403 response.
 func Forbidden(c *gin.Context, message string) {
 	if message == "" {
-		message = "Forbidden — you don't have permission"
+		message = "Forbidden - you don't have permission"
 	}
 	c.JSON(http.StatusForbidden, Response{
 		Success: false,
@@ -137,14 +138,21 @@ func Conflict(c *gin.Context, message string) {
 }
 
 // UnprocessableEntity sends a 422 response with validation errors.
-// `errs` boleh berupa error hasil ShouldBindJSON, string, atau map. Apa pun
-// bentuknya, field `errors` selalu keluar sebagai map[field][]pesan karena
-// klien membaca errors.values.first — string mentah bikin klien gagal parse.
+// Pesan puncak menggunakan ringkasan error pertama berbahasa Indonesia,
+// dan objek errors dipertahankan untuk per-field binding di UI klien.
 func UnprocessableEntity(c *gin.Context, errs interface{}) {
+	norm := normalizeErrors(errs)
+	msg := "Data yang dikirimkan tidak valid."
+	for _, msgs := range norm {
+		if len(msgs) > 0 && msgs[0] != "" {
+			msg = msgs[0]
+			break
+		}
+	}
 	c.JSON(http.StatusUnprocessableEntity, Response{
 		Success: false,
-		Message: "Validation failed",
-		Errors:  normalizeErrors(errs),
+		Message: msg,
+		Errors:  norm,
 	})
 }
 
@@ -182,7 +190,14 @@ func normalizeErrors(errs interface{}) map[string][]string {
 		if errors.As(v, &ve) {
 			return normalizeErrors(ve)
 		}
-		return map[string][]string{"message": {v.Error()}}
+		errMsg := v.Error()
+		if strings.Contains(errMsg, "unknown field") {
+			return map[string][]string{"field": {"Field tidak dikenal atau tidak didukung"}}
+		}
+		if strings.Contains(errMsg, "invalid character") || strings.Contains(errMsg, "cannot unmarshal") || strings.Contains(errMsg, "unexpected EOF") {
+			return map[string][]string{"format": {"Format data tidak valid"}}
+		}
+		return map[string][]string{"message": {errMsg}}
 	case string:
 		return map[string][]string{"message": {v}}
 	default:
@@ -190,8 +205,8 @@ func normalizeErrors(errs interface{}) map[string][]string {
 	}
 }
 
-// errorMessages meratakan satu nilai errors — string, []string, atau list
-// campuran — menjadi []string. Tanpa ini, map[string]interface{} jatuh ke
+// errorMessages meratakan satu nilai errors - string, []string, atau list
+// campuran - menjadi []string. Tanpa ini, map[string]interface{} jatuh ke
 // branch default dan penulis melihat "map[image_path:...]" (sintaks Go) di UI.
 func errorMessages(raw interface{}) []string {
 	switch t := raw.(type) {

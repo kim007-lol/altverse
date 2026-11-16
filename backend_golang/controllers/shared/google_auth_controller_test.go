@@ -52,6 +52,15 @@ type gacGoogleService struct {
 	signInErr    error
 	signInTokens []string
 
+	linkStatusResult *services.GoogleLinkStatus
+	linkStatusErr    error
+	linkResult       *services.GoogleLinkStatus
+	linkErr          error
+	linkCalls        []struct {
+		userID uint64
+		token  string
+	}
+
 	beginURL, beginState string
 	beginErr             error
 	beginHints           []string
@@ -76,6 +85,28 @@ func (s *gacGoogleService) SignInWithIDToken(_ context.Context, idToken string) 
 	defer s.mu.Unlock()
 	s.signInTokens = append(s.signInTokens, idToken)
 	return s.signInResult, s.signInErr
+}
+
+func (s *gacGoogleService) LinkStatus(_ context.Context, _ uint64) (*services.GoogleLinkStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.linkStatusErr != nil {
+		return nil, s.linkStatusErr
+	}
+	if s.linkStatusResult != nil {
+		return s.linkStatusResult, nil
+	}
+	return &services.GoogleLinkStatus{Linked: false}, nil
+}
+
+func (s *gacGoogleService) LinkWithIDToken(_ context.Context, userID uint64, idToken string) (*services.GoogleLinkStatus, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.linkCalls = append(s.linkCalls, struct {
+		userID uint64
+		token  string
+	}{userID: userID, token: idToken})
+	return s.linkResult, s.linkErr
 }
 
 func (s *gacGoogleService) BeginAuthorization(loginHint string) (string, string, error) {
@@ -346,7 +377,7 @@ func TestGoogleAuthFlowEndpoints503SaatBelumDikonfigurasi(t *testing.T) {
 	}
 }
 
-// SignIn dengan body pun ikut 503 SEBELUM body dibaca — fitur mati bukan alasan
+// SignIn dengan body pun ikut 503 SEBELUM body dibaca - fitur mati bukan alasan
 // untuk memvalidasi input.
 func TestGoogleAuthSignIn503SebelumValidasiBody(t *testing.T) {
 	svc := &gacGoogleService{enabled: false}
@@ -799,5 +830,116 @@ func TestFailureHintMenutupSemuaKodeYangDijanjikan(t *testing.T) {
 	const pesan = "Kode autorisasi Google tidak diterima."
 	if msg := messageOf(errorhandler.NewBadRequest(pesan)); msg != pesan {
 		t.Errorf("messageOf(AppError) = %q, ingin %q", msg, pesan)
+	}
+}
+
+// ─── capability config: id_token vs alur code ────────────────────────────────
+
+// Login mobile (SDK native) dan web GIS memakai id_token dan TIDAK membutuhkan
+// GOOGLE_CLIENT_SECRET. Secret hanya untuk alur authorization-code lama. Maka
+// `enabled` tidak boleh ikut mati saat secret kosong.
+func TestGoogleAuthConfigTanpaSecretTetapEnabledUntukIDToken(t *testing.T) {
+	cfg := gacConfig(true)
+	cfg.GoogleClientSecret = ""
+	h := NewGoogleAuthController(cfg, &gacGoogleService{enabled: true}, &gacActivity{})
+
+	c, w := gacRequest(http.MethodGet, "/auth/google/config", "")
+	h.Config(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, ingin 200", w.Code)
+	}
+	env := gacDecode(t, w)
+	if env.Data["enabled"] != true {
+		t.Errorf("enabled = %v, ingin true tanpa secret (alur id_token tidak butuh secret)", env.Data["enabled"])
+	}
+	if env.Data["web_enabled"] != true {
+		t.Errorf("web_enabled = %v, ingin true (client id web terisi)", env.Data["web_enabled"])
+	}
+	if env.Data["oauth_enabled"] != false {
+		t.Errorf("oauth_enabled = %v, ingin false tanpa secret", env.Data["oauth_enabled"])
+	}
+
+	// Dan jalur SignIn benar-benar hidup tanpa secret.
+	svc := &gacGoogleService{enabled: true, signInResult: gacResult(true)}
+	h2 := NewGoogleAuthController(cfg, svc, &gacActivity{})
+	c2, w2 := gacRequest(http.MethodPost, "/auth/google", `{"id_token":"token-google-tiruan"}`)
+	h2.SignIn(c2)
+	if w2.Code != http.StatusOK {
+		t.Fatalf("SignIn tanpa secret: status = %d, ingin 200 (body: %s)", w2.Code, w2.Body.String())
+	}
+}
+
+// GIS web hanya bisa initialize dengan client id WEB. Bila hanya client id
+// Android/iOS yang terisi, mobile boleh hidup tapi web harus mati.
+func TestGoogleAuthConfigWebEnabledMenuntutClientIDWeb(t *testing.T) {
+	cfg := &config.Config{AppURL: "https://altverse.test", GoogleAndroidClientID: gacAndroidID}
+	h := NewGoogleAuthController(cfg, &gacGoogleService{enabled: true}, &gacActivity{})
+
+	c, w := gacRequest(http.MethodGet, "/auth/google/config", "")
+	h.Config(c)
+	env := gacDecode(t, w)
+	if env.Data["enabled"] != true {
+		t.Errorf("enabled = %v, ingin true untuk mobile", env.Data["enabled"])
+	}
+	if env.Data["web_enabled"] != false {
+		t.Errorf("web_enabled = %v, ingin false tanpa client id web", env.Data["web_enabled"])
+	}
+	if env.Data["oauth_enabled"] != false {
+		t.Errorf("oauth_enabled = %v, ingin false", env.Data["oauth_enabled"])
+	}
+	if env.Data["android_client_id"] != gacAndroidID {
+		t.Errorf("android_client_id = %v, ingin %q", env.Data["android_client_id"], gacAndroidID)
+	}
+}
+
+// oauth_enabled hanya untuk alur code lama: butuh client id web + secret +
+// callback URL. Bila salah satu kosong, nilainya false.
+func TestGoogleAuthConfigOAuthEnabledMenuntutSecretDanCallback(t *testing.T) {
+	penuh := gacConfig(true)
+	h := NewGoogleAuthController(penuh, &gacGoogleService{enabled: true}, &gacActivity{})
+	c, w := gacRequest(http.MethodGet, "/auth/google/config", "")
+	h.Config(c)
+	if env := gacDecode(t, w); env.Data["oauth_enabled"] != true {
+		t.Errorf("oauth_enabled = %v, ingin true saat lengkap", env.Data["oauth_enabled"])
+	}
+
+	tanpaCallback := gacConfig(true)
+	tanpaCallback.AppURL = ""
+	tanpaCallback.GoogleRedirectURI = ""
+	h2 := NewGoogleAuthController(tanpaCallback, &gacGoogleService{enabled: true}, &gacActivity{})
+	c2, w2 := gacRequest(http.MethodGet, "/auth/google/config", "")
+	h2.Config(c2)
+	if env := gacDecode(t, w2); env.Data["oauth_enabled"] != false {
+		t.Errorf("oauth_enabled = %v, ingin false tanpa callback URL", env.Data["oauth_enabled"])
+	}
+}
+
+func TestGoogleAuthStatusAndLinkEndpoints(t *testing.T) {
+	svc := &gacGoogleService{
+		enabled:          true,
+		linkStatusResult: &services.GoogleLinkStatus{Linked: true, Email: "pembaca@gmail.com"},
+		linkResult:       &services.GoogleLinkStatus{Linked: true, Email: "pembaca@gmail.com"},
+	}
+	h := NewGoogleAuthController(gacConfig(true), svc, nil)
+
+	cStatus, wStatus := gacRequest(http.MethodGet, "/api/v1/auth/google/status", "")
+	cStatus.Set("user_id", uint(42))
+	h.Status(cStatus)
+	if wStatus.Code != http.StatusOK {
+		t.Fatalf("status = %d, ingin 200 (%s)", wStatus.Code, wStatus.Body.String())
+	}
+	envStatus := gacDecode(t, wStatus)
+	if envStatus.Data["linked"] != true || envStatus.Data["email"] != "pembaca@gmail.com" {
+		t.Fatalf("status payload = %+v", envStatus.Data)
+	}
+
+	cLink, wLink := gacRequest(http.MethodPost, "/api/v1/auth/google/link", `{"id_token":"google-link-token"}`)
+	cLink.Set("user_id", uint(42))
+	h.Link(cLink)
+	if wLink.Code != http.StatusOK {
+		t.Fatalf("link = %d, ingin 200 (%s)", wLink.Code, wLink.Body.String())
+	}
+	if len(svc.linkCalls) != 1 || svc.linkCalls[0].userID != 42 || svc.linkCalls[0].token != "google-link-token" {
+		t.Fatalf("linkCalls = %+v", svc.linkCalls)
 	}
 }

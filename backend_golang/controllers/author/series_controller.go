@@ -1,6 +1,9 @@
 package author
 
 import (
+	"bytes"
+	"encoding/json"
+	"io"
 	"mime/multipart"
 	"strconv"
 	"strings"
@@ -73,6 +76,41 @@ func (h *SeriesController) GetSeries(c *gin.Context) {
 }
 
 func (h *SeriesController) CreateSeries(c *gin.Context) {
+	if !strings.HasPrefix(c.GetHeader("Content-Type"), "multipart/form-data") {
+		var req dto.CreateSeriesRequest
+		if err := c.ShouldBindJSON(&req); err != nil {
+			helper.UnprocessableEntity(c, err)
+			return
+		}
+		if req.Synopsis == nil && req.Description != nil {
+			req.Synopsis = req.Description
+		}
+		if strings.TrimSpace(req.Title) == "" {
+			helper.UnprocessableEntity(c, gin.H{"title": "Judul series wajib diisi."})
+			return
+		}
+
+		authorID := uint64(middleware.GetUserID(c))
+		series, err := h.seriesSvc.Create(authorID, services.CreateSeriesInput{
+			Title:           req.Title,
+			Synopsis:        req.Synopsis,
+			CoverURL:        req.CoverURL,
+			SourceURL:       req.EffectiveSourceURL(),
+			Type:            req.Type,
+			AuType:          req.AuType,
+			PhoneConfig:     req.PhoneConfig,
+			Characters:      req.Characters,
+			AuPublishedSlug: req.AuPublishedSlug,
+			GenreIDs:        req.GenreIDs,
+		})
+		if err != nil {
+			controllers.HandleErr(c, err)
+			return
+		}
+		helper.Created(c, "Series created", toAuthorSeriesView(*series))
+		return
+	}
+
 	input, err := h.createInput(c)
 	if err != nil {
 		controllers.HandleErr(c, err)
@@ -93,7 +131,7 @@ func (h *SeriesController) CreateSeries(c *gin.Context) {
 }
 
 // createInput menerima JSON maupun multipart. Klien Flutter mengirim multipart
-// (karena ada file cover) dengan nama field yang berbeda dari DTO — `description`
+// (karena ada file cover) dengan nama field yang berbeda dari DTO - `description`
 // alih-alih `synopsis`, `genre` (nama) alih-alih `genre_ids`, dan tanpa `type`.
 func (h *SeriesController) createInput(c *gin.Context) (services.CreateSeriesInput, error) {
 	if !strings.HasPrefix(c.GetHeader("Content-Type"), "multipart/form-data") {
@@ -101,15 +139,29 @@ func (h *SeriesController) createInput(c *gin.Context) (services.CreateSeriesInp
 		if err := c.ShouldBindJSON(&req); err != nil {
 			return services.CreateSeriesInput{}, errorhandler.NewValidation("Data series belum lengkap.")
 		}
+		if req.Synopsis == nil && req.Description != nil {
+			req.Synopsis = req.Description
+		}
+		var ageRating string
+		if req.AgeRating != nil {
+			norm, ok := dto.NormalizeAgeRating(*req.AgeRating)
+			if !ok {
+				return services.CreateSeriesInput{}, errorhandler.NewValidation("Rating usia tidak valid. Pilih all, 13+, 17+, atau 18+.")
+			}
+			ageRating = norm
+		}
 		return services.CreateSeriesInput{
-			Title:       req.Title,
-			Synopsis:    req.Synopsis,
-			CoverURL:    req.CoverURL,
-			Type:        req.Type,
-			AuType:      req.AuType,
-			PhoneConfig: req.PhoneConfig,
-			Characters:  req.Characters,
-			GenreIDs:    req.GenreIDs,
+			Title:           req.Title,
+			Synopsis:        req.Synopsis,
+			CoverURL:        req.CoverURL,
+			SourceURL:       req.EffectiveSourceURL(),
+			Type:            req.Type,
+			AuType:          req.AuType,
+			AgeRating:       ageRating,
+			PhoneConfig:     req.PhoneConfig,
+			Characters:      req.Characters,
+			AuPublishedSlug: req.AuPublishedSlug,
+			GenreIDs:        req.GenreIDs,
 		}, nil
 	}
 
@@ -118,8 +170,18 @@ func (h *SeriesController) createInput(c *gin.Context) (services.CreateSeriesInp
 	if v := firstNonEmptyForm(c, "synopsis", "description"); v != "" {
 		input.Synopsis = &v
 	}
+	if src := firstNonEmptyForm(c, "source_url", "wattpad_url", "external_url"); src != "" {
+		input.SourceURL = &src
+	}
 	input.Type = strings.TrimSpace(c.PostForm("type"))
 	input.AuType = strings.TrimSpace(c.PostForm("au_type"))
+	if rawAge := strings.TrimSpace(c.PostForm("age_rating")); rawAge != "" {
+		norm, ok := dto.NormalizeAgeRating(rawAge)
+		if !ok {
+			return input, errorhandler.NewValidation("Rating usia tidak valid. Pilih all, 13+, 17+, atau 18+.")
+		}
+		input.AgeRating = norm
+	}
 	if pc := strings.TrimSpace(c.PostForm("phone_config")); pc != "" {
 		input.PhoneConfig = &pc
 	}
@@ -182,12 +244,91 @@ func (h *SeriesController) UpdateSeries(c *gin.Context) {
 		return
 	}
 
+	bodyBytes, err := io.ReadAll(io.LimitReader(c.Request.Body, middleware.DefaultJSONBodyLimit+1))
+	if err != nil {
+		helper.UnprocessableEntity(c, "Format data tidak valid")
+		return
+	}
+	if int64(len(bodyBytes)) > middleware.DefaultJSONBodyLimit {
+		helper.UnprocessableEntity(c, gin.H{"body": "Ukuran data permintaan melebihi batas."})
+		return
+	}
+	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
+	dec.DisallowUnknownFields()
 	var req dto.UpdateSeriesRequest
-	if err := c.ShouldBindJSON(&req); err != nil {
+	if err := dec.Decode(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
 
+	if req.Synopsis == nil && req.Description != nil {
+		req.Synopsis = req.Description
+	}
+	if req.Passcode != nil {
+		pin := strings.TrimSpace(*req.Passcode)
+		if pin != "" {
+			if len(pin) < 4 || len(pin) > 8 {
+				helper.UnprocessableEntity(c, gin.H{"passcode": "Passcode harus 4 sampai 8 digit angka."})
+				return
+			}
+			for i := 0; i < len(pin); i++ {
+				if pin[i] < '0' || pin[i] > '9' {
+					helper.UnprocessableEntity(c, gin.H{"passcode": "Passcode hanya boleh berisi angka."})
+					return
+				}
+			}
+		}
+		var cfg map[string]any
+		if req.PhoneConfig != nil && strings.TrimSpace(*req.PhoneConfig) != "" {
+			if err := json.Unmarshal([]byte(*req.PhoneConfig), &cfg); err != nil {
+				helper.UnprocessableEntity(c, gin.H{"phone_config": "Konfigurasi ponsel bukan JSON yang valid."})
+				return
+			}
+		}
+		if cfg == nil {
+			cfg = make(map[string]any)
+		}
+		cfg["passcode"] = pin
+		if dev, ok := cfg["device"].(map[string]any); ok {
+			dev["passcode"] = pin
+		}
+		b, _ := json.Marshal(cfg)
+		s := string(b)
+		req.PhoneConfig = &s
+	}
+
+	if req.Title != nil {
+		trimmedTitle := strings.TrimSpace(*req.Title)
+		if trimmedTitle == "" || len([]rune(trimmedTitle)) > 512 {
+			helper.UnprocessableEntity(c, gin.H{"title": "Judul series harus diisi (maksimal 512 karakter)."})
+			return
+		}
+		req.Title = &trimmedTitle
+	}
+	if req.Type != nil {
+		switch *req.Type {
+		case "manga", "manhwa", "manhua", "webtoon", "novel":
+		default:
+			helper.UnprocessableEntity(c, gin.H{"type": "Tipe series tidak valid."})
+			return
+		}
+	}
+	if req.AuType != nil {
+		switch *req.AuType {
+		case "classic", "modern":
+		default:
+			helper.UnprocessableEntity(c, gin.H{"au_type": "Format AU tidak valid."})
+			return
+		}
+	}
+	if req.AgeRating != nil {
+		normAge, ok := dto.NormalizeAgeRating(*req.AgeRating)
+		if !ok {
+			helper.UnprocessableEntity(c, gin.H{"age_rating": "Rating usia tidak valid. Pilih all, 13+, 17+, atau 18+."})
+			return
+		}
+		req.AgeRating = &normAge
+	}
 	if req.Status != nil {
 		normalized, ok := dto.NormalizeSeriesStatus(*req.Status)
 		if !ok {
@@ -199,16 +340,19 @@ func (h *SeriesController) UpdateSeries(c *gin.Context) {
 
 	authorID := uint64(middleware.GetUserID(c))
 	series, err := h.seriesSvc.Update(seriesID, authorID, services.UpdateSeriesInput{
-		Title:       req.Title,
-		Synopsis:    req.Synopsis,
-		CoverURL:    req.CoverURL,
-		BannerURL:   req.BannerURL,
-		Status:      req.Status,
-		Type:        req.Type,
-		AuType:      req.AuType,
-		PhoneConfig: req.PhoneConfig,
-		Characters:  req.Characters,
-		GenreIDs:    req.GenreIDs,
+		Title:           req.Title,
+		Synopsis:        req.Synopsis,
+		CoverURL:        req.CoverURL,
+		BannerURL:       req.BannerURL,
+		SourceURL:       req.EffectiveSourceURL(),
+		Status:          req.Status,
+		Type:            req.Type,
+		AuType:          req.AuType,
+		AgeRating:       req.AgeRating,
+		PhoneConfig:     req.PhoneConfig,
+		Characters:      req.Characters,
+		AuPublishedSlug: req.AuPublishedSlug,
+		GenreIDs:        req.GenreIDs,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)

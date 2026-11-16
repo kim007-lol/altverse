@@ -15,8 +15,12 @@ const (
 	// DefaultJSONBodyLimit (2 MiB) prevents JSON bomb / memory exhaustion attacks
 	// on standard API endpoints while remaining large enough for rich AU scripts.
 	DefaultJSONBodyLimit int64 = 2 << 20
-	// UploadBodyLimit (16 MiB) allows episode images and background audio uploads.
-	UploadBodyLimit int64 = 16 << 20
+	// UploadBodyLimit (64 MiB) allows episode images and background audio uploads.
+	// It must stay above the largest media ingest limit (stored audio cap x
+	// media.IngestFactor = 48 MiB by default) plus multipart overhead, so the
+	// guard never rejects a file the upload policy still accepts. JSON bodies
+	// keep the much smaller DefaultJSONBodyLimit.
+	UploadBodyLimit int64 = 64 << 20
 
 	strikeWindow    = 2 * time.Minute
 	maxStrikesInWin = 12
@@ -44,7 +48,7 @@ func ResetPenaltyBox() {
 // RecordStrike records a rate-limit or auth-abuse violation for an IP.
 // If the IP exceeds maxStrikesInWin within strikeWindow, it is quarantined for banDuration.
 func RecordStrike(ip string) {
-	if ip == "" {
+	if ip == "" || ip == "127.0.0.1" || ip == "::1" || ip == "localhost" {
 		return
 	}
 	now := time.Now()

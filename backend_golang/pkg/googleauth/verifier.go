@@ -4,8 +4,8 @@
 // httptest.Server.
 //
 // Paket ini sengaja tidak mengimpor config maupun helper. Semua nilai masuk lewat
-// Config (client id, URL, *http.Client, jam) sehingga pemanggil — service atau
-// controller — yang memutuskan bentuknya dan test boleh menukar semuanya tanpa
+// Config (client id, URL, *http.Client, jam) sehingga pemanggil - service atau
+// controller - yang memutuskan bentuknya dan test boleh menukar semuanya tanpa
 // menyentuh jaringan. Pola ini sama dengan pkg/midtrans.
 //
 // Status hari ini: owner belum punya kredensial Google. Config.Enabled() false
@@ -99,7 +99,7 @@ var (
 
 // rejectf menolak sebuah token dengan alasan yang aman untuk dikirim ke log.
 // Nilai klaim yang berasal dari token (sub, email, isi mentah) TIDAK boleh
-// masuk ke sini — error semacam itu menyebar ke log server.
+// masuk ke sini - error semacam itu menyebar ke log server.
 func rejectf(format string, args ...any) error {
 	return fmt.Errorf("%w: %s", ErrInvalidIDToken, fmt.Sprintf(format, args...))
 }
@@ -247,8 +247,8 @@ func WithNonce(nonce string) VerifyOption {
 }
 
 // VerifyOptionsNonce membaca nonce yang diminta sekumpulan opsi. Fungsi ini hanya
-// membaca (tidak mengubah verifier apa pun) dan ada supaya pemanggil — termasuk
-// tiruan di test service — bisa membuktikan nonce yang diterbitkan saat membangun
+// membaca (tidak mengubah verifier apa pun) dan ada supaya pemanggil - termasuk
+// tiruan di test service - bisa membuktikan nonce yang diterbitkan saat membangun
 // URL benar-benar ikut diteruskan saat verifikasi callback, tanpa mengulang
 // logika verifier di paket lain.
 func VerifyOptionsNonce(opts ...VerifyOption) string {

@@ -16,12 +16,15 @@ import (
 	gamCtrl "aureader/backend/controllers/gamification"
 	readerCtrl "aureader/backend/controllers/reader"
 	sharedCtrl "aureader/backend/controllers/shared"
+	"aureader/backend/helper"
 	"aureader/backend/internal/database"
 	internalRedis "aureader/backend/internal/redis"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/mailer"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
+	"aureader/backend/pkg/r2gc"
 	"aureader/backend/repositories"
 	"aureader/backend/routes"
 	"aureader/backend/services"
@@ -47,10 +50,13 @@ func main() {
 	}
 	// Tabel/kolom yang ditambahkan setelah migrasi bernomor terakhir; AutoMigrate
 	// menambah kolom yang belum ada tanpa menyentuh data lama.
-	if err := db.AutoMigrate(&models.Collection{}, &models.CollectionSeries{}, &models.Withdrawal{}, &models.UserBadge{}, &models.DeviceToken{}, &models.SocialAccount{}); err != nil {
-		log.Printf("[DB] AutoMigrate collections/withdrawals/badges/device_tokens/social_accounts warning: %v", err)
+	if err := db.AutoMigrate(&models.Collection{}, &models.CollectionSeries{}, &models.Withdrawal{}, &models.UserBadge{}, &models.DeviceToken{}, &models.SocialAccount{}, &models.PasswordReset{}); err != nil {
+		log.Printf("[DB] AutoMigrate collections/withdrawals/badges/device_tokens/social_accounts/password_resets warning: %v", err)
 	}
-	database.EnsureIndexes(db)
+	// Skema additive (kolom/tabel/seed) yang dipakai query harus ada sebelum
+	// listener menyala. Indeks performa dibuat secara concurrent di latar
+	// belakang (lihat bagian bawah); rekonsiliasi counter hanya untuk offline.
+	database.EnsureSchema(db)
 
 	// Platform settings dipakai jalur uang (withdrawal/unlock/tip); muat sekali
 	// di awal supaya permintaan pertama tidak memakai default yang salah.
@@ -67,6 +73,8 @@ func main() {
 	notifRepo := repositories.NewNotificationRepository(db)
 	deviceTokenRepo := repositories.NewDeviceTokenRepository(db)
 	unlockRepo := repositories.NewEpisodeUnlockRepository(db)
+	passwordResetRepo := repositories.NewPasswordResetRepository(db)
+	roleProfileRepo := repositories.NewRoleProfileRepository(db)
 
 	// ── Services ──────────────────────────────────────────────────────────────
 	// Notification dibangun lebih dulu dari service lain: episode, XP, misi,
@@ -75,15 +83,59 @@ func main() {
 	// tersedia, atau fallback ke NoopPushSender.
 	pushSender := services.NewPushSenderFromConfig(deviceTokenRepo, cfg)
 	notifSvc := services.NewNotificationService(notifRepo, rdb, pushSender)
-	authSvc := services.NewAuthService(userRepo)
+	// Store tautan sosial WAJIB dirangkai di sini: tanpanya LoginWithGoogle
+	// gagal tertutup (503) dan tombol Google di aplikasi tidak pernah bisa masuk.
+	authSvc := services.NewAuthService(userRepo,
+		services.WithSocialAccountStore(services.NewSocialAccountStore(db)),
+		services.WithRoleProfiles(roleProfileRepo))
 	// Google Sign-In hidup dalam keadaan MATI selama kredensial kosong:
 	// Enabled() false, /auth/google/config tetap 200 {enabled:false}, tiga
 	// endpoint alur membalas 503, dan tidak ada satu pun koneksi jaringan dibuat.
 	googleSvc := services.NewGoogleAuthService(cfg, authSvc)
-	userSvc := services.NewUserService(userRepo)
+	// Lupa password: mailer SMTP hanya dibangun bila host + alamat pengirim
+	// terisi. Bila kosong, mailer nil dan RequestReset menolak 503 (fail-closed,
+	// idiom sama dengan R2/Google), sementara reset/validate tetap hidup karena
+	// tidak butuh SMTP. Tidak ada koneksi jaringan dibuat saat fitur mati.
+	var resetMailer services.PasswordResetMailer
+	if cfg.SmtpEnabled() {
+		// Fail-closed production: link reset tidak boleh menunjuk ke alamat
+		// lokal/http polos dan relay wajib ber-autentikasi. Bila melanggar,
+		// mailer tetap nil (endpoint 503) supaya tidak ada email berisi data
+		// lokal yang terkirim ke pengguna publik.
+		if reason := cfg.ProductionResetBlockReason(); reason != "" {
+			log.Printf("[CONFIG] Fitur reset password dimatikan: %s", reason)
+		} else {
+			resetMailer = mailer.NewSMTPMailer(mailer.SMTPConfig{
+				Host:     cfg.SMTPHost,
+				Port:     cfg.SMTPPort,
+				Username: cfg.SMTPUsername,
+				Password: cfg.SMTPPassword,
+				From:     cfg.SMTPFrom,
+				FromName: cfg.SMTPFromName,
+			})
+			log.Printf("[INFO] SMTP reset password aktif (host %s, pengirim %s).", cfg.SMTPHost, cfg.SMTPFrom)
+		}
+	} else {
+		log.Println("[INFO] Kredensial SMTP kosong - fitur lupa password membalas 503 sampai SMTP_HOST & SMTP_FROM diisi.")
+	}
+	passwordResetSvc := services.NewPasswordResetService(
+		userRepo, passwordResetRepo, resetMailer,
+		cfg.PasswordResetBaseURL(), cfg.PasswordResetTTL(),
+	)
+	userSvc := services.NewUserService(userRepo, services.WithUserRoleProfiles(roleProfileRepo))
 	seriesSvc := services.NewSeriesService(seriesRepo)
+	if wirer, ok := seriesSvc.(services.SeriesNotificationWirer); ok {
+		wirer.SetNotificationFanout(notifSvc, socialRepo, userRepo, roleProfileRepo)
+	}
 	episodeSvc := services.NewEpisodeService(episodeRepo, seriesRepo, notifSvc, socialRepo)
-	socialSvc := services.NewSocialService(socialRepo)
+	if wirer, ok := episodeSvc.(services.EpisodeActorWirer); ok {
+		wirer.SetActorRepos(userRepo, roleProfileRepo)
+	}
+	classicRepo := repositories.NewClassicStudioRepository(db)
+	if wirer, ok := episodeSvc.(services.ClassicReadinessWirer); ok {
+		wirer.SetClassicPanelChecker(classicRepo)
+	}
+	socialSvc := services.NewSocialService(socialRepo, services.WithFollowUsers(userRepo, roleProfileRepo))
 	trackingSvc := services.NewTrackingService(trackRepo, episodeRepo)
 	xpSvc := services.NewXPService(gamRepo, notifSvc)
 	// Definisi misi & badge hanya berubah lewat admin tapi dibaca di setiap aksi
@@ -100,8 +152,11 @@ func main() {
 	txSvc := services.NewTransactionService(txRepo, userRepo, activitySvc)
 	leaderboardSvc := services.NewLeaderboardService(gamRepo)
 	unlockSvc := services.NewUnlockService(unlockRepo, episodeRepo, seriesRepo, userRepo, notifSvc, activitySvc)
+	if wirer, ok := unlockSvc.(services.UnlockIdentityWirer); ok {
+		wirer.SetRoleProfiles(roleProfileRepo)
+	}
 
-	// ── Object storage (R2) — satu klien untuk upload, avatar/banner, dan proxy ──
+	// ── Object storage (R2) - satu klien untuk upload, avatar/banner, dan proxy ──
 	var storage *r2.Client
 	r2Cfg := r2.Config{
 		Endpoint:  cfg.R2Endpoint,
@@ -119,7 +174,7 @@ func main() {
 			log.Printf("[WARN] Object storage disabled: %v", err)
 		}
 	} else {
-		log.Println("[INFO] Kredensial R2 kosong — mengaktifkan DevStorage lokal untuk upload & pembacaan karya...")
+		log.Println("[INFO] Kredensial R2 kosong - mengaktifkan DevStorage lokal untuk upload & pembacaan karya...")
 		var err error
 		storage, devStorageClose, err = r2.StartDevStorage("uploads", "")
 		if err != nil {
@@ -134,20 +189,50 @@ func main() {
 	// konfigurasi bucket bisa berbeda tanpa ketahuan.
 	imageCtrl := sharedCtrl.NewImageProxyController(storage, cfg.ImageCacheMB)
 
+	mediaRepo := repositories.NewMediaObjectRepository(db)
+
 	var uploadCtrl *authorCtrl.UploadController
 	if storage != nil {
 		seriesSvc.SetStorage(storage)
 		episodeSvc.SetStorage(storage)
-		uploadCtrl = authorCtrl.NewUploadController(storage, db)
+		uploadCtrl = authorCtrl.NewUploadController(storage, db).WithMediaRegistry(mediaRepo)
+	}
+	classicStudioSvc := services.NewClassicStudioService(classicRepo, seriesRepo, episodeRepo, mediaRepo, storage)
+	classicStudioCtrl := authorCtrl.NewClassicStudioController(classicStudioSvc)
+	classicReaderRepo := repositories.NewClassicReaderRepository(db)
+	classicReaderSvc := services.NewClassicReaderService(classicReaderRepo, services.NewUnlockServiceChecker(unlockSvc))
+	classicReaderCtrl := readerCtrl.NewClassicReaderController(classicReaderSvc)
+
+	if wirer, ok := seriesSvc.(services.MasterlistInvalidatorWirer); ok {
+		wirer.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
+	}
+	if wirer, ok := episodeSvc.(services.MasterlistInvalidatorWirer); ok {
+		wirer.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
+	}
+	if wirer, ok := classicStudioSvc.(services.MasterlistInvalidatorWirer); ok {
+		wirer.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
+	}
+	if uploadCtrl != nil {
+		uploadCtrl.WithMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
+	}
+
+	authCtrl := sharedCtrl.NewAuthController(authSvc, userRepo, activitySvc)
+	if rdb != nil {
+		authCtrl.SetRedis(rdb)
+		middleware.SetTokenBlacklistRedis(rdb)
 	}
 
 	// ── Controllers ───────────────────────────────────────────────────────────
+	ownerRes := services.NewOwnerResolver(episodeRepo, seriesRepo, socialRepo)
+	if wirer, ok := ownerRes.(services.UserIdentityWirer); ok {
+		wirer.SetUserIdentity(userRepo, roleProfileRepo)
+	}
 	ctrl := routes.Controllers{
-		Auth:           sharedCtrl.NewAuthController(authSvc, userRepo, activitySvc),
-		Profile:        readerCtrl.NewProfileController(userSvc, storage),
+		Auth:           authCtrl,
+		Profile:        readerCtrl.NewProfileController(userSvc, storage, roleProfileRepo),
 		Discover:       readerCtrl.NewDiscoverController(seriesSvc, episodeSvc, trackingSvc, userRepo, socialSvc, rdb, db),
 		Reading:        readerCtrl.NewReadingController(episodeSvc, trackingSvc, unlockSvc, socialSvc, activitySvc),
-		Social:         readerCtrl.NewSocialController(socialSvc, db, activitySvc, notifSvc, services.NewOwnerResolver(episodeRepo, seriesRepo, socialRepo)),
+		Social:         readerCtrl.NewSocialController(socialSvc, db, activitySvc, notifSvc, ownerRes),
 		Wallet:         readerCtrl.NewWalletController(txSvc, userSvc, notifSvc, userRepo, db, notifRepo),
 		AuthSeries:     authorCtrl.NewSeriesController(seriesSvc, storage),
 		AuthEp:         authorCtrl.NewEpisodeController(episodeSvc),
@@ -169,13 +254,21 @@ func main() {
 		Notif:          readerCtrl.NewNotificationController(notifSvc),
 		DeviceToken:    readerCtrl.NewDeviceTokenController(deviceTokenRepo),
 		Google:         sharedCtrl.NewGoogleAuthController(cfg, googleSvc, activitySvc),
+		PasswordReset:  sharedCtrl.NewPasswordResetController(passwordResetSvc),
 		Unlock:         readerCtrl.NewUnlockController(unlockSvc),
 		Collection:     readerCtrl.NewCollectionController(db),
 		AuthUpload:     uploadCtrl,
+		AuSchema:       &authorCtrl.AuSchemaController{},
+		ClassicStudio:  classicStudioCtrl,
+		ClassicReader:  classicReaderCtrl,
+		AuProgress:     readerCtrl.NewAuProgressController(db, unlockSvc, episodeSvc),
 	}
 
 	if storage != nil && ctrl.Wallet != nil {
 		ctrl.Wallet.SetStorage(storage)
+	}
+	if storage != nil && ctrl.AdminCoin != nil {
+		ctrl.AdminCoin.WithStorage(storage)
 	}
 
 	// ── Gin engine ────────────────────────────────────────────────────────────
@@ -184,8 +277,9 @@ func main() {
 	}
 	r := gin.New()
 	// TRUSTED_PROXIES (daftar IP/CIDR dipisah koma) membatasi siapa yang boleh
-	// mengirim X-Forwarded-For. Tanpa ini klien mana pun bisa memalsukan IP-nya
-	// untuk lolos dari rate limit dan penalty box. Kosong = perilaku lama.
+	// mengirim X-Forwarded-For. Bila kosong (deploy di belakang Cloudflare Tunnel),
+	// gunakan header CF-Connecting-IP agar spoofing X-Forwarded-For tidak bisa
+	// melewati rate limit.
 	if raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); raw != "" {
 		var proxies []string
 		for _, p := range strings.Split(raw, ",") {
@@ -196,6 +290,9 @@ func main() {
 		if err := r.SetTrustedProxies(proxies); err != nil {
 			log.Fatalf("[CONFIG] TRUSTED_PROXIES tidak valid: %v", err)
 		}
+	} else {
+		r.TrustedPlatform = gin.PlatformCloudflare
+		_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 	}
 	r.Use(gin.Recovery())
 	r.Use(gin.Logger())
@@ -219,7 +316,7 @@ func main() {
 	}))
 	// Rate limit TIDAK dipasang di engine root. Dulu r.Use(Throttle(60/M)) di
 	// sini membuat /images, /health, /ws dan seluruh API berbagi satu kuota per
-	// IP — reader yang membuka episode panjang kena 429 di tengah baca.
+	// IP - reader yang membuka episode panjang kena 429 di tengah baca.
 	// Sekarang tiap kelompok rute punya keranjang sendiri (lihat
 	// middleware.Bucket di routes/api.go), dan Redis dipakai sebagai store supaya
 	// kuota tidak terbagi-bagi per proses.
@@ -237,9 +334,10 @@ func main() {
 	// ── Kesehatan proses ──────────────────────────────────────────────────────
 	// /health menjawab "proses hidup" dan sengaja tidak menyentuh dependensi:
 	// monitor yang terpasang tidak boleh menganggap instance mati hanya karena
-	// Postgres blip sesaat. /health/ready yang menjawab pertanyaan berbeda — di
+	// Postgres blip sesaat. /health/ready yang menjawab pertanyaan berbeda - di
 	// situ database, Redis, dan antrean gamifikasi dilaporkan periksa.
 	r.GET("/health", func(c *gin.Context) { c.JSON(http.StatusOK, gin.H{"status": "ok"}) })
+	r.HEAD("/health", func(c *gin.Context) { c.Status(http.StatusOK) })
 
 	sqlDB, err := db.DB()
 	if err != nil {
@@ -276,8 +374,32 @@ func main() {
 	googleSvc.WarmUpAsync()
 	ctrl.Discover.WarmFYP()
 
+	if storage != nil && strings.ToLower(strings.TrimSpace(os.Getenv("R2_GC_ENABLED"))) != "false" {
+		gcInspector := r2gc.NewGormInspector(db, mediaRepo)
+		helper.SafeGo("r2-gc-worker", func() {
+			ticker := time.NewTicker(6 * time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case <-ctx.Done():
+					return
+				case <-ticker.C:
+					stats, err := r2gc.RunGCPass(ctx, mediaRepo, storage, gcInspector, gcInspector, time.Now().UTC(), 200, false)
+					if err != nil {
+						log.Printf("[R2-GC] pass error: %v", err)
+						continue
+					}
+					if stats.Scanned > 0 || stats.SweptKeys > 0 || stats.Reactivated > 0 {
+						log.Printf("[R2-GC] scanned=%d deleted=%d reactivated=%d swept=%d failed=%d bytes_freed=%d",
+							stats.Scanned, stats.Deleted, stats.Reactivated, stats.SweptKeys, stats.Failed, stats.BytesFreed)
+					}
+				}
+			}
+		})
+	}
+
 	// Catatan: flusher Redis tracking:reads/tracking:views dihapus karena tidak
-	// ada produsen yang mengisi key tersebut — TrackingService menulis langsung
+	// ada produsen yang mengisi key tersebut - TrackingService menulis langsung
 	// ke PostgreSQL. Menjalankan konsumer tanpa produsen hanya membuang siklus.
 
 	// ── HTTP server ───────────────────────────────────────────────────────────
@@ -318,6 +440,12 @@ func main() {
 			log.Fatalf("[HTTP] Failed to listen and serve: %v", err)
 		}
 	}()
+
+	// Indeks dibuat CONCURRENTLY di latar belakang supaya boot tidak menunggu.
+	// Jangan rekonsiliasi counter di sini: snapshot agregat bisa menimpa
+	// increment request aktif. Backfill counter memerlukan jendela offline.
+	// SafeGo memulihkan panic pekerjaan indeks opsional.
+	helper.SafeGo("db-indexes", func() { database.EnsureRuntimeIndexes(db) })
 
 	<-ctx.Done()
 	log.Println("[SHUTDOWN] Signal received, shutting down...")

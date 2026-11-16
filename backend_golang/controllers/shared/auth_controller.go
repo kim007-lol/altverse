@@ -1,6 +1,13 @@
 package shared
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"strings"
+	"sync"
+	"time"
+
 	"aureader/backend/controllers"
 	"aureader/backend/dto"
 	"aureader/backend/helper"
@@ -9,12 +16,76 @@ import (
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
+
+const (
+	maxFailedLogins     = 8
+	failedLoginWindow   = 15 * time.Minute
+	failedRetryAfterSec = "900"
+)
+
+type loginAttemptBucket struct {
+	count   int
+	expires time.Time
+}
+
+var (
+	localFailMu sync.Mutex
+	localFails  = map[string]loginAttemptBucket{}
+)
+
+func loginFailKeys(ip, email string) []string {
+	keys := []string{"auth:failed_login:ip:" + strings.TrimSpace(ip)}
+	normEmail := strings.ToLower(strings.TrimSpace(email))
+	if normEmail != "" {
+		sum := sha256.Sum256([]byte(normEmail))
+		keys = append(keys, "auth:failed_login:acct:"+hex.EncodeToString(sum[:12]))
+	}
+	return keys
+}
+
+func localFailGet(key string, now time.Time) int {
+	localFailMu.Lock()
+	defer localFailMu.Unlock()
+	b, ok := localFails[key]
+	if !ok || now.After(b.expires) {
+		delete(localFails, key)
+		return 0
+	}
+	return b.count
+}
+
+func localFailIncr(key string, now time.Time) int {
+	localFailMu.Lock()
+	defer localFailMu.Unlock()
+	if len(localFails) > 4096 {
+		for k, v := range localFails {
+			if now.After(v.expires) {
+				delete(localFails, k)
+			}
+		}
+	}
+	b, ok := localFails[key]
+	if !ok || now.After(b.expires) {
+		b = loginAttemptBucket{count: 0, expires: now.Add(failedLoginWindow)}
+	}
+	b.count++
+	localFails[key] = b
+	return b.count
+}
+
+func localFailReset(key string) {
+	localFailMu.Lock()
+	defer localFailMu.Unlock()
+	delete(localFails, key)
+}
 
 type AuthController struct {
 	authSvc     services.AuthService
 	userRepo    repositories.UserRepository
 	activitySvc services.ActivityService
+	rdb         *redis.Client
 }
 
 func NewAuthController(
@@ -23,6 +94,10 @@ func NewAuthController(
 	activitySvc services.ActivityService,
 ) *AuthController {
 	return &AuthController{authSvc: authSvc, userRepo: userRepo, activitySvc: activitySvc}
+}
+
+func (h *AuthController) SetRedis(rdb *redis.Client) {
+	h.rdb = rdb
 }
 
 func (h *AuthController) Register(c *gin.Context) {
@@ -34,6 +109,7 @@ func (h *AuthController) Register(c *gin.Context) {
 
 	user, pair, err := h.authSvc.Register(services.RegisterInput{
 		Name:     req.Name,
+		Username: req.Username,
 		Email:    req.Email,
 		Password: req.Password,
 		Role:     req.Role,
@@ -64,14 +140,29 @@ func (h *AuthController) Login(c *gin.Context) {
 		return
 	}
 
+	ip := c.ClientIP()
+	keys := loginFailKeys(ip, req.Email)
+	now := time.Now()
+	if h.isLoginBlocked(c, keys, now) {
+		c.Header("Retry-After", failedRetryAfterSec)
+		c.JSON(http.StatusTooManyRequests, helper.Response{
+			Success: false,
+			Message: "Terlalu banyak percobaan masuk yang gagal. Silakan coba lagi dalam 15 menit.",
+		})
+		return
+	}
+
 	user, pair, err := h.authSvc.Login(services.LoginInput{
 		Email:    req.Email,
 		Password: req.Password,
 	})
 	if err != nil {
+		h.recordFailedLogin(c, keys, now)
 		controllers.HandleErr(c, err)
 		return
 	}
+
+	h.clearFailedLogin(c, keys)
 
 	if h.activitySvc != nil {
 		h.activitySvc.Record(user.ID, "login")
@@ -105,6 +196,19 @@ func (h *AuthController) Refresh(c *gin.Context) {
 
 func (h *AuthController) Logout(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
+
+	// Cabut access token aktif di Redis blacklist
+	authHeader := c.GetHeader("Authorization")
+	if strings.HasPrefix(authHeader, "Bearer ") && h.rdb != nil {
+		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
+		if claims, err := helper.ParseToken(tokenStr); err == nil && claims.ID != "" {
+			expTime := time.Unix(claims.ExpiresAt.Unix(), 0)
+			ttl := time.Until(expTime)
+			if ttl > 0 {
+				_ = h.rdb.Set(c.Request.Context(), "blacklist:jti:"+claims.ID, "revoked", ttl).Err()
+			}
+		}
+	}
 
 	// Klien boleh mengirim refresh token untuk mencabut sesi ini saja.
 	var req dto.RefreshRequest
@@ -164,4 +268,39 @@ func (h *AuthController) SwitchRole(c *gin.Context) {
 		"access_token":  pair.AccessToken,
 		"refresh_token": pair.RefreshToken,
 	})
+}
+
+func (h *AuthController) isLoginBlocked(c *gin.Context, keys []string, now time.Time) bool {
+	for _, k := range keys {
+		if h.rdb != nil {
+			if fails, err := h.rdb.Get(c.Request.Context(), k).Int(); err == nil && fails >= maxFailedLogins {
+				return true
+			}
+		}
+		if localFailGet(k, now) >= maxFailedLogins {
+			return true
+		}
+	}
+	return false
+}
+
+func (h *AuthController) recordFailedLogin(c *gin.Context, keys []string, now time.Time) {
+	for _, k := range keys {
+		localFailIncr(k, now)
+		if h.rdb != nil {
+			pipe := h.rdb.Pipeline()
+			pipe.Incr(c.Request.Context(), k)
+			pipe.Expire(c.Request.Context(), k, failedLoginWindow)
+			_, _ = pipe.Exec(c.Request.Context())
+		}
+	}
+}
+
+func (h *AuthController) clearFailedLogin(c *gin.Context, keys []string) {
+	for _, k := range keys {
+		localFailReset(k)
+		if h.rdb != nil {
+			_ = h.rdb.Del(c.Request.Context(), k).Err()
+		}
+	}
 }

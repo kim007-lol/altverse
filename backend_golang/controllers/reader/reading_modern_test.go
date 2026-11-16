@@ -17,9 +17,14 @@ type fakeModernEpisodeSvc struct {
 	services.EpisodeService
 	series *models.Series
 	ep     *models.Episode
+	pages  []models.Page
 }
 
 func (f *fakeModernEpisodeSvc) GetByID(id uint64) (*models.Episode, error) {
+	return f.ep, nil
+}
+
+func (f *fakeModernEpisodeSvc) GetBySeriesAndIdentifier(seriesID uint64, identifier string) (*models.Episode, error) {
 	return f.ep, nil
 }
 
@@ -27,8 +32,12 @@ func (f *fakeModernEpisodeSvc) GetSeriesByID(id uint64) (*models.Series, error) 
 	return f.series, nil
 }
 
+func (f *fakeModernEpisodeSvc) GetSeriesByIdentifier(identifier string) (*models.Series, error) {
+	return f.series, nil
+}
+
 func (f *fakeModernEpisodeSvc) GetPages(episodeID uint64) ([]models.Page, error) {
-	return nil, nil
+	return f.pages, nil
 }
 
 func (f *fakeModernEpisodeSvc) VerifySeriesPasscode(seriesID uint64, pin string) (bool, error) {
@@ -90,5 +99,58 @@ func TestVerifyPasscodeEndpointE2E(t *testing.T) {
 	_ = json.Unmarshal(w2.Body.Bytes(), &resp2)
 	if !resp2.Data["valid"] {
 		t.Fatalf("expected valid=true for right PIN 0411")
+	}
+}
+
+func TestGuestClassicReadEpisodeNestedOmitsEmptyPhoneConfigAndReturnsSlug(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	if sanitizePhoneConfig("{}") != nil || sanitizePhoneConfig("") != nil {
+		t.Fatalf("expected empty phone_config to sanitize to nil")
+	}
+	stalePhoneCfg := "{}"
+	epSvc := &fakeModernEpisodeSvc{
+		series: &models.Series{
+			ID:          1,
+			Slug:        "senja-kampus",
+			Status:      "ongoing",
+			AuType:      "classic",
+			PhoneConfig: &stalePhoneCfg,
+		},
+		ep: &models.Episode{
+			ID:            11,
+			SeriesID:      1,
+			EpisodeNumber: 1,
+			Status:        "published",
+		},
+		pages: []models.Page{
+			{ID: 101, EpisodeID: 11, PageNumber: 1, ImageURL: "episodes/11/p1.webp"},
+		},
+	}
+	ctrl := NewReadingController(epSvc, nil, &visibilityUnlock{}, nil, nil)
+	r := gin.New()
+	r.GET("/api/v1/reader/series/:id/episodes/:episodeId", ctrl.ReadEpisodeNested)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/reader/series/senja-kampus/episodes/1", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200 for guest free classic episode, got %d (%s)", w.Code, w.Body.String())
+	}
+
+	var parsed struct {
+		Data map[string]any `json:"data"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &parsed); err != nil {
+		t.Fatalf("invalid json response: %v", err)
+	}
+	if parsed.Data["au_type"] != "classic" || parsed.Data["series_slug"] != "senja-kampus" {
+		t.Fatalf("unexpected au_type or series_slug: %+v", parsed.Data)
+	}
+	if _, hasPhone := parsed.Data["phone_config"]; hasPhone {
+		t.Fatalf("expected classic episode to omit phone_config, got %+v", parsed.Data["phone_config"])
+	}
+	pages, ok := parsed.Data["pages"].([]any)
+	if !ok || len(pages) != 1 {
+		t.Fatalf("expected 1 page returned for classic episode, got %+v", parsed.Data["pages"])
 	}
 }

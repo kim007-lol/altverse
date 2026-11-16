@@ -11,13 +11,14 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/modernau"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
 )
 
 // previewPageCount is how many pages a reader sees for free on a locked episode.
-const previewPageCount = 3
+const previewPageCount = 1
 
 type ReadingController struct {
 	episodeSvc  services.EpisodeService
@@ -45,7 +46,7 @@ func NewReadingController(
 
 // ReadEpisode melayani GET /episodes/:id/read. Route ini dulu mengembalikan
 // seluruh halaman tanpa cek akses, sehingga paywall episode premium bisa
-// dilewati — sekarang memakai aturan yang sama dengan ReadEpisodeNested.
+// dilewati - sekarang memakai aturan yang sama dengan ReadEpisodeNested.
 func (h *ReadingController) ReadEpisode(c *gin.Context) {
 	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
@@ -79,7 +80,7 @@ func (h *ReadingController) ReadEpisode(c *gin.Context) {
 		return
 	}
 
-	resp := gin.H{"episode": ep, "locked": !access.HasAccess()}
+	resp := gin.H{"episode": ep, "locked": !access.HasAccess(), "series_slug": series.Slug}
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
 	if access.HasAccess() {
 		resp["pages"] = pages
@@ -87,7 +88,9 @@ func (h *ReadingController) ReadEpisode(c *gin.Context) {
 		if userID > 0 {
 			uidPtr = &userID
 		}
-		_ = h.trackingSvc.LogView(episodeID, uidPtr, c.ClientIP())
+		if h.trackingSvc != nil {
+			_ = h.trackingSvc.LogView(episodeID, uidPtr, c.ClientIP())
+		}
 		if userID > 0 {
 			h.recordRead(userID, access)
 		}
@@ -102,22 +105,22 @@ func (h *ReadingController) ReadEpisode(c *gin.Context) {
 // GET /reader/series/:id/episodes/:episodeId. It enforces the paywall: premium
 // episodes the reader has not unlocked return only a short preview plus metadata.
 func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
-	seriesID, err := strconv.ParseUint(c.Param("id"), 10, 64)
-	if err != nil {
-		helper.BadRequest(c, "invalid series id", nil)
+	seriesParam := c.Param("id")
+	series, err := h.episodeSvc.GetSeriesByIdentifier(seriesParam)
+	if err != nil || series == nil {
+		helper.NotFound(c, "Series tidak ditemukan.")
 		return
 	}
-	episodeID, err := strconv.ParseUint(c.Param("episodeId"), 10, 64)
-	if err != nil {
-		helper.BadRequest(c, "invalid episode id", nil)
-		return
-	}
+	seriesID := series.ID
 
-	ep, err := h.episodeSvc.GetByID(episodeID)
-	if err != nil {
+	episodeParam := c.Param("episodeId")
+	ep, err := h.episodeSvc.GetBySeriesAndIdentifier(seriesID, episodeParam)
+	if err != nil || ep == nil {
 		controllers.HandleErr(c, err)
 		return
 	}
+	episodeID := ep.ID
+
 	// Jangan biarkan episode dari seri lain dibaca lewat id seri yang salah.
 	if ep.SeriesID != seriesID {
 		helper.NotFound(c, "Episode tidak ditemukan.")
@@ -137,8 +140,14 @@ func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
 		return
 	}
 
-	liked, _ := h.socialSvc.IsEpisodeLiked(userID, episodeID)
-	likeCount, _ := h.socialSvc.CountEpisodeLikes(episodeID)
+	var liked bool
+	var likeCount int64
+	if h.socialSvc != nil {
+		if userID > 0 {
+			liked, _ = h.socialSvc.IsEpisodeLiked(userID, episodeID)
+		}
+		likeCount, _ = h.socialSvc.CountEpisodeLikes(episodeID)
+	}
 
 	resp := gin.H{
 		"locked":         !access.HasAccess(),
@@ -146,6 +155,7 @@ func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
 		"is_liked":       liked,
 		"like_count":     likeCount,
 		"episode":        ep,
+		"series_slug":    series.Slug,
 	}
 
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
@@ -153,9 +163,18 @@ func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
 	if access.HasAccess() {
 		ep.Pages = pages
 		resp["episode"] = ep
+		resp["pages"] = pages
 		ipAddress := c.ClientIP()
-		_ = h.trackingSvc.LogView(episodeID, &userID, ipAddress)
-		h.recordRead(userID, access)
+		if h.trackingSvc != nil {
+			var uidPtr *uint64
+			if userID > 0 {
+				uidPtr = &userID
+			}
+			_ = h.trackingSvc.LogView(episodeID, uidPtr, ipAddress)
+		}
+		if userID > 0 {
+			h.recordRead(userID, access)
+		}
 	} else {
 		resp["preview_pages"] = previewPages(pages)
 	}
@@ -172,25 +191,45 @@ func (h *ReadingController) recordRead(userID uint64, access *services.AccessInf
 	h.activitySvc.Record(userID, "read_episode")
 }
 
-// ensureTrackable memastikan episode tayang dan user punya akses penuh sebelum
-// progres baca disimpan. Tanpa ini, progres episode premium yang belum dibeli
-// (atau episode draft) bisa dicatat dan mengotori histori/badge.
-func (h *ReadingController) ensureTrackable(c *gin.Context, userID, episodeID uint64) (*services.AccessInfo, error) {
-	access, err := h.unlockSvc.GetAccess(userID, episodeID)
+// checkEpisodeReadableAccess adalah pintu verifikasi tunggal agar episode draft,
+// series draft, IDOR series mismatch, dan episode berbayar yang belum dibuka
+// tidak pernah bisa dibaca atau dimutasi progresnya.
+func checkEpisodeReadableAccess(
+	c *gin.Context,
+	unlockSvc services.UnlockService,
+	episodeSvc services.EpisodeService,
+	userID, expectedSeriesID, episodeID uint64,
+) (*services.AccessInfo, error) {
+	if unlockSvc == nil {
+		return nil, errorhandler.NewInternalError("Layanan akses episode belum siap.")
+	}
+	access, err := unlockSvc.GetAccess(userID, episodeID)
 	if err != nil {
 		return nil, err
+	}
+	if expectedSeriesID > 0 && access.SeriesID != expectedSeriesID {
+		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
 	}
 	if access.Status != "published" && !access.IsOwn && middleware.GetUserRole(c) != "admin" {
 		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
 	}
-	series, err := h.episodeSvc.GetSeriesByID(access.SeriesID)
-	if err != nil || !canAccessSeries(c, series, access) {
-		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
+	if episodeSvc != nil {
+		series, err := episodeSvc.GetSeriesByID(access.SeriesID)
+		if err != nil || !canAccessSeries(c, series, access) {
+			return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
+		}
 	}
 	if !access.HasAccess() {
 		return nil, errorhandler.NewForbidden("Beli episode ini dulu untuk melanjutkan membaca.")
 	}
 	return access, nil
+}
+
+// ensureTrackable memastikan episode tayang dan user punya akses penuh sebelum
+// progres baca disimpan. Tanpa ini, progres episode premium yang belum dibeli
+// (atau episode draft) bisa dicatat dan mengotori histori/badge.
+func (h *ReadingController) ensureTrackable(c *gin.Context, userID, episodeID uint64) (*services.AccessInfo, error) {
+	return checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, userID, 0, episodeID)
 }
 
 // canAccessSeries hides draft-parent content from everyone except the owner and
@@ -213,12 +252,12 @@ func canReadEpisode(c *gin.Context, ep *models.Episode, access *services.AccessI
 	return access.IsOwn || middleware.GetUserRole(c) == "admin"
 }
 
-// previewPages returns at most previewPageCount pages for a locked episode.
+// previewPages returns at most 1 preview page if episode has >= 2 pages; 0 if <= 1.
 func previewPages(pages []models.Page) []models.Page {
-	if len(pages) > previewPageCount {
-		return pages[:previewPageCount]
+	if len(pages) < 2 {
+		return []models.Page{}
 	}
-	return pages
+	return []models.Page{pages[0]}
 }
 
 // UpdateProgress menyimpan posisi baca. Dipakai dua rute: yang datar
@@ -227,13 +266,26 @@ func previewPages(pages []models.Page) []models.Page {
 // diambil dari :episodeId lebih dulu.
 func (h *ReadingController) UpdateProgress(c *gin.Context) {
 	idParam := c.Param("episodeId")
-	if idParam == "" {
-		idParam = c.Param("id")
+	seriesParam := c.Param("id")
+	var episodeID uint64
+
+	if idParam != "" && seriesParam != "" {
+		if series, sErr := h.episodeSvc.GetSeriesByIdentifier(seriesParam); sErr == nil && series != nil {
+			if ep, epErr := h.episodeSvc.GetBySeriesAndIdentifier(series.ID, idParam); epErr == nil && ep != nil {
+				episodeID = ep.ID
+			}
+		}
 	}
-	episodeID, err := strconv.ParseUint(idParam, 10, 64)
-	if err != nil {
-		helper.BadRequest(c, "invalid episode id", nil)
-		return
+	if episodeID == 0 {
+		if idParam == "" {
+			idParam = seriesParam
+		}
+		var err error
+		episodeID, err = strconv.ParseUint(idParam, 10, 64)
+		if err != nil {
+			helper.BadRequest(c, "invalid episode id", nil)
+			return
+		}
 	}
 
 	var req dto.UpdateProgressRequest
@@ -252,8 +304,8 @@ func (h *ReadingController) UpdateProgress(c *gin.Context) {
 	// /episodes/:id/progress, :id adalah episode dan tidak boleh dibandingkan
 	// dengan series id episode tersebut.
 	if c.Param("episodeId") != "" {
-		seriesID, parseErr := strconv.ParseUint(c.Param("id"), 10, 64)
-		if parseErr != nil || access.SeriesID != seriesID {
+		series, sErr := h.episodeSvc.GetSeriesByIdentifier(seriesParam)
+		if sErr != nil || series == nil || access.SeriesID != series.ID {
 			helper.NotFound(c, "Episode tidak ditemukan.")
 			return
 		}
@@ -273,22 +325,43 @@ func (h *ReadingController) UpdateProgress(c *gin.Context) {
 // Best-effort: sukses/gagal sama-sama balas 204 supaya klien tak spam log.
 func (h *ReadingController) TrackRead(c *gin.Context) {
 	var req struct {
-		EpisodeID uint64  `json:"episode_id"`
-		LastPage  int     `json:"last_page"`
-		Progress  float64 `json:"progress"`
+		EpisodeID    uint64  `json:"episode_id"`
+		LastPage     int     `json:"last_page"`
+		Progress     float64 `json:"progress"`
+		DwellMs      int64   `json:"dwell_ms"`
+		SlidesViewed int     `json:"slides_viewed"`
+		Qualified    bool    `json:"qualified"`
 	}
-	if err := c.ShouldBindJSON(&req); err != nil || req.EpisodeID == 0 {
+	if err := c.ShouldBindJSON(&req); err != nil {
+		helper.BadRequest(c, "Payload telemetri tidak valid.", nil)
+		return
+	}
+	if req.DwellMs < 0 || req.SlidesViewed < 0 || req.Progress < 0 || req.Progress > 100 {
+		helper.BadRequest(c, "Nilai telemetri baca di luar batas wajar.", nil)
+		return
+	}
+	if req.EpisodeID == 0 {
 		helper.NoContent(c, "ignored")
 		return
 	}
+	if req.DwellMs > 86400000 {
+		req.DwellMs = 86400000
+	}
+	if req.SlidesViewed > 500 {
+		req.SlidesViewed = 500
+	}
+
 	userID := uint64(middleware.GetUserID(c))
 	// Event telemetri tetap best-effort: progress hanya disimpan untuk episode
 	// yang benar-benar boleh dibaca user ini.
-	if _, err := h.ensureTrackable(c, userID, req.EpisodeID); err == nil {
+	if _, err := h.ensureTrackable(c, userID, req.EpisodeID); err == nil && h.trackingSvc != nil {
 		_ = h.trackingSvc.UpdateProgress(userID, req.EpisodeID, services.UpdateProgressInput{
 			LastReadPage:       max(req.LastPage, 1),
 			ProgressPercentage: req.Progress,
 		})
+		if req.Qualified || (req.DwellMs >= 5000 && req.SlidesViewed >= 3) {
+			_ = h.trackingSvc.LogView(req.EpisodeID, &userID, c.ClientIP())
+		}
 	}
 	helper.NoContent(c, "tracked")
 }
@@ -327,14 +400,21 @@ func (h *ReadingController) attachAuPayload(
 ) {
 	if series != nil {
 		resp["au_type"] = series.AuType
+	}
+	if !hasAccess {
+		return
+	}
+	if series != nil {
 		if series.Characters != nil {
 			resp["characters"] = json.RawMessage(*series.Characters)
 		}
-		if series.PhoneConfig != nil && *series.PhoneConfig != "" {
-			resp["phone_config"] = sanitizePhoneConfig(*series.PhoneConfig)
+		if series.PhoneConfig != nil && *series.PhoneConfig != "" && series.AuType != "classic" {
+			if sanitized := sanitizePhoneConfig(*series.PhoneConfig); len(sanitized) > 0 {
+				resp["phone_config"] = sanitized
+			}
 		}
 	}
-	if !hasAccess || ep.AuScript == nil || *ep.AuScript == "" {
+	if ep.AuScript == nil || *ep.AuScript == "" {
 		return
 	}
 	if cpStr := c.Query("checkpoint"); cpStr != "" {
@@ -348,17 +428,102 @@ func (h *ReadingController) attachAuPayload(
 
 // sanitizePhoneConfig menghapus kode PIN rahasia dari phone_config sebelum
 // dikirim ke pembaca, dan menggantinya dengan panjang digit serta flag kunci.
+//
+// Dokumen formatVersion 2 diproyeksikan lebih dulu ke bentuk datar yang dibaca
+// player yang sudah berjalan. Bila proyeksi gagal atau dokumennya versi lama,
+// jalur lama di bawah yang menangani, sehingga cerita yang sudah terbit tidak
+// pernah kehilangan data.
 func sanitizePhoneConfig(raw string) map[string]any {
+	// Jalur v2 hanya dipakai bila dokumennya benar-benar v2. Untuk dokumen
+	// lama, jalur di bawah yang menangani, supaya metadata passcode tetap
+	// dihitung dari bentuk datar yang mereka pakai.
+	if isV2PhoneDoc(raw) {
+		if view, err := modernau.ProjectToV1View(raw, modernau.KindPhone); err == nil {
+			var projected map[string]any
+			if json.Unmarshal([]byte(view), &projected) == nil && len(projected) > 0 {
+				// Proyeksi v2 sudah tidak membawa passcode, tapi tetapkan
+				// ulang metadata di sini sebagai pengaman tunggal: apa pun
+				// jalurnya, pembaca hanya boleh melihat panjang dan petunjuk.
+				enrichPasscodeMeta(projected)
+				return projected
+			}
+		}
+	}
+
 	var m map[string]any
-	if err := json.Unmarshal([]byte(raw), &m); err != nil {
+	if err := json.Unmarshal([]byte(raw), &m); err != nil || len(m) == 0 {
 		return nil
 	}
-	pin, _ := m["passcode"].(string)
-	pin = strings.TrimSpace(pin)
-	delete(m, "passcode")
-	m["has_passcode"] = pin != ""
-	m["passcode_length"] = len(pin)
+	// Data lama mungkin masih menyimpan alias petunjuk tanpa pernah disimpan ulang.
+	clue, _ := m["passcode_clue"].(string)
+	if clue == "" {
+		if dev, ok := m["device"].(map[string]any); ok {
+			clue, _ = dev["passcode_clue"].(string)
+			if clue == "" {
+				clue, _ = dev["passcode_hint"].(string)
+			}
+		}
+		if clue == "" {
+			clue, _ = m["passcode_hint"].(string)
+		}
+		if clue != "" {
+			m["passcode_clue"] = clue
+		}
+	}
+	enrichPasscodeMeta(m)
 	return m
+}
+
+// isV2PhoneDoc melaporkan apakah dokumen sudah memakai skema formatVersion 2.
+func isV2PhoneDoc(raw string) bool {
+	var probe struct {
+		FormatVersion int `json:"format_version"`
+	}
+	if err := json.Unmarshal([]byte(raw), &probe); err != nil {
+		return false
+	}
+	return probe.FormatVersion == modernau.CurrentFormatVersion
+}
+
+// enrichPasscodeMeta membuang passcode dari peta dan menggantinya dengan
+// has_passcode serta passcode_length. Satu-satunya tempat aturan ini
+// diterapkan, supaya tidak ada jalur yang lupa melakukannya.
+//
+// Dokumen v2 sudah membawa has_passcode dan passcode_length dari proyeksi,
+// jadi nilai itu dipertahankan. Hanya dokumen lama yang menghitung ulang dari
+// key passcode. Tanpa penjagaan ini, proyeksi v2 yang sudah benar akan
+// ditimpa menjadi has_passcode=false.
+func enrichPasscodeMeta(m map[string]any) {
+	if m == nil {
+		return
+	}
+	pin, hasPinKey := m["passcode"].(string)
+	delete(m, "passcode")
+
+	if dev, ok := m["device"].(map[string]any); ok {
+		if devPin, ok := dev["passcode"].(string); ok {
+			if !hasPinKey {
+				pin = devPin
+				hasPinKey = true
+			}
+			delete(dev, "passcode")
+		}
+	}
+
+	if hasPinKey {
+		pin = strings.TrimSpace(pin)
+		m["has_passcode"] = pin != ""
+		m["passcode_length"] = len(pin)
+		return
+	}
+	// Tidak ada key passcode. Pertahankan metadata yang sudah ada, dan isi
+	// nilai aman bila belum ada sama sekali.
+	if _, ok := m["has_passcode"]; !ok {
+		m["has_passcode"] = false
+	}
+	if _, ok := m["passcode_length"]; !ok {
+		m["passcode_length"] = 0
+	}
 }
 
 // sliceScriptByCheckpoint mengembalikan hanya checkpoint <= maxIndex (0-based)

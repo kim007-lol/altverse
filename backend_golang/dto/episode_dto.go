@@ -4,6 +4,7 @@ type CreateEpisodeRequest struct {
 	Title         string   `json:"title"          binding:"required,min=1,max=512"`
 	EpisodeNumber *float64 `json:"episode_number" binding:"omitempty,min=0,max=999999.99"`
 	CoinPrice     int      `json:"coin_price"     binding:"omitempty,min=0"`
+	PriceCoins    *int     `json:"price_coins"    binding:"omitempty,min=0"`
 	IsPremium     *bool    `json:"is_premium"`
 	ImageURLs     []string `json:"image_urls"`
 	AuScript      *string  `json:"au_script"`
@@ -13,6 +14,7 @@ type UpdateEpisodeRequest struct {
 	Title         *string  `json:"title"          binding:"omitempty,min=1,max=512"`
 	EpisodeNumber *float64 `json:"episode_number" binding:"omitempty,min=0,max=999999.99"`
 	CoinPrice     *int     `json:"coin_price"     binding:"omitempty,min=0"`
+	PriceCoins    *int     `json:"price_coins"    binding:"omitempty,min=0"`
 	IsPremium     *bool    `json:"is_premium"`
 	Status        *string  `json:"status"         binding:"omitempty,oneof=draft published scheduled"`
 	ImageURLs     []string `json:"image_urls"`
@@ -38,6 +40,9 @@ func (r UpdateEpisodeRequest) ResolvePrice() *int {
 		zero := 0
 		return &zero
 	}
+	if r.PriceCoins != nil {
+		return r.PriceCoins
+	}
 	return r.CoinPrice
 }
 
@@ -45,6 +50,9 @@ func (r UpdateEpisodeRequest) ResolvePrice() *int {
 func (r CreateEpisodeRequest) ResolvePrice() int {
 	if r.IsPremium != nil && !*r.IsPremium {
 		return 0
+	}
+	if r.PriceCoins != nil && *r.PriceCoins > 0 {
+		return *r.PriceCoins
 	}
 	return r.CoinPrice
 }

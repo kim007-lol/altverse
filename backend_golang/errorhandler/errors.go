@@ -21,9 +21,11 @@ var (
 
 // AppError is a structured application error carrying an HTTP status code.
 type AppError struct {
-	Code    int
-	Message string
-	Err     error
+	Code      int
+	ErrorCode string
+	Message   string
+	Err       error
+	Details   interface{}
 }
 
 func (e *AppError) Error() string {
@@ -75,12 +77,19 @@ func NewInsufficientCoin() *AppError {
 }
 
 // NewValidation untuk input yang gagal validasi bentuk (HTTP 422), bukan sekadar
-// bad request — klien Flutter membedakan keduanya lewat status code.
+// bad request - klien Flutter membedakan keduanya lewat status code.
 func NewValidation(msg string) *AppError {
 	if msg == "" {
 		msg = "Validation failed"
 	}
 	return &AppError{Code: 422, Message: msg, Err: ErrValidation}
+}
+
+// NewValidationWithDetails returns a 422 AppError carrying structured validation details.
+func NewValidationWithDetails(msg string, details interface{}) *AppError {
+	err := NewValidation(msg)
+	err.Details = details
+	return err
 }
 
 func NewServiceUnavailable(msg string) *AppError {

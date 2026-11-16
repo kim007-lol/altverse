@@ -59,7 +59,6 @@ var forbiddenUserKeys = []string{
 	"password",
 	"coins",
 	"social_links",
-	"username",
 	"theme_color",
 	"banner_url",
 	"author_tier",
@@ -90,7 +89,7 @@ func TestPrivateUserFixtureActuallyLeaksWhenUnprojected(t *testing.T) {
 	}
 	for _, key := range []string{`"email"`, `"coins"`, `"social_links"`, `"theme_preference"`} {
 		if !strings.Contains(string(raw), key) {
-			t.Fatalf("fixture tidak terisi, kunci %s hilang — test proyeksi jadi palsu", key)
+			t.Fatalf("fixture tidak terisi, kunci %s hilang - test proyeksi jadi palsu", key)
 		}
 	}
 }
@@ -109,7 +108,7 @@ func TestLeaderboardEntryProjection(t *testing.T) {
 	payload := string(raw)
 	assertNoForbiddenKeys(t, payload)
 
-	for _, key := range []string{"user_id", "season_id", "xp", "rank", "user", "name", "pen_name", "avatar_url", "bio", "level", "exp_points", "role"} {
+	for _, key := range []string{"user_id", "season_id", "xp", "rank", "user", "name", "username", "pen_name", "avatar_url", "bio", "level", "exp_points", "role"} {
 		if !strings.Contains(payload, `"`+key+`"`) {
 			t.Errorf("leaderboard kehilangan kunci %s:\n%s", key, payload)
 		}
@@ -188,7 +187,7 @@ func TestFollowEntryProjection(t *testing.T) {
 		t.Errorf("angka agregat author salah: %v", one)
 	}
 
-	// ID yang tidak ada di peta counts tetap dikirim, dengan angka 0 — klien tidak
+	// ID yang tidak ada di peta counts tetap dikirim, dengan angka 0 - klien tidak
 	// boleh membedakan " nol" dan "tidak dihitung".
 	zero, err := json.Marshal(NewFollowingEntriesWithCounts(rows[:1], map[uint64]FollowCounts{}))
 	if err != nil {
@@ -257,8 +256,9 @@ func TestPublicUserCarriesOnlyPublicProfileFields(t *testing.T) {
 		t.Fatalf("decode PublicUser: %v", err)
 	}
 	want := map[string]struct{}{
-		"id": {}, "name": {}, "pen_name": {}, "avatar_url": {},
+		"id": {}, "name": {}, "username": {}, "pen_name": {}, "avatar_url": {},
 		"bio": {}, "level": {}, "exp_points": {}, "role": {},
+		"nameplate_id": {}, "special_badge": {},
 	}
 	if len(decoded) != len(want) {
 		t.Errorf("PublicUser punya %d kunci, ingin %d: %s", len(decoded), len(want), raw)

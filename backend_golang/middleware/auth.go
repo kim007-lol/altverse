@@ -1,12 +1,29 @@
 package middleware
 
 import (
+	"context"
 	"strings"
 
 	"aureader/backend/helper"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 )
+
+var tokenBlacklistClient *redis.Client
+
+// SetTokenBlacklistRedis menghubungkan client Redis untuk pengecekan blacklist token JTI.
+func SetTokenBlacklistRedis(rdb *redis.Client) {
+	tokenBlacklistClient = rdb
+}
+
+func isTokenBlacklisted(ctx context.Context, jti string) bool {
+	if tokenBlacklistClient == nil || jti == "" {
+		return false
+	}
+	val, err := tokenBlacklistClient.Get(ctx, "blacklist:jti:"+jti).Result()
+	return err == nil && val != ""
+}
 
 // Auth validates the JWT Bearer token and injects user claims into the context.
 func Auth() gin.HandlerFunc {
@@ -28,6 +45,12 @@ func Auth() gin.HandlerFunc {
 			return
 		}
 
+		if isTokenBlacklisted(c.Request.Context(), claims.ID) {
+			helper.Unauthorized(c, "Token telah dicabut (logged out)")
+			c.Abort()
+			return
+		}
+
 		// Inject claims into context
 		c.Set("user_id", claims.UserID)
 		c.Set("user_role", claims.Role)
@@ -45,9 +68,11 @@ func OptionalAuth() gin.HandlerFunc {
 		if strings.HasPrefix(authHeader, "Bearer ") {
 			tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
 			if claims, err := helper.ParseToken(tokenStr); err == nil && claims.Type == helper.AccessToken {
-				c.Set("user_id", claims.UserID)
-				c.Set("user_role", claims.Role)
-				c.Set("token_jti", claims.ID)
+				if !isTokenBlacklisted(c.Request.Context(), claims.ID) {
+					c.Set("user_id", claims.UserID)
+					c.Set("user_role", claims.Role)
+					c.Set("token_jti", claims.ID)
+				}
 			}
 		}
 		c.Next()

@@ -3,12 +3,14 @@ package reader
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"aureader/backend/controllers"
 	"aureader/backend/dto"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/repositories"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -56,13 +58,20 @@ func (h *SocialController) Follow(c *gin.Context) {
 }
 
 func (h *SocialController) Unfollow(c *gin.Context) {
-	followedID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	rawID := c.Param("id")
+	if rawID == "" {
+		rawID = c.Param("userId")
+	}
+	followedID, err := strconv.ParseUint(rawID, 10, 64)
 	if err != nil {
 		helper.BadRequest(c, "invalid user id", nil)
 		return
 	}
 	followerID := uint64(middleware.GetUserID(c))
-	_ = h.socialSvc.Unfollow(followerID, followedID)
+	if err := h.socialSvc.Unfollow(followerID, followedID); err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
 	helper.NoContent(c, "Unfollowed successfully")
 }
 
@@ -104,7 +113,7 @@ func (h *SocialController) CheckFollow(c *gin.Context) {
 
 // GetMyFollowers lists the current user's followers (self-scoped, no path param).
 // Daftar ini berisi user orang lain (pengikutku = akun lain), jadi side-nya
-// diproyeksikan ke dto.PublicUser — lihat komentar pada GetFollowers.
+// diproyeksikan ke dto.PublicUser - lihat komentar pada GetFollowers.
 func (h *SocialController) GetMyFollowers(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	page, perPage := controllers.PaginationParams(c)
@@ -113,7 +122,27 @@ func (h *SocialController) GetMyFollowers(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Followers fetched", dto.NewFollowerEntries(follows), page, perPage, total)
+	entries := h.enrichFollowEntriesWithRoleProfiles(dto.NewFollowerEntries(follows), models.RoleReader)
+	helper.Paginated(c, "Followers fetched", entries, page, perPage, total)
+}
+
+// RemoveMyFollower lets an author remove a reader from their followers list.
+func (h *SocialController) RemoveMyFollower(c *gin.Context) {
+	rawID := c.Param("followerId")
+	if rawID == "" {
+		rawID = c.Param("id")
+	}
+	followerID, err := strconv.ParseUint(rawID, 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid follower id", nil)
+		return
+	}
+	authorID := uint64(middleware.GetUserID(c))
+	if err := h.socialSvc.RemoveFollower(authorID, followerID); err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	helper.OK(c, "Follower removed", gin.H{"removed": true, "follower_id": followerID})
 }
 
 // GetMyFollowing lists the authors the current user follows (self-scoped).
@@ -125,8 +154,11 @@ func (h *SocialController) GetMyFollowing(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Following fetched",
-		dto.NewFollowingEntriesWithCounts(follows, h.followCounts(follows)), page, perPage, total)
+	entries := h.enrichFollowEntriesWithRoleProfiles(
+		dto.NewFollowingEntriesWithCounts(follows, h.followCounts(follows)),
+		models.RoleAuthor,
+	)
+	helper.Paginated(c, "Following fetched", entries, page, perPage, total)
 }
 
 // GetFollowers mengirim baris soc_follows dengan sisi `follower` diproyeksikan.
@@ -144,7 +176,8 @@ func (h *SocialController) GetFollowers(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Followers fetched", dto.NewFollowerEntries(follows), page, perPage, total)
+	entries := h.enrichFollowEntriesWithRoleProfiles(dto.NewFollowerEntries(follows), models.RoleReader)
+	helper.Paginated(c, "Followers fetched", entries, page, perPage, total)
 }
 
 func (h *SocialController) GetFollowing(c *gin.Context) {
@@ -159,8 +192,74 @@ func (h *SocialController) GetFollowing(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Following fetched",
-		dto.NewFollowingEntriesWithCounts(follows, h.followCounts(follows)), page, perPage, total)
+	entries := h.enrichFollowEntriesWithRoleProfiles(
+		dto.NewFollowingEntriesWithCounts(follows, h.followCounts(follows)),
+		models.RoleAuthor,
+	)
+	helper.Paginated(c, "Following fetched", entries, page, perPage, total)
+}
+
+func (h *SocialController) enrichFollowEntriesWithRoleProfiles(entries []dto.FollowEntry, targetRole string) []dto.FollowEntry {
+	if len(entries) == 0 {
+		return entries
+	}
+	if h.db == nil {
+		for i := range entries {
+			entries[i].Role = targetRole
+		}
+		return entries
+	}
+
+	userIDs := make([]uint64, 0, len(entries))
+	for _, e := range entries {
+		if e.ID > 0 {
+			userIDs = append(userIDs, e.ID)
+		}
+	}
+	if len(userIDs) == 0 {
+		return entries
+	}
+
+	var profiles []models.UserRoleProfile
+	if err := h.db.Where("user_id IN ? AND role = ?", userIDs, targetRole).Find(&profiles).Error; err != nil {
+		return entries
+	}
+
+	byUser := make(map[uint64]models.UserRoleProfile, len(profiles))
+	for _, rp := range profiles {
+		byUser[rp.UserID] = rp
+	}
+
+	for i := range entries {
+		entries[i].Role = targetRole
+		rp, ok := byUser[entries[i].ID]
+		if !ok {
+			continue
+		}
+		if rp.Username != nil && *rp.Username != "" {
+			entries[i].Username = rp.Username
+		}
+		if rp.AvatarURL != nil && *rp.AvatarURL != "" {
+			entries[i].AvatarURL = rp.AvatarURL
+		}
+		if rp.Bio != nil {
+			entries[i].Bio = rp.Bio
+		}
+		if targetRole == models.RoleAuthor {
+			if rp.PenName != nil && *rp.PenName != "" {
+				entries[i].PenName = rp.PenName
+			}
+			if rp.DisplayName != nil && *rp.DisplayName != "" {
+				entries[i].Name = *rp.DisplayName
+			}
+		} else {
+			if rp.DisplayName != nil && *rp.DisplayName != "" {
+				entries[i].Name = *rp.DisplayName
+			}
+			entries[i].PenName = nil
+		}
+	}
+	return entries
 }
 
 // followCounts menghitung jumlah pengikut dan jumlah seri TERBIT untuk semua
@@ -178,7 +277,7 @@ func (h *SocialController) GetFollowing(c *gin.Context) {
 // supaya angka di dua tempat tidak beda.
 //
 // Kedua query best-effort: kalau salah satu gagal, angkanya tampil 0 dan daftar
-// tetap terkirim — layar ini bukan jalur uang, tidak layak menggagalkan request.
+// tetap terkirim - layar ini bukan jalur uang, tidak layak menggagalkan request.
 func (h *SocialController) followCounts(follows []models.Follow) map[uint64]dto.FollowCounts {
 	ids := make([]uint64, 0, len(follows))
 	for _, f := range follows {
@@ -293,20 +392,77 @@ func (h *SocialController) CheckBookmark(c *gin.Context) {
 	helper.OK(c, "Bookmark status fetched", gin.H{"bookmarked": bookmarked})
 }
 
-func (h *SocialController) ToggleSeriesLike(c *gin.Context) {
+// LikeSeries menyimpan like seri yang bersifat permanen. Endpoint tetap
+// POST /series/:id/like agar klien lama tidak pecah, tetapi memanggilnya
+// berulang kali aman: tidak ada aksi balik, tidak ada hitungan dobel.
+func (h *SocialController) LikeSeries(c *gin.Context) {
 	seriesID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
 		helper.BadRequest(c, "invalid series id", nil)
 		return
 	}
 	userID := uint64(middleware.GetUserID(c))
-	liked, err := h.socialSvc.ToggleSeriesLike(userID, seriesID)
+	liked, created, err := h.socialSvc.LikeSeries(userID, seriesID)
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	h.notifySeriesLike(userID, seriesID, liked)
-	helper.OK(c, "Like toggled", gin.H{"liked": liked})
+	// Notifikasi hanya saat like benar-benar baru; menekan tombol lagi tidak
+	// mengirim notifikasi kedua.
+	if created {
+		h.notifySeriesLike(userID, seriesID, true)
+		// Notifikasi selamat datang saat jumlah suka menembus ambang tertentu.
+		h.notifySeriesLikeMilestone(seriesID)
+	}
+	helper.OK(c, "Series liked", gin.H{"liked": liked, "created": created})
+}
+
+// seriesLikeMilestones adalah ambang jumlah suka yang memicu notifikasi
+// selamat kepada author. Daftar ini sengaja jarang supaya author tidak
+// dibanjiri notifikasi saat serialnya populer.
+var seriesLikeMilestones = []int64{100, 500, 1000, 5000, 10000, 50000, 100000}
+
+// notifySeriesLikeMilestone memeriksa apakah total suka seri baru saja melewati
+// salah satu ambang, lalu mengirim notifikasi selamat ke author. Dipanggil
+// hanya setelah like baru benar-benar dibuat, jadi menekan tombol berulang
+// tidak memicu notifikasi berkali-kali.
+func (h *SocialController) notifySeriesLikeMilestone(seriesID uint64) {
+	if h.db == nil || h.notifSvc == nil || h.owners == nil {
+		return
+	}
+	helper.SafeGo("series-like-milestone-notification", func() {
+		var total int64
+		if err := h.db.Model(&models.SeriesLike{}).
+			Where("series_id = ?", seriesID).Count(&total).Error; err != nil {
+			return
+		}
+		// Cari ambang yang persis tersentuh oleh like ini.
+		var hit int64
+		for _, m := range seriesLikeMilestones {
+			if total == m {
+				hit = m
+				break
+			}
+		}
+		if hit == 0 {
+			return
+		}
+
+		authorID, seriesTitle, err := h.owners.SeriesOwner(seriesID)
+		if err != nil || authorID == 0 {
+			return
+		}
+		_, _ = h.notifSvc.Create(services.CreateNotificationInput{
+			UserID: authorID,
+			Type:   "series_like_milestone",
+			Title:  "Selamat, pencapaian baru!",
+			Body: fmt.Sprintf(
+				"Serial \"%s\" kamu sudah menembus %d suka. Terima kasih sudah berkarya!",
+				seriesTitle, hit,
+			),
+			Data: map[string]any{"series_id": seriesID, "milestone": hit},
+		})
+	})
 }
 
 func (h *SocialController) ToggleEpisodeLike(c *gin.Context) {
@@ -370,6 +526,25 @@ func (h *SocialController) recordFollow(followerID, followedID uint64) {
 //   - hasil Create selalu diabaikan; preferensi user dihormati di dalam
 //     NotificationService.Create (tipe yang dimatikan mengembalikan nil).
 
+// resolveActorIdentity fetches the human display name/username for userID within
+// the specified role without failing notifications if lookup is unconfigured.
+func (h *SocialController) resolveActorIdentity(userID uint64, role string) services.ActorIdentity {
+	if r, ok := h.owners.(services.ActorIdentityResolver); ok {
+		if ident := r.ResolveActorIdentity(userID, role); ident.FormattedLabel() != "" {
+			return ident
+		}
+	}
+	if h.db != nil {
+		return services.ResolveActorIdentityFromRepos(
+			repositories.NewUserRepository(h.db),
+			repositories.NewRoleProfileRepository(h.db),
+			userID,
+			role,
+		)
+	}
+	return services.ActorIdentity{}
+}
+
 // notifyNewFollower memberi tahu author bahwa ada pengikut baru. Aksi
 // self-follow tidak pernah dinotifikasi.
 func (h *SocialController) notifyNewFollower(followerID, followedID uint64) {
@@ -377,12 +552,33 @@ func (h *SocialController) notifyNewFollower(followerID, followedID uint64) {
 		return
 	}
 	helper.SafeGo("new-follower-notification", func() {
+		ident := h.resolveActorIdentity(followerID, models.RoleReader)
+		primary := ident.PrimaryName()
+		label := ident.FormattedLabel()
+
+		title := "Pengikut baru!"
+		body := "Seseorang mulai mengikuti kamu. Episode baru akan dinotifikasi ke pengikut."
+		data := map[string]any{
+			"user_id":     followerID,
+			"follower_id": followerID,
+			"role":        models.RoleReader,
+			"action_url":  fmt.Sprintf("/u/%d", followerID),
+		}
+		if primary != "" {
+			title = fmt.Sprintf("%s mulai mengikuti kamu!", primary)
+			body = fmt.Sprintf("Reader %s kini mengikuti profil authormu.", label)
+			data["follower_name"] = primary
+			data["actor_name"] = primary
+		}
+		if ident.Username != "" {
+			data["follower_username"] = ident.Username
+		}
 		_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 			UserID: followedID,
 			Type:   "new_follower",
-			Title:  "Pengikut baru!",
-			Body:   "Seseorang mulai mengikuti kamu — episode baru penulis yang kamu ikuti akan dinotifikasi.",
-			Data:   map[string]any{"user_id": followerID},
+			Title:  title,
+			Body:   body,
+			Data:   data,
 		})
 	})
 }
@@ -398,12 +594,23 @@ func (h *SocialController) notifySeriesLike(userID, seriesID uint64, liked bool)
 		if err != nil || authorID == 0 || authorID == userID {
 			return // pemilik tidak diketahui / self-like: skip
 		}
+		actorName := h.resolveActorIdentity(userID, models.RoleReader).PrimaryName()
+		body := fmt.Sprintf("Serial \"%s\" baru saja mendapat suka.", seriesTitle)
+		data := map[string]any{
+			"series_id":  seriesID,
+			"user_id":    userID,
+			"action_url": fmt.Sprintf("/series/%d", seriesID),
+		}
+		if actorName != "" {
+			body = fmt.Sprintf("%s menyukai serial \"%s\".", actorName, seriesTitle)
+			data["actor_name"] = actorName
+		}
 		_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 			UserID: authorID,
 			Type:   "series_like",
 			Title:  "Serial kamu disukai",
-			Body:   fmt.Sprintf("Serial \"%s\" baru saja mendapat suka.", seriesTitle),
-			Data:   map[string]any{"series_id": seriesID, "user_id": userID},
+			Body:   body,
+			Data:   data,
 		})
 	})
 }
@@ -419,22 +626,30 @@ func (h *SocialController) notifyEpisodeLike(userID, episodeID uint64, liked boo
 		if err != nil || authorID == 0 || authorID == userID {
 			return
 		}
+		actorName := h.resolveActorIdentity(userID, models.RoleReader).PrimaryName()
+		body := fmt.Sprintf("Episode \"%s\" baru saja mendapat suka.", epTitle)
+		data := map[string]any{
+			"episode_id": episodeID,
+			"series_id":  seriesID,
+			"user_id":    userID,
+			"action_url": fmt.Sprintf("/read/%d/%d", seriesID, episodeID),
+		}
+		if actorName != "" {
+			body = fmt.Sprintf("%s menyukai episode \"%s\".", actorName, epTitle)
+			data["actor_name"] = actorName
+		}
 		_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 			UserID: authorID,
 			Type:   "episode_like",
 			Title:  "Episode kamu disukai",
-			Body:   fmt.Sprintf("Episode \"%s\" baru saja mendapat suka.", epTitle),
-			Data: map[string]any{
-				"episode_id": episodeID,
-				"series_id":  seriesID,
-				"user_id":    userID,
-			},
+			Body:   body,
+			Data:   data,
 		})
 	})
 }
 
 // notifyCommentCreated membelah dua kasus: komentar topik (baru) di episode
-// author → new_comment untuk author; balasan → comment_reply untuk pemilik
+// author -> new_comment untuk author; balasan -> comment_reply untuk pemilik
 // komentar induk. Komentar author di episodenya sendiri dan balasan ke diri
 // sendiri tidak dinotifikasi.
 func (h *SocialController) notifyCommentCreated(comment *models.Comment, userID, episodeID uint64) {
@@ -442,22 +657,30 @@ func (h *SocialController) notifyCommentCreated(comment *models.Comment, userID,
 		return
 	}
 	helper.SafeGo("comment-notification", func() {
+		actorName := h.resolveActorIdentity(userID, models.RoleReader).PrimaryName()
 		if comment.ParentID == nil {
 			authorID, seriesID, epTitle, err := h.owners.EpisodeOwner(episodeID)
 			if err != nil || authorID == 0 || authorID == userID {
 				return // author berkomentar di episode sendiri: skip
 			}
+			body := fmt.Sprintf("Episode \"%s\" kamu baru saja mendapat komentar.", epTitle)
+			data := map[string]any{
+				"comment_id": comment.ID,
+				"episode_id": episodeID,
+				"series_id":  seriesID,
+				"user_id":    userID,
+				"action_url": fmt.Sprintf("/read/%d/%d", seriesID, episodeID),
+			}
+			if actorName != "" {
+				body = fmt.Sprintf("%s berkomentar di episode \"%s\".", actorName, epTitle)
+				data["actor_name"] = actorName
+			}
 			_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 				UserID: authorID,
 				Type:   "new_comment",
 				Title:  "Komentar baru",
-				Body:   fmt.Sprintf("Episode \"%s\" kamu baru saja mendapat komentar.", epTitle),
-				Data: map[string]any{
-					"comment_id": comment.ID,
-					"episode_id": episodeID,
-					"series_id":  seriesID,
-					"user_id":    userID,
-				},
+				Body:   body,
+				Data:   data,
 			})
 			return
 		}
@@ -472,21 +695,30 @@ func (h *SocialController) notifyCommentCreated(comment *models.Comment, userID,
 			seriesID = 0 // body/data tetap terkirim; episode_id cukup untuk deep-link
 		}
 		body := "Komentarmu baru saja dibalas."
-		if epTitle != "" {
+		if actorName != "" && epTitle != "" {
+			body = fmt.Sprintf("%s membalas komentarmu di episode \"%s\".", actorName, epTitle)
+		} else if epTitle != "" {
 			body = fmt.Sprintf("Komentarmu di episode \"%s\" baru saja dibalas.", epTitle)
+		} else if actorName != "" {
+			body = fmt.Sprintf("%s membalas komentarmu.", actorName)
+		}
+		data := map[string]any{
+			"comment_id": parentID,
+			"reply_id":   comment.ID,
+			"episode_id": comment.EpisodeID,
+			"series_id":  seriesID,
+			"user_id":    userID,
+			"action_url": fmt.Sprintf("/read/%d/%d", seriesID, comment.EpisodeID),
+		}
+		if actorName != "" {
+			data["actor_name"] = actorName
 		}
 		_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 			UserID: parentOwner,
 			Type:   "comment_reply",
 			Title:  "Komentar kamu dibalas",
 			Body:   body,
-			Data: map[string]any{
-				"comment_id": parentID,
-				"reply_id":   comment.ID,
-				"episode_id": comment.EpisodeID,
-				"series_id":  seriesID,
-				"user_id":    userID,
-			},
+			Data:   data,
 		})
 	})
 }
@@ -506,17 +738,25 @@ func (h *SocialController) notifyCommentLike(userID, commentID uint64, liked boo
 		if err != nil {
 			seriesID = 0
 		}
+		actorName := h.resolveActorIdentity(userID, models.RoleReader).PrimaryName()
+		body := fmt.Sprintf("Komentar #%d kamu baru saja mendapat suka.", commentID)
+		data := map[string]any{
+			"comment_id": commentID,
+			"episode_id": episodeID,
+			"series_id":  seriesID,
+			"user_id":    userID,
+			"action_url": fmt.Sprintf("/read/%d/%d", seriesID, episodeID),
+		}
+		if actorName != "" {
+			body = fmt.Sprintf("%s menyukai komentar #%d kamu.", actorName, commentID)
+			data["actor_name"] = actorName
+		}
 		_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 			UserID: ownerID,
 			Type:   "comment_like",
 			Title:  "Komentar kamu disukai",
-			Body:   fmt.Sprintf("Komentar #%d kamu baru saja mendapat suka.", commentID),
-			Data: map[string]any{
-				"comment_id": commentID,
-				"episode_id": episodeID,
-				"series_id":  seriesID,
-				"user_id":    userID,
-			},
+			Body:   body,
+			Data:   data,
 		})
 	})
 }
@@ -528,7 +768,8 @@ func (h *SocialController) GetComments(c *gin.Context) {
 		return
 	}
 	page, perPage := controllers.PaginationParams(c)
-	comments, total, err := h.socialSvc.GetComments(episodeID, page, perPage)
+	viewerID := uint64(middleware.GetUserID(c))
+	comments, total, err := h.socialSvc.GetComments(episodeID, page, perPage, viewerID)
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
@@ -592,49 +833,70 @@ func (h *SocialController) ToggleCommentLike(c *gin.Context) {
 	}
 	userID := uint64(middleware.GetUserID(c))
 
-	var existing struct{ Count int }
-	h.db.Raw("SELECT COUNT(*) AS count FROM soc_comment_likes WHERE user_id = ? AND comment_id = ?", userID, commentID).Scan(&existing)
-
-	liked := existing.Count == 0
-	if liked {
-		h.db.Exec("INSERT INTO soc_comment_likes (user_id, comment_id, created_at) VALUES (?, ?, NOW()) ON CONFLICT DO NOTHING", userID, commentID)
-	} else {
-		h.db.Exec("DELETE FROM soc_comment_likes WHERE user_id = ? AND comment_id = ?", userID, commentID)
+	liked, likesCount, err := h.socialSvc.ToggleCommentLike(userID, commentID)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
 	}
-
-	var likeCount int64
-	h.db.Raw("SELECT COUNT(*) FROM soc_comment_likes WHERE comment_id = ?", commentID).Scan(&likeCount)
-	h.notifyCommentLike(userID, commentID, liked)
-	helper.OK(c, "Comment like toggled", gin.H{"liked": liked, "like_count": likeCount})
+	if liked {
+		h.notifyCommentLike(userID, commentID, liked)
+	}
+	// likes_count (bukan like_count): nama ini yang dibaca klien Flutter.
+	helper.OK(c, "Comment like toggled", gin.H{"liked": liked, "likes_count": likesCount})
 }
 
 // CreateReport menyimpan laporan konten dari user (POST /reports).
 // Body memakai nama field klien: reportable_type, reportable_id, reason,
 // description (opsional). Tanpa endpoint ini alur moderasi admin tidak punya
 // sumber data sama sekali.
-// ponytail: description digabung ke kolom reason (varchar 512) — pisahkan ke
+// ponytail: description digabung ke kolom reason (varchar 512) - pisahkan ke
 // kolom sendiri kalau nanti butuh ditampilkan terpisah.
 func (h *SocialController) CreateReport(c *gin.Context) {
 	var req struct {
-		TargetType  string `json:"reportable_type" binding:"required,oneof=series episode comment user"`
-		TargetID    uint64 `json:"reportable_id"   binding:"required,min=1"`
-		Reason      string `json:"reason"          binding:"required,max=200"`
-		Description string `json:"description"     binding:"omitempty,max=300"`
+		TargetType     string `json:"target_type"`
+		TargetID       uint64 `json:"target_id"`
+		ReportableType string `json:"reportable_type"`
+		ReportableID   uint64 `json:"reportable_id"`
+		Reason         string `json:"reason"          binding:"required,max=200"`
+		Description    string `json:"description"     binding:"omitempty,max=300"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
 
-	reason := req.Reason
-	if req.Description != "" {
-		reason += ": " + req.Description
+	targetType := strings.ToLower(strings.TrimSpace(req.TargetType))
+	if targetType == "" {
+		targetType = strings.ToLower(strings.TrimSpace(req.ReportableType))
+	}
+	switch targetType {
+	case "series", "episode", "comment", "user":
+	default:
+		helper.UnprocessableEntity(c, gin.H{"target_type": "target_type wajib diisi (series, episode, comment, atau user)."})
+		return
+	}
+
+	targetID := req.TargetID
+	if targetID == 0 {
+		targetID = req.ReportableID
+	}
+	if targetID < 1 {
+		helper.UnprocessableEntity(c, gin.H{"target_id": "target_id wajib diisi."})
+		return
+	}
+
+	reason := strings.TrimSpace(req.Reason)
+	if desc := strings.TrimSpace(req.Description); desc != "" {
+		reason += ": " + desc
+	}
+	if len([]rune(reason)) > 512 {
+		reason = string([]rune(reason)[:512])
 	}
 
 	report := models.Report{
 		ReporterID: uint64(middleware.GetUserID(c)),
-		TargetType: req.TargetType,
-		TargetID:   req.TargetID,
+		TargetType: targetType,
+		TargetID:   targetID,
 		Reason:     reason,
 		Status:     "pending",
 	}
@@ -663,9 +925,9 @@ func (h *SocialController) GetMyReports(c *gin.Context) {
 	var total int64
 	h.db.Table("soc_reports").Where("reporter_id = ?", userID).Count(&total)
 
-	var rows []row
+	rows := make([]row, 0)
 	h.db.Table("soc_reports").
-		Select("id, target_type, target_id, reason, status, created_at").
+		Select("id, target_type, target_id, reason, status, TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at").
 		Where("reporter_id = ?", userID).
 		// Tiebreaker unik id agar halaman berikutnya tidak mengulang/melewatkan
 		// report yang dibuat pada detik yang sama.
@@ -719,16 +981,16 @@ func (h *SocialController) GetMyComments(c *gin.Context) {
 
 	var total int64
 	h.db.Table("soc_comments c").
-		Joins("JOIN cnt_episodes ep ON ep.id = c.episode_id").
-		Joins("JOIN cnt_series s ON s.id = ep.series_id").
+		Joins("JOIN cnt_episodes ep ON ep.id = c.episode_id AND ep.deleted_at IS NULL").
+		Joins("JOIN cnt_series s ON s.id = ep.series_id AND s.deleted_at IS NULL").
 		Where("c.user_id = ? AND c.deleted_at IS NULL", userID).
 		Count(&total)
 
 	rows := make([]row, 0)
 	h.db.Table("soc_comments c").
-		Select("c.id, c.content, c.created_at, c.episode_id, ep.title AS episode_title, ep.episode_number, s.id AS series_id, s.title AS series_title, s.cover_url AS series_cover").
-		Joins("JOIN cnt_episodes ep ON ep.id = c.episode_id").
-		Joins("JOIN cnt_series s ON s.id = ep.series_id").
+		Select("c.id, c.content, TO_CHAR(c.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at, c.episode_id, ep.title AS episode_title, ep.episode_number, s.id AS series_id, s.title AS series_title, s.cover_url AS series_cover").
+		Joins("JOIN cnt_episodes ep ON ep.id = c.episode_id AND ep.deleted_at IS NULL").
+		Joins("JOIN cnt_series s ON s.id = ep.series_id AND s.deleted_at IS NULL").
 		Where("c.user_id = ? AND c.deleted_at IS NULL", userID).
 		Order("c.created_at DESC, c.id DESC").Offset(offset).Limit(perPage).Scan(&rows)
 

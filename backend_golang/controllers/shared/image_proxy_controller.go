@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"aureader/backend/pkg/cache"
+	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/r2"
 
 	"github.com/gin-gonic/gin"
@@ -23,7 +24,7 @@ import (
 //
 // Controller ini memakai *r2.Client yang sama dengan jalur upload, bukan klien
 // S3 kedua: satu tempat untuk konfigurasi bucket, satu tempat untuk
-// Head/Get/GetRange. Responnya menghormati ETag, If-Modified-Since dan Range —
+// Head/Get/GetRange. Responnya menghormati ETag, If-Modified-Since dan Range -
 // tanpa itu reader mengunduh ulang seluruh halaman setiap kali bergeser, dan
 // seek pada musik episode tidak bisa dilayani sama sekali.
 type ImageProxyController struct {
@@ -52,7 +53,7 @@ const maxCacheableBytes = 12 << 20
 
 // imageKeyPrefixes adalah prefix bucket yang boleh disajikan proxy. Tanpa
 // allowlist, path apa pun di bucket (termasuk file privat/export) bisa dibaca.
-var imageKeyPrefixes = []string{"episodes/", "avatars/", "banners/", "covers/"}
+var imageKeyPrefixes = media.SafePublicMediaPrefixes
 
 // safeImageTypes hanya memuat format raster; SVG dan HTML tidak boleh disajikan
 // dengan content type aslinya agar tidak menjadi stored XSS di origin API.
@@ -80,32 +81,32 @@ func isSafeInlineType(ct string) bool {
 }
 
 func validImageKey(p string) bool {
-	if p == "" || len(p) > 512 || strings.HasPrefix(p, "/") {
-		return false
-	}
-	if strings.Contains(p, "..") || strings.ContainsAny(p, "\\?#\x00\r\n") {
-		return false
-	}
-	for _, prefix := range imageKeyPrefixes {
-		if strings.HasPrefix(p, prefix) {
-			return true
-		}
-	}
-	return false
+	return media.IsSafeMediaKey(p)
 }
 
-// proxyImageContentType memilih content type yang aman. Bila tipe dari R2 bukan
-// gambar/audio yang dikenal, isi di-sniff (butuh sample byte); bila tetap tidak
-// aman, objek dikirim sebagai unduhan octet-stream.
+// proxyImageContentType memilih content type yang aman. Ketika sample byte
+// tersedia, isi objek wajib lolos inspeksi anti-HTML/SVG dan image harus cocok
+// dengan magic-bytes asli dari pkg/media agar payload berisiko tidak pernah
+// disajikan inline meski Content-Type R2 disamarkan.
 func proxyImageContentType(declared string, sample []byte) (contentType string, inline bool) {
 	ct := strings.ToLower(strings.TrimSpace(strings.Split(declared, ";")[0]))
+	if len(sample) > 0 {
+		if media.LooksLikeMarkupOrScript(sample) {
+			return "application/octet-stream", false
+		}
+		if detected, err := media.Detect("", declared, sample); err == nil {
+			if (detected.Kind == media.KindImage || detected.Kind == media.KindAudio) && isSafeInlineType(detected.MIME) {
+				return detected.MIME, true
+			}
+			return "application/octet-stream", false
+		}
+		if safeAudioTypes[ct] {
+			return ct, true
+		}
+		return "application/octet-stream", false
+	}
 	if isSafeInlineType(ct) {
 		return ct, true
-	}
-	if len(sample) > 0 {
-		if sniffed := http.DetectContentType(sample); isSafeInlineType(sniffed) {
-			return sniffed, true
-		}
 	}
 	return "application/octet-stream", false
 }
@@ -172,7 +173,7 @@ func (h *ImageProxyController) Serve(c *gin.Context) {
 
 	data, err := io.ReadAll(io.LimitReader(output.Body, maxProxyImageBytes+1))
 	if err != nil {
-		// Klien menutup koneksi (batal preload) — bukan error server.
+		// Klien menutup koneksi (batal preload) - bukan error server.
 		if errors.Is(err, io.ErrClosedPipe) || ctx.Err() != nil {
 			return
 		}
@@ -215,6 +216,7 @@ func (h *ImageProxyController) serveBytes(c *gin.Context, data []byte, contentTy
 
 	c.Header("Content-Type", contentType)
 	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 	c.Header("X-Cache", cacheStatus)
 	disposition := "attachment"
 	if inline {
@@ -239,6 +241,7 @@ func (h *ImageProxyController) serveStreamed(c *gin.Context, key string, head r2
 
 	c.Header("Content-Type", contentType)
 	c.Header("X-Content-Type-Options", "nosniff")
+	c.Header("Content-Security-Policy", "default-src 'none'; sandbox")
 	c.Header("X-Cache", "MISS")
 	disposition := "attachment"
 	if inline {
@@ -264,7 +267,7 @@ func (h *ImageProxyController) serveStreamed(c *gin.Context, key string, head r2
 			c.Status(http.StatusRequestedRangeNotSatisfiable)
 			return
 		default:
-			// Range rusak atau multirange: diabaikan, objek utuh dikirim 200 —
+			// Range rusak atau multirange: diabaikan, objek utuh dikirim 200 -
 			// sama seperti yang dilakukan http.ServeContent.
 		}
 	}

@@ -10,7 +10,7 @@ import (
 
 // Baris sys_settings yang dibuat sebelum field media ada tidak punya kunci
 // media sama sekali. Kalau itu dianggap "compressed = false", kompresi mati
-// untuk seluruh install yang sudah jalan — persis kegagalan yang tidak boleh
+// untuk seluruh install yang sudah jalan - persis kegagalan yang tidak boleh
 // terjadi lagi.
 func TestLegacyDocumentKeepsCompressionOn(t *testing.T) {
 	var s Settings

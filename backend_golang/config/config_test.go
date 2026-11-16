@@ -67,3 +67,134 @@ func TestLoadReadsDatabaseTimeouts(t *testing.T) {
 		t.Errorf("statement_timeout yang dinolkan tetap masuk DSN:\n%s", cfg.DBDsn())
 	}
 }
+
+// Link reset password tidak boleh menunjuk ke alamat lokal di production:
+// email berisi token akan membuka localhost/LAN yang tidak bisa diakses
+// pengguna publik, dan membocorkan topologi lokal.
+func TestIsLocalOrigin(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"kosong dianggap lokal", "", true},
+		{"url rusak dianggap lokal", "://rusak", true},
+		{"tanpa host dianggap lokal", "https://", true},
+		{"localhost", "http://localhost:3001", true},
+		{"subdomain localhost", "http://app.localhost:3001", true},
+		{"loopback ipv4", "http://127.0.0.1:8080", true},
+		{"loopback ipv6", "http://[::1]:8080", true},
+		{"lan 192.168", "http://192.168.18.18:8080", true},
+		{"lan 10", "http://10.0.2.2:8080", true},
+		{"lan 172.16", "http://172.16.0.5:8080", true},
+		{"link local", "http://169.254.1.1:8080", true},
+		{"unspecified", "http://0.0.0.0:8080", true},
+		{"domain local", "http://altverse.local", true},
+		{"hostname intranet tanpa titik", "http://serverku", true},
+		{"skema bukan http", "ftp://altverse.web.id", true},
+		{"domain publik https", "https://altverse.web.id", false},
+		{"domain publik http", "http://altverse.web.id", false},
+		{"subdomain publik", "https://api.altverse.web.id", false},
+		{"ip publik", "https://8.8.8.8", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsLocalOrigin(tc.raw); got != tc.want {
+				t.Errorf("IsLocalOrigin(%q) = %v, ingin %v", tc.raw, got, tc.want)
+			}
+		})
+	}
+}
+
+func prodResetCfg() *Config {
+	return &Config{
+		AppEnv:       "production",
+		AppURL:       "https://api.altverse.web.id",
+		WebAppURL:    "https://altverse.web.id",
+		SMTPHost:     "smtp-relay.brevo.com",
+		SMTPFrom:     "mail@altverse.web.id",
+		SMTPUsername: "login@smtp-brevo.com",
+		SMTPPassword: "rahasia",
+	}
+}
+
+func TestProductionResetBlockReason(t *testing.T) {
+	t.Run("development membebaskan alamat lokal", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.AppEnv = "development"
+		cfg.WebAppURL = "http://localhost:3001"
+		cfg.SMTPUsername = ""
+		cfg.SMTPPassword = ""
+		if reason := cfg.ProductionResetBlockReason(); reason != "" {
+			t.Errorf("development diblokir: %s", reason)
+		}
+	})
+	t.Run("production aman lolos", func(t *testing.T) {
+		if reason := prodResetCfg().ProductionResetBlockReason(); reason != "" {
+			t.Errorf("konfigurasi production aman diblokir: %s", reason)
+		}
+	})
+	t.Run("production menolak web app url localhost", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.WebAppURL = "http://localhost:3001"
+		if cfg.ProductionResetBlockReason() == "" {
+			t.Error("localhost lolos di production")
+		}
+	})
+	t.Run("production menolak web app url lan", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.WebAppURL = "http://192.168.18.18:3001"
+		if cfg.ProductionResetBlockReason() == "" {
+			t.Error("IP LAN lolos di production")
+		}
+	})
+	t.Run("production menolak base url default lokal", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.WebAppURL = ""
+		cfg.AppURL = "http://localhost:8080"
+		if cfg.ProductionResetBlockReason() == "" {
+			t.Error("fallback APP_URL lokal lolos di production")
+		}
+	})
+	t.Run("production menolak link http publik", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.WebAppURL = "http://altverse.web.id"
+		if cfg.ProductionResetBlockReason() == "" {
+			t.Error("token reset lewat http polos lolos di production")
+		}
+	})
+	t.Run("production menolak smtp tanpa username", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.SMTPUsername = ""
+		if cfg.ProductionResetBlockReason() == "" {
+			t.Error("SMTP tanpa username lolos di production")
+		}
+	})
+	t.Run("production menolak smtp tanpa password", func(t *testing.T) {
+		cfg := prodResetCfg()
+		cfg.SMTPPassword = ""
+		if cfg.ProductionResetBlockReason() == "" {
+			t.Error("SMTP tanpa password lolos di production")
+		}
+	})
+}
+
+// Secret dev yang sudah beredar tidak boleh bisa menerbitkan sesi production
+// bila .env lokal tanpa sengaja terbawa ke server.
+func TestProductionJWTSecretError(t *testing.T) {
+	rejected := []string{
+		"",
+		"change-this-super-secret-key",
+		"dGhpcy1pcy1hLWRldi1vbmx5LWp3dC1zZWNyZXQtY2hhbmdlLWluLXByb2Q=",
+		"pendek",
+	}
+	for _, secret := range rejected {
+		if productionJWTSecretError(secret) == nil {
+			t.Errorf("secret %q diterima di production", secret)
+		}
+	}
+	valid := "rahasia-acak-production-yang-cukup-panjang-123456"
+	if err := productionJWTSecretError(valid); err != nil {
+		t.Errorf("secret acak panjang ditolak: %v", err)
+	}
+}

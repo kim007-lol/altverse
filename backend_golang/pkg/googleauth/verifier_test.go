@@ -23,7 +23,7 @@ import (
 //
 // Kunci RSA dibuat DI test ini (throwaway 2048 bit) dan JWKS-nya disajikan
 // httptest.Server. Tidak ada permintaan yang keluar ke Google, tapi token yang
-// dipakai adalah JWT RS256 sungguhan — jadi verifier diuji lewat jalan yang sama
+// dipakai adalah JWT RS256 sungguhan - jadi verifier diuji lewat jalan yang sama
 // dengan produksi, bukan lewat tiruan yang bisa menyembunyikan bug parsing.
 
 // fakeClock membuat uji TTL/skew deterministik: jam dijalankan sendiri, tidak
@@ -246,7 +246,7 @@ func TestVerifyIDTokenAcceptsValidToken(t *testing.T) {
 }
 
 // Kedua bentuk issuer diterima (Google memakai keduanya bergantung endpoint),
-// tapi issuer lain harus gugur — termasuk yang hanya menambah awalan domain.
+// tapi issuer lain harus gugur - termasuk yang hanya menambah awalan domain.
 func TestVerifyIDTokenIssuerVariants(t *testing.T) {
 	key := newTestKey(t, "kid-iss")
 	srv := newServerJWKS(t, jwksBody(t, key.jwk(t)))
@@ -298,7 +298,7 @@ func TestVerifyIDTokenRejectsUnknownAudience(t *testing.T) {
 	}
 }
 
-// Satu token boleh membawa banyak audience; cukup satu cocok — tapi `azp` wajib
+// Satu token boleh membawa banyak audience; cukup satu cocok - tapi `azp` wajib
 // ada dan sah (OIDC core 3.1.3.7) supaya token multi-audience tidak bisa dipakai
 // oleh klien yang tidak disebut di dalamnya.
 func TestVerifyIDTokenAudienceArrayAndAzp(t *testing.T) {
@@ -552,7 +552,7 @@ func TestVerifyIDTokenRejectsMalformedInput(t *testing.T) {
 	}
 }
 
-// Verifier tanpa client id tidak dibuat — dan fitur dinyatakan mati, bukan error.
+// Verifier tanpa client id tidak dibuat - dan fitur dinyatakan mati, bukan error.
 func TestNewVerifierRequiresAudience(t *testing.T) {
 	if _, err := NewVerifier(Config{}); !errors.Is(err, ErrNotConfigured) {
 		t.Fatalf("Config{} seharusnya ErrNotConfigured, dapat: %v", err)
@@ -683,7 +683,7 @@ func TestJWKSFetchIsSingleFlight(t *testing.T) {
 	}
 }
 
-// kid yang tidak dikenal memicu SATU pengambilan ulang — Google merotasi kunci,
+// kid yang tidak dikenal memicu SATU pengambilan ulang - Google merotasi kunci,
 // dan login tidak boleh mati sampai TTL lewat.
 func TestUnknownKidTriggersOneRefresh(t *testing.T) {
 	oldKey := newTestKey(t, "kid-lama")

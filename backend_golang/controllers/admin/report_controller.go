@@ -3,6 +3,7 @@ package admin
 import (
 	"errors"
 	"fmt"
+	"strconv"
 	"time"
 
 	"aureader/backend/controllers"
@@ -225,4 +226,74 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 		"status":    body.Status,
 		"action":    body.Action,
 	})
+}
+
+// GetReportDetail returns full moderation context for a single report.
+func (h *ReportController) GetReportDetail(c *gin.Context) {
+	reportID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		helper.BadRequest(c, "invalid report id", nil)
+		return
+	}
+	type detailRow struct {
+		ID              uint64    `gorm:"column:id"               json:"id"`
+		ReporterID      uint64    `gorm:"column:reporter_id"      json:"reporter_id"`
+		ReporterName    string    `gorm:"column:reporter_name"    json:"reporter_name"`
+		ReporterEmail   string    `gorm:"column:reporter_email"   json:"reporter_email"`
+		TargetType      string    `gorm:"column:target_type"      json:"target_type"`
+		TargetID        uint64    `gorm:"column:target_id"        json:"target_id"`
+		TargetPreview   string    `gorm:"column:target_preview"   json:"target_preview"`
+		TargetUserID    uint64    `gorm:"column:target_user_id"   json:"target_user_id"`
+		TargetUserName  string    `gorm:"column:target_user_name" json:"target_user_name"`
+		TargetUserEmail string    `gorm:"column:target_user_email" json:"target_user_email"`
+		Reason          string    `gorm:"column:reason"           json:"reason"`
+		Status          string    `gorm:"column:status"           json:"status"`
+		CreatedAt       time.Time `gorm:"column:created_at"       json:"created_at"`
+		UpdatedAt       time.Time `gorm:"column:updated_at"       json:"updated_at"`
+	}
+	var row detailRow
+	res := h.db.Table("soc_reports r").
+		Joins("LEFT JOIN usr_users u ON u.id = r.reporter_id").
+		Select(`r.id, r.reporter_id, COALESCE(u.name, 'User #' || r.reporter_id) AS reporter_name,
+		        COALESCE(u.email, '') AS reporter_email,
+		        r.target_type, r.target_id, r.reason, r.status, r.created_at, r.updated_at,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT s.title || ' [' || s.status || CASE WHEN s.deleted_at IS NOT NULL THEN ' • TAKEDOWN' ELSE '' END || ']' FROM cnt_series s WHERE s.id = r.target_id), '[Series #' || r.target_id || ' tidak ditemukan]')
+		          WHEN 'episode' THEN COALESCE((SELECT 'Ep ' || e.episode_number || ': ' || e.title || ' (' || COALESCE(s.title, 'Series') || CASE WHEN e.deleted_at IS NOT NULL THEN ' • DIHAPUS' ELSE '' END || ')' FROM cnt_episodes e LEFT JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), '[Episode #' || r.target_id || ' tidak ditemukan]')
+		          WHEN 'comment' THEN COALESCE((SELECT '"' || c.content || '"' FROM soc_comments c WHERE c.id = r.target_id), '[Komentar #' || r.target_id || ' sudah dihapus]')
+		          WHEN 'user' THEN COALESCE((SELECT u2.name || ' (' || u2.email || CASE WHEN u2.deleted_at IS NOT NULL THEN ' • BANNED' ELSE '' END || ')' FROM usr_users u2 WHERE u2.id = r.target_id), '[User #' || r.target_id || ' tidak ditemukan]')
+		          ELSE r.target_type || ' #' || r.target_id
+		        END AS target_preview,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT s.author_id FROM cnt_series s WHERE s.id = r.target_id), 0)
+		          WHEN 'episode' THEN COALESCE((SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), 0)
+		          WHEN 'comment' THEN COALESCE((SELECT c.user_id FROM soc_comments c WHERE c.id = r.target_id), 0)
+		          WHEN 'user' THEN r.target_id
+		          ELSE 0
+		        END AS target_user_id,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT u2.name FROM cnt_series s JOIN usr_users u2 ON u2.id = s.author_id WHERE s.id = r.target_id), '')
+		          WHEN 'episode' THEN COALESCE((SELECT u2.name FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id JOIN usr_users u2 ON u2.id = s.author_id WHERE e.id = r.target_id), '')
+		          WHEN 'comment' THEN COALESCE((SELECT u2.name FROM soc_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
+		          WHEN 'user' THEN COALESCE((SELECT u2.name FROM usr_users u2 WHERE u2.id = r.target_id), '')
+		          ELSE ''
+		        END AS target_user_name,
+		        CASE r.target_type
+		          WHEN 'series' THEN COALESCE((SELECT u2.email FROM cnt_series s JOIN usr_users u2 ON u2.id = s.author_id WHERE s.id = r.target_id), '')
+		          WHEN 'episode' THEN COALESCE((SELECT u2.email FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id JOIN usr_users u2 ON u2.id = s.author_id WHERE e.id = r.target_id), '')
+		          WHEN 'comment' THEN COALESCE((SELECT u2.email FROM soc_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
+		          WHEN 'user' THEN COALESCE((SELECT u2.email FROM usr_users u2 WHERE u2.id = r.target_id), '')
+		          ELSE ''
+		        END AS target_user_email`).
+		Where("r.id = ?", reportID).
+		Take(&row)
+	if res.Error != nil {
+		if errors.Is(res.Error, gorm.ErrRecordNotFound) {
+			helper.NotFound(c, "report not found")
+			return
+		}
+		helper.InternalError(c, "failed to load report detail")
+		return
+	}
+	helper.OK(c, "Report detail fetched", gin.H{"report": row})
 }

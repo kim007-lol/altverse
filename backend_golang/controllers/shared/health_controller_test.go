@@ -81,7 +81,7 @@ func TestReadinessReportsEveryProbeEvenWhenOneFails(t *testing.T) {
 }
 
 // Probe yang tidak pernah menjawab harus dipotong oleh timeout handler, bukan
-// oleh driver — kalau tidak, /health/ready justru ikut macet saat database macet.
+// oleh driver - kalau tidak, /health/ready justru ikut macet saat database macet.
 func TestReadinessTimesOutStuckProbe(t *testing.T) {
 	h := NewReadiness([]DependencyProbe{{
 		Name: "database",

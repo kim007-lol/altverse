@@ -27,6 +27,9 @@ var (
 	ErrFileTooLarge = errors.New("file melebihi batas unggah")
 )
 
+// MultipartOverheadLimit bounds framing and text fields separately from file bytes.
+const MultipartOverheadLimit int64 = 64 << 10
+
 // UploadFile is one validated multipart part.
 type UploadFile struct {
 	Filename   string
@@ -45,11 +48,12 @@ func ReadUpload(c *gin.Context, field string, ingestLimit int64) (*UploadFile, e
 	if c.Request == nil {
 		return nil, ErrNoFile
 	}
-	if c.Request.ContentLength > ingestLimit {
-		return nil, ErrFileTooLarge
-	}
 	if ingestLimit > 0 {
-		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, ingestLimit)
+		bodyLimit := ingestLimit + MultipartOverheadLimit
+		if c.Request.ContentLength > bodyLimit {
+			return nil, ErrFileTooLarge
+		}
+		c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, bodyLimit)
 	}
 	if err := c.Request.ParseMultipartForm(8 << 20); err != nil {
 		var maxErr *http.MaxBytesError
@@ -62,7 +66,7 @@ func ReadUpload(c *gin.Context, field string, ingestLimit int64) (*UploadFile, e
 	if err != nil || fh == nil {
 		return nil, ErrNoFile
 	}
-	if fh.Size > ingestLimit {
+	if ingestLimit > 0 && fh.Size > ingestLimit {
 		return nil, ErrFileTooLarge
 	}
 
@@ -104,7 +108,7 @@ func ReadPart(fh *multipart.FileHeader, ingestLimit int64) ([]byte, error) {
 
 // readCapped is the single byte-count guard shared by both upload paths. It
 // reads limit+1 so a part that reports a small header size but streams more is
-// rejected instead of silently truncated — a truncated image would still decode
+// rejected instead of silently truncated - a truncated image would still decode
 // and reach R2 as a broken page.
 func readCapped(r io.Reader, ingestLimit int64) ([]byte, error) {
 	var reader io.Reader = r
@@ -142,6 +146,10 @@ func IsRejectedUpload(err error) bool {
 // drift from what the server actually enforces.
 func MediaErrorMessage(err error, p media.Policy) string {
 	switch {
+	case errors.Is(err, media.ErrIngestTooLarge), errors.Is(err, ErrFileTooLarge):
+		return fmt.Sprintf(
+			"File terlalu besar untuk diunggah: gambar maks %s, musik maks %s sebelum kompresi.",
+			FormatBytes(p.IngestLimit(media.KindImage)), FormatBytes(p.IngestLimit(media.KindAudio)))
 	case errors.Is(err, media.ErrTooLarge):
 		return fmt.Sprintf(
 			"Ukuran file melebihi batas: gambar maksimal %s, musik maksimal %s setelah kompresi.",
@@ -154,10 +162,6 @@ func MediaErrorMessage(err error, p media.Policy) string {
 		return "Format file tidak didukung. Pakai JPG, PNG, WebP, GIF, AVIF untuk gambar, atau MP3, M4A, AAC, OGG, WAV untuk musik."
 	case errors.Is(err, media.ErrCorrupt):
 		return "File rusak atau tidak bisa dibaca. Coba ekspor ulang lalu unggah lagi."
-	case errors.Is(err, ErrFileTooLarge):
-		return fmt.Sprintf(
-			"File terlalu besar untuk diunggah (maks %s). Kompres dulu atau pecah jadi beberapa halaman.",
-			FormatBytes(p.LimitFor(media.KindImage)*media.IngestFactor))
 	case errors.Is(err, ErrNoFile):
 		return "File belum terpasang. Pilih gambar atau musik dulu ya."
 	default:
@@ -181,7 +185,7 @@ func FormatBytes(b int64) string {
 
 // RejectUpload menjawab 422 dengan copy Indonesia yang sama di `message` dan
 // `errors.file`. helper.UnprocessableEntity tidak dipakai di sini karena
-// normalizeErrors() akan meratakan map[string]string jadi "map[file:...]" —
+// normalizeErrors() akan meratakan map[string]string jadi "map[file:...]" -
 // string Go yang bocor ke UI penulis.
 func RejectUpload(c *gin.Context, err error, p media.Policy) {
 	msg := MediaErrorMessage(err, p)

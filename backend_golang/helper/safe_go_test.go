@@ -21,7 +21,7 @@ func TestSafeGoRecoversPanic(t *testing.T) {
 	select {
 	case <-survived:
 	case <-time.After(2 * time.Second):
-		t.Fatal("goroutine setelah panic tidak berjalan — recover tidak bekerja")
+		t.Fatal("goroutine setelah panic tidak berjalan - recover tidak bekerja")
 	}
 }
 

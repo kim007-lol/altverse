@@ -6,21 +6,79 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 
+	"aureader/backend/pkg/cache"
 	"aureader/backend/pkg/media"
 
 	"github.com/google/uuid"
 )
 
-const R2RefPrefix = "r2://"
+const (
+	R2RefPrefix            = "r2://"
+	defaultAuDocCacheBytes = 64 << 20 // 64 MiB L1 cache for AU docs
+	maxAuDocBytes          = 8 << 20  // 8 MiB hard read cap per AU JSON doc
+)
 
 var (
-	auDocCache   sync.Map // map[string]string (key -> JSON payload)
+	auDocCacheMu sync.RWMutex
+	auDocCache   = cache.NewStringLRU(initAuDocCacheBytes())
 	auFlightMu   sync.Mutex
 	auInFlight   = make(map[string]*auFlightCall)
 )
+
+func initAuDocCacheBytes() int {
+	if raw := strings.TrimSpace(os.Getenv("AU_DOC_CACHE_MB")); raw != "" {
+		if mb, err := strconv.Atoi(raw); err == nil && mb >= 0 {
+			return mb << 20
+		}
+	}
+	return defaultAuDocCacheBytes
+}
+
+func auDocCacheGet(key string) (string, bool) {
+	auDocCacheMu.RLock()
+	c := auDocCache
+	auDocCacheMu.RUnlock()
+	return c.Get(key)
+}
+
+func auDocCachePut(key, val string) {
+	auDocCacheMu.RLock()
+	c := auDocCache
+	auDocCacheMu.RUnlock()
+	c.Put(key, val)
+}
+
+func auDocCacheDelete(key string) {
+	auDocCacheMu.RLock()
+	c := auDocCache
+	auDocCacheMu.RUnlock()
+	c.Delete(key)
+}
+
+func auDocCacheStats() (int, int, int) {
+	auDocCacheMu.RLock()
+	c := auDocCache
+	auDocCacheMu.RUnlock()
+	return c.Stats()
+}
+
+// NewAuDocCacheForTest constructs a bounded AU cache for unit tests.
+func NewAuDocCacheForTest(maxBytes int) *cache.StringLRU {
+	return cache.NewStringLRU(maxBytes)
+}
+
+func swapAuDocCacheForTest(next *cache.StringLRU) *cache.StringLRU {
+	auDocCacheMu.Lock()
+	defer auDocCacheMu.Unlock()
+	prev := auDocCache
+	auDocCache = next
+	return prev
+}
 
 type auFlightCall struct {
 	wg  sync.WaitGroup
@@ -28,27 +86,9 @@ type auFlightCall struct {
 	err error
 }
 
-// IsR2Ref memeriksa apakah nilai kolom database adalah pointer R2 ("r2://..."
-// atau JSON pointer {"r2_key":"..."}).
-func IsR2Ref(val string) bool {
-	trimmed := strings.TrimSpace(val)
-	if strings.HasPrefix(trimmed, R2RefPrefix) {
-		return true
-	}
-	if strings.HasPrefix(trimmed, "{") && strings.Contains(trimmed, `"r2_key"`) {
-		var ptr struct {
-			R2Key string `json:"r2_key"`
-		}
-		if json.Unmarshal([]byte(trimmed), &ptr) == nil && strings.TrimSpace(ptr.R2Key) != "" {
-			return true
-		}
-	}
-	return false
-}
-
-// KeyFromRef mengekstrak key objek R2 dari "r2://<key>", JSON pointer
-// {"r2_key":"<key>"}, atau URL publik R2 untuk prefix au-modern/.
-func (c *Client) KeyFromRef(val string) (string, bool) {
+// ExtractR2Key mengekstrak key objek R2 dari "r2://<key>" atau JSON pointer
+// {"r2_key":"<key>"} tanpa memerlukan instance Client.
+func ExtractR2Key(val string) (string, bool) {
 	trimmed := strings.TrimSpace(val)
 	if strings.HasPrefix(trimmed, R2RefPrefix) {
 		key := strings.TrimPrefix(trimmed, R2RefPrefix)
@@ -66,6 +106,23 @@ func (c *Client) KeyFromRef(val string) (string, bool) {
 			}
 		}
 	}
+	return "", false
+}
+
+// IsR2Ref memeriksa apakah nilai kolom database adalah pointer R2 ("r2://..."
+// atau JSON pointer {"r2_key":"..."}).
+func IsR2Ref(val string) bool {
+	_, ok := ExtractR2Key(val)
+	return ok
+}
+
+// KeyFromRef mengekstrak key objek R2 dari "r2://<key>", JSON pointer
+// {"r2_key":"<key>"}, atau URL publik R2 untuk prefix au-modern/.
+func (c *Client) KeyFromRef(val string) (string, bool) {
+	if key, ok := ExtractR2Key(val); ok {
+		return key, true
+	}
+	trimmed := strings.TrimSpace(val)
 	if c != nil && c.publicURL != "" {
 		prefix := c.publicURL + "/au-modern/"
 		if strings.HasPrefix(trimmed, prefix) {
@@ -169,7 +226,7 @@ func (c *Client) walkAndOffload(ctx context.Context, node any, policy media.Poli
 	}
 }
 
-// StoreAuDocument menyimpan dokumen JSON hasil AU Modern / AU Klasik
+// StoreAuDocument menyimpan dokumen JSON hasil AU Modern / AU Classic
 // (au_script, phone_config, character_bank) ke Cloudflare R2 dan mengembalikan
 // pointer ringan "r2://au-modern/..." untuk disimpan di kolom database.
 func (c *Client) StoreAuDocument(ctx context.Context, prefix, name, rawJSON string, policy media.Policy) (ref string, publicURL string, err error) {
@@ -197,6 +254,9 @@ func (c *Client) StoreAuDocument(ctx context.Context, prefix, name, rawJSON stri
 	}
 	key := fmt.Sprintf("%s/%s-%s.json", cleanPrefix, safeName, uuid.NewString()[:12])
 	body := []byte(cleaned)
+	if len(body) > maxAuDocBytes {
+		return "", "", fmt.Errorf("ukuran dokumen AU melebihi batas maksimum (%d byte)", maxAuDocBytes)
+	}
 
 	if err := c.Put(ctx, key, body, "application/json; charset=utf-8"); err != nil {
 		return "", "", err
@@ -211,7 +271,7 @@ func (c *Client) StoreAuDocument(ctx context.Context, prefix, name, rawJSON stri
 		return "", "", fmt.Errorf("ukuran dokumen AU di R2 tidak cocok (%d != %d)", head.Size, len(body))
 	}
 
-	auDocCache.Store(key, cleaned)
+	auDocCachePut(key, cleaned)
 	pub := c.PublicURL(key)
 	return formatR2Pointer(key, pub), pub, nil
 }
@@ -230,10 +290,8 @@ func (c *Client) ResolveAuDocument(ctx context.Context, refOrJSON string) (strin
 		return trimmed, nil
 	}
 
-	if cached, found := auDocCache.Load(key); found {
-		if s, ok := cached.(string); ok {
-			return s, nil
-		}
+	if cached, found := auDocCacheGet(key); found {
+		return cached, nil
 	}
 
 	auFlightMu.Lock()
@@ -261,13 +319,18 @@ func (c *Client) ResolveAuDocument(ctx context.Context, refOrJSON string) (strin
 	}
 	defer st.Body.Close()
 
-	data, err := io.ReadAll(st.Body)
+	data, err := io.ReadAll(io.LimitReader(st.Body, maxAuDocBytes+1))
 	if err != nil {
 		call.err = err
 		return "", err
 	}
+	if len(data) > maxAuDocBytes {
+		err = fmt.Errorf("dokumen AU di R2 melebihi batas %d byte", maxAuDocBytes)
+		call.err = err
+		return "", err
+	}
 	call.val = string(data)
-	auDocCache.Store(key, call.val)
+	auDocCachePut(key, call.val)
 	return call.val, nil
 }
 
@@ -280,7 +343,7 @@ func (c *Client) DeleteAuDocument(ctx context.Context, refOrJSON string) {
 	if !ok {
 		return
 	}
-	auDocCache.Delete(key)
+	auDocCacheDelete(key)
 	_ = c.Delete(ctx, key)
 }
 

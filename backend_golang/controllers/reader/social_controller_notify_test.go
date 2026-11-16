@@ -91,10 +91,14 @@ type socFakeSocialSvc struct {
 	unfollowErr     error
 	toggleFollowing bool
 	toggleErr       error
-	liked           bool
-	likeErr         error
-	comment         *models.Comment
-	commentErr      error
+	liked            bool
+	likeErr          error
+	likeCreated      bool
+	comment          *models.Comment
+	commentErr       error
+	commentLikeErr   error
+	commentLiked     bool
+	commentLikeCount int64
 }
 
 func (f *socFakeSocialSvc) Follow(followerID, followedID uint64) error { return f.followErr }
@@ -104,8 +108,8 @@ func (f *socFakeSocialSvc) Unfollow(followerID, followedID uint64) error {
 func (f *socFakeSocialSvc) ToggleFollow(followerID, followedID uint64) (bool, error) {
 	return f.toggleFollowing, f.toggleErr
 }
-func (f *socFakeSocialSvc) ToggleSeriesLike(userID, seriesID uint64) (bool, error) {
-	return f.liked, f.likeErr
+func (f *socFakeSocialSvc) LikeSeries(userID, seriesID uint64) (bool, bool, error) {
+	return f.liked, f.likeCreated, f.likeErr
 }
 func (f *socFakeSocialSvc) ToggleEpisodeLike(userID, episodeID uint64) (bool, error) {
 	return f.liked, f.likeErr
@@ -115,6 +119,17 @@ func (f *socFakeSocialSvc) CreateComment(userID uint64, in services.CreateCommen
 		return nil, f.commentErr
 	}
 	return f.comment, nil
+}
+func (f *socFakeSocialSvc) ToggleCommentLike(userID, commentID uint64) (bool, int64, error) {
+	if f.commentLikeErr != nil {
+		return false, 0, f.commentLikeErr
+	}
+	liked := f.commentLiked
+	count := f.commentLikeCount
+	if liked {
+		count++
+	}
+	return liked, count, nil
 }
 
 type socFakeOwners struct {
@@ -130,6 +145,14 @@ type socFakeOwners struct {
 	commentOwner   uint64
 	commentEpisode uint64
 	commentErr     error
+	actors         map[uint64]services.ActorIdentity
+}
+
+func (f *socFakeOwners) ResolveActorIdentity(userID uint64, role string) services.ActorIdentity {
+	if f.actors == nil {
+		return services.ActorIdentity{}
+	}
+	return f.actors[userID]
 }
 
 func (f *socFakeOwners) EpisodeOwner(episodeID uint64) (uint64, uint64, string, error) {
@@ -296,13 +319,13 @@ func TestSelfFollowNeverNotifies(t *testing.T) {
 
 // ─── series_like ─────────────────────────────────────────────────────────────
 
-func TestToggleSeriesLikeLikedEmitsUnlikeSilent(t *testing.T) {
+func TestSeriesLikeFirstLikeEmitsOnce(t *testing.T) {
 	notif := newSocFakeNotifSvc()
-	svc := &socFakeSocialSvc{liked: true}
+	svc := &socFakeSocialSvc{liked: true, likeCreated: true}
 	owners := &socFakeOwners{seriesOwner: 42, seriesTitle: "Senja Digital"}
 	ctrl := NewSocialController(svc, nil, nil, notif, owners)
 
-	code, _ := socCall(t, ctrl, ctrl.ToggleSeriesLike, 7, socID("5"), nil)
+	code, _ := socCall(t, ctrl, ctrl.LikeSeries, 7, socID("5"), nil)
 	if code != http.StatusOK {
 		t.Fatalf("status = %d", code)
 	}
@@ -319,26 +342,34 @@ func TestToggleSeriesLikeLikedEmitsUnlikeSilent(t *testing.T) {
 	if !strings.Contains(rec.body, "Senja Digital") {
 		t.Errorf("body tidak memuat judul seri: %q", rec.body)
 	}
+}
 
-	// Unlike: tidak ada notifikasi.
-	svc.liked = false
-	_, _ = socCall(t, ctrl, ctrl.ToggleSeriesLike, 7, socID("5"), nil)
+func TestSeriesLikeRepeatPressEmitsNothing(t *testing.T) {
+	notif := newSocFakeNotifSvc()
+	// created=false: like sudah pernah tersimpan, jadi tidak ada notifikasi baru.
+	svc := &socFakeSocialSvc{liked: true, likeCreated: false}
+	ctrl := NewSocialController(svc, nil, nil, notif, &socFakeOwners{seriesOwner: 42, seriesTitle: "Senja Digital"})
+
+	code, _ := socCall(t, ctrl, ctrl.LikeSeries, 7, socID("5"), nil)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
 	notif.expectSilence(t)
 }
 
 func TestSeriesLikeSelfLikeAndBrokenOwnerSkipped(t *testing.T) {
 	notif := newSocFakeNotifSvc()
-	svc := &socFakeSocialSvc{liked: true}
+	svc := &socFakeSocialSvc{liked: true, likeCreated: true}
 
 	// Author menyukai serinya sendiri.
 	ctrl := NewSocialController(svc, nil, nil, notif, &socFakeOwners{seriesOwner: 7})
-	_, _ = socCall(t, ctrl, ctrl.ToggleSeriesLike, 7, socID("5"), nil)
+	_, _ = socCall(t, ctrl, ctrl.LikeSeries, 7, socID("5"), nil)
 	notif.expectSilence(t)
 
 	// Lookup pemilik gagal → notifikasi dilewati, aksi user tetap sukses.
 	brokenNotif := newSocFakeNotifSvc()
 	ctrl = NewSocialController(svc, nil, nil, brokenNotif, &socFakeOwners{seriesErr: errors.New("db mati")})
-	code, _ := socCall(t, ctrl, ctrl.ToggleSeriesLike, 7, socID("5"), nil)
+	code, _ := socCall(t, ctrl, ctrl.LikeSeries, 7, socID("5"), nil)
 	if code != http.StatusOK {
 		t.Errorf("status = %d, ingin aksi tidak digagalkan", code)
 	}
@@ -487,7 +518,7 @@ func TestReplyToYourOwnCommentDoesNotNotify(t *testing.T) {
 func TestToggleCommentLikeEmitsToCommentOwner(t *testing.T) {
 	notif := newSocFakeNotifSvc()
 	owners := &socFakeOwners{commentOwner: 66, commentEpisode: 11, episodeSeries: 5}
-	ctrl := NewSocialController(&socFakeSocialSvc{}, socDryRunDB(t), nil, notif, owners)
+	ctrl := NewSocialController(&socFakeSocialSvc{commentLiked: true}, socDryRunDB(t), nil, notif, owners)
 
 	code, _ := socCall(t, ctrl, ctrl.ToggleCommentLike, 7, socID("3"), nil)
 	if code != http.StatusOK {
@@ -510,7 +541,7 @@ func TestCommentLikeSelfLikeAndUnlikeSkipped(t *testing.T) {
 	notif := newSocFakeNotifSvc()
 	// Self-like: pemilik komentar = yang memberi like.
 	owners := &socFakeOwners{commentOwner: 7, commentEpisode: 11}
-	ctrl := NewSocialController(&socFakeSocialSvc{}, socDryRunDB(t), nil, notif, owners)
+	ctrl := NewSocialController(&socFakeSocialSvc{commentLiked: true}, socDryRunDB(t), nil, notif, owners)
 	_, _ = socCall(t, ctrl, ctrl.ToggleCommentLike, 7, socID("3"), nil)
 	notif.expectSilence(t)
 
@@ -528,15 +559,17 @@ func TestNotificationFailureNeverChangesHandlerOutcome(t *testing.T) {
 	notif.err = errors.New("notification store mati")
 	owners := &socFakeOwners{seriesOwner: 42, episodeOwner: 42, episodeSeries: 5, commentOwner: 66}
 	ctrl := NewSocialController(&socFakeSocialSvc{
-		liked:   true,
-		comment: &models.Comment{ID: 31, UserID: 7, EpisodeID: 11},
+		liked:        true,
+		likeCreated:  true,
+		commentLiked: true,
+		comment:      &models.Comment{ID: 31, UserID: 7, EpisodeID: 11},
 	}, socDryRunDB(t), nil, notif, owners)
 
 	if code, _ := socCall(t, ctrl, ctrl.Follow, 5, socID("7"), nil); code != http.StatusOK {
 		t.Errorf("Follow = %d", code)
 	}
-	if code, _ := socCall(t, ctrl, ctrl.ToggleSeriesLike, 7, socID("5"), nil); code != http.StatusOK {
-		t.Errorf("ToggleSeriesLike = %d", code)
+	if code, _ := socCall(t, ctrl, ctrl.LikeSeries, 7, socID("5"), nil); code != http.StatusOK {
+		t.Errorf("LikeSeries = %d", code)
 	}
 	if code, _ := socCall(t, ctrl, ctrl.CreateComment, 7, socID("11"),
 		dto.CreateCommentRequest{Content: "Halo"}); code != http.StatusCreated {
@@ -548,19 +581,20 @@ func TestNotificationFailureNeverChangesHandlerOutcome(t *testing.T) {
 	notif.waitFor(t, 4) // keempatnya tetap DICOBA meski Create gagal
 }
 
-// Notifikasi boleh tidak terpasang sama sekali (notifSvc/owners nil) — semua
+// Notifikasi boleh tidak terpasang sama sekali (notifSvc/owners nil) - semua
 // handler harus tetap melayani aksi user.
 func TestNilNotificationWiringKeepsHandlersWorking(t *testing.T) {
 	ctrl := NewSocialController(&socFakeSocialSvc{
-		liked:   true,
-		comment: &models.Comment{ID: 31, UserID: 7, EpisodeID: 11},
+		liked:        true,
+		commentLiked: true,
+		comment:      &models.Comment{ID: 31, UserID: 7, EpisodeID: 11},
 	}, socDryRunDB(t), nil, nil, nil)
 
 	if code, _ := socCall(t, ctrl, ctrl.Follow, 5, socID("7"), nil); code != http.StatusOK {
 		t.Errorf("Follow = %d", code)
 	}
-	if code, _ := socCall(t, ctrl, ctrl.ToggleSeriesLike, 7, socID("5"), nil); code != http.StatusOK {
-		t.Errorf("ToggleSeriesLike = %d", code)
+	if code, _ := socCall(t, ctrl, ctrl.LikeSeries, 7, socID("5"), nil); code != http.StatusOK {
+		t.Errorf("LikeSeries = %d", code)
 	}
 	if code, _ := socCall(t, ctrl, ctrl.ToggleEpisodeLike, 7, socID("11"), nil); code != http.StatusOK {
 		t.Errorf("ToggleEpisodeLike = %d", code)
@@ -571,5 +605,34 @@ func TestNilNotificationWiringKeepsHandlersWorking(t *testing.T) {
 	}
 	if code, _ := socCall(t, ctrl, ctrl.ToggleCommentLike, 7, socID("3"), nil); code != http.StatusOK {
 		t.Errorf("ToggleCommentLike = %d", code)
+	}
+}
+
+func TestFollowIncludesReaderNameAndBacklinkInNotification(t *testing.T) {
+	notif := newSocFakeNotifSvc()
+	owners := &socFakeOwners{
+		actors: map[uint64]services.ActorIdentity{
+			10: {DisplayName: "Rina Readers", Username: "rina_baca"},
+		},
+	}
+	ctrl := NewSocialController(&socFakeSocialSvc{}, nil, nil, notif, owners)
+
+	code, _ := socCall(t, ctrl, ctrl.Follow, 10, socID("7"), nil)
+	if code != http.StatusOK {
+		t.Fatalf("status = %d", code)
+	}
+	recs := notif.waitFor(t, 1)
+	notif.expectSilence(t)
+
+	rec := recs[0]
+	if !strings.Contains(rec.title, "Rina Readers") {
+		t.Errorf("title = %q, ingin memuat nama reader", rec.title)
+	}
+	if !strings.Contains(rec.body, "Rina Readers") || !strings.Contains(rec.body, "@rina_baca") {
+		t.Errorf("body = %q, ingin memuat nama dan username reader", rec.body)
+	}
+	if rec.data["follower_id"] != uint64(10) || rec.data["follower_name"] != "Rina Readers" ||
+		rec.data["follower_username"] != "rina_baca" || rec.data["action_url"] != "/u/10" {
+		t.Errorf("data = %v, ingin follower_id/follower_name/follower_username/action_url terisi", rec.data)
 	}
 }

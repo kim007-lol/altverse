@@ -16,7 +16,9 @@ func HandleErr(c *gin.Context, err error) {
 	if errors.As(err, &appErr) {
 		c.JSON(appErr.Code, helper.Response{
 			Success: false,
+			Code:    appErr.ErrorCode,
 			Message: appErr.Message,
+			Errors:  appErr.Details,
 		})
 		return
 	}
@@ -24,9 +26,16 @@ func HandleErr(c *gin.Context, err error) {
 }
 
 // PaginationParams extracts page/per_page from query with safe defaults.
+// per_page < 1 (e.g. per_page=0) falls back to the default 20 BEFORE the upper
+// bound is applied, mirroring helper.PageParams. Clamping 0 straight to 1 would
+// silently return LIMIT 1 instead of a full page.
 func PaginationParams(c *gin.Context) (page, perPage int) {
 	page = max(1, intQuery(c, "page", 1))
-	perPage = clamp(intQuery(c, "per_page", 20), 1, 50)
+	perPage = intQuery(c, "per_page", 20)
+	if perPage < 1 {
+		perPage = 20
+	}
+	perPage = clamp(perPage, 1, 50)
 	return
 }
 

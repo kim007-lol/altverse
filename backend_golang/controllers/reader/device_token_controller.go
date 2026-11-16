@@ -19,7 +19,7 @@ import (
 //
 // Token perangkat adalah credential: ia tidak pernah ditulis ke log, tidak
 // pernah muncul di pesan error, dan tidak pernah dikirim balik utuh ke klien
-// (lihat maskDeviceToken). Aturan ini bukan kehati-hatian teoretis — token FCM
+// (lihat maskDeviceToken). Aturan ini bukan kehati-hatian teoretis - token FCM
 // yang bocor cukup untuk mengirim notifikasi phishing ke HP pemilik akun.
 type DeviceTokenController struct {
 	repo repositories.DeviceTokenRepository
@@ -45,7 +45,7 @@ type unregisterDeviceTokenRequest struct {
 // deviceTokenView adalah bentuk yang boleh keluar dari API.
 type deviceTokenView struct {
 	ID uint64 `json:"id"`
-	// SELALU ter-mask (lihat maskDeviceToken) — field ini tidak pernah berisi
+	// SELALU ter-mask (lihat maskDeviceToken) - field ini tidak pernah berisi
 	// credential utuh, di endpoint mana pun.
 	Token      string    `json:"token"`
 	Platform   string    `json:"platform"`

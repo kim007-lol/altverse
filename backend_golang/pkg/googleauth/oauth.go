@@ -208,7 +208,7 @@ type TokenResponse struct {
 }
 
 // ExchangeCode menukar authorization code dengan token. redirectURI wajib identik
-// dengan yang dipakai saat membangun URL authorize — Google menolak tukar bila
+// dengan yang dipakai saat membangun URL authorize - Google menolak tukar bila
 // berbeda, dan itu memang bagian dari proteksinya.
 func (o *OAuthClient) ExchangeCode(ctx context.Context, code, redirectURI string) (*TokenResponse, error) {
 	if !o.Enabled() {
@@ -284,7 +284,7 @@ type StateData struct {
 //
 // Kelemahan yang diterima sadar: penyimpanan in-process berarti state yang
 // diterbitkan instance A tidak dikenal oleh instance B, jadi load balancer harus
-// memakai sticky session — atau simpanan state bersama (Redis) ditambahkan begitu
+// memakai sticky session - atau simpanan state bersama (Redis) ditambahkan begitu
 // jumlah instance lebih dari satu. State di cookie saja bukan alternatif yang
 // aman: tanpa pemeriksaan sisi server, cookie itu bisa dikirim balik oleh korban.
 type StateStore struct {
@@ -312,7 +312,7 @@ func NewStateStore(ttl time.Duration, now func() time.Time) *StateStore {
 }
 
 // Issue menerbitkan state acak dan mencatatnya. Mengembalikan error hanya bila
-// crypto/rand gagal — bukan sesuatu yang boleh dilanjutkan secara diam-diam.
+// crypto/rand gagal - bukan sesuatu yang boleh dilanjutkan secara diam-diam.
 func (s *StateStore) Issue(data StateData) (string, error) {
 	value, err := RandomValue()
 	if err != nil {
@@ -329,7 +329,7 @@ func (s *StateStore) Issue(data StateData) (string, error) {
 	defer s.mu.Unlock()
 	s.purgeLocked()
 	// Tabel masih penuh setelah pembersihan: buang isinya lalu mulai lagi. State
-	// yang ikut terbuang hanya membuat satu login harus diulang — jauh lebih baik
+	// yang ikut terbuang hanya membuat satu login harus diulang - jauh lebih baik
 	// daripada memori tumbuh tanpa batas karena satu bots.
 	if len(s.data) >= s.max {
 		s.data = map[string]StateData{}
@@ -383,7 +383,7 @@ func (s *StateStore) Len() int {
 }
 
 // purgeLocked membuang entri kedaluwarsa. Dipanggil tiap Issue, jadi tidak perlu
-// goroutine pembersih khusus — dan tidak ada pekerjaan di luar request path yang
+// goroutine pembersih khusus - dan tidak ada pekerjaan di luar request path yang
 // harus dijaga helper.SafeGo.
 func (s *StateStore) purgeLocked() {
 	cutoff := s.now().Add(-s.ttl)

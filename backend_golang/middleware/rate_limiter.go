@@ -3,6 +3,7 @@ package middleware
 import (
 	"fmt"
 	"log"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,7 +20,7 @@ import (
 
 // Bucket adalah satu keranjang rate limit. Dulu seluruh engine dibungkus satu
 // limiter global (60 request/menit per IP), akibatnya reader yang membuka
-// episode 30 halaman — tiap halaman adalah request /images — kehabisan kuota
+// episode 30 halaman - tiap halaman adalah request /images - kehabisan kuota
 // sebelum halaman ke-20 dan dapat 429 di tengah baca. Sekarang setiap kelas
 // traffic punya keranjang sendiri.
 type Bucket string
@@ -27,7 +28,7 @@ type Bucket string
 const (
 	// BucketAPI: panggilan JSON reader/author yang sudah login.
 	BucketAPI Bucket = "api"
-	// BucketAuth: login/register/refresh — sensitif, tapi cukup longgar untuk
+	// BucketAuth: login/register/refresh - sensitif, tapi cukup longgar untuk
 	// retry manusiawi (salah password lalu benar).
 	BucketAuth Bucket = "auth"
 	// BucketUpload: unggah aset episode; tiap request mahal (kompresi/ffmpeg).
@@ -40,12 +41,14 @@ const (
 	BucketAdmin Bucket = "admin"
 	// BucketTrack: analitik best-effort dari klien.
 	BucketTrack Bucket = "track"
-	// BucketWrite: mutasi sosial/konten (komentar, like, follow, bookmark, report) — anti spam bot.
+	// BucketWrite: mutasi sosial/konten (komentar, like, follow, bookmark, report) - anti spam bot.
 	BucketWrite Bucket = "write"
-	// BucketFinancial: transaksi koin/uang (unlock, tip, topup, withdrawal, pro) — anti drain/race bot.
+	// BucketFinancial: transaksi koin/uang (unlock, tip, topup, withdrawal, pro) - anti drain/race bot.
 	BucketFinancial Bucket = "financial"
-	// BucketPasscode: tebak PIN episode AU modern — anti brute-force.
+	// BucketPasscode: tebak PIN episode AU modern - anti brute-force.
 	BucketPasscode Bucket = "passcode"
+	// BucketSearch: kueri pencarian & sugesti - anti scraping / LIKE ILIKE DoS.
+	BucketSearch Bucket = "search"
 )
 
 // perMinute adalah kuota default tiap keranjang (request per menit per key).
@@ -60,6 +63,7 @@ var perMinute = map[Bucket]int{
 	BucketWrite:     30,
 	BucketFinancial: 10,
 	BucketPasscode:  5,
+	BucketSearch:    45,
 }
 
 // period default "M" (menit). RATE_LIMIT_PERIOD boleh mengubah ini untuk
@@ -84,6 +88,11 @@ func InitRateLimits(rdb *redis.Client, apiRequests int, period string) {
 
 	if apiRequests > 0 {
 		limiterAPICount = apiRequests
+	}
+	if v := os.Getenv("RATE_LIMIT_AUTH"); v != "" {
+		if n, err := strconv.Atoi(v); err == nil && n > 0 {
+			perMinute[BucketAuth] = n
+		}
 	}
 	if p := normalizePeriod(period); p != "" {
 		limiterPeriod = p
@@ -115,7 +124,7 @@ func normalizePeriod(period string) string {
 }
 
 // countForLocked / periodLocked adalah versi tanpa lock. limiterMu adalah mutex
-// biasa (bukan reentrant), jadi Limit() — yang sudah memegang lock — wajib
+// biasa (bukan reentrant), jadi Limit() - yang sudah memegang lock - wajib
 // memakai versi ini. Versi ber-lock dipakai oleh test dan diagnostik.
 func countForLocked(b Bucket) int {
 	if b == BucketAPI && limiterAPICount > 0 {
@@ -219,12 +228,8 @@ func subjectKey(c *gin.Context) string {
 	if id := GetUserID(c); id > 0 {
 		return fmt.Sprintf("u%d", id)
 	}
-	if auth := strings.TrimSpace(c.GetHeader("Authorization")); strings.HasPrefix(auth, "Bearer ") {
-		tok := strings.TrimSpace(strings.TrimPrefix(auth, "Bearer "))
-		if len(tok) > 16 {
-			return "t:" + tok[len(tok)-16:]
-		}
-	}
+	// Unverified headers must not create new buckets; only authenticated context
+	// or the client IP resolved by Gin's trusted-proxy policy identifies a subject.
 	return c.ClientIP()
 }
 

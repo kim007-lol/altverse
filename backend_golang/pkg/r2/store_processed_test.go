@@ -19,7 +19,7 @@ import (
 )
 
 // fakeS3 meniru permukaan S3/R2 yang dipakai Client: PUT, HEAD, DELETE.
-// StoreProcessed harus terbukti menuliskan hasil kompresi, bukan byte mentah —
+// StoreProcessed harus terbukti menuliskan hasil kompresi, bukan byte mentah -
 // satu-satunya cara membuktikannya tanpa menyentuh bucket asli adalah
 // menangkap byte yang benar-benar diterima server.
 type fakeS3 struct {

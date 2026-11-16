@@ -7,7 +7,7 @@ func TestSeedDataConditionsAreKnown(t *testing.T) {
 		t.Fatalf("data seed memakai kode yang tidak dilacak: %v", err)
 	}
 	if len(missionSeeds) == 0 || len(badgeSeeds) == 0 {
-		t.Fatal("daftar seed kosong — validasi tidak memeriksa apa pun")
+		t.Fatal("daftar seed kosong - validasi tidak memeriksa apa pun")
 	}
 }
 

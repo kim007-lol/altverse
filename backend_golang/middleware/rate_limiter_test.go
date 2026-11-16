@@ -91,7 +91,7 @@ func TestSameBucketSharesOneCounterAcrossRoutes(t *testing.T) {
 	// Kuota 3 sudah terpakai lintas rute. Bila tiap rute punya store sendiri
 	// (bug lama), request ke-4 ini lolos.
 	if c := hit(r, ip, "/b"); c != http.StatusTooManyRequests {
-		t.Errorf("request ke-4 lintas rute harus 429, dapat %d — berarti tiap rute membuat limiter sendiri", c)
+		t.Errorf("request ke-4 lintas rute harus 429, dapat %d - berarti tiap rute membuat limiter sendiri", c)
 	}
 }
 
@@ -127,6 +127,87 @@ func TestAnonymousVisitorsShareTheIPKey(t *testing.T) {
 	for i, exp := range want {
 		if c := hit(r, ip, "/x"); c != exp {
 			t.Errorf("anonim request %d = %d, ingin %d", i+1, c, exp)
+		}
+	}
+}
+
+func TestSubjectKeyIgnoresRotatingUnverifiedAuthorization(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		t.Fatal(err)
+	}
+	r.GET("/key", func(c *gin.Context) {
+		c.String(http.StatusOK, keyForBucket(BucketAPI)(c))
+	})
+
+	for _, auth := range []string{
+		"",
+		"Bearer junk-token-0000000000000001",
+		"Bearer junk-token-0000000000000002",
+		"Bearer short",
+		"Basic arbitrary-credentials",
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/key", nil)
+		req.RemoteAddr = "203.0.113.40:40000"
+		req.Header.Set("Authorization", auth)
+		req.Header.Set("X-Forwarded-For", "198.51.100.99")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if got, want := w.Body.String(), "api:203.0.113.40"; got != want {
+			t.Errorf("Authorization %q: key = %q, want %q", auth, got, want)
+		}
+	}
+}
+
+func TestSubjectKeyKeepsVerifiedUserIdentity(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	if err := r.SetTrustedProxies(nil); err != nil {
+		t.Fatal(err)
+	}
+	// Model the context set by successful Auth/OptionalAuth, not the raw header.
+	r.Use(func(c *gin.Context) { c.Set("user_id", uint(701)); c.Next() })
+	r.GET("/key", func(c *gin.Context) {
+		c.String(http.StatusOK, keyForBucket(BucketAPI)(c))
+	})
+	for i, auth := range []string{"", "Bearer junk-token-0000000000000001", "Bearer junk-token-0000000000000002"} {
+		req := httptest.NewRequest(http.MethodGet, "/key", nil)
+		req.RemoteAddr = fmt.Sprintf("203.0.113.%d:40000", 40+i)
+		req.Header.Set("Authorization", auth)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if got := w.Body.String(); got != "api:u701" {
+			t.Errorf("Authorization %q: verified user key = %q, want api:u701", auth, got)
+		}
+	}
+}
+
+func TestRotatingJunkBearerCannotBypassAnonymousQuota(t *testing.T) {
+	// Isolate the memory store and restore shared limiter state after the test.
+	limiterMu.Lock()
+	oldStore, oldHandlers := limiterStore, limiterHandlers
+	oldCount, oldPeriod := limiterAPICount, limiterPeriod
+	limiterStore = memory.NewStore()
+	limiterHandlers = map[Bucket]gin.HandlerFunc{}
+	limiterAPICount, limiterPeriod = 2, "M"
+	limiterMu.Unlock()
+	t.Cleanup(func() {
+		limiterMu.Lock()
+		defer limiterMu.Unlock()
+		limiterStore, limiterHandlers = oldStore, oldHandlers
+		limiterAPICount, limiterPeriod = oldCount, oldPeriod
+	})
+
+	r := limitedEngine(BucketAPI, 0, "/x")
+	for i, want := range []int{http.StatusOK, http.StatusOK, http.StatusTooManyRequests} {
+		req := httptest.NewRequest(http.MethodGet, "/x", nil)
+		req.RemoteAddr = "203.0.113.41:40000"
+		req.Header.Set("Authorization", fmt.Sprintf("Bearer junk-token-%016d", i))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("rotating junk request %d: status = %d, want %d", i+1, w.Code, want)
 		}
 	}
 }
@@ -188,7 +269,7 @@ func TestConfiguredPeriodAndCountReachTheBucket(t *testing.T) {
 	if got := retryAfterSeconds(BucketAPI); got != 3600 {
 		t.Errorf("Retry-After untuk jendela jam = %d, ingin 3600", got)
 	}
-	// Keranjang lain tidak ikut diubah env — angkanya tetap konstanta program.
+	// Keranjang lain tidak ikut diubah env - angkanya tetap konstanta program.
 	if got := countFor(BucketImage); got <= countFor(BucketAPI) {
 		t.Errorf("BucketImage (%d) harus tetap jauh lebih besar dari API (%d)", got, countFor(BucketAPI))
 	}

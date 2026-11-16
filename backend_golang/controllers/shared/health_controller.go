@@ -34,7 +34,7 @@ type Readiness struct {
 
 // NewReadiness membangun handler. timeout membatasi SATU pemeriksaan supaya
 // database yang tidak menjawab tidak menahan request health selamanya (default
-// driver bisa puluhan detik). queue boleh nil — dipakai untuk melaporkan
+// driver bisa puluhan detik). queue boleh nil - dipakai untuk melaporkan
 // antrean gamifikasi tanpa ikut menentukan ready/tidaknya.
 func NewReadiness(probes []DependencyProbe, timeout time.Duration, queue func() any) *Readiness {
 	if timeout <= 0 {

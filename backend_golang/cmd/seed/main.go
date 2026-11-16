@@ -93,14 +93,14 @@ type missionSeed struct {
 // condition wajib sama dengan kode di services.activityMissionMap agar progres
 // bisa dilacak otomatis.
 var missionSeeds = []missionSeed{
-	{"Login Harian", "Masuk ke aplikasi hari ini.", "daily", "daily_login", 1, 10, 5},
-	{"Pembaca Rajin", "Baca 5 episode hari ini.", "daily", "daily_read_5", 5, 20, 10},
-	{"Komentator Aktif", "Tinggalkan 3 komentar hari ini.", "daily", "daily_comment_3", 3, 15, 5},
-	{"Suka Mendukung", "Sukai 5 episode hari ini.", "daily", "daily_like_5", 5, 10, 5},
-	{"Pembaca Mingguan", "Baca 25 episode minggu ini.", "weekly", "weekly_read_25", 25, 60, 30},
-	{"Diskusi Mingguan", "Tinggalkan 15 komentar minggu ini.", "weekly", "weekly_comment_15", 15, 40, 25},
-	{"Jaringan Sosial", "Ikuti 5 author minggu ini.", "weekly", "weekly_follow_5", 5, 30, 20},
-	{"Kolektor", "Tandai 5 series minggu ini.", "weekly", "weekly_bookmark_5", 5, 25, 15},
+	{"Login Harian", "Masuk ke aplikasi hari ini.", "daily", "daily_login", 1, 10, 0},
+	{"Pembaca Rajin", "Baca 5 episode hari ini.", "daily", "daily_read_5", 5, 20, 0},
+	{"Komentator Aktif", "Tinggalkan 3 komentar hari ini.", "daily", "daily_comment_3", 3, 15, 0},
+	{"Suka Mendukung", "Sukai 5 episode hari ini.", "daily", "daily_like_5", 5, 10, 0},
+	{"Pembaca Mingguan", "Baca 25 episode minggu ini.", "weekly", "weekly_read_25", 25, 60, 0},
+	{"Diskusi Mingguan", "Tinggalkan 15 komentar minggu ini.", "weekly", "weekly_comment_15", 15, 40, 0},
+	{"Jaringan Sosial", "Ikuti 5 author minggu ini.", "weekly", "weekly_follow_5", 5, 30, 0},
+	{"Kolektor", "Tandai 5 series minggu ini.", "weekly", "weekly_bookmark_5", 5, 25, 0},
 }
 
 func seedMissions(db *gorm.DB) error {

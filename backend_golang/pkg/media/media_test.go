@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"errors"
+	"fmt"
 	"image"
 	"image/color"
 	"image/jpeg"
@@ -180,8 +182,64 @@ func TestHardSizeCapRejects(t *testing.T) {
 	p := testPolicy()
 	p.PassThroughUnderBytes = 1
 	p.MaxImageBytes = 2048
-	if _, _, _, err := Process(context.Background(), "page.png", "image/png", flatPage(t, 900, 1200), p); err != ErrTooLarge {
+	if _, _, _, err := Process(context.Background(), "page.png", "image/png", flatPage(t, 900, 1200), p); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("expected ErrTooLarge, got %v", err)
+	}
+}
+
+func TestProcessEnforcesActualImageIngestLimit(t *testing.T) {
+	p := testPolicy()
+	limit := p.IngestLimit(KindImage)
+	for _, extra := range []int64{0, 1} {
+		t.Run(fmt.Sprintf("limit_plus_%d", extra), func(t *testing.T) {
+			// A valid tiny PNG padded past IEND still decodes and compresses far
+			// below the stored cap. Checking only the final output misses abuse.
+			data := make([]byte, limit+extra)
+			copy(data, flatPage(t, 40, 40))
+			out, _, rep, err := Process(context.Background(), "claimed-audio.mp3", "application/octet-stream", data, p)
+			if rep.Kind != KindImage || rep.OriginalByte != int64(len(data)) {
+				t.Fatalf("report must use actual bytes: %+v", rep)
+			}
+			if extra > 0 {
+				if !errors.Is(err, ErrTooLarge) || len(out) != 0 {
+					t.Fatalf("image over %d-byte ingest cap must fail, got %d bytes, %v", limit, len(out), err)
+				}
+				if rep.Width != 0 || rep.Height != 0 {
+					t.Fatal("oversized original must be rejected before image decoding")
+				}
+			} else if err != nil || int64(len(out)) > p.MaxImageBytes {
+				t.Fatalf("image exactly at ingest cap should compress within stored cap: %d bytes, %v", len(out), err)
+			}
+		})
+	}
+}
+
+func TestStoredCapsStillApplyBelowIngestLimit(t *testing.T) {
+	for _, tc := range []struct {
+		name, mime string
+		kind       Kind
+		data       []byte
+	}{
+		{"page.png", "image/png", KindImage, flatPage(t, 40, 40)},
+		{"ost.wav", "audio/wav", KindAudio, synthWav(t, 200_000_000)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := testPolicy()
+			p.CompressEnabled = false
+			cap := int64(len(tc.data)) / 2
+			if tc.kind == KindImage {
+				p.MaxImageBytes = cap
+			} else {
+				p.MaxAudioBytes = cap
+			}
+			if int64(len(tc.data)) > p.IngestLimit(tc.kind) {
+				t.Fatal("fixture must fit ingest limit")
+			}
+			out, _, _, err := Process(context.Background(), tc.name, tc.mime, tc.data, p)
+			if !errors.Is(err, ErrTooLarge) || errors.Is(err, ErrIngestTooLarge) || len(out) != 0 {
+				t.Fatalf("stored cap must reject without ingest error: output=%d err=%v", len(out), err)
+			}
+		})
 	}
 }
 
@@ -240,7 +298,7 @@ func TestAudioRejectsOversized(t *testing.T) {
 	p := testPolicy()
 	p.MaxAudioBytes = 1024
 	wav := synthWav(t, 200_000_000) // 0.2 s ≈ 17 KB
-	if _, _, _, err := Process(context.Background(), "ost.wav", "audio/wav", wav, p); err != ErrTooLarge {
+	if _, _, _, err := Process(context.Background(), "ost.wav", "audio/wav", wav, p); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("expected ErrTooLarge for audio, got %v", err)
 	}
 }

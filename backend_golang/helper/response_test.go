@@ -8,7 +8,7 @@ import (
 	"github.com/go-playground/validator/v10"
 )
 
-// Klien membaca errors.values.first, jadi `errors` wajib map[field][]pesan —
+// Klien membaca errors.values.first, jadi `errors` wajib map[field][]pesan -
 // string mentah bikin Flutter gagal parse setiap respons 422.
 func TestNormalizeErrorsAlwaysReturnsFieldMap(t *testing.T) {
 	type payload struct {
@@ -44,7 +44,7 @@ func TestNormalizeErrorsAlwaysReturnsFieldMap(t *testing.T) {
 
 // Handler menulis gin.H{"field": "copy"} di banyak tempat. Sebelum case gin.H
 // ada, nilai itu jatuh ke branch default dan penulis melihat "map[image_path:
-// Maksimal...]" — sintaks Go muncul di UI. Test ini mengunci bentuk payload.
+// Maksimal...]" - sintaks Go muncul di UI. Test ini mengunci bentuk payload.
 func TestNormalizeErrorsUnwrapsFieldMessages(t *testing.T) {
 	const msg = "Maksimal 100 halaman per episode."
 

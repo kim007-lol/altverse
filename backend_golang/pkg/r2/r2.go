@@ -7,6 +7,8 @@ package r2
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -180,6 +182,99 @@ func (c *Client) StoreProcessed(ctx context.Context, prefix, filename, declared 
 	return c.PublicURL(key), key, rep, nil
 }
 
+// MediaRecord mirrors sys_media_objects without introducing a package cycle.
+type MediaRecord struct {
+	R2Key    string
+	SHA256   string
+	MIME     string
+	ByteSize int64
+	Width    int
+	Height   int
+	RefCount int
+	Status   string
+}
+
+// MediaDedupRegistry looks up and reference-counts uploaded media by SHA-256.
+type MediaDedupRegistry interface {
+	FindActiveBySHA256(ctx context.Context, sha256Hex string) (*MediaRecord, error)
+	RegisterOrIncrement(ctx context.Context, rec MediaRecord) (*MediaRecord, error)
+}
+
+// StoreProcessedDedup processes uploaded media, checks reg by SHA-256 to reuse
+// existing active R2 objects, and verifies freshly written bytes before recording
+// a new ref. Passing reg == nil safely falls back to StoreProcessed.
+func (c *Client) StoreProcessedDedup(
+	ctx context.Context,
+	prefix, filename, declared string,
+	data []byte,
+	p media.Policy,
+	reg MediaDedupRegistry,
+	want ...media.Kind,
+) (url string, key string, rep media.Report, deduplicated bool, err error) {
+	if reg == nil {
+		url, key, rep, err = c.StoreProcessed(ctx, prefix, filename, declared, data, p, want...)
+		return url, key, rep, false, err
+	}
+
+	processed, mime, rep, err := media.Process(ctx, filename, declared, data, p)
+	if err != nil {
+		return "", "", rep, false, err
+	}
+	if len(want) > 0 && !kindAllowed(rep.Kind, want) {
+		return "", "", rep, false, media.ErrUnsupported
+	}
+
+	sum := sha256.Sum256(processed)
+	shaHex := hex.EncodeToString(sum[:])
+
+	if existing, lookupErr := reg.FindActiveBySHA256(ctx, shaHex); lookupErr == nil && existing != nil && existing.R2Key != "" {
+		if _, headErr := c.Head(ctx, existing.R2Key); headErr == nil {
+			inc, incErr := reg.RegisterOrIncrement(ctx, *existing)
+			if incErr == nil && inc != nil {
+				rep.StoredByte = existing.ByteSize
+				return c.PublicURL(inc.R2Key), inc.R2Key, rep, true, nil
+			}
+		}
+	}
+
+	key = c.NewKey(prefix, filename, mime)
+	if err := c.Put(ctx, key, processed, mime); err != nil {
+		return "", "", rep, false, err
+	}
+	head, headErr := c.Head(ctx, key)
+	if headErr != nil {
+		_ = c.Delete(ctx, key)
+		return "", "", rep, false, fmt.Errorf("verifikasi objek gagal: %w", headErr)
+	}
+	if head.Size != int64(len(processed)) {
+		_ = c.Delete(ctx, key)
+		return "", "", rep, false, fmt.Errorf("objek tersimpan tidak cocok (%d != %d byte)", head.Size, len(processed))
+	}
+	rep.StoredByte = head.Size
+
+	saved, regErr := reg.RegisterOrIncrement(ctx, MediaRecord{
+		R2Key:    key,
+		SHA256:   shaHex,
+		MIME:     mime,
+		ByteSize: head.Size,
+		Width:    rep.Width,
+		Height:   rep.Height,
+		RefCount: 1,
+		Status:   "active",
+	})
+	if regErr != nil {
+		_ = c.Delete(ctx, key)
+		return "", "", rep, false, fmt.Errorf("registrasi metadata media gagal: %w", regErr)
+	}
+	if saved != nil && saved.R2Key != "" && saved.R2Key != key {
+		// Concurrent request won the race for the exact same SHA-256: delete our duplicate upload.
+		_ = c.Delete(ctx, key)
+		rep.StoredByte = saved.ByteSize
+		return c.PublicURL(saved.R2Key), saved.R2Key, rep, true, nil
+	}
+	return c.PublicURL(key), key, rep, false, nil
+}
+
 // NewKey menyusun key objek yang unik dan bebas tabrakan. Nama file dari klien
 // disanitasi: tanpa itu "../../evil.html" atau nama berisi "?" bisa keluar dari
 // prefix bucket dan mendarat di path lain.
@@ -294,6 +389,27 @@ func IsObjectMissing(err error) bool {
 	// pesannya sebagai jaring pengaman terakhir.
 	msg := err.Error()
 	return strings.Contains(msg, "NoSuchKey") || strings.Contains(msg, "404")
+}
+
+// ListObjects mendaftar key objek dengan prefix tertentu di bucket.
+func (c *Client) ListObjects(ctx context.Context, prefix string) ([]string, error) {
+	var keys []string
+	paginator := s3.NewListObjectsV2Paginator(c.s3, &s3.ListObjectsV2Input{
+		Bucket: aws.String(c.bucket),
+		Prefix: aws.String(prefix),
+	})
+	for paginator.HasMorePages() {
+		page, err := paginator.NextPage(ctx)
+		if err != nil {
+			return keys, err
+		}
+		for _, obj := range page.Contents {
+			if obj.Key != nil {
+				keys = append(keys, *obj.Key)
+			}
+		}
+	}
+	return keys, nil
 }
 
 // PublicURL menyusun URL publik objek; jatuh ke key mentah bila PublicURL kosong.

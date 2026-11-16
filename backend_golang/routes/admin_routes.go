@@ -26,11 +26,13 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 
 	// Content moderation
 	g.GET("/content", ctrl.AdminContent.ListSeries)
+	g.GET("/content/series/:id", ctrl.AdminContent.GetSeriesDetail)
 	g.POST("/content/series/:id/takedown", ctrl.AdminContent.TakedownSeries)
 	g.POST("/content/series/:id/restore", ctrl.AdminContent.RestoreSeries)
 
 	// Report management
 	g.GET("/reports", ctrl.AdminReport.ListReports)
+	g.GET("/reports/:id", ctrl.AdminReport.GetReportDetail)
 	g.POST("/reports/:id/resolve", ctrl.AdminReport.ResolveReport)
 
 	// Finance, top-ups & withdrawals
@@ -38,6 +40,8 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.GET("/finance/author-earnings", ctrl.AdminFinance.GetAuthorEarnings)
 	g.GET("/finance/top-spenders", ctrl.AdminFinance.GetTopSpenders)
 	g.GET("/topups", ctrl.AdminCoin.ListTopUps)
+	g.GET("/topups/:id", ctrl.AdminCoin.GetTopUpDetail)
+	g.GET("/topups/:id/proof", ctrl.AdminCoin.GetTopUpProof)
 	g.POST("/topups/:id/process", ctrl.AdminCoin.ProcessTopUp)
 	g.GET("/withdrawals", ctrl.AdminWd.ListWithdrawals)
 	g.POST("/withdrawals/:id/process", ctrl.AdminWd.Process)
@@ -57,4 +61,8 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.POST("/seasons", ctrl.AdminSeason.CreateSeason)
 	g.POST("/seasons/:id/end", ctrl.AdminSeason.EndSeason)
 	g.GET("/seasons/:id/leaderboard", ctrl.AdminSeason.GetSeasonLeaderboard)
+	g.GET("/seasons/rewards", ctrl.AdminSeason.GetSeasonRewards)
+	g.GET("/seasons/active/summary", ctrl.AdminSeason.GetSeasonSummary)
+	g.GET("/seasons/:id/summary", ctrl.AdminSeason.GetSeasonSummary)
+	g.POST("/seasons/:id/finalize", ctrl.AdminSeason.FinalizeSeason)
 }

@@ -25,7 +25,7 @@ import (
 // daily_reward adalah notifikasi "hadiahnya tersedia", dan level_up jalur klaim
 // harian. Keduanya lahir di WalletController, jadi dijaga di sini tanpa Postgres:
 // dependensinya dipalsukan dan, untuk endpoint, DB-nya sesi DryRun dengan
-// ConnPool yang selalu gagal — statement disusun, tidak ada yang dieksekusi.
+// ConnPool yang selalu gagal - statement disusun, tidak ada yang dieksekusi.
 
 // ─── DB DryRun ──────────────────────────────────────────────────────────────
 
@@ -62,7 +62,7 @@ func newDryRunDB(t *testing.T) *gorm.DB {
 
 // ─── fakes ──────────────────────────────────────────────────────────────────
 
-// dnNotif merekam notifikasi yang dikirim. Bila `err` diisi, Create gagal —
+// dnNotif merekam notifikasi yang dikirim. Bila `err` diisi, Create gagal -
 // persis kondisi produksi saat store/redis bermasalah.
 type dnNotif struct {
 	services.NotificationService
@@ -200,7 +200,7 @@ func waitFor(t *testing.T, desc string, cond func() bool) {
 	t.Fatalf("timeout menunggu %s", desc)
 }
 
-// dayStart adalah awal hari WIB — jendela yang sama dengan claimedCount di
+// dayStart adalah awal hari WIB - jendela yang sama dengan claimedCount di
 // GetDailyStatus, dan nilai yang harus diterima ExistsRecent.
 func dayStart() time.Time { return jakartaToday(time.Now()) }
 

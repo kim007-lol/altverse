@@ -49,6 +49,19 @@ func multipartRequest(t *testing.T, field string, content []byte, extra map[stri
 	return c
 }
 
+func TestReadUploadAcceptsExactFileLimitWithMultipartFraming(t *testing.T) {
+	for _, size := range []int{1024, 1025} {
+		c := multipartRequest(t, "file", bytes.Repeat([]byte("x"), size), map[string]string{"kind": "audio"})
+		file, err := ReadUpload(c, "file", 1024)
+		if size == 1024 && (err != nil || file == nil || len(file.Bytes) != size) {
+			t.Fatalf("exact file cap must allow multipart framing: %v", err)
+		}
+		if size > 1024 && err != ErrFileTooLarge {
+			t.Fatalf("over-limit file accepted: %v", err)
+		}
+	}
+}
+
 func TestReadUploadReturnsThePart(t *testing.T) {
 	payload := bytes.Repeat([]byte("png-bytes"), 500)
 	c := multipartRequest(t, "file", payload, nil)
@@ -84,6 +97,35 @@ func TestReadUploadRejectsBodyOverIngestCap(t *testing.T) {
 
 	if _, err := ReadUpload(c, "file", 64<<10); err != ErrFileTooLarge {
 		t.Fatalf("err = %v, want ErrFileTooLarge", err)
+	}
+}
+
+// Regresi E-05: gambar ~16 MB harus lolos batas ingest (stored cap x
+// IngestFactor = 32 MB pada default), bukan ditolak di plafon simpan 8 MB.
+// Pengecilan ke batas simpan terjadi nanti di media.Process, bukan di sini.
+func TestReadUploadAccepts16MBImageAtIngestLimit(t *testing.T) {
+	p := media.DefaultPolicy()
+	payload := bytes.Repeat([]byte{0x01}, 16<<20)
+	c := multipartRequest(t, "file", payload, map[string]string{"kind": "page"})
+
+	file, err := ReadUpload(c, "file", p.IngestLimit(media.KindImage))
+	if err != nil {
+		t.Fatalf("gambar 16 MB ditolak di ingest: %v", err)
+	}
+	if int64(len(file.Bytes)) != int64(len(payload)) {
+		t.Errorf("byte count = %d, want %d", len(file.Bytes), len(payload))
+	}
+	if p.IngestLimit(media.KindImage) <= p.LimitFor(media.KindImage) {
+		t.Fatal("batas ingest harus di atas plafon simpan")
+	}
+}
+
+// Pesan ErrFileTooLarge harus menyebut batas ingest yang benar-benar
+// ditegakkan ReadUpload, yaitu IngestLimit gambar (32 MB pada default).
+func TestFileTooLargeMessageQuotesIngestLimit(t *testing.T) {
+	msg := MediaErrorMessage(ErrFileTooLarge, media.DefaultPolicy())
+	if !strings.Contains(msg, "maks 32 MB") {
+		t.Errorf("pesan %q harus menyebut batas ingest gambar 32 MB", msg)
 	}
 }
 

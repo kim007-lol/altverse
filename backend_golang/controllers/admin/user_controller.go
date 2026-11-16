@@ -38,6 +38,7 @@ func (h *UserController) ListUsers(c *gin.Context) {
 	type userRow struct {
 		ID             uint64     `gorm:"column:id"               json:"id"`
 		Name           string     `gorm:"column:name"             json:"name"`
+		Username       *string    `gorm:"column:username"         json:"username"`
 		Email          string     `gorm:"column:email"            json:"email"`
 		Role           string     `gorm:"column:role"             json:"role"`
 		AvatarURL      *string    `gorm:"column:avatar_url"       json:"avatar_url"`
@@ -53,7 +54,7 @@ func (h *UserController) ListUsers(c *gin.Context) {
 	baseQuery := func() *gorm.DB {
 		q := h.db.Table("usr_users")
 		if search != "" {
-			q = q.Where("name ILIKE ? OR email ILIKE ?", "%"+search+"%", "%"+search+"%")
+			q = q.Where("name ILIKE ? OR email ILIKE ? OR username ILIKE ?", "%"+search+"%", "%"+search+"%", "%"+search+"%")
 		}
 		if role != "" {
 			q = q.Where("role = ?", role)
@@ -75,7 +76,7 @@ func (h *UserController) ListUsers(c *gin.Context) {
 	// kolom unik. created_at saja tidak cukup: dua user bisa terdaftar pada
 	// timestamp yang sama dan bergeser antar halaman.
 	baseQuery().
-		Select(`id, name, email, role, avatar_url, coins, level, author_pro_until,
+		Select(`id, name, username, email, role, avatar_url, coins, level, author_pro_until,
 		        CASE WHEN author_pro_until IS NOT NULL AND author_pro_until > NOW() THEN TRUE ELSE FALSE END AS is_author_pro,
 		        deleted_at, created_at,
 		        CASE WHEN deleted_at IS NOT NULL THEN 'banned' ELSE 'active' END AS status`).
@@ -150,22 +151,37 @@ func (h *UserController) UpdateUserStatus(c *gin.Context) {
 }
 
 // UpdateAuthorPro mengatur masa aktif Author Pro secara manual oleh admin
-// (POST /admin/users/:id/author-pro, body: {"days": 30} atau {"days": 0}).
+// (POST /admin/users/:id/author-pro, body: {"days": 30} atau {"until_date": "2027-12-31"}).
 func (h *UserController) UpdateAuthorPro(c *gin.Context) {
 	userID := c.Param("id")
 	var body struct {
-		Days int `json:"days"`
+		Days      int     `json:"days"`
+		UntilDate *string `json:"until_date"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
 	var until *time.Time
-	if body.Days > 0 {
+	if body.UntilDate != nil && *body.UntilDate != "" {
+		if t, err := time.Parse(time.RFC3339, *body.UntilDate); err == nil {
+			until = &t
+		} else if t, err := time.Parse("2006-01-02", *body.UntilDate); err == nil {
+			t = t.Add(23*time.Hour + 59*time.Minute + 59*time.Second)
+			until = &t
+		}
+	} else if body.Days > 0 {
 		t := time.Now().AddDate(0, 0, body.Days)
 		until = &t
 	}
-	res := h.db.Exec("UPDATE usr_users SET author_pro_until = ? WHERE id = ?", until, userID)
+
+	var res *gorm.DB
+	if until != nil {
+		// Otomatis promosikan pembaca menjadi author bila diberi Author Pro
+		res = h.db.Exec("UPDATE usr_users SET author_pro_until = ?, role = CASE WHEN role = 'reader' THEN 'author' ELSE role END WHERE id = ?", until, userID)
+	} else {
+		res = h.db.Exec("UPDATE usr_users SET author_pro_until = NULL WHERE id = ?", userID)
+	}
 	if res.Error != nil {
 		helper.InternalError(c, "failed to update author pro")
 		return
@@ -177,16 +193,20 @@ func (h *UserController) UpdateAuthorPro(c *gin.Context) {
 	if uid, parseErr := strconv.ParseUint(userID, 10, 64); parseErr == nil && h.notifSvc != nil {
 		days := body.Days
 		helper.SafeGo("admin-author-pro-notif", func() {
-			if days > 0 {
+			if until != nil {
 				durLabel := fmt.Sprintf("%d hari", days)
-				if days >= 3650 {
-					durLabel = "Lifetime (Selamanya)"
+				if days >= 3650 || (days == 0 && body.UntilDate != nil) {
+					if days >= 3650 {
+						durLabel = "Lifetime (Selamanya)"
+					} else {
+						durLabel = fmt.Sprintf("hingga %s", until.Format("02 Jan 2006"))
+					}
 				}
 				_, _ = h.notifSvc.Create(services.CreateNotificationInput{
 					UserID: uid,
 					Type:   "announcement",
 					Title:  "Author Pro Diaktifkan!",
-					Body:   fmt.Sprintf("Langganan Author Pro (%s) telah diaktifkan untuk akunmu. Nikmati kuota AU Modern tanpa batas dan potongan 0%%!", durLabel),
+					Body:   fmt.Sprintf("Akses Author Pro (%s) telah diaktifkan untuk akunmu oleh Admin Altverse. Nikmati kuota AU Modern tanpa batas dan potongan 0%%!", durLabel),
 					Data:   map[string]any{"category": "author_pro_activated", "days": days},
 				})
 			} else {

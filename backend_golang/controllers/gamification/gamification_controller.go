@@ -5,6 +5,7 @@ import (
 	"sync"
 
 	"aureader/backend/controllers"
+	"aureader/backend/controllers/admin"
 	"aureader/backend/dto"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
@@ -167,7 +168,7 @@ func (h *Controller) GetCurrentLeaderboard(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Leaderboard fetched", dto.NewLeaderboardEntries(entries), page, perPage, total)
+	helper.Paginated(c, "Leaderboard fetched", dto.NewLeaderboardEntriesAt(entries, (page-1)*perPage), page, perPage, total)
 }
 
 func (h *Controller) GetSeasonLeaderboard(c *gin.Context) {
@@ -182,7 +183,7 @@ func (h *Controller) GetSeasonLeaderboard(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Leaderboard fetched", dto.NewLeaderboardEntries(entries), page, perPage, total)
+	helper.Paginated(c, "Leaderboard fetched", dto.NewLeaderboardEntriesAt(entries, (page-1)*perPage), page, perPage, total)
 }
 
 func (h *Controller) GetActiveSeason(c *gin.Context) {
@@ -255,6 +256,7 @@ func (h *Controller) GetTopSupporters(c *gin.Context) {
 	type rawRow struct {
 		UserID     uint64  `gorm:"column:user_id"`
 		Name       string  `gorm:"column:name"`
+		Username   *string `gorm:"column:username"`
 		AvatarURL  *string `gorm:"column:avatar_url"`
 		CoinsSpent int     `gorm:"column:coins_spent"`
 	}
@@ -269,12 +271,18 @@ func (h *Controller) GetTopSupporters(c *gin.Context) {
 	go func() {
 		defer wg.Done()
 		base := h.db.Table("gam_season_supporters ss").
-			Select("ss.user_id, u.name, u.avatar_url, SUM(ss.coins_spent) AS coins_spent").
+			Select("ss.user_id, u.name, u.username, u.avatar_url, SUM(ss.coins_spent) AS coins_spent").
 			Joins("JOIN usr_users u ON u.id = ss.user_id").
-			Where("u.deleted_at IS NULL").
-			Group("ss.user_id, u.name, u.avatar_url")
+			Where("u.deleted_at IS NULL AND u.role != 'admin'").
+			Group("ss.user_id, u.name, u.username, u.avatar_url")
 		base.Session(&gorm.Session{}).Order("coins_spent DESC, ss.user_id ASC").Offset(offset).Limit(perPage).Scan(&rows)
-		if page == 1 && len(rows) < perPage {
+		if len(rows) == 0 && page == 1 {
+			h.db.Table("usr_users u").
+				Select("u.id AS user_id, u.name, u.username, u.avatar_url, COALESCE(u.coins, 0) AS coins_spent").
+				Where("u.deleted_at IS NULL AND u.role != 'admin'").
+				Order("u.coins DESC, u.id ASC").Limit(perPage).Scan(&rows)
+			total = int64(len(rows))
+		} else if page == 1 && len(rows) < perPage {
 			total = int64(len(rows))
 		} else {
 			base.Session(&gorm.Session{}).Count(&total)
@@ -294,6 +302,7 @@ func (h *Controller) GetTopSupporters(c *gin.Context) {
 			"user": gin.H{
 				"id":         r.UserID,
 				"name":       r.Name,
+				"username":   r.Username,
 				"avatar_url": r.AvatarURL,
 			},
 		})
@@ -320,6 +329,7 @@ func (h *Controller) GetTopAuthors(c *gin.Context) {
 	type rawRow struct {
 		AuthorID    uint64  `gorm:"column:author_id"`
 		Name        string  `gorm:"column:name"`
+		Username    *string `gorm:"column:username"`
 		PenName     *string `gorm:"column:pen_name"`
 		AvatarURL   *string `gorm:"column:avatar_url"`
 		AuthorTier  string  `gorm:"column:author_tier"`
@@ -336,12 +346,18 @@ func (h *Controller) GetTopAuthors(c *gin.Context) {
 	go func() {
 		defer wg.Done()
 		base := h.db.Table("gam_season_author_earnings ae").
-			Select("ae.author_id, u.name, u.pen_name, u.avatar_url, u.author_tier, SUM(ae.coins_earned) AS coins_earned").
+			Select("ae.author_id, u.name, u.username, u.pen_name, u.avatar_url, u.author_tier, SUM(ae.coins_earned) AS coins_earned").
 			Joins("JOIN usr_users u ON u.id = ae.author_id").
-			Where("u.deleted_at IS NULL").
-			Group("ae.author_id, u.name, u.pen_name, u.avatar_url, u.author_tier")
+			Where("u.deleted_at IS NULL AND u.role != 'admin'").
+			Group("ae.author_id, u.name, u.username, u.pen_name, u.avatar_url, u.author_tier")
 		base.Session(&gorm.Session{}).Order("coins_earned DESC, ae.author_id ASC").Offset(offset).Limit(perPage).Scan(&rows)
-		if page == 1 && len(rows) < perPage {
+		if len(rows) == 0 && page == 1 {
+			h.db.Table("usr_users u").
+				Select("u.id AS author_id, u.name, u.username, u.pen_name, u.avatar_url, u.author_tier, 0 AS coins_earned").
+				Where("u.role = 'author' AND u.deleted_at IS NULL").
+				Order("u.id ASC").Limit(perPage).Scan(&rows)
+			total = int64(len(rows))
+		} else if page == 1 && len(rows) < perPage {
 			total = int64(len(rows))
 		} else {
 			base.Session(&gorm.Session{}).Count(&total)
@@ -361,6 +377,7 @@ func (h *Controller) GetTopAuthors(c *gin.Context) {
 			"user": gin.H{
 				"id":                r.AuthorID,
 				"name":              r.Name,
+				"username":          r.Username,
 				"pen_name":          r.PenName,
 				"avatar_url":        r.AvatarURL,
 				"author_avatar_url": r.AvatarURL,
@@ -378,6 +395,13 @@ func (h *Controller) GetTopAuthors(c *gin.Context) {
 			"per_page":  perPage,
 			"last_page": max64(1, (int(total)+perPage-1)/perPage),
 		},
+	})
+}
+
+// GetSeasonRewards returns public tournament rewards catalog without emoji.
+func (h *Controller) GetSeasonRewards(c *gin.Context) {
+	helper.OK(c, "Season rewards catalog fetched", gin.H{
+		"rewards": admin.DefaultSeasonRewardsCatalog(),
 	})
 }
 
@@ -425,20 +449,23 @@ func (h *Controller) GetWalletBadges(c *gin.Context) {
 		IconURL        *string `gorm:"column:icon_url"`
 		ConditionType  string  `gorm:"column:condition_type"`
 		ConditionValue int     `gorm:"column:condition_value"`
+		IsPinned       bool    `gorm:"column:is_pinned"`
 		EarnedAt       *string `gorm:"column:earned_at"`
 	}
-	var rows []row
+	rows := make([]row, 0)
 	h.db.Raw(`
 		SELECT b.id, b.name, b.slug, b.description, b.icon_url, b.condition_type, b.condition_value,
-		       TO_CHAR(ub.earned_at, 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS earned_at
+		       COALESCE(ub.is_pinned, false) AS is_pinned,
+		       TO_CHAR(ub.earned_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS earned_at
 		FROM gam_badges b
 		LEFT JOIN gam_user_badges ub ON ub.badge_id = b.id AND ub.user_id = ?
-		ORDER BY b.name ASC
+		ORDER BY COALESCE(ub.is_pinned, false) DESC, (ub.earned_at IS NOT NULL) DESC, b.name ASC
 	`, userID).Scan(&rows)
 
 	allBadges := make([]gin.H, 0, len(rows))
 	earned := make([]gin.H, 0)
 	for _, r := range rows {
+		unlocked := r.EarnedAt != nil
 		item := gin.H{
 			"id":              r.ID,
 			"name":            r.Name,
@@ -447,10 +474,13 @@ func (h *Controller) GetWalletBadges(c *gin.Context) {
 			"icon_url":        r.IconURL,
 			"condition_type":  r.ConditionType,
 			"condition_value": r.ConditionValue,
+			"is_pinned":       r.IsPinned,
+			"pinned":          r.IsPinned,
+			"unlocked":        unlocked,
 			"earned_at":       r.EarnedAt,
 		}
 		allBadges = append(allBadges, item)
-		if r.EarnedAt != nil {
+		if unlocked {
 			earned = append(earned, item)
 		}
 	}
@@ -459,13 +489,22 @@ func (h *Controller) GetWalletBadges(c *gin.Context) {
 }
 
 // PinBadge menandai satu badge sebagai badge utama user. Hanya satu badge yang
-// boleh tersemat pada satu waktu — menyematkan badge lain menggantikannya.
+// boleh tersemat pada satu waktu - menyematkan badge lain menggantikannya,
+// atau mengirim {"pinned": false} untuk melepas sematan badge saat ini.
 func (h *Controller) PinBadge(c *gin.Context) {
 	badgeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
 		helper.BadRequest(c, "ID badge tidak valid", nil)
 		return
 	}
+	var req struct {
+		Pinned *bool `json:"pinned"`
+	}
+	if c.Request != nil && c.Request.ContentLength > 0 {
+		_ = c.ShouldBindJSON(&req)
+	}
+	wantPinned := req.Pinned == nil || *req.Pinned
+
 	userID := uint64(middleware.GetUserID(c))
 
 	var owned int64
@@ -477,6 +516,11 @@ func (h *Controller) PinBadge(c *gin.Context) {
 	}
 
 	err = h.db.Transaction(func(tx *gorm.DB) error {
+		if !wantPinned {
+			return tx.Table("gam_user_badges").
+				Where("user_id = ? AND badge_id = ?", userID, badgeID).
+				Update("is_pinned", false).Error
+		}
 		if err := tx.Table("gam_user_badges").Where("user_id = ?", userID).
 			Update("is_pinned", false).Error; err != nil {
 			return err
@@ -486,10 +530,14 @@ func (h *Controller) PinBadge(c *gin.Context) {
 			Update("is_pinned", true).Error
 	})
 	if err != nil {
-		helper.InternalError(c, "Badge gagal disematkan. Coba lagi nanti.")
+		helper.InternalError(c, "Badge gagal diperbarui. Coba lagi nanti.")
 		return
 	}
-	helper.OK(c, "Badge disematkan", gin.H{"badge_id": badgeID, "is_pinned": true})
+	msg := "Badge disematkan"
+	if !wantPinned {
+		msg = "Sematan badge dilepas"
+	}
+	helper.OK(c, msg, gin.H{"badge_id": badgeID, "is_pinned": wantPinned, "pinned": wantPinned})
 }
 
 // ── Tier Progress ────────────────────────────────────────────────────────────
@@ -555,7 +603,7 @@ func (h *Controller) GetTierProgress(c *gin.Context) {
 	tierOrder := []string{"bronze", "silver", "gold", "diamond", "popular"}
 	reqs := tierRequirements()
 
-	// Build progress map — only for tiers above current.
+	// Build progress map - only for tiers above current.
 	progress := gin.H{}
 	currentIdx := 0
 	for i, t := range tierOrder {

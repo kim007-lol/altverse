@@ -10,7 +10,7 @@ import (
 // lain: papan peringkat, daftar pengikut/yang diikuti, dan komentar.
 //
 // models.User sengaja tidak dipakai langsung karena kolomnya ikut
-// ter-serialisasi begitu repository memanggil Preload("User") — email, saldo
+// ter-serialisasi begitu repository memanggil Preload("User") - email, saldo
 // coin, password hash (sudah `json:"-"`), social_links, dan preferensi tema
 // orang lain tidak boleh keluar ke klien mana pun. Field di bawah diambil
 // persis dari yang sudah ditampilkan profil publik reader
@@ -21,26 +21,45 @@ import (
 // login (GET /user/profile, /auth/me, respons login) harus tetap models.User
 // penuh karena klien Flutter membacanya untuk saldo dan pengaturan.
 type PublicUser struct {
-	ID        uint64  `json:"id"`
-	Name      string  `json:"name"`
-	PenName   *string `json:"pen_name"`
-	AvatarURL *string `json:"avatar_url"`
-	Bio       *string `json:"bio"`
-	Level     int     `json:"level"`
-	ExpPoints int     `json:"exp_points"`
-	Role      string  `json:"role"`
+	ID           uint64  `json:"id"`
+	Name         string  `json:"name"`
+	Username     *string `json:"username"`
+	PenName      *string `json:"pen_name"`
+	AvatarURL    *string `json:"avatar_url"`
+	Bio          *string `json:"bio"`
+	Level        int     `json:"level"`
+	ExpPoints    int     `json:"exp_points"`
+	Role         string  `json:"role"`
+	NameplateID  string  `json:"nameplate_id"`
+	SpecialBadge *string `json:"special_badge"`
 }
 
 func NewPublicUser(u models.User) PublicUser {
+	nameplate := u.NameplateID
+	if nameplate == "" {
+		nameplate = "default"
+	}
+	var specialBadge *string
+	if u.Role == "admin" {
+		badge := "staff"
+		specialBadge = &badge
+	} else if u.IsAuthorPro() {
+		badge := "verified_pro"
+		specialBadge = &badge
+	}
+
 	return PublicUser{
-		ID:        u.ID,
-		Name:      u.Name,
-		PenName:   u.PenName,
-		AvatarURL: u.AvatarURL,
-		Bio:       u.Bio,
-		Level:     u.Level,
-		ExpPoints: u.ExpPoints,
-		Role:      u.Role,
+		ID:           u.ID,
+		Name:         u.Name,
+		Username:     u.Username,
+		PenName:      u.PenName,
+		AvatarURL:    u.AvatarURL,
+		Bio:          u.Bio,
+		Level:        u.Level,
+		ExpPoints:    u.ExpPoints,
+		Role:         u.Role,
+		NameplateID:  nameplate,
+		SpecialBadge: specialBadge,
 	}
 }
 
@@ -60,14 +79,31 @@ type LeaderboardEntry struct {
 	User      *PublicUser `json:"user,omitempty"`
 }
 
+// NewLeaderboardEntries memproyeksikan halaman pertama (offset 0).
 func NewLeaderboardEntries(rows []models.SeasonXP) []LeaderboardEntry {
+	return NewLeaderboardEntriesAt(rows, 0)
+}
+
+// NewLeaderboardEntriesAt memproyeksikan satu halaman leaderboard dan mengisi
+// Rank global (offset + posisi + 1) bila belum ada. Nameplate/badge langka TIDAK
+// dibuat di sini: keduanya hanya milik pemenang yang sudah di-finalize musimnya
+// (tersimpan di usr_users). Klien menghitung plat podium sementara dari Rank.
+func NewLeaderboardEntriesAt(rows []models.SeasonXP, offset int) []LeaderboardEntry {
+	if offset < 0 {
+		offset = 0
+	}
 	entries := make([]LeaderboardEntry, 0, len(rows))
-	for _, r := range rows {
+	for i, r := range rows {
+		rank := r.Rank
+		if rank == nil {
+			v := offset + i + 1
+			rank = &v
+		}
 		e := LeaderboardEntry{
 			UserID:    r.UserID,
 			SeasonID:  r.SeasonID,
 			XP:        r.XP,
-			Rank:      r.Rank,
+			Rank:      rank,
 			CreatedAt: r.CreatedAt,
 			UpdatedAt: r.UpdatedAt,
 		}
@@ -86,7 +122,7 @@ func NewLeaderboardEntries(rows []models.SeasonXP) []LeaderboardEntry {
 
 // FollowEntry adalah satu baris daftar pengikut / yang diikuti. Arah relasinya
 // tetap terbaca lewat follower_id / followed_id, tapi field publik user orang
-// lain ditulis FLAT di tingkat atas — bukan di objek bersarang `follower` /
+// lain ditulis FLAT di tingkat atas - bukan di objek bersarang `follower` /
 // `followed`.
 //
 // Alasannya kontrak klien: layar Pengikut/Yang Diikuti di Flutter
@@ -122,7 +158,7 @@ func NewFollowerEntries(rows []models.Follow) []FollowEntry {
 }
 
 // NewFollowingEntriesWithCounts sama seperti NewFollowingEntries tapi menempel
-// jumlah pengikut & seri. counts boleh nil atau tidak memuat sebuah ID — keduanya
+// jumlah pengikut & seri. counts boleh nil atau tidak memuat sebuah ID - keduanya
 // berarti "angka tidak diketahui", dikirim sebagai 0 bukan ditahan.
 func NewFollowingEntriesWithCounts(rows []models.Follow, counts map[uint64]FollowCounts) []FollowEntry {
 	return newFollowEntries(rows, false, counts)
@@ -176,10 +212,14 @@ type CommentEntry struct {
 	ParentID  *uint64        `json:"parent_id"`
 	Content   string         `json:"content"`
 	IsPinned  bool           `json:"is_pinned"`
-	CreatedAt time.Time      `json:"created_at"`
-	UpdatedAt time.Time      `json:"updated_at"`
-	User      *PublicUser    `json:"user,omitempty"`
-	Replies   []CommentEntry `json:"replies,omitempty"`
+	// LikesCount dan IsLiked dipakai UI komentar untuk menampilkan jumlah suka
+	// dan status like pengguna. Keduanya turunan, diisi repository.
+	LikesCount int64          `json:"likes_count"`
+	IsLiked    bool           `json:"is_liked"`
+	CreatedAt  time.Time      `json:"created_at"`
+	UpdatedAt  time.Time      `json:"updated_at"`
+	User       *PublicUser    `json:"user,omitempty"`
+	Replies    []CommentEntry `json:"replies,omitempty"`
 }
 
 func NewCommentEntries(rows []models.Comment) []CommentEntry {
@@ -192,14 +232,16 @@ func NewCommentEntries(rows []models.Comment) []CommentEntry {
 
 func newCommentEntry(cm models.Comment) CommentEntry {
 	e := CommentEntry{
-		ID:        cm.ID,
-		UserID:    cm.UserID,
-		EpisodeID: cm.EpisodeID,
-		ParentID:  cm.ParentID,
-		Content:   cm.Content,
-		IsPinned:  cm.IsPinned,
-		CreatedAt: cm.CreatedAt,
-		UpdatedAt: cm.UpdatedAt,
+		ID:         cm.ID,
+		UserID:     cm.UserID,
+		EpisodeID:  cm.EpisodeID,
+		ParentID:   cm.ParentID,
+		Content:    cm.Content,
+		IsPinned:   cm.IsPinned,
+		LikesCount: cm.LikesCount,
+		IsLiked:    cm.IsLiked,
+		CreatedAt:  cm.CreatedAt,
+		UpdatedAt:  cm.UpdatedAt,
 	}
 	if cm.User.ID != 0 {
 		user := NewPublicUser(cm.User)

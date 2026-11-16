@@ -63,7 +63,7 @@ func (h *WithdrawalController) ListWithdrawals(c *gin.Context) {
 	}
 
 	query := h.db.Table("trx_withdrawals w").
-		Select("w.id, w.user_id, u.name AS author_name, w.amount_idr, w.bank_name, w.account_number, w.account_name, w.status, w.notes, TO_CHAR(w.created_at, 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at").
+		Select("w.id, w.user_id, u.name AS author_name, w.amount_idr, w.bank_name, w.account_number, w.account_name, w.status, w.notes, TO_CHAR(w.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS\"Z\"') AS created_at").
 		Joins("LEFT JOIN usr_users u ON u.id = w.user_id")
 
 	if status != "" {

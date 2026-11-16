@@ -31,13 +31,15 @@ import (
 	"gorm.io/gorm"
 )
 
-// coinPriceIDR maps coin package amounts to IDR price.
+// coinPriceIDR maps coin package amounts to IDR price matching canonical defaults.
 var coinPriceIDR = map[int]float64{
 	10:   15000,
 	50:   70000,
-	100:  130000,
-	500:  600000,
-	1000: 1100000,
+	100:  15000,
+	300:  42000,
+	500:  65000,
+	1000: 120000,
+	2500: 275000,
 }
 
 // Kurs penarikan author dan minimum penarikan dibaca dari platform settings
@@ -50,7 +52,7 @@ var coinPriceIDR = map[int]float64{
 var jakartaLocation = time.FixedZone("WIB", 7*60*60)
 
 // errDailyAlreadyClaimed dikembalikan dari dalam transaksi klaim harian saat
-// baris (user, source, hari) sudah ada — penanda klaim atomik.
+// baris (user, source, hari) sudah ada: penanda klaim atomik.
 var errDailyAlreadyClaimed = errors.New("daily reward already claimed")
 
 func jakartaToday(now time.Time) time.Time {
@@ -61,7 +63,7 @@ func jakartaToday(now time.Time) time.Time {
 // resolveTopUpPackage menerima `package_id` (mis. "pkg_100") dari daftar
 // paket atau `coins_package` langsung, lalu mengembalikan total coin yang
 // dikreditkan (termasuk bonus paket) beserta harga resminya. Harga selalu
-// diambil dari server — bukan dari body klien.
+// diambil dari server, bukan dari body klien.
 func resolveTopUpPackage(req dto.TopUpRequest) (coins, bonus int, price float64, ok bool) {
 	if req.PackageID != "" {
 		for _, pkg := range platformsettings.Current().CoinPackages {
@@ -217,7 +219,8 @@ func (h *WalletController) CreateTopUp(c *gin.Context) {
 	)
 	if err != nil {
 		if errors.Is(err, midtrans.ErrNotConfigured) {
-			// Fallback ke pembayaran QRIS Dinamis himstore + konfirmasi WA Admin (085755334065)
+			// Midtrans belum dikonfigurasi: fallback ke QRIS Dinamis manual.
+			// Klien menampilkan QR dan meminta unggah bukti transfer di aplikasi.
 			paymentURL = ""
 		} else {
 			log.Printf("[TOPUP] Snap gagal untuk order %s: %v", orderID, err)
@@ -238,14 +241,11 @@ func (h *WalletController) CreateTopUp(c *gin.Context) {
 	}
 
 	helper.Created(c, "Top-up created", gin.H{
-		"order_id":        topup.MidtransOrderID,
-		"payment_url":     topup.PaymentURL,
-		"amount_idr":      topup.AmountIDR,
-		"coins":           topup.CoinsRequested,
-		"bonus":           bonus,
-		"qris_merchant":   "himstore",
-		"qris_nmid":       "ID1026562324149",
-		"whatsapp_number": "085755334065",
+		"order_id":    topup.MidtransOrderID,
+		"payment_url": topup.PaymentURL,
+		"amount_idr":  topup.AmountIDR,
+		"coins":       topup.CoinsRequested,
+		"bonus":       bonus,
 	})
 }
 
@@ -301,7 +301,7 @@ func (h *WalletController) MidtransWebhook(c *gin.Context) {
 func verifyMidtransSignature(orderID, statusCode, grossAmount, signature string) bool {
 	serverKey := config.App.MidtransServerKey
 	if serverKey == "" {
-		log.Println("[WEBHOOK] MIDTRANS_SERVER_KEY kosong — webhook ditolak. " +
+		log.Println("[WEBHOOK] MIDTRANS_SERVER_KEY kosong - webhook ditolak. " +
 			"Isi server key untuk menerima notifikasi pembayaran.")
 		return false
 	}
@@ -412,7 +412,7 @@ func (h *WalletController) GetWithdrawals(c *gin.Context) {
 		return
 	}
 	// Klien riwayat penarikan membaca field amount_coins/bank_account_* dan
-	// status completed|processing|rejected — bukan enum mentah dari DB.
+	// status completed|processing|rejected, bukan enum mentah dari DB.
 	views := make([]withdrawalView, 0, len(withdrawals))
 	for _, w := range withdrawals {
 		views = append(views, newWithdrawalView(w))
@@ -587,13 +587,13 @@ func (h *WalletController) UploadTopUpProof(c *gin.Context) {
 	})
 }
 
-// topupPackageList is the canonical fallback list of purchasable coin packages.
+// topupPackageList is the canonical fallback list synced with platformsettings.Defaults().CoinPackages.
 var topupPackageList = []map[string]any{
-	{"id": "pkg_10", "name": "Starter", "coins": 10, "price_idr": 15000, "bonus": 0},
-	{"id": "pkg_50", "name": "Basic", "coins": 50, "price_idr": 70000, "bonus": 0},
-	{"id": "pkg_100", "name": "Standard", "coins": 100, "price_idr": 130000, "bonus": 10},
-	{"id": "pkg_500", "name": "Premium", "coins": 500, "price_idr": 600000, "bonus": 50},
-	{"id": "pkg_1000", "name": "Whale", "coins": 1000, "price_idr": 1100000, "bonus": 150},
+	{"id": "pkg_100", "name": "Starter Pack", "coins": 100, "price_idr": 15000, "bonus": 0},
+	{"id": "pkg_300", "name": "Popular Pack", "coins": 300, "price_idr": 42000, "bonus": 30},
+	{"id": "pkg_500", "name": "Value Pack", "coins": 500, "price_idr": 65000, "bonus": 75},
+	{"id": "pkg_1000", "name": "Mega Pack", "coins": 1000, "price_idr": 120000, "bonus": 200},
+	{"id": "pkg_2500", "name": "Sultan Pack", "coins": 2500, "price_idr": 275000, "bonus": 600},
 }
 
 // GetTopupPackages returns available coin packages for the wallet top-up screen,
@@ -601,10 +601,10 @@ var topupPackageList = []map[string]any{
 func (h *WalletController) GetTopupPackages(c *gin.Context) {
 	pkgs := platformsettings.Current().CoinPackages
 	if len(pkgs) > 0 {
-		helper.OK(c, "Topup packages fetched", gin.H{"data": pkgs})
+		helper.OK(c, "Topup packages fetched", pkgs)
 		return
 	}
-	helper.OK(c, "Topup packages fetched", gin.H{"data": topupPackageList})
+	helper.OK(c, "Topup packages fetched", topupPackageList)
 }
 
 // GetDailyStatus returns user stats + daily reward state for the reward screen.
@@ -632,7 +632,7 @@ func (h *WalletController) GetDailyStatus(c *gin.Context) {
 	if canClaim {
 		// Notifikasi "hadiah harian tersedia" (bukan "sudah diklaim"): dikirim
 		// saat hadiahnya MENJADI tersedia. SafeGo karena layar status tidak boleh
-		// menunggu — atau gagal — karena notifikasi, dan dedupe per hari di
+		// menunggu, atau gagal, karena notifikasi, dan dedupe per hari di
 		// notifyDailyAvailable menahan spam saat user me-refresh layar.
 		helper.SafeGo("daily-reward-notification", func() {
 			h.notifyDailyAvailable(userID, today, streak)
@@ -650,8 +650,8 @@ func (h *WalletController) GetDailyStatus(c *gin.Context) {
 }
 
 // notifyDailyAvailable menaikkan notifikasi daily_reward, maksimal satu baris
-// per hari per user. `since` selalu awal hari WIB — batas yang sama dengan
-// claimedCount di GetDailyStatus, jadi "hari" yang sama tidak pernah dapat dua
+// per hari per user. `since` selalu awal hari WIB (batas yang sama dengan
+// claimedCount di GetDailyStatus), jadi "hari" yang sama tidak pernah dapat dua
 // pengingat meskipun layarnya dimuat 50 kali.
 func (h *WalletController) notifyDailyAvailable(userID uint64, dayStart time.Time, streak int) {
 	if h.notifSvc == nil || h.notifRepo == nil || userID == 0 {
@@ -662,7 +662,7 @@ func (h *WalletController) notifyDailyAvailable(userID uint64, dayStart time.Tim
 	if err != nil {
 		// Fail-closed: tanpa tahu apakah pengingat sudah ada, mengirim berarti
 		// berisiko menuliskan satu baris per refresh. Notifikasi harian adalah
-		// pengingat opsional, bukan pesan penting — hilang lebih baik daripada spam.
+		// pengingat opsional, bukan pesan penting: hilang lebih baik daripada spam.
 		log.Printf("[NOTIF] dedupe daily_reward gagal untuk user %d: %v", userID, err)
 		return
 	}
@@ -672,7 +672,7 @@ func (h *WalletController) notifyDailyAvailable(userID uint64, dayStart time.Tim
 
 	body := "Klaim hadiah harian kamu hari ini sebelum tengah malam WIB."
 	if streak > 0 {
-		body = fmt.Sprintf("Streak %d harimu sedang jalan — klaim hadiah harian sebelum tengah malam WIB.", streak)
+		body = fmt.Sprintf("Streak %d harimu sedang jalan. Klaim hadiah harian sebelum tengah malam WIB.", streak)
 	}
 
 	_, _ = h.notifSvc.Create(services.CreateNotificationInput{
@@ -707,10 +707,8 @@ func (h *WalletController) ClaimDailyReward(c *gin.Context) {
 		xpEarned = 200
 	}
 
+	// Koin hanya bisa diperoleh melalui top up berbayar / suntik admin; hadiah harian hanya memberi XP
 	coinsEarned := 0
-	if streak%7 == 0 {
-		coinsEarned = 10
-	}
 
 	newLevel := 1
 	newTotalXP := 0
@@ -740,7 +738,7 @@ func (h *WalletController) ClaimDailyReward(c *gin.Context) {
 			return err
 		}
 
-		// current_level di titik ini masih level lama — beberapa baris berikut
+		// current_level di titik ini masih level lama; beberapa baris berikut
 		// yang menimpanya. Klaim harian adalah jalur KEDUA yang menaikkan level
 		// (tidak melewati XPService.AwardXP), jadi old-vs-new juga harus dicek
 		// di sini; kalau tidak, level_up reader yang rajin check-in tidak pernah
@@ -889,16 +887,26 @@ func (h *WalletController) SendTip(c *gin.Context) {
 		return
 	}
 
-	// Fetch sender name for the notification body.
-	sender, _ := h.userRepo.FindByID(senderID)
+	// Fetch sender reader identity for the notification body.
 	senderName := "Someone"
-	if sender != nil {
-		senderName = sender.Name
+	if h.db != nil || h.userRepo != nil {
+		var roleRepo repositories.RoleProfileRepository
+		if h.db != nil {
+			roleRepo = repositories.NewRoleProfileRepository(h.db)
+		}
+		if label := services.ResolveActorIdentityFromRepos(h.userRepo, roleRepo, senderID, models.RoleReader).PrimaryName(); label != "" {
+			senderName = label
+		}
 	}
 
 	// Notify the author (fire and forget).
 	helper.SafeGo("tip-notification", func() {
-		data := map[string]any{"user_id": senderID, "amount": req.Amount}
+		data := map[string]any{
+			"user_id":     senderID,
+			"sender_name": senderName,
+			"amount":      req.Amount,
+			"action_url":  fmt.Sprintf("/u/%d", senderID),
+		}
 		if req.Message != "" {
 			data["message"] = req.Message
 		}

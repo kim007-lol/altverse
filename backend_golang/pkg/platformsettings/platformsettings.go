@@ -64,7 +64,7 @@ type Settings struct {
 
 	// MediaCompress is a pointer on purpose. A row saved before the media
 	// fields existed has no "media_compress" key at all, and a plain bool would
-	// deserialize that as false — silently turning compression off for every
+	// deserialize that as false - silently turning compression off for every
 	// existing install. nil means "admin never chose", which normalizes to the
 	// default (on).
 	MediaCompress *bool `json:"media_compress"`

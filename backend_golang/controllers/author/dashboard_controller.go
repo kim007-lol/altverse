@@ -21,7 +21,7 @@ import (
 
 // DashboardController melayani ringkasan statistik author: dashboard, jumlah
 // seri per status, dan analitik. Semua angka dihitung dari tabel yang sudah ada
-// (cnt_series, cnt_episodes, soc_follows, soc_episode_likes, trc_views_log) —
+// (cnt_series, cnt_episodes, soc_follows, soc_episode_likes, trc_views_log) -
 // tidak ada tabel atau aturan baru.
 type DashboardController struct {
 	db      *gorm.DB
@@ -470,7 +470,7 @@ func (h *DashboardController) ExportAnalytics(c *gin.Context) {
 func (h *DashboardController) AuthorProStatus(c *gin.Context) {
 	authorID := uint64(middleware.GetUserID(c))
 	isPro, until, daysLeft := h.authorProMeta(authorID)
-	uniqueCode := int((authorID*7 + uint64(time.Now().YearDay()))%899 + 100)
+	uniqueCode := int((authorID*7+uint64(time.Now().YearDay()))%899 + 100)
 
 	pkgs := platformsettings.Current().AuthorProPackages
 
@@ -499,10 +499,9 @@ func (h *DashboardController) AuthorProStatus(c *gin.Context) {
 		"packages":         pkgs,
 		"pending_order":    pendingOrder,
 		"qris_info": gin.H{
-			"merchant_name":   "himstore",
-			"nmid":            "ID1026562324149",
-			"whatsapp_number": "085755334065",
-			"instruction":     "Scan QRIS Dinamis himstore melalui m-Banking atau e-Wallet (nominal harga paket otomatis muncul saat di-scan), unggah foto bukti transfer di aplikasi, atau konfirmasi ke WhatsApp Admin 085755334065.",
+			"merchant_name": "himstore",
+			"nmid":          "ID1026562324149",
+			"instruction":   "Scan QRIS Dinamis melalui m-Banking atau e-Wallet (nominal harga paket otomatis muncul saat di-scan), lalu unggah foto bukti transfer di aplikasi untuk diverifikasi admin.",
 		},
 	})
 }
@@ -543,18 +542,23 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 	refCode := fmt.Sprintf("PRO-%d-%dd-%d", authorID, selected.DurationDays, time.Now().Unix())
 	proofURL := strings.TrimSpace(req.ProofURL)
 
-	if h.db != nil {
-		_ = h.db.Create(&models.TopUp{
-			UserID:          authorID,
-			CoinsRequested:  selected.DurationDays,
-			AmountIDR:       float64(basePrice),
-			MidtransOrderID: refCode,
-			PaymentURL:      &proofURL,
-			Status:          "pending",
-		}).Error
+	if h.db == nil {
+		helper.ServiceUnavailable(c, "Pemesanan Author Pro belum tersedia. Coba lagi nanti.")
+		return
+	}
+	if err := h.db.Create(&models.TopUp{
+		UserID:          authorID,
+		CoinsRequested:  selected.DurationDays,
+		AmountIDR:       float64(basePrice),
+		MidtransOrderID: refCode,
+		PaymentURL:      &proofURL,
+		Status:          "pending",
+	}).Error; err != nil {
+		helper.InternalError(c, "Pesanan Author Pro gagal dibuat. Jangan melakukan pembayaran; coba lagi nanti.")
+		return
 	}
 
-	helper.Created(c, "Pengajuan Author Pro berhasil dibuat. Silakan unggah foto bukti transfer atau konfirmasi via WhatsApp Admin 085755334065.", gin.H{
+	helper.Created(c, "Pengajuan Author Pro berhasil dibuat. Silakan unggah foto bukti transfer di aplikasi untuk diverifikasi admin.", gin.H{
 		"order_id":           refCode,
 		"reference_code":     refCode,
 		"package_id":         selected.ID,
@@ -565,7 +569,6 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 		"total_transfer_idr": basePrice,
 		"qris_merchant":      "himstore",
 		"qris_nmid":          "ID1026562324149",
-		"whatsapp_number":    "085755334065",
 		"payment_note":       note,
 		"proof_url":          proofURL,
 		"status":             "pending_verification",
