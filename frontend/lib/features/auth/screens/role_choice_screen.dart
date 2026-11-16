@@ -46,7 +46,16 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
       final ok = await auth.switchRole(role: 'reader');
       if (mounted) {
         setState(() => _isLoading = false);
-        if (ok) context.go('/home');
+        if (ok) {
+          context.go('/home');
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(auth.errorMessage ?? 'Gagal menyimpan pilihan peran'),
+              backgroundColor: AppTheme.errorColor,
+            ),
+          );
+        }
       }
     } else {
       // Author → masuk ke layar onboarding author
@@ -128,7 +137,7 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
                   icon: Icons.draw_rounded,
                   title: 'Author (Kreator)',
                   subtitle:
-                      'Publikasikan karya komikmu, bangun komunitas pembaca setia, dan raih apresiasi serta dukungan dari setiap pembaca setia.',
+                      'Publikasikan karya AU Classic atau Modern Phone milikmu, bangun komunitas pembaca setia, dan raih apresiasi serta dukungan dari setiap pembaca setia.',
                   isSelected: _selected == 'author',
                   tokens: tokens,
                   onTap: () => setState(() => _selected = 'author'),

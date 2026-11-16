@@ -6,7 +6,7 @@ import 'api_service.dart';
 
 /// Fire-and-forget tracking service that sends events to the Go microservice.
 ///
-/// This service is intentionally "best effort" — if the Go service is down
+/// This service is intentionally "best effort" - if the Go service is down
 /// or the request fails, the app continues normally. Laravel still handles
 /// the primary data flow; Go just provides faster, buffered tracking.
 class TrackingService {
@@ -43,7 +43,7 @@ class TrackingService {
   /// Sends a POST request to the Go service without waiting for a response.
   /// If the service is unreachable, the error is silently swallowed.
   static void _fireAndForget(String endpoint, Map<String, dynamic> body) {
-    // Run in an isolate-friendly way — don't block UI
+    // Run in an isolate-friendly way - don't block UI
     Future(() async {
       try {
         final token = ApiService().token;
@@ -62,7 +62,7 @@ class TrackingService {
             )
             .timeout(const Duration(seconds: 3));
       } catch (e) {
-        // Silent fail — Go tracking is "best effort"
+        // Silent fail - Go tracking is "best effort"
         debugPrint('[TrackingService] $endpoint failed (non-critical): $e');
       }
     });

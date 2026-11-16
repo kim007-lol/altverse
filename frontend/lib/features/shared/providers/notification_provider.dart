@@ -7,9 +7,11 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
+import '../utils/notification_navigator.dart';
 
 class NotificationPopupData {
   final int id;
+  final int? serverId;
   final String type;
   final String category;
   final String title;
@@ -18,6 +20,7 @@ class NotificationPopupData {
 
   const NotificationPopupData({
     required this.id,
+    this.serverId,
     required this.type,
     required this.category,
     required this.title,
@@ -94,8 +97,7 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
   Future<void> _initAuthenticatedSession() async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _lastSeenNotifId =
-          prefs.getInt('last_popup_notif_id_$_currentUserId') ?? 0;
+      _lastSeenNotifId = prefs.getInt('last_popup_notif_id_$_currentUserId') ?? 0;
     } catch (_) {}
 
     await syncRealtimeAndCatchup();
@@ -165,6 +167,19 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
+  @visibleForTesting
+  void handleWebSocketMessageForTest(dynamic raw) => _onWebSocketMessage(raw);
+
+  Future<void> markNotificationRead(int notifId) async {
+    if (notifId <= 0) return;
+    try {
+      final res = await ApiService.post('notifications/$notifId/read', body: {});
+      if (res.success) {
+        decrementUnreadCount();
+      }
+    } catch (_) {}
+  }
+
   void _onWebSocketMessage(dynamic raw) {
     if (raw is! String || raw.isEmpty) return;
     try {
@@ -172,21 +187,40 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (decoded is! Map) return;
       if (decoded['type'] != 'notification') return;
 
-      final title = (decoded['title'] ?? '').toString().trim();
-      final body = (decoded['body'] ?? '').toString().trim();
+      // ws/hub.go wraps the Notification struct in {"type":"notification","data":{...}}.
+      // Support both that wrapped envelope and legacy top-level notification frames.
+      final hasTopTitle = (decoded['title'] ?? '').toString().trim().isNotEmpty;
+      final envelope = (!hasTopTitle && decoded['data'] is Map)
+          ? Map<String, dynamic>.from(decoded['data'] as Map)
+          : Map<String, dynamic>.from(decoded);
+
+      final title = (envelope['title'] ?? decoded['title'] ?? '').toString().trim();
+      final body = (envelope['body'] ?? decoded['body'] ?? '').toString().trim();
       if (title.isEmpty) return;
 
-      final notifType =
-          (decoded['notification_type'] ?? 'announcement').toString();
-      final dataMap = decoded['data'] is Map
-          ? Map<String, dynamic>.from(decoded['data'] as Map)
-          : <String, dynamic>{};
+      final rawType = (envelope['type'] ?? '').toString().trim();
+      final notifType = (rawType.isNotEmpty && rawType != 'notification')
+          ? rawType
+          : (decoded['notification_type'] ?? 'announcement').toString();
+      final dataMap = parseNotificationData(envelope['data']);
       final category = (dataMap['category'] ?? notifType).toString();
+      final rawId = envelope['id'];
+      final serverId = rawId is num ? rawId.toInt() : int.tryParse((rawId ?? '').toString()) ?? 0;
+
+      if (serverId > _lastSeenNotifId) {
+        _lastSeenNotifId = serverId;
+        if (_currentUserId > 0) {
+          SharedPreferences.getInstance()
+              .then((prefs) => prefs.setInt('last_popup_notif_id_$_currentUserId', serverId))
+              .catchError((_) => false);
+        }
+      }
 
       _unreadCount++;
       showPopup(
         NotificationPopupData(
-          id: DateTime.now().millisecondsSinceEpoch,
+          id: serverId > 0 ? serverId : DateTime.now().millisecondsSinceEpoch,
+          serverId: serverId > 0 ? serverId : null,
           type: notifType,
           category: category,
           title: title,
@@ -194,8 +228,10 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
           data: dataMap,
         ),
       );
-      // Segarkan juga ID terbaru dari server agar tidak muncul dua kali saat polling
-      syncRealtimeAndCatchup(suppressPopup: true);
+      // Sync latest count from server while skipping duplicate catchup popup.
+      if (_isAuthenticated) {
+        syncRealtimeAndCatchup(suppressPopup: true);
+      }
     } catch (_) {}
   }
 
@@ -206,9 +242,7 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
     if (!_isAuthenticated || _unreadCount <= 0) return;
 
     try {
-      final res = await ApiService.get(
-        '${ApiEndpoints.notifications}?per_page=5',
-      );
+      final res = await ApiService.get('${ApiEndpoints.notifications}?per_page=5');
       if (!res.success || res.payload is! Map) return;
       final list = (res.payload as Map)['data'];
       if (list is! List || list.isEmpty) return;
@@ -217,29 +251,24 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
       if (newest is! Map) return;
 
       final newestId = (newest['id'] as num?)?.toInt() ?? 0;
-      final isUnread =
-          newest['is_read'] == false || newest['is_read'] == 0;
+      final isUnread = newest['is_read'] == false || newest['is_read'] == 0;
 
       if (newestId > _lastSeenNotifId) {
         final prevSeen = _lastSeenNotifId;
         _lastSeenNotifId = newestId;
         try {
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setInt(
-            'last_popup_notif_id_$_currentUserId',
-            newestId,
-          );
+          await prefs.setInt('last_popup_notif_id_$_currentUserId', newestId);
         } catch (_) {}
 
         if (!suppressPopup && isUnread && prevSeen >= 0) {
           final type = (newest['type'] ?? 'announcement').toString();
-          final dataMap = newest['data'] is Map
-              ? Map<String, dynamic>.from(newest['data'] as Map)
-              : <String, dynamic>{};
+          final dataMap = parseNotificationData(newest['data']);
           final category = (dataMap['category'] ?? type).toString();
           showPopup(
             NotificationPopupData(
               id: newestId,
+              serverId: newestId > 0 ? newestId : null,
               type: type,
               category: category,
               title: (newest['title'] ?? 'Notifikasi Baru').toString(),
@@ -282,8 +311,7 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
     notifyListeners();
 
     try {
-      final response =
-          await ApiService.get(ApiEndpoints.notificationsUnreadCount);
+      final response = await ApiService.get(ApiEndpoints.notificationsUnreadCount);
       if (response.success && response.payload != null) {
         _unreadCount = response.payload['unread_count'] ?? 0;
       }

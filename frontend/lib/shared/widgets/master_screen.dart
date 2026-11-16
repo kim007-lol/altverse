@@ -387,7 +387,7 @@ class _MasterScreenState extends State<MasterScreen> {
               _BottomSheetOption(
                 icon: Icons.auto_awesome_rounded,
                 title: 'AU Studio',
-                subtitle: 'Kanvas AU Klasik & Simulasi HP AU Modern',
+                subtitle: 'Kanvas AU Classic & Simulasi HP AU Modern',
                 color: tokens.surfaceAlt,
                 trailing: PopTag(
                   label: 'STUDIO',

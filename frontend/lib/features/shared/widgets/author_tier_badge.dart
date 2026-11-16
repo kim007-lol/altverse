@@ -13,26 +13,46 @@ class AuthorTierBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = tier.toLowerCase();
-    final theme = Theme.of(context);
-    final color = theme.iconTheme.color ?? theme.textTheme.bodyMedium?.color;
     
-    if (t == 'popular' || t == 'top') {
-      return Icon(Icons.verified, size: size, color: Colors.blue[500]);
+    if (t == 'pro' || t == 'author_pro') {
+      return Tooltip(
+        message: 'Author Pro',
+        child: Icon(Icons.verified, size: size, color: const Color(0xFFF43F5E)),
+      );
     }
     
     if (t == 'diamond') {
-      return Icon(Icons.diamond_outlined, size: size, color: color);
+      return Tooltip(
+        message: 'Tier Diamond',
+        child: Icon(Icons.diamond, size: size, color: const Color(0xFF06B6D4)),
+      );
     }
     
     if (t == 'gold') {
-      return Icon(Icons.auto_awesome, size: size, color: color);
+      return Tooltip(
+        message: 'Tier Gold',
+        child: Icon(Icons.workspace_premium, size: size, color: const Color(0xFFF59E0B)),
+      );
     }
     
     if (t == 'silver') {
-      return Icon(Icons.bolt_outlined, size: size, color: color);
+      return Tooltip(
+        message: 'Tier Silver',
+        child: Icon(Icons.military_tech, size: size, color: const Color(0xFF94A3B8)),
+      );
+    }
+    
+    if (t == 'popular' || t == 'top') {
+      return Tooltip(
+        message: 'Top Creator',
+        child: Icon(Icons.stars, size: size, color: const Color(0xFF6366F1)),
+      );
     }
     
     // Bronze
-    return Icon(Icons.local_fire_department_outlined, size: size, color: color);
+    return Tooltip(
+      message: 'Tier Bronze',
+      child: Icon(Icons.local_fire_department, size: size, color: const Color(0xFFB45309)),
+    );
   }
 }

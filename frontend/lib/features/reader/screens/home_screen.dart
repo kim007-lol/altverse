@@ -8,10 +8,10 @@ import 'activity_screen.dart';
 import 'series_detail_screen.dart';
 import 'author_profile_screen.dart';
 import 'package:provider/provider.dart';
+import '../../../core/services/auth_provider.dart';
 import '../../shared/providers/notification_provider.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 import 'missions_screen.dart';
-import 'search_screen.dart';
 
 class ReaderHomeScreen extends StatefulWidget {
   const ReaderHomeScreen({super.key});
@@ -54,8 +54,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
   /// Hanya sisi LEBAR yang dibatasi: kalau lebar dan tinggi sekaligus diisi,
   /// ResizeImage (ResizeImagePolicy.exact) meregangkan bitmap ke kotak target
   /// dan cover akan terlihat gepeng. Menahan satu sisi menjaga rasio aspek.
-  int _thumbDecodeWidth(double logicalWidth) =>
-      (logicalWidth * _devicePixelRatio).ceil().clamp(48, 1200);
+  int _thumbDecodeWidth(double logicalWidth) => (logicalWidth * _devicePixelRatio).ceil().clamp(48, 1200);
 
   // Popular Authors follow state. The FYP payload doesn't carry per-viewer
   // follow status, so cards start as "Follow" and reconcile with the server
@@ -65,9 +64,10 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
   String _selectedFormat = 'all';
 
   List<dynamic> _filterByFormat(List<dynamic> list) {
-    if (_selectedFormat == 'all') return list;
     return list.where((item) {
-      if (item is! Map) return true;
+      if (item is! Map) return false;
+      if (item['deleted_at'] != null) return false;
+      if (_selectedFormat == 'all') return true;
       final t = (item['au_type'] ?? 'classic').toString().toLowerCase();
       return t == _selectedFormat;
     }).toList();
@@ -172,11 +172,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
       if (!_carouselController.hasClients) return;
       final current = _carouselIndex.value;
       final next = (current + 1) % featured.length;
-      _carouselController.animateToPage(
-        next,
-        duration: const Duration(milliseconds: 400),
-        curve: Curves.easeInOut,
-      );
+      _carouselController.animateToPage(next, duration: const Duration(milliseconds: 400), curve: Curves.easeInOut);
     });
   }
 
@@ -198,89 +194,56 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const SizedBox(height: 8),
-                      // ─── Header: Greeting + Actions ───
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 20),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      PopPageHeader(
+                        title: 'Home',
+                        subtitle: 'Find your next favorite AU story',
+                        badge: PopTag(
+                          label: 'AU',
+                          backgroundColor: tokens.accent,
+                          textColor: AppTheme.onColor(tokens.accent),
+                          fontSize: 10,
+                          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                        ),
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Row(
-                                    children: [
-                                      Text(
-                                        'Discover',
-                                        style: TextStyle(
-                                          fontFamily: tokens.displayFamily,
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 28,
-                                          letterSpacing: -0.8,
-                                          color: tokens.textPrimary,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 8),
-                                      PopTag(
-                                        label: 'AU',
-                                        backgroundColor: tokens.accent,
-                                        textColor: AppTheme.onColor(tokens.accent),
-                                        fontSize: 10,
-                                        padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                      ),
-                                    ],
-                                  ),
-                                  const SizedBox(height: 4),
-                                  Text(
-                                    'Find your next favorite comic',
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: theme.textTheme.bodySmall?.color,
-                                    ),
-                                  ),
-                                ],
-                              ),
+                            IconButton(
+                              onPressed: () {
+                                Navigator.push(context, MaterialPageRoute(builder: (_) => const MissionsScreen()));
+                              },
+                              icon: Icon(Icons.star_outline, color: theme.primaryColor),
+                              tooltip: 'Missions',
                             ),
-                            Row(
-                              children: [
-                                IconButton(
-                                  onPressed: () {
-                                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MissionsScreen()));
-                                  },
-                                  icon: Icon(Icons.star_outline, color: theme.primaryColor),
-                                  tooltip: 'Missions',
-                                ),
-                                IconButton(
-                                  onPressed: () {
-                                    final notifProvider = context.read<NotificationProvider>();
-                                    Navigator.push(context, MaterialPageRoute(builder: (_) => const ActivityScreen())).then((_) {
-                                      if (mounted) {
-                                        notifProvider.fetchUnreadCount();
-                                      }
-                                    });
-                                  },
-                                  icon: Consumer<NotificationProvider>(
-                                    builder: (context, notifProvider, child) {
-                                      if (notifProvider.unreadCount > 0) {
-                                        return Badge(
-                                          label: Text(notifProvider.unreadCount > 99 ? '99+' : notifProvider.unreadCount.toString()),
-                                          child: Icon(Icons.notifications_none, color: theme.primaryColor),
-                                        );
-                                      }
-                                      return Icon(Icons.notifications_none, color: theme.primaryColor);
-                                    },
-                                  ),
-                                  tooltip: 'Notifications',
-                                ),
-                              ],
+                            IconButton(
+                              onPressed: () {
+                                final notifProvider = context.read<NotificationProvider>();
+                                Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => const ActivityScreen()),
+                                ).then((_) {
+                                  if (mounted) {
+                                    notifProvider.fetchUnreadCount();
+                                  }
+                                });
+                              },
+                              icon: Consumer<NotificationProvider>(
+                                builder: (context, notifProvider, child) {
+                                  if (notifProvider.unreadCount > 0) {
+                                    return Badge(
+                                      label: Text(
+                                        notifProvider.unreadCount > 99 ? '99+' : notifProvider.unreadCount.toString(),
+                                      ),
+                                      child: Icon(Icons.notifications_none, color: theme.primaryColor),
+                                    );
+                                  }
+                                  return Icon(Icons.notifications_none, color: theme.primaryColor);
+                                },
+                              ),
+                              tooltip: 'Notifications',
                             ),
                           ],
                         ),
                       ),
-                      const SizedBox(height: 12),
-                      // ─── Search Bar (tap to navigate) ───
-                      _buildSearchBar(theme),
-                      const SizedBox(height: 12),
                       _buildFormatFilter(tokens),
                       const SizedBox(height: 14),
                       // ─── Featured Carousel ───
@@ -295,15 +258,30 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                         isContinue: true,
                       ),
                       // ─── Trending ───
-                      _buildSection('Trending Now', Icons.local_fire_department, _filterByFormat(_data['trending'] ?? []), theme),
+                      _buildSection(
+                        'Trending Now',
+                        Icons.local_fire_department,
+                        _filterByFormat(_data['trending'] ?? []),
+                        theme,
+                      ),
                       // ─── Popular Authors ───
                       _buildPopularAuthors(theme),
                       // ─── For You ───
                       _buildSection('For You', Icons.rocket_launch, _filterByFormat(_data['recommended'] ?? []), theme),
                       // ─── New Releases ───
-                      _buildSection('New Releases', Icons.auto_awesome, _filterByFormat(_data['new_releases'] ?? []), theme),
+                      _buildSection(
+                        'New Releases',
+                        Icons.auto_awesome,
+                        _filterByFormat(_data['new_releases'] ?? []),
+                        theme,
+                      ),
                       // ─── Latest ───
-                      _buildSection('Latest Updates', Icons.new_releases, _filterByFormat(_data['latest'] ?? []), theme),
+                      _buildSection(
+                        'Latest Updates',
+                        Icons.new_releases,
+                        _filterByFormat(_data['latest'] ?? []),
+                        theme,
+                      ),
                       const SizedBox(height: 20),
                     ],
                   ),
@@ -318,7 +296,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
     const items = [
       {'key': 'all', 'label': 'Semua Format', 'icon': Icons.apps_rounded},
       {'key': 'modern', 'label': 'AU Modern (Simulasi HP)', 'icon': Icons.smartphone_rounded},
-      {'key': 'classic', 'label': 'AU Klasik (Thread)', 'icon': Icons.forum_outlined},
+      {'key': 'classic', 'label': 'AU Classic (Thread)', 'icon': Icons.forum_outlined},
     ];
     return SizedBox(
       height: 32,
@@ -342,48 +320,6 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
             ),
           );
         },
-      ),
-    );
-  }
-
-  Widget _buildSearchBar(ThemeData theme) {
-    final tokens = AppTheme.tokensOf(context);
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: GestureDetector(
-        onTap: () {
-          // Navigate to search screen
-          Navigator.push(context, MaterialPageRoute(builder: (_) => const SearchScreen()));
-        },
-        child: PopPanel(
-          color: tokens.surface,
-          borderRadius: tokens.controlRadius,
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          shadowOffset: const Offset(3, 3),
-          child: Row(
-            children: [
-              Icon(Icons.search_rounded, color: tokens.textSecondary, size: 20),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Text(
-                  'Search series, authors, genres...',
-                  style: TextStyle(
-                    fontFamily: AppTheme.bodyFontFamily,
-                    color: tokens.textSecondary,
-                    fontSize: 13.5,
-                  ),
-                ),
-              ),
-              PopTag(
-                label: 'SEARCH',
-                backgroundColor: tokens.surfaceAlt,
-                textColor: tokens.accent,
-                fontSize: 9,
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-              ),
-            ],
-          ),
-        ),
       ),
     );
   }
@@ -438,11 +374,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                             errorBuilder: (c, e, s) => Container(
                               color: tokens.surfaceAlt,
                               child: Center(
-                                child: Icon(
-                                  Icons.image_not_supported_outlined,
-                                  size: 48,
-                                  color: tokens.textSecondary,
-                                ),
+                                child: Icon(Icons.image_not_supported_outlined, size: 48, color: tokens.textSecondary),
                               ),
                             ),
                           )
@@ -450,11 +382,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                           Container(
                             color: tokens.surfaceAlt,
                             child: Center(
-                              child: Icon(
-                                Icons.image_not_supported_outlined,
-                                size: 48,
-                                color: tokens.textSecondary,
-                              ),
+                              child: Icon(Icons.image_not_supported_outlined, size: 48, color: tokens.textSecondary),
                             ),
                           ),
 
@@ -465,10 +393,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                               gradient: LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Colors.black.withAlpha(200),
-                                ],
+                                colors: [Colors.transparent, Colors.black.withAlpha(200)],
                               ),
                             ),
                           ),
@@ -517,13 +442,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                                   fontWeight: FontWeight.w800,
                                   fontSize: 19,
                                   letterSpacing: -0.4,
-                                  shadows: const [
-                                    Shadow(
-                                      color: Colors.black,
-                                      offset: Offset(1.5, 1.5),
-                                      blurRadius: 0,
-                                    ),
-                                  ],
+                                  shadows: const [Shadow(color: Colors.black, offset: Offset(1.5, 1.5), blurRadius: 0)],
                                 ),
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
@@ -574,10 +493,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                 decoration: BoxDecoration(
                   color: i == current ? tokens.accent : tokens.border.withAlpha(80),
                   borderRadius: BorderRadius.circular(4),
-                  border: Border.all(
-                    color: tokens.border,
-                    width: tokens.borderWidth >= 1.5 ? 1.0 : 0.5,
-                  ),
+                  border: Border.all(color: tokens.border, width: tokens.borderWidth >= 1.5 ? 1.0 : 0.5),
                 ),
               ),
             ),
@@ -644,11 +560,59 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
     final tokens = AppTheme.tokensOf(context);
     final id = author['id'];
     final penName = (author['pen_name'] as String?)?.trim();
-    final displayName = (penName != null && penName.isNotEmpty) ? penName : 'Unknown';
+    final name = (author['name'] as String?)?.trim();
+    final username = (author['username'] as String?)?.trim();
+    final displayName = (penName != null && penName.isNotEmpty)
+        ? penName
+        : (name != null && name.isNotEmpty)
+        ? name
+        : (username != null && username.isNotEmpty)
+        ? username
+        : 'Author';
+
     final tier = author['author_tier'] as String?;
+    final t = (tier ?? 'bronze').toLowerCase();
+    final isPro = t == 'pro' || author['is_author_pro'] == true;
     final avatarUrl = author['avatar_url'] != null ? ApiService.getImageUrl(author['avatar_url']) : null;
     final isFollowing = id is int && _followingAuthors.contains(id);
     final isBusy = id is int && _togglingAuthors.contains(id);
+
+    final authProv = context.watch<AuthProvider>();
+    final canFollowAsReader = !authProv.isLoggedIn || authProv.role == 'reader';
+    final isOwnCard = id is int && authProv.user?['id'] == id;
+
+    // Efek kilau / border mengkilap sesuai Tier Author
+    BoxDecoration avatarBorder;
+    if (isPro) {
+      avatarBorder = const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(colors: [Color(0xFFF43F5E), Color(0xFFFB923C), Color(0xFFF59E0B)]),
+        boxShadow: [BoxShadow(color: Color(0x70F43F5E), blurRadius: 10, spreadRadius: 1.5)],
+      );
+    } else if (t == 'diamond') {
+      avatarBorder = const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(colors: [Color(0xFF22D3EE), Color(0xFF06B6D4), Color(0xFF3B82F6)]),
+        boxShadow: [BoxShadow(color: Color(0x6506B6D4), blurRadius: 9, spreadRadius: 1.2)],
+      );
+    } else if (t == 'gold') {
+      avatarBorder = const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(colors: [Color(0xFFFDE68A), Color(0xFFF59E0B), Color(0xFFD97706)]),
+        boxShadow: [BoxShadow(color: Color(0x55F59E0B), blurRadius: 8, spreadRadius: 1)],
+      );
+    } else if (t == 'silver') {
+      avatarBorder = const BoxDecoration(
+        shape: BoxShape.circle,
+        gradient: LinearGradient(colors: [Color(0xFFF8FAFC), Color(0xFFCBD5E1), Color(0xFF94A3B8)]),
+        boxShadow: [BoxShadow(color: Color(0x4094A3B8), blurRadius: 6)],
+      );
+    } else {
+      avatarBorder = BoxDecoration(
+        shape: BoxShape.circle,
+        border: Border.all(color: const Color(0xFFB45309), width: 1.8),
+      );
+    }
 
     return GestureDetector(
       onTap: () {
@@ -665,22 +629,17 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
           mainAxisSize: MainAxisSize.min,
           children: [
             Container(
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                border: Border.all(color: tokens.border, width: tokens.borderWidth),
-              ),
+              padding: const EdgeInsets.all(2.5),
+              decoration: avatarBorder,
               child: CircleAvatar(
                 radius: 28,
                 backgroundColor: tokens.surfaceAlt,
                 backgroundImage: avatarUrl != null
-                    ? ResizeImage(
-                        NetworkImage(avatarUrl),
-                        width: _thumbDecodeWidth(56),
-                      )
+                    ? ResizeImage(NetworkImage(avatarUrl), width: _thumbDecodeWidth(56))
                     : null,
                 child: avatarUrl == null
                     ? Text(
-                        displayName[0].toUpperCase(),
+                        displayName.isNotEmpty ? displayName[0].toUpperCase() : 'A',
                         style: AppTheme.fontDisplay(
                           context,
                           fontSize: 20,
@@ -709,50 +668,44 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                     ),
                   ),
                 ),
-                if (tier != null) ...[
-                  const SizedBox(width: 4),
-                  AuthorTierBadge(tier: tier, size: 16),
-                ],
+                if (tier != null) ...[const SizedBox(width: 4), AuthorTierBadge(tier: tier, size: 16)],
               ],
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              width: double.infinity,
-              height: 30,
-              child: OutlinedButton(
-                onPressed: (id is int && !isBusy) ? () => _toggleAuthorFollow(id) : null,
-                style: OutlinedButton.styleFrom(
-                  padding: EdgeInsets.zero,
-                  backgroundColor: isFollowing ? tokens.surfaceAlt : tokens.accent,
-                  foregroundColor: isFollowing ? tokens.textPrimary : AppTheme.onColor(tokens.accent),
-                  side: BorderSide(
-                    color: tokens.border,
-                    width: tokens.borderWidth,
+            if (canFollowAsReader && !isOwnCard) ...[
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                height: 30,
+                child: OutlinedButton(
+                  onPressed: (id is int && !isBusy) ? () => _toggleAuthorFollow(id) : null,
+                  style: OutlinedButton.styleFrom(
+                    padding: EdgeInsets.zero,
+                    backgroundColor: isFollowing ? tokens.surfaceAlt : tokens.accent,
+                    foregroundColor: isFollowing ? tokens.textPrimary : AppTheme.onColor(tokens.accent),
+                    side: BorderSide(color: tokens.border, width: tokens.borderWidth),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(tokens.controlRadius)),
                   ),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(tokens.controlRadius),
-                  ),
+                  child: isBusy
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: isFollowing ? tokens.textPrimary : AppTheme.onColor(tokens.accent),
+                          ),
+                        )
+                      : Text(
+                          isFollowing ? 'Following' : 'Follow',
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.2,
+                          ),
+                        ),
                 ),
-                child: isBusy
-                    ? SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: isFollowing ? tokens.textPrimary : AppTheme.onColor(tokens.accent),
-                        ),
-                      )
-                    : Text(
-                        isFollowing ? 'Following' : 'Follow',
-                        style: TextStyle(
-                          fontFamily: tokens.displayFamily,
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: 0.2,
-                        ),
-                      ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -773,7 +726,9 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
     try {
       final res = await ApiService.post(ApiEndpoints.followToggle(authorId), body: {});
       if (!mounted) return;
-      final following = (res.success && res.payload is Map) ? (res.payload['following'] ?? !wasFollowing) : wasFollowing;
+      final following = (res.success && res.payload is Map)
+          ? (res.payload['following'] ?? !wasFollowing)
+          : wasFollowing;
       setState(() => following == true ? _followingAuthors.add(authorId) : _followingAuthors.remove(authorId));
     } catch (_) {
       // Revert optimistic change on failure.
@@ -824,21 +779,11 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                         fit: BoxFit.cover,
                         cacheWidth: _thumbDecodeWidth(136),
                         errorBuilder: (c, e, s) => Center(
-                          child: Icon(
-                            Icons.image_not_supported_outlined,
-                            color: tokens.textSecondary,
-                            size: 32,
-                          ),
+                          child: Icon(Icons.image_not_supported_outlined, color: tokens.textSecondary, size: 32),
                         ),
                       )
                     else
-                      Center(
-                        child: Icon(
-                          Icons.image_not_supported_outlined,
-                          color: tokens.textSecondary,
-                          size: 32,
-                        ),
-                      ),
+                      Center(child: Icon(Icons.image_not_supported_outlined, color: tokens.textSecondary, size: 32)),
                     if (rating != null)
                       Positioned(
                         top: 6,
@@ -858,13 +803,30 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                       child: Builder(
                         builder: (_) {
                           final isModern = (series['au_type'] ?? 'classic').toString().toLowerCase() == 'modern';
-                          return PopTag(
-                            label: isModern ? 'MODERN' : 'KLASIK',
-                            icon: isModern ? Icons.smartphone_rounded : Icons.forum_outlined,
-                            fontSize: 8,
-                            padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-                            backgroundColor: isModern ? tokens.accent : tokens.surface.withAlpha(230),
-                            textColor: isModern ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,
+                          final epNum = int.tryParse(series['last_episode_number']?.toString() ?? '') ?? 0;
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              PopTag(
+                                label: isModern ? 'AU MODERN' : 'AU KLASIK',
+                                icon: isModern ? Icons.smartphone_rounded : Icons.forum_outlined,
+                                fontSize: 8,
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
+                                backgroundColor: isModern ? tokens.accent : tokens.surface.withAlpha(230),
+                                textColor: isModern ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,
+                              ),
+                              if (epNum > 0) ...[
+                                const SizedBox(height: 3),
+                                PopTag(
+                                  label: 'UP • EP. $epNum',
+                                  fontSize: 7.5,
+                                  padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
+                                  backgroundColor: tokens.accent,
+                                  textColor: AppTheme.onColor(tokens.accent),
+                                ),
+                              ],
+                            ],
                           );
                         },
                       ),
@@ -893,11 +855,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
               authorName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: AppTheme.bodyFontFamily,
-                fontSize: 11,
-                color: tokens.textSecondary,
-              ),
+              style: TextStyle(fontFamily: AppTheme.bodyFontFamily, fontSize: 11, color: tokens.textSecondary),
             ),
           ],
         ),
@@ -943,20 +901,10 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                       fit: BoxFit.cover,
                       cacheWidth: _thumbDecodeWidth(54),
                       errorBuilder: (c, e, s) => Center(
-                        child: Icon(
-                          Icons.image_not_supported_outlined,
-                          size: 20,
-                          color: tokens.textSecondary,
-                        ),
+                        child: Icon(Icons.image_not_supported_outlined, size: 20, color: tokens.textSecondary),
                       ),
                     )
-                  : Center(
-                      child: Icon(
-                        Icons.image_not_supported_outlined,
-                        size: 20,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
+                  : Center(child: Icon(Icons.image_not_supported_outlined, size: 20, color: tokens.textSecondary)),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -980,11 +928,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                     epNum != null ? 'Episode $epNum' : lastEp,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontFamily: AppTheme.bodyFontFamily,
-                      fontSize: 11.5,
-                      color: tokens.textSecondary,
-                    ),
+                    style: TextStyle(fontFamily: AppTheme.bodyFontFamily, fontSize: 11.5, color: tokens.textSecondary),
                   ),
                   const SizedBox(height: 6),
                   Row(

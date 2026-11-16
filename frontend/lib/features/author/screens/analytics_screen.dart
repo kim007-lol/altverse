@@ -1,7 +1,10 @@
 // analytics_screen.dart
 import 'dart:math';
 import 'package:flutter/material.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/money_rules.dart';
 import '../../shared/widgets/author_tier_badge.dart';
@@ -141,9 +144,20 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       final res = await ApiService.get('${ApiEndpoints.analyticsExport}?range=$_selectedRange');
       if (res.success && mounted) {
         final data = res.payload;
-        final downloadUrl = data is Map ? (data['download_url'] ?? data['url']) : null;
-        if (downloadUrl != null) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('Export berhasil! Download: $downloadUrl')));
+        final rawDownloadUrl =
+            data is Map ? (data['download_url'] ?? data['url'])?.toString() : null;
+        if (rawDownloadUrl != null && rawDownloadUrl.isNotEmpty) {
+          final resolvedUrl = rawDownloadUrl.startsWith('http')
+              ? rawDownloadUrl
+              : ApiService.getImageUrl(rawDownloadUrl);
+          final uri = Uri.tryParse(resolvedUrl);
+          if (uri != null) {
+            await launchUrl(uri, mode: LaunchMode.externalApplication);
+          }
+          if (!mounted) return;
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('Export berhasil! File CSV: $resolvedUrl')),
+          );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export berhasil, namun URL tidak ditemukan')));
         }
@@ -209,9 +223,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                   Text(
                     'Analytics',
                     style: TextStyle(
-                      fontSize: 22,
-                      fontWeight: FontWeight.bold,
-                      color: theme.textTheme.bodyLarge?.color,
+                      fontFamily: AppTheme.tokensOf(context).displayFamily,
+                      fontSize: PopPageHeader.titleSize,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: AppTheme.tokensOf(context).displayTracking,
+                      color: AppTheme.tokensOf(context).textPrimary,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -482,14 +498,23 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               runSpacing: 4,
               children: benefits.map((b) {
                 final (label, icon, iconColor) = switch (b) {
-                  'can_customize_banner' => (
-                    'Banner',
+                  'banner_customization' || 'can_customize_banner' => (
+                    'Banner Kustom',
                     Icons.palette_rounded,
                     Colors.pink,
                   ),
-                  'can_tip' => ('Tipping', Icons.paid_rounded, Colors.amber),
-                  'is_verified' => (
-                    'Verified',
+                  'tipping' || 'can_tip' => (
+                    'Tipping Pembaca',
+                    Icons.paid_rounded,
+                    Colors.amber,
+                  ),
+                  'priority_search' => (
+                    'Prioritas Pencarian',
+                    Icons.trending_up_rounded,
+                    Colors.purple,
+                  ),
+                  'verified_badge' || 'is_verified' => (
+                    'Verified Badge',
                     Icons.verified_rounded,
                     Colors.blue,
                   ),
@@ -1047,7 +1072,7 @@ class _TopEpisodeCard extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
-                  'Ep $episodeNumber — $episodeTitle',
+                  'Ep $episodeNumber: $episodeTitle',
                   style: const TextStyle(
                     fontWeight: FontWeight.w600,
                     fontSize: 13,

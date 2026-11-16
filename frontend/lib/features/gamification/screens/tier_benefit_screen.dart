@@ -47,9 +47,7 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Tiers & Benefits',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+          'Tiers & Benefits',),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
       ),

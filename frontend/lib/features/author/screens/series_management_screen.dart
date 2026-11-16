@@ -182,13 +182,10 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
         child: Column(
           children: [
             // ─── Header ───
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
-              child: PopSectionTitle(
+            PopPageHeader(
                 title: 'My Series',
                 subtitle: 'Kelola seluruh karya cerita AU kamu',
               ),
-            ),
 
             // ─── Search Bar ───
             Padding(
@@ -231,7 +228,7 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
               ),
             ),
 
-            // ─── Format Filter Pills (Semua / AU Modern / AU Klasik) ───
+            // ─── Format Filter Pills (Semua / AU Modern / AU Classic) ───
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
               child: Row(
@@ -239,7 +236,7 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                   for (final fmt in const [
                     {'key': 'all', 'label': 'Semua', 'icon': Icons.apps_rounded},
                     {'key': 'modern', 'label': 'AU Modern', 'icon': Icons.smartphone_rounded},
-                    {'key': 'classic', 'label': 'AU Klasik', 'icon': Icons.forum_outlined},
+                    {'key': 'classic', 'label': 'AU Classic', 'icon': Icons.forum_outlined},
                   ])
                     Padding(
                       padding: const EdgeInsets.only(right: 8),

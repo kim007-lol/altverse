@@ -10,6 +10,7 @@ class SeriesCard extends StatelessWidget {
   final String author;
   final String coverUrl;
   final String auType;
+  final int lastEpisodeNumber;
   final List<String> genres;
   final VoidCallback? onTap;
   final VoidCallback? onReadTap;
@@ -20,6 +21,7 @@ class SeriesCard extends StatelessWidget {
     required this.author,
     this.coverUrl = '',
     this.auType = 'classic',
+    this.lastEpisodeNumber = 0,
     this.genres = const [],
     this.onTap,
     this.onReadTap,
@@ -68,13 +70,29 @@ class SeriesCard extends StatelessWidget {
                       Positioned(
                         top: 6,
                         left: 6,
-                        child: PopTag(
-                          label: isModern ? 'AU MODERN' : 'AU KLASIK',
-                          icon: isModern ? Icons.smartphone_rounded : Icons.forum_outlined,
-                          backgroundColor: isModern ? tokens.accent : tokens.surface.withAlpha(235),
-                          textColor: isModern ? Colors.white : tokens.textPrimary,
-                          fontSize: 8.5,
-                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PopTag(
+                              label: isModern ? 'AU MODERN' : 'AU KLASIK',
+                              icon: isModern ? Icons.smartphone_rounded : Icons.forum_outlined,
+                              backgroundColor: isModern ? tokens.accent : tokens.surface.withAlpha(235),
+                              textColor: isModern ? Colors.white : tokens.textPrimary,
+                              fontSize: 8.5,
+                              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                            ),
+                            if (lastEpisodeNumber > 0) ...[
+                              const SizedBox(height: 3),
+                              PopTag(
+                                label: 'UP • EP. $lastEpisodeNumber',
+                                fontSize: 7.5,
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                backgroundColor: tokens.accent,
+                                textColor: Colors.white,
+                              ),
+                            ],
+                          ],
                         ),
                       ),
                     ],

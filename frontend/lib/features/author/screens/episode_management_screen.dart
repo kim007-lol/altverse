@@ -53,6 +53,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
 
   bool _metadataReady = false;
   String _seriesStatus = 'draft';
+  String _sourceUrl = '';
 
   void _applySeriesMeta(dynamic payload) {
     final items = payload is Map ? [payload] : payload;
@@ -63,6 +64,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         _phoneConfig = item['phone_config'];
         _characters = item['characters'];
         _seriesStatus = (item['status'] ?? 'draft').toString();
+        _sourceUrl = (item['source_url'] ?? '').toString().trim();
         _metadataReady = true;
         break;
       }
@@ -244,6 +246,16 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
+            icon: Icon(
+              Icons.auto_stories_rounded,
+              color: _sourceUrl.isNotEmpty
+                  ? const Color(0xFFFF6122)
+                  : tokens.textSecondary,
+            ),
+            onPressed: _editSourceUrlDialog,
+            tooltip: 'Atur Link Wattpad / Referensi',
+          ),
+          IconButton(
             icon: Icon(Icons.add_box_rounded, color: tokens.accent),
             onPressed: () => _addEpisode(),
             tooltip: 'Tambah Episode',
@@ -382,6 +394,133 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
               ),
             ),
     );
+  }
+
+  Future<void> _editSourceUrlDialog() async {
+    final ctrl = TextEditingController(text: _sourceUrl);
+    final tokens = AppTheme.tokensOf(context);
+    final nextUrl = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: tokens.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: tokens.border, width: tokens.borderWidth),
+        ),
+        title: Row(
+          children: [
+            const Icon(
+              Icons.auto_stories_rounded,
+              color: Color(0xFFFF6122),
+              size: 20,
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                'Link Wattpad / Referensi',
+                style: TextStyle(
+                  fontFamily: tokens.displayFamily,
+                  fontSize: 16,
+                  fontWeight: FontWeight.w700,
+                  color: tokens.textPrimary,
+                ),
+              ),
+            ),
+          ],
+        ),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Tempelkan URL cerita Wattpad atau referensi karyamu. Pembaca akan melihat penanda & tombol khusus di halaman series.',
+              style: TextStyle(
+                fontFamily: tokens.fontFamily,
+                fontSize: 12,
+                color: tokens.textSecondary,
+                height: 1.4,
+              ),
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: ctrl,
+              keyboardType: TextInputType.url,
+              style: TextStyle(fontSize: 13, color: tokens.textPrimary),
+              decoration: InputDecoration(
+                hintText: 'https://www.wattpad.com/story/...',
+                hintStyle: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                prefixIcon: const Icon(Icons.link_rounded, size: 18),
+                filled: true,
+                fillColor: tokens.surfaceAlt,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                  borderSide: BorderSide(color: tokens.border),
+                ),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 10,
+                ),
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (_sourceUrl.isNotEmpty)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, ''),
+              child: const Text(
+                'Hapus Link',
+                style: TextStyle(color: Colors.redAccent),
+              ),
+            ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text('Batal', style: TextStyle(color: tokens.textSecondary)),
+          ),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFFFF6122),
+              foregroundColor: Colors.white,
+            ),
+            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
+            child: const Text('Simpan'),
+          ),
+        ],
+      ),
+    );
+    ctrl.dispose();
+    if (nextUrl == null || !mounted) return;
+
+    final res = await ApiService.put(
+      ApiEndpoints.authorSeriesUpdate(widget.seriesId),
+      body: {'source_url': nextUrl},
+    );
+    if (!mounted) return;
+    if (res.success) {
+      setState(() {
+        _sourceUrl = nextUrl.isEmpty
+            ? ''
+            : (nextUrl.startsWith('http://') || nextUrl.startsWith('https://')
+                  ? nextUrl
+                  : 'https://$nextUrl');
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            nextUrl.isEmpty
+                ? 'Link Wattpad / referensi dihapus.'
+                : 'Link Wattpad / referensi berhasil disimpan.',
+          ),
+        ),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(res.message.isNotEmpty ? res.message : 'Gagal menyimpan link referensi.'),
+          backgroundColor: Colors.red,
+        ),
+      );
+    }
   }
 
   Future<void> _addEpisode() async {
@@ -594,7 +733,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PopSectionTitle(
-                title: 'Pilih Mode Editor AU Klasik',
+                title: 'Pilih Mode Editor AU Classic',
                 subtitle: 'Episode: ${episode.title}',
               ),
               const SizedBox(height: 14),
@@ -613,7 +752,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Kanvas AU Klasik (In-App Builder)',
+                            'Kanvas AU Classic (In-App Builder)',
                             style: TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 13.5,
@@ -694,6 +833,8 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           builder: (_) => PageEditorScreen(
             episodeId: episode.id!,
             episodeTitle: episode.title,
+            seriesId: widget.seriesId,
+            isClassicSeries: _auType == 'classic',
           ),
         ),
       );

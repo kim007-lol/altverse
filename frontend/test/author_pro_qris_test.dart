@@ -5,7 +5,7 @@ import 'package:au_reader/core/utils/qris_helper.dart';
 import 'package:au_reader/features/author/screens/author_pro_screen.dart';
 
 void main() {
-  group('Dynamic QRIS (himstore NMID ID1026562324149) & WhatsApp 085755334065', () {
+  group('Dynamic QRIS (himstore NMID ID1026562324149) & Support Verification', () {
     test('Original static himstore QRIS CRC16-CCITT matches ECD0', () {
       final rawWithoutCrc = QrisHelper.staticQrisPayload.substring(
         0,
@@ -50,11 +50,14 @@ void main() {
       }
     });
 
-    test('WhatsApp confirmation URI uses 6285755334065', () {
-      final uri = QrisHelper.buildWhatsAppUri('Konfirmasi QRIS himstore Rp 75.000');
-      expect(uri.host, equals('wa.me'));
-      expect(uri.path, equals('/6285755334065'));
-      expect(uri.queryParameters['text'], contains('himstore'));
+    test('Support email URI uses support@altverse.web.id', () {
+      final uri = QrisHelper.buildSupportEmailUri(
+        subject: 'Verifikasi QRIS himstore',
+        body: 'Nominal Rp 75.000',
+      );
+      expect(uri.scheme, equals('mailto'));
+      expect(uri.path, equals('support@altverse.web.id'));
+      expect(uri.queryParameters['subject'], contains('himstore'));
     });
 
     testWidgets('AuthorProScreen updates QRIS automatic price when switching package', (tester) async {
@@ -77,7 +80,7 @@ void main() {
         find.text('HARGA OTOMATIS SAAT DI-SCAN: Rp 75.000'),
         findsOneWidget,
       );
-      expect(find.textContaining('085755334065'), findsWidgets);
+      expect(find.textContaining('Hemat 14%'.toUpperCase()), findsWidgets);
 
       // Tap Paket Bulanan (1 Bulan) -> Rp 29.000
       await tester.tap(find.text('Paket Bulanan (1 Bulan)'));
@@ -129,15 +132,15 @@ void main() {
     test('Cloudflare R2 public URL resolver maps relative keys and r2:// refs to online CDN URL', () {
       expect(
         ApiService.getImageUrl('episodes/sample-page.jpg'),
-        equals('https://pub-f5ef4dcb047c458ba79723646fa83618.r2.dev/episodes/sample-page.jpg'),
+        equals('https://img.altverse.web.id/episodes/sample-page.jpg'),
       );
       expect(
         ApiService.getImageUrl('r2://au-modern/episodes/ep-1.json'),
-        equals('https://pub-f5ef4dcb047c458ba79723646fa83618.r2.dev/au-modern/episodes/ep-1.json'),
+        equals('https://img.altverse.web.id/au-modern/episodes/ep-1.json'),
       );
       expect(
         ApiService.getImageUrl('http://10.0.2.2:8080/images/covers/cover1.png'),
-        equals('https://pub-f5ef4dcb047c458ba79723646fa83618.r2.dev/covers/cover1.png'),
+        equals('https://img.altverse.web.id/covers/cover1.png'),
       );
     });
   });

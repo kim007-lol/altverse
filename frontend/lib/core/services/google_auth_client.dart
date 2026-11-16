@@ -14,15 +14,15 @@ import 'package:google_sign_in/google_sign_in.dart';
 /// "berikan saya satu Google ID token, atau null kalau user membatalkan /
 /// plugin-nya belum ada". Selama kontrak ini tidak berubah, TIDAK ADA
 /// perubahan kode yang dibutuhkan di `AuthProvider`, `LoginScreen`, maupun
-/// `RegisterScreen` — cukup ganti objek defaultnya saja.
+/// `RegisterScreen` - cukup ganti objek defaultnya saja.
 ///
 /// Cara mengganti dengan implementasi asli (urutan persis):
 ///
 /// 1. Tambahkan dependensinya di `pubspec.yaml` (pilih SATU jalur):
-///    * `google_sign_in: ^7.0.0` — pakai `GoogleSignIn.authenticate()` /
+///    * `google_sign_in: ^7.0.0` - pakai `GoogleSignIn.authenticate()` /
 ///      `requestIdToken()` bawaan plugin.
 ///    * `google_sign_in_android: ^7.0.0` saja (CredentialExtractor, tanpa
-///      akun multi-login) — lebih ringan, cocok kalau cukup satu akun.
+///      akun multi-login) - lebih ringan, cocok kalau cukup satu akun.
 /// 2. Letakkan file kredensial Android dari Google Cloud Console (project yang
 ///    sama dengan yang dipakai backend memvalidasi audience) di:
 ///       `android/app/google-services.json`
@@ -67,8 +67,18 @@ abstract interface class GoogleAuthClient {
   bool get isConfigured;
 
   /// Google ID token untuk backend, atau `null` saat unavailable/dibatalkan.
-  /// Tidak boleh melempar exception untuk kasus "user membatalkan".
+  /// Melempar [GoogleAuthFailure] bila terjadi kegagalan konfigurasi atau SDK
+  /// yang perlu dilaporkan ke user.
   Future<String?> requestIdToken();
+}
+
+/// Kegagalan Google Sign-In yang bukan pembatalan oleh user.
+class GoogleAuthFailure implements Exception {
+  final String message;
+  const GoogleAuthFailure(this.message);
+
+  @override
+  String toString() => message;
 }
 
 /// Kunci env yang dibaca seam ini. `GOOGLE_CLIENT_ID` adalah satu-satunya
@@ -79,7 +89,7 @@ const String googleClientIdEnvKey = 'GOOGLE_CLIENT_ID';
 /// menjawab `enabled: false`. Berguna untuk menata layout layar auth tanpa
 /// kredensial. Tombol yang muncul karena override tetap akan memanggil
 /// backend, jadi kalau server bilang disabled user melihat pesan "belum
-/// diaktifkan" — tidak ada login palsu yang bisa terjadi.
+/// diaktifkan" - tidak ada login palsu yang bisa terjadi.
 const String googleAuthForceButtonEnvKey = 'GOOGLE_AUTH_FORCE_BUTTON';
 
 /// Baca satu nilai dari `.env` dengan aman.
@@ -114,7 +124,7 @@ bool get googleAuthButtonDebugOverride =>
 ///
 /// Client id yang dipakai adalah **web/OAuth client** (`GOOGLE_CLIENT_ID`).
 /// Di Android nilainya dikirim sebagai `serverClientId`, sehingga ID token yang
-/// diterbitkan memiliki `aud` = client id tersebut — persis yang divalidasi
+/// diterbitkan memiliki `aud` = client id tersebut - persis yang divalidasi
 /// backend. Client id Android di `google-services.json` hanya dipakai Play
 /// Services untuk mengizinkan paket + SHA-1, bukan sebagai audience token.
 ///
@@ -123,9 +133,23 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
   GoogleSignInAuthClient();
 
   bool _initialized = false;
+  String? _initializedClientId;
+  String? _serverClientIdOverride;
   Future<void>? _initFuture;
 
-  String? get _clientId => googleEnvValue(googleClientIdEnvKey);
+  void updateServerClientId(String? clientId) {
+    final trimmed = clientId?.trim();
+    final next = (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+    if (_serverClientIdOverride == next) return;
+    _serverClientIdOverride = next;
+    final resolved = _clientId;
+    if (_initialized && resolved != null && resolved != _initializedClientId) {
+      _initialized = false;
+    }
+  }
+
+  String? get _clientId =>
+      googleEnvValue(googleClientIdEnvKey) ?? _serverClientIdOverride;
 
   @override
   bool get isConfigured {
@@ -142,29 +166,53 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
       await _ensureInitialized(clientId);
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         debugPrint('[google_auth] platform tidak mendukung authenticate()');
-        return null;
+        throw const GoogleAuthFailure(
+          'Login Google tidak didukung pada perangkat ini.',
+        );
       }
 
       final account = await GoogleSignIn.instance.authenticate();
       final token = account.authentication.idToken?.trim();
-      return (token == null || token.isEmpty) ? null : token;
+      if (token == null || token.isEmpty) {
+        throw const GoogleAuthFailure(
+          'Token Google tidak diterima. Silakan coba lagi.',
+        );
+      }
+      return token;
     } on GoogleSignInException catch (e) {
-      // Batal/terputus bukan kegagalan aplikasi; kontrak seam meminta null.
       debugPrint('[google_auth] sign-in ${e.code}: ${e.description ?? ''}');
-      return null;
+      if (e.code == GoogleSignInExceptionCode.canceled ||
+          e.code == GoogleSignInExceptionCode.interrupted) {
+        return null;
+      }
+      if (e.code == GoogleSignInExceptionCode.clientConfigurationError ||
+          e.code == GoogleSignInExceptionCode.providerConfigurationError) {
+        throw const GoogleAuthFailure(
+          'Konfigurasi Google Sign-In Android belum lengkap (periksa OAuth Client / SHA-1).',
+        );
+      }
+      throw GoogleAuthFailure(
+        'Gagal masuk dengan Google (${e.code.name}). Silakan coba lagi.',
+      );
     } on UnsupportedError catch (e) {
       debugPrint('[google_auth] sign-in tidak didukung: $e');
-      return null;
+      throw const GoogleAuthFailure(
+        'Login Google belum didukung pada perangkat ini.',
+      );
+    } on GoogleAuthFailure {
+      rethrow;
     } catch (e) {
-      // Jangan pernah melempar ke UI: AuthProvider akan menampilkan pesan
-      // teknis yang tidak berguna bagi reader.
       debugPrint('[google_auth] sign-in gagal: $e');
-      return null;
+      throw const GoogleAuthFailure(
+        'Terjadi kendala saat membuka login Google. Silakan coba lagi.',
+      );
     }
   }
 
   Future<void> _ensureInitialized(String clientId) {
-    if (_initialized) return Future<void>.value();
+    if (_initialized && _initializedClientId == clientId) {
+      return Future<void>.value();
+    }
     return _initFuture ??= _initialize(clientId);
   }
 
@@ -172,6 +220,7 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
     try {
       await GoogleSignIn.instance.initialize(serverClientId: clientId);
       _initialized = true;
+      _initializedClientId = clientId;
     } finally {
       // Kegagalan init boleh dicoba lagi pada tap berikutnya.
       _initFuture = null;
@@ -204,7 +253,7 @@ class UnconfiguredGoogleAuthClient implements GoogleAuthClient {
 /// Satu baris hint yang menunjuk ke seam-nya, bukan ke tempat lain.
 String googleAuthSeamHint({String? clientId}) {
   final configured = clientId != null && clientId.isNotEmpty;
-  return '[google_auth] Google sign-in belum diimplementasikan di build ini — '
+  return '[google_auth] Google sign-in belum diimplementasikan di build ini: '
       'isi `requestIdToken()` pada kelas GoogleAuthClient baru di '
       'lib/core/services/google_auth_client.dart '
       '${configured ? '(GOOGLE_CLIENT_ID sudah ada di .env: $clientId)' : '(tambahkan GOOGLE_CLIENT_ID ke .env)'}.';

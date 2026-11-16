@@ -98,7 +98,14 @@ class _ReportsScreenState extends State<ReportsScreen> {
                     itemBuilder: (ctx, i) {
                       final report = _reports[i];
                       final status = report['status'] ?? 'pending';
-                      final type = report['reportable_type']?.toString().split('\\').last ?? 'Unknown';
+                      final rawType =
+                          report['target_type'] ?? report['reportable_type'] ?? 'Konten';
+                      final type = rawType.toString().split('\\').last;
+                      final targetId = report['target_id'];
+                      final desc =
+                          (report['description'] ?? report['details'] ?? '')
+                              .toString()
+                              .trim();
 
                       Color statusColor;
                       String statusText;
@@ -157,10 +164,10 @@ class _ReportsScreenState extends State<ReportsScreen> {
                               'Alasan: ${report['reason'] ?? 'Tidak ada alasan'}',
                               style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
                             ),
-                            if (report['details'] != null && report['details'].toString().isNotEmpty) ...[
+                            if (desc.isNotEmpty) ...[
                               const SizedBox(height: 4),
                               Text(
-                                report['details'],
+                                desc,
                                 style: TextStyle(fontSize: 13, color: Colors.grey[600]),
                               ),
                             ],
@@ -170,7 +177,9 @@ class _ReportsScreenState extends State<ReportsScreen> {
                                 Icon(Icons.flag_rounded, size: 14, color: Colors.grey[400]),
                                 const SizedBox(width: 4),
                                 Text(
-                                  'Dilaporkan pada konten: $type',
+                                  targetId != null
+                                      ? 'Dilaporkan pada konten: $type #$targetId'
+                                      : 'Dilaporkan pada konten: $type',
                                   style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                                 ),
                               ],

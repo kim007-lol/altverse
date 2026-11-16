@@ -12,7 +12,7 @@ import 'upload_limits.dart';
 /// Layanan pemilih gambar untuk penulis.
 ///
 /// Perubahan penting: kelas ini berhenti merusak kualitas. Versi lama memaksa
-/// setiap halaman ke 400x400 px JPEG quality 75 sebelum dikirim — persis
+/// setiap halaman ke 400x400 px JPEG quality 75 sebelum dikirim - persis
 /// sumber "burik" di reader. Kompresi sekarang menjadi tanggung jawab server
 /// (backend pkg/media), yang mengecilkan hanya file di atas batas admin dan
 /// tidak pernah memperbesar atau mengompresi ulang file yang sudah cukup kecil.
@@ -20,7 +20,7 @@ import 'upload_limits.dart';
 /// Peran klien tinggal dua:
 ///   1. memilih file apa adanya (tanpa imageQuality picker yang lossy), dan
 ///   2. mengecilkan file yang melebihi plafon *ingest* server supaya masih
-///      bisa diunggah lewat jaringan — itu pun dengan kualitas tinggi.
+///      bisa diunggah lewat jaringan - itu pun dengan kualitas tinggi.
 class ImageService {
   static final _picker = ImagePicker();
 
@@ -86,7 +86,7 @@ class ImageService {
 
   /// Siapkan satu file untuk diunggah.
   ///
-  /// File di dalam plafon ingest dikirim utuh — server yang memutuskan hasil
+  /// File di dalam plafon ingest dikirim utuh - server yang memutuskan hasil
   /// akhir, jadi hanya ada satu generasi kompresi lossy. File di atas plafon
   /// dikecilkan ke `image_max_edge` dengan kualitas tinggi (bukan 75) supaya
   /// tetap tajam sekaligus muat di request body.

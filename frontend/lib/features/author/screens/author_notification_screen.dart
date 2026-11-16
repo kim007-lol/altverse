@@ -3,9 +3,10 @@ import 'package:provider/provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../shared/providers/notification_provider.dart';
+import '../../shared/utils/notification_navigator.dart';
 
-/// Author Notification Screen — shows author-specific notifications
-/// (episode unlocks, tips, new followers, tier ups, badge earned)
+/// Author Notification Screen: shows author-specific notifications
+/// (episode unlocks, tips, new followers, tier ups, badge earned).
 class AuthorNotificationScreen extends StatefulWidget {
   const AuthorNotificationScreen({super.key});
 
@@ -54,7 +55,7 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Notifikasi Author'),
-        centerTitle: true,
+        centerTitle: false,
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         surfaceTintColor: Colors.transparent,
@@ -95,7 +96,7 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                'Saat readers unlock episode,\ntip, atau follow kamu — muncul di sini.',
+                                'Saat readers unlock episode,\ntip, atau follow kamu, semuanya muncul di sini.',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(
                                   color: Colors.grey[400],
@@ -146,14 +147,10 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
                           child: ListView.builder(
                             padding: const EdgeInsets.symmetric(horizontal: 20),
                             itemCount: _notifications.length,
-                            itemBuilder: (_, i) => GestureDetector(
-                              onTap: () {
-                                final isUnread = _notifications[i]['is_read'] != true;
-                                if (isUnread) {
-                                  _markRead(_notifications[i]['id'].toString(), i);
-                                }
-                              },
-                              child: _buildNotifTile(_notifications[i], theme),
+                            itemBuilder: (_, i) => _buildNotifTile(
+                              _notifications[i],
+                              i,
+                              theme,
                             ),
                           ),
                         ),
@@ -163,74 +160,112 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
     );
   }
 
-  Widget _buildNotifTile(dynamic notif, ThemeData theme) {
+  Future<void> _handleNotifTap(dynamic rawNotif, int index) async {
+    final notif = rawNotif is Map
+        ? Map<String, dynamic>.from(rawNotif)
+        : <String, dynamic>{};
+    if (notif['is_read'] != true && notif['id'] != null) {
+      _markRead(notif['id'].toString(), index);
+    }
+    await navigateFromNotification(context, notif, currentRole: 'author');
+  }
+
+  Widget _buildNotifTile(dynamic rawNotif, int index, ThemeData theme) {
+    final notif = rawNotif is Map
+        ? Map<String, dynamic>.from(rawNotif)
+        : <String, dynamic>{};
     final isRead = notif['is_read'] == true;
-    final type = notif['type'] ?? '';
-    final icon = _notifIcon(type);
-    final color = _notifColor(type, theme);
+    final dataMap = parseNotificationData(notif['data']);
+    final rawType = (notif['type'] ?? '').toString();
+    final visualType = rawType == 'announcement'
+        ? (dataMap['category'] ?? rawType).toString()
+        : rawType;
+    final icon = _notifIcon(visualType);
+    final color = _notifColor(visualType, theme);
+    final target = resolveNotificationTarget(notif, currentRole: 'author');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isRead ? theme.cardColor : color.withAlpha(8),
         borderRadius: BorderRadius.circular(14),
         border: isRead ? null : Border.all(color: color.withAlpha(40)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(
-              color: color.withAlpha(20),
-              shape: BoxShape.circle,
-            ),
-            child: Icon(icon, color: color, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _handleNotifTap(notif, index),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  notif['title'] ?? '',
-                  style: TextStyle(
-                    fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
-                    fontSize: 13,
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(
+                    color: color.withAlpha(20),
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(icon, color: color, size: 18),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        notif['title'] ?? '',
+                        style: TextStyle(
+                          fontWeight: isRead ? FontWeight.normal : FontWeight.bold,
+                          fontSize: 13,
+                        ),
+                      ),
+                      if (notif['body'] != null &&
+                          notif['body'].toString().isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          notif['body'].toString(),
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          _TypeBadge(type: visualType),
+                          const SizedBox(width: 8),
+                          Text(
+                            _timeAgo(notif['created_at']),
+                            style: TextStyle(fontSize: 10, color: Colors.grey[400]),
+                          ),
+                          if (target != null) ...[
+                            const Spacer(),
+                            NotificationActionBadge(
+                              label: target.actionLabel,
+                              color: color,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                if (notif['body'] != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    notif['body'],
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                if (!isRead) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.only(top: 4),
+                    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
                   ),
                 ],
-                const SizedBox(height: 4),
-                Row(
-                  children: [
-                    _TypeBadge(type: type),
-                    const SizedBox(width: 8),
-                    Text(
-                      _timeAgo(notif['created_at']),
-                      style: TextStyle(fontSize: 10, color: Colors.grey[400]),
-                    ),
-                  ],
-                ),
               ],
             ),
           ),
-          if (!isRead)
-            Container(
-              width: 8,
-              height: 8,
-              margin: const EdgeInsets.only(top: 4),
-              decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -241,7 +276,10 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
         'role': 'author',
       });
       if (mounted) {
-        context.read<NotificationProvider>().clearUnreadCount();
+        try {
+          Provider.of<NotificationProvider>(context, listen: false)
+              .clearUnreadCount();
+        } catch (_) {}
       }
       _fetch();
     } catch (_) {}
@@ -249,27 +287,39 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
 
   Future<void> _markRead(String id, int index) async {
     try {
-      final res = await ApiService.post(ApiEndpoints.notificationMarkRead(id), body: {});
+      final res = await ApiService.post(
+        ApiEndpoints.notificationMarkRead(id),
+        body: {},
+      );
       if (res.success && mounted) {
         setState(() {
           _notifications[index]['is_read'] = true;
-          _unreadCount = _unreadCount > 0 ? _unreadCount - 1 : 0;
+          final serverUnread = res.payload is Map
+              ? (res.payload['unread_count'] as num?)?.toInt()
+              : null;
+          _unreadCount = serverUnread ?? (_unreadCount > 0 ? _unreadCount - 1 : 0);
         });
-        context.read<NotificationProvider>().decrementUnreadCount();
+        try {
+          Provider.of<NotificationProvider>(context, listen: false)
+              .decrementUnreadCount();
+        } catch (_) {}
       }
     } catch (_) {}
   }
 
-  // ─── Author notification types ───
+  // Author notification types
   IconData _notifIcon(String type) => switch (type) {
     'episode_unlock' => Icons.lock_open_rounded,
     'tip_received' => Icons.monetization_on_rounded,
     'new_follower' => Icons.person_add_rounded,
-    'comment_reply' => Icons.chat_bubble_rounded,
+    'new_comment' || 'comment_reply' => Icons.chat_bubble_rounded,
+    'series_like' || 'episode_like' || 'comment_like' => Icons.favorite_rounded,
     'badge_earned' => Icons.emoji_events_rounded,
     'tier_up' => Icons.diamond_rounded,
     'daily_reward' => Icons.card_giftcard_rounded,
-    'milestone' => Icons.flag_rounded,
+    'milestone' || 'series_like_milestone' => Icons.emoji_events_rounded,
+    'withdrawal_processed' => Icons.account_balance_wallet_rounded,
+    'author_pro_activated' || 'author_pro_deactivated' => Icons.workspace_premium_rounded,
     _ => Icons.campaign_rounded,
   };
 
@@ -277,11 +327,15 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
     'episode_unlock' => Colors.orange,
     'tip_received' => Colors.pink,
     'new_follower' => theme.primaryColor,
-    'comment_reply' => Colors.teal,
+    'new_comment' || 'comment_reply' => Colors.teal,
+    'series_like' || 'episode_like' || 'comment_like' => Colors.redAccent,
     'badge_earned' => Colors.amber.shade700,
     'tier_up' => Colors.blue,
     'daily_reward' => Colors.green,
-    'milestone' => Colors.deepOrange,
+    'milestone' || 'series_like_milestone' => Colors.deepOrange,
+    'withdrawal_processed' => Colors.green,
+    'author_pro_activated' => Colors.amber.shade700,
+    'author_pro_deactivated' => Colors.deepOrange,
     _ => Colors.grey,
   };
 
@@ -301,7 +355,7 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
   }
 }
 
-// ─── Small type badge ───
+// Small type badge
 class _TypeBadge extends StatelessWidget {
   final String type;
   const _TypeBadge({required this.type});
@@ -310,11 +364,15 @@ class _TypeBadge extends StatelessWidget {
     'episode_unlock' => Icons.lock_open,
     'tip_received' => Icons.monetization_on,
     'new_follower' => Icons.person_add,
-    'comment_reply' => Icons.chat_bubble,
+    'new_comment' || 'comment_reply' => Icons.chat_bubble,
+    'series_like' || 'episode_like' || 'comment_like' => Icons.favorite,
     'badge_earned' => Icons.military_tech,
     'tier_up' => Icons.upgrade,
     'daily_reward' => Icons.card_giftcard,
     'milestone' => Icons.flag,
+    'series_like_milestone' => Icons.emoji_events,
+    'withdrawal_processed' => Icons.account_balance_wallet,
+    'author_pro_activated' || 'author_pro_deactivated' => Icons.workspace_premium,
     _ => Icons.info,
   };
 
@@ -322,11 +380,15 @@ class _TypeBadge extends StatelessWidget {
     'episode_unlock' => 'Unlock',
     'tip_received' => 'Tip',
     'new_follower' => 'Follower',
-    'comment_reply' => 'Komentar',
+    'new_comment' || 'comment_reply' => 'Komentar',
+    'series_like' || 'episode_like' || 'comment_like' => 'Suka',
     'badge_earned' => 'Badge',
     'tier_up' => 'Tier',
     'daily_reward' => 'Reward',
     'milestone' => 'Milestone',
+    'series_like_milestone' => 'Pencapaian',
+    'withdrawal_processed' => 'Penarikan',
+    'author_pro_activated' || 'author_pro_deactivated' => 'Author Pro',
     _ => 'Info',
   };
 

@@ -45,12 +45,15 @@ class _BadgesScreenState extends State<BadgesScreen> {
     }
   }
 
-  Future<void> _togglePin(int userBadgeId) async {
+  Future<void> _togglePin(int userBadgeId, bool currentlyPinned) async {
     if (_isPinning) return;
     setState(() => _isPinning = true);
 
     try {
-      final res = await ApiService.post(ApiEndpoints.pinBadge(userBadgeId), body: {});
+      final res = await ApiService.post(
+        ApiEndpoints.pinBadge(userBadgeId),
+        body: {'pinned': !currentlyPinned},
+      );
 
       if (!mounted) return;
 
@@ -321,8 +324,10 @@ class _BadgesScreenState extends State<BadgesScreen> {
                                 child: OutlinedButton(
                                   onPressed: _isPinning
                                       ? null
-                                      : () =>
-                                            _togglePin(ub['id'] ?? badge['id']),
+                                      : () => _togglePin(
+                                            (ub['id'] ?? badge['id']) as int,
+                                            isPinned,
+                                          ),
                                   style: OutlinedButton.styleFrom(
                                     padding: EdgeInsets.zero,
                                     side: BorderSide(

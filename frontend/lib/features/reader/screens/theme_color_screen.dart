@@ -11,7 +11,7 @@ class ThemeColorScreen extends StatefulWidget {
 }
 
 class _ThemeColorScreenState extends State<ThemeColorScreen> {
-  Color _selectedColor = const Color(0xFFC084FC);
+  Color _selectedColor = const Color(0xFF9E673B);
   bool _isSaving = false;
 
   @override

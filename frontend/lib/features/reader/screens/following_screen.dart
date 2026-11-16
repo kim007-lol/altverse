@@ -1,88 +1,119 @@
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
-import '../../../core/services/api_service.dart';
-import '../../../core/constants/api_endpoints.dart';
-import 'author_profile_screen.dart';
+import 'package:provider/provider.dart';
 
+import '../../../core/constants/api_endpoints.dart';
+import '../../../core/services/api_service.dart';
+import '../../../core/services/auth_provider.dart';
+import '../../../core/theme/app_theme.dart';
+import '../../../core/widgets/pop_panel.dart';
+import 'author_profile_screen.dart';
+import 'reader_profile_screen.dart';
+
+/// Jejaring satu arah berbasis peran:
+/// - Mode Reader (atau profil Reader publik): hanya daftar **Following** (Author).
+/// - Mode Author (atau profil Author): hanya daftar **Followers** (Reader pengikutnya).
 class FollowingScreen extends StatefulWidget {
-  const FollowingScreen({super.key});
+  final int? userId;
+  final bool showFollowers;
+  final String? subjectName;
+
+  const FollowingScreen({super.key, this.userId, this.showFollowers = false, this.subjectName});
 
   @override
   State<FollowingScreen> createState() => _FollowingScreenState();
 }
 
-class _FollowingScreenState extends State<FollowingScreen> with SingleTickerProviderStateMixin {
-  late TabController _tabCtrl;
-  List<dynamic> _authors = [];
-  List<dynamic> _followers = [];
+class _FollowingScreenState extends State<FollowingScreen> {
+  List<dynamic> _items = [];
   bool _isLoading = true;
-  bool _isLoadingFollowers = true;
   bool _hasError = false;
-  // User ids with an in-flight follow toggle — blocks double-tap double-fire.
+  String? _errorMessage;
   final Set<int> _togglingFollow = {};
+
+  bool get _isViewingOther => widget.userId != null;
+
+  bool _effectiveShowFollowers(AuthProvider auth) {
+    if (widget.showFollowers) return true;
+    if (!_isViewingOther && auth.role == 'author') return true;
+    return false;
+  }
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
-    _fetchFollowing();
-    _fetchFollowers();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _fetchList();
+    });
   }
 
-  @override
-  void dispose() {
-    _tabCtrl.dispose();
-    super.dispose();
-  }
-
-  Future<void> _fetchFollowing() async {
+  Future<void> _fetchList() async {
     if (!mounted) return;
+    final auth = context.read<AuthProvider>();
+    final showFollowers = _effectiveShowFollowers(auth);
+
     setState(() {
       _isLoading = true;
       _hasError = false;
+      _errorMessage = null;
     });
+
+    final String endpoint;
+    if (showFollowers) {
+      endpoint = _isViewingOther ? ApiEndpoints.userFollowers(widget.userId!) : ApiEndpoints.authorFollowers;
+    } else {
+      endpoint = _isViewingOther ? ApiEndpoints.userFollowing(widget.userId!) : ApiEndpoints.following;
+    }
+
     try {
-      final res = await ApiService.get(ApiEndpoints.following);
-      if (res.success && mounted) {
-        final body = res.data;
+      final res = await ApiService.get(endpoint);
+      if (!mounted) return;
+      if (res.success) {
+        final rawData = res.data;
+        final List<dynamic> list = rawData is Map && rawData['data'] is List
+            ? List<dynamic>.from(rawData['data'] as List)
+            : (res.payload is List ? List<dynamic>.from(res.payload as List) : []);
         setState(() {
-          _authors = body['data'] ?? [];
+          _items = list;
           _isLoading = false;
         });
-      } else if (mounted) {
+      } else {
         setState(() {
           _isLoading = false;
           _hasError = true;
+          _errorMessage = res.message;
         });
       }
     } catch (_) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _hasError = true;
-        });
-      }
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _hasError = true;
+      });
     }
   }
 
-  Future<void> _toggleFollow(int userId, int index) async {
-    // Ignore re-taps while a toggle for this user is already in flight, so we
-    // never fire twice or remove a stale (shifted) list index.
-    if (_togglingFollow.contains(userId)) return;
-    _togglingFollow.add(userId);
+  Future<void> _unfollowAuthor(int authorId) async {
+    if (_togglingFollow.contains(authorId)) return;
+    final auth = context.read<AuthProvider>();
+    if (auth.role != 'reader') return;
+
+    setState(() => _togglingFollow.add(authorId));
     try {
-      final res = await ApiService.post(ApiEndpoints.followToggle(userId), body: {});
-      if (res.success && mounted) {
-        final data = res.payload;
-        final isNowFollowing = data['following'] ?? false;
-        if (!isNowFollowing) {
-          // Unfollowed — remove by id (not index, which may have shifted)
-          setState(() => _authors.removeWhere((a) => a['id'] == userId));
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(const SnackBar(content: Text('Unfollow berhasil'), duration: Duration(seconds: 1)));
-          }
+      final res = await ApiService.post(ApiEndpoints.followToggle(authorId), body: {});
+      if (!mounted) return;
+      if (res.success) {
+        final following = (res.payload is Map) ? res.payload['following'] : false;
+        if (following != true) {
+          setState(() => _items.removeWhere((a) => _entryId(a) == authorId));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text('Berhenti mengikuti kreator'), duration: Duration(seconds: 1)));
         }
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(res.message.isNotEmpty ? res.message : 'Gagal mengubah status ikuti')));
       }
     } catch (_) {
       if (mounted) {
@@ -91,196 +122,338 @@ class _FollowingScreenState extends State<FollowingScreen> with SingleTickerProv
         ).showSnackBar(const SnackBar(content: Text('Gagal mengubah follow'), backgroundColor: Colors.red));
       }
     } finally {
-      _togglingFollow.remove(userId);
+      if (mounted) setState(() => _togglingFollow.remove(authorId));
     }
   }
 
-  Future<void> _fetchFollowers() async {
-    if (!mounted) return;
-    setState(() => _isLoadingFollowers = true);
+  int _entryId(dynamic entry) {
+    if (entry is! Map) return 0;
+    final v = entry['id'] ?? entry['followed_id'] ?? entry['follower_id'];
+    return v is int ? v : int.tryParse('${v ?? 0}') ?? 0;
+  }
+
+  Future<void> _confirmRemoveFollower(dynamic entry) async {
+    final followerId = _entryId(entry);
+    if (followerId <= 0 || _togglingFollow.contains(followerId)) return;
+    final auth = context.read<AuthProvider>();
+    if (auth.role != 'author') return;
+
+    final name = (entry['name'] ?? entry['username'] ?? 'Pembaca').toString();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Pengikut?'),
+        content: Text('$name tidak lagi menjadi pengikut akun Authormu.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.red[600]),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _togglingFollow.add(followerId));
     try {
-      final res = await ApiService.get(ApiEndpoints.followers);
-      if (res.success && mounted) {
-        setState(() {
-          _followers = res.data['data'] ?? [];
-          _isLoadingFollowers = false;
-        });
-      } else if (mounted) {
-        setState(() => _isLoadingFollowers = false);
+      final res = await ApiService.delete(ApiEndpoints.authorRemoveFollower(followerId));
+      if (!mounted) return;
+      if (res.success) {
+        setState(() => _items.removeWhere((e) => _entryId(e) == followerId));
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Pengikut berhasil dihapus'), duration: Duration(seconds: 2)));
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(res.message.isNotEmpty ? res.message : 'Gagal menghapus pengikut')));
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoadingFollowers = false);
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Gagal menghapus pengikut'), backgroundColor: Colors.red));
+      }
+    } finally {
+      if (mounted) setState(() => _togglingFollow.remove(followerId));
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      children: [
-        TabBar(
-          controller: _tabCtrl,
-          tabs: [
-            Tab(text: 'Following (${_authors.length})'),
-            Tab(text: 'Followers (${_followers.length})'),
-          ],
-        ),
-        Expanded(
-          child: TabBarView(
-            controller: _tabCtrl,
-            children: [
-              _buildFollowingTab(),
-              _buildFollowersTab(),
-            ],
+    final tokens = AppTheme.tokensOf(context);
+    final auth = context.watch<AuthProvider>();
+    final showFollowers = _effectiveShowFollowers(auth);
+    final canMutateFollow = !showFollowers && !_isViewingOther && auth.role == 'reader';
+    final canRemoveFollower = showFollowers && !_isViewingOther && auth.role == 'author';
+
+    final String title;
+    if (showFollowers) {
+      title = widget.subjectName != null && widget.subjectName!.isNotEmpty
+          ? 'Followers • ${widget.subjectName}'
+          : 'Followers Author';
+    } else {
+      title = widget.subjectName != null && widget.subjectName!.isNotEmpty
+          ? 'Diikuti ${widget.subjectName}'
+          : 'Kreator Diikuti';
+    }
+
+    return Scaffold(
+      backgroundColor: tokens.background,
+      appBar: AppBar(
+        backgroundColor: tokens.background,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        title: Text(
+          title,
+          style: TextStyle(
+            fontFamily: tokens.displayFamily,
+            fontSize: 18,
+            fontWeight: FontWeight.w800,
+            color: tokens.textPrimary,
           ),
         ),
-      ],
-    );
-  }
-
-  Widget _buildFollowersTab() {
-    if (_isLoadingFollowers) return const Center(child: CircularProgressIndicator());
-    if (_followers.isEmpty) {
-      return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.people_outline, size: 64, color: Colors.grey[300]),
-            const SizedBox(height: 16),
-            Text('Belum ada followers', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey[600])),
-            const SizedBox(height: 8),
-            Text('Bagikan profilmu agar orang lain mengikutimu!', textAlign: TextAlign.center, style: TextStyle(fontSize: 13, color: Colors.grey[400])),
-          ],
-        ),
-      );
-    }
-    return RefreshIndicator(
-      onRefresh: _fetchFollowers,
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        itemCount: _followers.length,
-        itemBuilder: (context, i) {
-          final f = _followers[i];
-          final imgUrl = f['avatar_url'] != null ? ApiService.getImageUrl(f['avatar_url']) : null;
-          final theme = Theme.of(context);
-          return Container(
-            margin: const EdgeInsets.only(bottom: 12),
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: Colors.grey.withAlpha(25), borderRadius: BorderRadius.circular(16)),
-            child: Row(
-              children: [
-                CircleAvatar(
-                  radius: 24,
-                  backgroundColor: theme.primaryColor.withAlpha(30),
-                  backgroundImage: imgUrl != null && imgUrl.isNotEmpty ? NetworkImage(imgUrl) : null,
-                  child: imgUrl == null || imgUrl.isEmpty ? Icon(Icons.person, size: 24, color: theme.primaryColor) : null,
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(f['pen_name'] ?? f['name'] ?? 'Unknown', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                      const SizedBox(height: 2),
-                      Text('@${f['name'] ?? ''}', style: TextStyle(fontSize: 12, color: Colors.grey[500])),
-                    ],
-                  ),
-                ),
-                Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                  decoration: BoxDecoration(color: theme.primaryColor.withAlpha(15), borderRadius: BorderRadius.circular(12)),
-                  child: Text('Lv.${f['level'] ?? 1}', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: theme.primaryColor)),
-                ),
-              ],
-            ),
-          );
-        },
+        centerTitle: true,
       ),
+      body: _buildBody(tokens, showFollowers, canMutateFollow, canRemoveFollower),
     );
   }
 
-  Widget _buildFollowingTab() {
+  Widget _buildBody(AppThemeTokens tokens, bool showFollowers, bool canMutateFollow, bool canRemoveFollower) {
     if (_isLoading) {
-      return const Center(child: CircularProgressIndicator());
+      return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
 
     if (_hasError) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.error_outline, size: 48, color: Colors.grey[300]),
-            const SizedBox(height: 12),
-            Text('Gagal memuat data', style: TextStyle(color: Colors.grey[500])),
-            const SizedBox(height: 8),
-            ElevatedButton(onPressed: _fetchFollowing, child: const Text('Coba Lagi')),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: PopPanel(
+            padding: const EdgeInsets.all(24),
+            borderRadius: tokens.cardRadius,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline_rounded, size: 44, color: tokens.textSecondary),
+                const SizedBox(height: 12),
+                Text(
+                  _errorMessage?.isNotEmpty == true ? _errorMessage! : 'Gagal memuat daftar',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w600),
+                ),
+                const SizedBox(height: 14),
+                PopButton(
+                  label: 'Coba Lagi',
+                  isFullWidth: false,
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  onPressed: _fetchList,
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
 
-    if (_authors.isEmpty) {
+    if (_items.isEmpty) {
       return Center(
         child: Padding(
-          padding: const EdgeInsets.all(40),
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.person_add_alt_1, size: 64, color: Colors.grey[300]),
-              const SizedBox(height: 16),
-              Text(
-                'Belum ada yang difollow',
-                style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Colors.grey[600]),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Follow author favoritmu dari halaman series!',
-                textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: Colors.grey[400]),
-              ),
-            ],
+          padding: const EdgeInsets.all(32),
+          child: PopPanel(
+            padding: const EdgeInsets.all(28),
+            borderRadius: tokens.cardRadius,
+            backgroundColor: tokens.surface,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  showFollowers ? Icons.people_outline_rounded : Icons.person_add_alt_1_outlined,
+                  size: 52,
+                  color: tokens.accent,
+                ),
+                const SizedBox(height: 14),
+                Text(
+                  showFollowers
+                      ? 'Belum ada pengikut'
+                      : (_isViewingOther ? 'Belum mengikuti kreator' : 'Belum ada kreator diikuti'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  showFollowers
+                      ? 'Publikasikan karya AU terbaikmu agar pembaca mengikuti pembaruan episodemu.'
+                      : (_isViewingOther
+                            ? 'Pembaca ini belum mengikuti author mana pun.'
+                            : 'Temukan author favoritmu dari Discover atau halaman detail series!'),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 13, color: tokens.textSecondary, height: 1.45),
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
     return RefreshIndicator(
-      onRefresh: _fetchFollowing,
-      child: ListView.builder(
-        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        itemCount: _authors.length,
+      color: tokens.accent,
+      onRefresh: _fetchList,
+      child: ListView.separated(
+        padding: const EdgeInsets.fromLTRB(20, 12, 20, 28),
+        itemCount: _items.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 10),
         itemBuilder: (context, i) {
-          final author = _authors[i];
-          return _AuthorTile(
-            id: author['id'] ?? 0,
-            name: author['name'] ?? '',
-            penName: author['pen_name'] ?? 'Unknown',
-            avatarUrl: author['avatar_url'],
-            followersCount: author['followers_count'] ?? 0,
-            seriesCount: author['series_count'] ?? 0,
-            onUnfollow: () => _toggleFollow(author['id'], i),
-          );
+          final item = _items[i];
+          return showFollowers
+              ? _FollowerTile(
+                  entry: item,
+                  tokens: tokens,
+                  canRemove: canRemoveFollower,
+                  isBusy: _togglingFollow.contains(_entryId(item)),
+                  onRemove: () => _confirmRemoveFollower(item),
+                )
+              : _FollowingAuthorTile(
+                  entry: item,
+                  tokens: tokens,
+                  canUnfollow: canMutateFollow,
+                  isBusy: _togglingFollow.contains(_entryId(item)),
+                  onUnfollow: () => _unfollowAuthor(_entryId(item)),
+                );
         },
       ),
     );
   }
 }
 
-class _AuthorTile extends StatelessWidget {
-  final int id;
-  final String name;
-  final String penName;
-  final String? avatarUrl;
-  final int followersCount;
-  final int seriesCount;
+class _FollowerTile extends StatelessWidget {
+  final dynamic entry;
+  final AppThemeTokens tokens;
+  final bool canRemove;
+  final bool isBusy;
+  final VoidCallback? onRemove;
+
+  const _FollowerTile({
+    required this.entry,
+    required this.tokens,
+    this.canRemove = false,
+    this.isBusy = false,
+    this.onRemove,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final userId = entry['id'] is int ? entry['id'] as int : int.tryParse('${entry['id'] ?? 0}') ?? 0;
+    final name = (entry['name'] ?? entry['pen_name'] ?? 'Pembaca').toString();
+    final handle = (entry['username'] ?? entry['name'] ?? '').toString();
+    final imgUrl = entry['avatar_url'] != null ? ApiService.getImageUrl(entry['avatar_url']) : '';
+    final level = entry['level'] ?? 1;
+
+    return PopPanel(
+      onTap: userId > 0
+          ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReaderProfileScreen(userId: userId)))
+          : null,
+      padding: const EdgeInsets.all(14),
+      borderRadius: tokens.cardRadius,
+      shadowOffset: const Offset(2, 2),
+      backgroundColor: tokens.surface,
+      child: Row(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: tokens.border, width: tokens.borderWidth),
+            ),
+            child: CircleAvatar(
+              radius: 23,
+              backgroundColor: tokens.surfaceAlt,
+              backgroundImage: imgUrl.isNotEmpty ? CachedNetworkImageProvider(imgUrl, maxWidth: 160) : null,
+              child: imgUrl.isEmpty ? Icon(Icons.person_rounded, size: 22, color: tokens.textSecondary) : null,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontWeight: FontWeight.w700,
+                    fontSize: 15,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                if (handle.isNotEmpty)
+                  Text(
+                    '@$handle',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+                  ),
+              ],
+            ),
+          ),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+            decoration: BoxDecoration(
+              color: tokens.surfaceAlt,
+              borderRadius: BorderRadius.circular(tokens.controlRadius),
+              border: Border.all(color: tokens.border, width: 1),
+            ),
+            child: Text(
+              'Lv.$level',
+              style: TextStyle(
+                fontFamily: tokens.displayFamily,
+                fontSize: 11,
+                fontWeight: FontWeight.w800,
+                color: tokens.accent,
+              ),
+            ),
+          ),
+          if (canRemove && userId > 0) ...[
+            const SizedBox(width: 8),
+            PopButton(
+              label: 'Hapus',
+              isPrimary: false,
+              isFullWidth: false,
+              isLoading: isBusy,
+              height: 32,
+              fontSize: 11,
+              foregroundColor: Colors.red[600],
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              onPressed: isBusy ? null : onRemove,
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _FollowingAuthorTile extends StatelessWidget {
+  final dynamic entry;
+  final AppThemeTokens tokens;
+  final bool canUnfollow;
+  final bool isBusy;
   final VoidCallback onUnfollow;
 
-  const _AuthorTile({
-    required this.id,
-    required this.name,
-    required this.penName,
-    this.avatarUrl,
-    required this.followersCount,
-    required this.seriesCount,
+  const _FollowingAuthorTile({
+    required this.entry,
+    required this.tokens,
+    required this.canUnfollow,
+    required this.isBusy,
     required this.onUnfollow,
   });
 
@@ -292,65 +465,87 @@ class _AuthorTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final imgUrl = avatarUrl != null ? ApiService.getImageUrl(avatarUrl) : null;
+    final authorId = entry['id'] is int ? entry['id'] as int : int.tryParse('${entry['id'] ?? 0}') ?? 0;
+    final rawPen = (entry['pen_name'] as String?)?.trim();
+    final name = (entry['name'] ?? '').toString();
+    final penName = (rawPen != null && rawPen.isNotEmpty) ? rawPen : (name.isNotEmpty ? name : 'Author');
+    final imgUrl = entry['avatar_url'] != null ? ApiService.getImageUrl(entry['avatar_url']) : '';
+    final followersCount = (entry['followers_count'] as num?)?.toInt() ?? 0;
+    final seriesCount = (entry['series_count'] as num?)?.toInt() ?? 0;
 
-    return GestureDetector(
-      onTap: () {
-        Navigator.push(context, MaterialPageRoute(builder: (_) => AuthorProfileScreen(authorId: id)));
-      },
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 12),
-        padding: const EdgeInsets.all(16),
-        decoration: BoxDecoration(color: Colors.grey.withAlpha(25), borderRadius: BorderRadius.circular(16)),
-        child: Row(
-          children: [
-            CircleAvatar(
-              radius: 28,
-              backgroundColor: theme.primaryColor.withAlpha(30),
-              backgroundImage: imgUrl != null && imgUrl.isNotEmpty ? NetworkImage(imgUrl) : null,
-              child: imgUrl == null || imgUrl.isEmpty ? Icon(Icons.person, size: 28, color: theme.primaryColor) : null,
+    return PopPanel(
+      onTap: authorId > 0
+          ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => AuthorProfileScreen(authorId: authorId)))
+          : null,
+      padding: const EdgeInsets.all(14),
+      borderRadius: tokens.cardRadius,
+      shadowOffset: const Offset(2, 2),
+      backgroundColor: tokens.surface,
+      child: Row(
+        children: [
+          Container(
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              border: Border.all(color: tokens.accent, width: tokens.borderWidth + 0.5),
             ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(penName, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                  const SizedBox(height: 2),
-                  Text(name, style: TextStyle(fontSize: 12, color: Colors.grey[500])),
-                  const SizedBox(height: 4),
-                  Row(
-                    children: [
-                      Icon(Icons.people, size: 14, color: Colors.grey[400]),
-                      const SizedBox(width: 4),
-                      Text(
-                        '${_formatCount(followersCount)} followers',
-                        style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                      ),
-                      const SizedBox(width: 12),
-                      Icon(Icons.auto_stories, size: 14, color: Colors.grey[400]),
-                      const SizedBox(width: 4),
-                      Text('$seriesCount series', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
-                    ],
+            child: CircleAvatar(
+              radius: 25,
+              backgroundColor: tokens.surfaceAlt,
+              backgroundImage: imgUrl.isNotEmpty ? CachedNetworkImageProvider(imgUrl, maxWidth: 160) : null,
+              child: imgUrl.isEmpty ? Icon(Icons.person_rounded, size: 24, color: tokens.textSecondary) : null,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  penName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontWeight: FontWeight.w800,
+                    fontSize: 15,
+                    color: tokens.textPrimary,
                   ),
-                ],
-              ),
+                ),
+                const SizedBox(height: 4),
+                Row(
+                  children: [
+                    Icon(Icons.people_alt_outlined, size: 13, color: tokens.textSecondary),
+                    const SizedBox(width: 4),
+                    Text(
+                      '${_formatCount(followersCount)} followers',
+                      style: TextStyle(fontSize: 11.5, color: tokens.textSecondary, fontWeight: FontWeight.w600),
+                    ),
+                    const SizedBox(width: 10),
+                    Icon(Icons.auto_stories_outlined, size: 13, color: tokens.textSecondary),
+                    const SizedBox(width: 4),
+                    Text(
+                      '$seriesCount series',
+                      style: TextStyle(fontSize: 11.5, color: tokens.textSecondary, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                ),
+              ],
             ),
-            ElevatedButton(
-              style: ElevatedButton.styleFrom(
-                backgroundColor: Colors.grey[200],
-                foregroundColor: Colors.grey[700],
-                elevation: 0,
-                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-                minimumSize: Size.zero,
-              ),
-              onPressed: onUnfollow,
-              child: const Text('Following', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600)),
-            ),
-          ],
-        ),
+          ),
+          if (canUnfollow)
+            PopButton(
+              label: 'Unfollow',
+              isPrimary: false,
+              isFullWidth: false,
+              isLoading: isBusy,
+              height: 34,
+              fontSize: 11.5,
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              onPressed: isBusy ? null : onUnfollow,
+            )
+          else
+            Icon(Icons.chevron_right_rounded, color: tokens.textSecondary),
+        ],
       ),
     );
   }

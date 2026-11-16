@@ -9,13 +9,18 @@ import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/user_message.dart';
+import '../../../core/widgets/pop_panel.dart';
 import '../../../shared/widgets/au_card.dart';
 import '../../shared/widgets/author_tier_badge.dart';
+import 'following_screen.dart';
 import 'series_detail_screen.dart';
 import 'theme_color_screen.dart';
 import 'reader_profile_screen.dart';
+import 'wallet_screen.dart';
 import '../../../core/widgets/loading_screen.dart';
 
 class AuthorProfileScreen extends StatefulWidget {
@@ -99,6 +104,15 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
 
   Future<void> _toggleFollow() async {
     if (_author == null) return;
+    final auth = context.read<AuthProvider>();
+    if (!auth.isLoggedIn || auth.role != 'reader') {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('Hanya mode Reader yang dapat mengikuti kreator.')));
+      }
+      return;
+    }
     final was = _isFollowing;
     setState(() => _isFollowing = !was);
     try {
@@ -106,10 +120,12 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
       if (res.success && mounted) {
         final data = res.payload;
         setState(() => _isFollowing = data['following'] ?? !was);
-        // Refresh profile to get updated counts/badges
         _fetchProfile();
       } else if (mounted) {
         setState(() => _isFollowing = was);
+        if (res.message.isNotEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message)));
+        }
       }
     } catch (_) {
       if (mounted) {
@@ -164,8 +180,6 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     return n.toString();
   }
 
-
-
   Color _tierColor(String? tier) {
     if (tier == 'popular' || tier == 'top') {
       return Colors.blue[500]!;
@@ -200,6 +214,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
 
     if (_isLoading) {
       return const LoadingScreen();
@@ -207,27 +222,47 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
 
     if (_hasError || _author == null) {
       return Scaffold(
-        appBar: AppBar(title: const Text('Author Profile')),
+        backgroundColor: tokens.background,
+        appBar: AppBar(
+          backgroundColor: tokens.background,
+          surfaceTintColor: Colors.transparent,
+          title: const Text('Author Profile'),
+        ),
         body: Center(
-          child: Column(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(Icons.error_outline, size: 48, color: Colors.grey[400]),
-              const SizedBox(height: 12),
-              const Text('Gagal memuat profil author'),
-              const SizedBox(height: 8),
-              ElevatedButton(onPressed: _fetchProfile, child: const Text('Coba Lagi')),
-            ],
+          child: PopPanel(
+            padding: const EdgeInsets.all(24),
+            borderRadius: tokens.cardRadius,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.error_outline, size: 48, color: tokens.textSecondary),
+                const SizedBox(height: 12),
+                Text(
+                  'Gagal memuat profil author',
+                  style: TextStyle(color: tokens.textPrimary, fontWeight: FontWeight.w700),
+                ),
+                const SizedBox(height: 12),
+                PopButton(
+                  label: 'Coba Lagi',
+                  isFullWidth: false,
+                  height: 40,
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  onPressed: _fetchProfile,
+                ),
+              ],
+            ),
           ),
         ),
       );
     }
 
-    final penName = _author!['pen_name'] ?? 'Author';
-    final bio = _author!['author_bio'] ?? '';
-    final rawAvatar = _author!['author_avatar_url'];
+    final penName = (_author!['pen_name'] ?? _author!['name'] ?? 'Author').toString();
+    final bio = (_author!['author_bio'] ?? _author!['bio'] ?? '').toString().trim();
+    final rawAvatar = _author!['author_avatar_url'] ?? _author!['avatar_url'];
     final avatarUrl = rawAvatar != null ? ApiService.getImageUrl(rawAvatar) : '';
-    final tier = _author!['author_tier'];
+    final rawBanner = _author!['author_banner_url'] ?? _author!['banner_url'];
+    final bannerUrl = rawBanner != null ? ApiService.getImageUrl(rawBanner) : '';
+    final tier = _author!['author_tier']?.toString();
     final tierCol = _tierColor(tier);
 
     final socialLinks = _parseSocialLinks(_author!['author_social_links']);
@@ -235,159 +270,148 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     final seriesCount = _author!['series_count'] ?? 0;
     final totalViews = _author!['total_views'] ?? 0;
     final isVerified = _author!['is_verified'] == true || _author!['is_verified'] == 1;
+    final isAuthorPro = _author!['is_author_pro'] == true || _author!['is_author_pro'] == 1;
     final canTip = _author!['can_tip'] == true || _author!['can_tip'] == 1;
 
-    final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final canEditProfile = _isSelf && authProvider.user?['role'] == 'author';
+    final authProvider = context.watch<AuthProvider>();
+    final canEditProfile = _isSelf && (authProvider.user?['role'] == 'author' || authProvider.hasAuthorProfile);
+    final canFollowAsReader = !_isSelf && (!authProvider.isLoggedIn || authProvider.role == 'reader');
+
+    void openFollowersList() {
+      Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              FollowingScreen(userId: _isSelf ? null : widget.authorId, showFollowers: true, subjectName: penName),
+        ),
+      ).then((_) => _fetchProfile());
+    }
 
     return Scaffold(
+      backgroundColor: tokens.background,
       body: NestedScrollView(
         headerSliverBuilder: (context, innerBoxIsScrolled) => [
           // ═══════════════ HEADER ═══════════════
           SliverAppBar(
             pinned: true,
-            backgroundColor: theme.scaffoldBackgroundColor,
+            backgroundColor: tokens.background,
             surfaceTintColor: Colors.transparent,
             elevation: 0,
-            iconTheme: IconThemeData(color: theme.textTheme.displayLarge?.color ?? Colors.black),
-            title: Text(penName, style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: theme.textTheme.displayLarge?.color)),
+            iconTheme: IconThemeData(color: tokens.textPrimary),
+            title: innerBoxIsScrolled
+                ? Text(
+                    penName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
+                    ),
+                  )
+                : null,
             centerTitle: true,
           ),
 
           // ═══════════════ PROFILE INFO ═══════════════
           SliverToBoxAdapter(
-            child: Stack(
+            child: Column(
               children: [
-                // Banner Background
-                if (_author!['author_banner_url'] != null)
-                  Positioned.fill(
-                    child: CachedNetworkImage(
-                      imageUrl: ApiService.getImageUrl(_author!['author_banner_url']),
-                      fit: BoxFit.cover,
-                    ),
-                  )
-                else
-                  Positioned.fill(
-                    child: Container(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          begin: Alignment.topLeft,
-                          end: Alignment.bottomRight,
-                          colors: [
-                            theme.primaryColor.withValues(alpha: 0.2),
-                            theme.primaryColor.withValues(alpha: 0.05),
-                            theme.scaffoldBackgroundColor,
-                          ],
-                          stops: const [0.0, 0.4, 1.0],
+                // Crisp cover backdrop + overlapping avatar frame (tanpa shadow blur berlapis)
+                SizedBox(
+                  height: 184,
+                  child: Stack(
+                    clipBehavior: Clip.none,
+                    alignment: Alignment.topCenter,
+                    children: [
+                      Container(
+                        height: 128,
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceAlt,
+                          border: Border(
+                            bottom: BorderSide(color: tokens.border, width: tokens.borderWidth),
+                          ),
+                        ),
+                        child: bannerUrl.isNotEmpty
+                            ? CachedNetworkImage(imageUrl: bannerUrl, fit: BoxFit.cover)
+                            : DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [tokens.accent.withValues(alpha: 0.18), tokens.surfaceAlt, tokens.surface],
+                                  ),
+                                ),
+                              ),
+                      ),
+                      Positioned(
+                        top: 72,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: tokens.surface,
+                            border: Border.all(
+                              color: tier != null ? tierCol : tokens.border,
+                              width: tokens.borderWidth + 1,
+                            ),
+                            boxShadow: [
+                              BoxShadow(
+                                color: tokens.border.withValues(alpha: 0.22),
+                                offset: const Offset(0, 4),
+                                blurRadius: 0,
+                              ),
+                            ],
+                          ),
+                          child: CircleAvatar(
+                            radius: 50,
+                            backgroundColor: tokens.surfaceAlt,
+                            backgroundImage: avatarUrl.isNotEmpty
+                                ? CachedNetworkImageProvider(avatarUrl, maxWidth: 300)
+                                : null,
+                            child: avatarUrl.isEmpty
+                                ? Icon(Icons.person_rounded, size: 48, color: tokens.textSecondary)
+                                : null,
+                          ),
                         ),
                       ),
-                      child: Stack(
-                        children: [
-                          Positioned(
-                            top: -40,
-                            left: -40,
-                            child: Container(
-                              width: 150,
-                              height: 150,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: theme.primaryColor.withValues(alpha: 0.15),
-                              ),
-                            ),
-                          ),
-                          Positioned(
-                            bottom: -80,
-                            right: -50,
-                            child: Container(
-                              width: 250,
-                              height: 250,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: theme.primaryColor.withValues(alpha: 0.1),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                
-                // Lighter Gradient overlay to keep image very bright but still fade into background
-                Positioned.fill(
-                  child: Container(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          theme.scaffoldBackgroundColor.withValues(alpha: 0.0), // No darkness at top
-                          theme.scaffoldBackgroundColor.withValues(alpha: 0.2), // Very subtle fade at middle
-                          theme.scaffoldBackgroundColor, // Solid background at bottom for text
-                        ],
-                        stops: const [0.0, 0.65, 1.0],
-                      ),
-                    ),
+                    ],
                   ),
                 ),
 
-                // Content
-                Column(
-                  children: [
-                    const SizedBox(height: 24),
-                Container(
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    border: Border.all(color: tierCol, width: 4),
-                    boxShadow: [
-                      BoxShadow(color: Colors.black.withAlpha(80), blurRadius: 24, offset: const Offset(0, 8)),
-                      BoxShadow(color: tierCol.withAlpha(150), blurRadius: 16, spreadRadius: 4),
-                      BoxShadow(color: tierCol.withAlpha(80), blurRadius: 32, spreadRadius: 8),
-                    ],
-                  ),
-                  child: CircleAvatar(
-                    radius: 56, // Larger avatar
-                    backgroundColor: theme.cardColor,
-                    backgroundImage: avatarUrl.isNotEmpty ? CachedNetworkImageProvider(avatarUrl, maxWidth: 300) : null,
-                    child: avatarUrl.isEmpty ? Icon(Icons.person, size: 56, color: Colors.grey[400]) : null,
-                  ),
-                ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // Name + Verified
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    Flexible(
-                      child: Text(
-                        penName,
-                        overflow: TextOverflow.ellipsis,
-                        maxLines: 1,
-                        style: TextStyle(
-                          fontSize: 28,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.5,
-                          color: theme.textTheme.displayLarge?.color,
-                          shadows: [
-                            Shadow(color: theme.scaffoldBackgroundColor, blurRadius: 8),
-                            Shadow(color: theme.scaffoldBackgroundColor, blurRadius: 24),
-                          ],
+                // Pen Name + Tier/Verified badge (clean typography, tanpa ikon pensil membingungkan)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Flexible(
+                        child: Text(
+                          penName,
+                          overflow: TextOverflow.ellipsis,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 24,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                            color: tokens.textPrimary,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Icon(
-                      Icons.edit_document, // Mandatory Role Icon for Author
-                      size: 20,
-                      color: Colors.grey[600],
-                    ),
-                    if (tier != null) ...[
-                      const SizedBox(width: 8),
-                      AuthorTierBadge(tier: tier, size: 24),
-                    ] else if (isVerified) ...[
-                      const SizedBox(width: 8),
-                      Icon(Icons.verified, size: 24, color: theme.primaryColor),
+                      if (tier != null) ...[
+                        const SizedBox(width: 6),
+                        AuthorTierBadge(tier: tier, size: 22),
+                      ] else if (isVerified) ...[
+                        const SizedBox(width: 6),
+                        Icon(Icons.verified_rounded, size: 22, color: tokens.accent),
+                      ],
                     ],
-                  ],
+                  ),
                 ),
 
                 // @username
@@ -396,41 +420,79 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                     padding: const EdgeInsets.only(top: 4),
                     child: Text(
                       '@${_author!['username']}',
-                      style: TextStyle(
-                        fontSize: 15, 
-                        color: theme.textTheme.bodyMedium?.color ?? Colors.grey[700],
-                        fontWeight: FontWeight.w600,
-                        shadows: [Shadow(color: theme.scaffoldBackgroundColor, blurRadius: 12)],
-                      ),
+                      style: TextStyle(fontSize: 13.5, color: tokens.textSecondary, fontWeight: FontWeight.w600),
                     ),
                   ),
 
-                // Author tier
-                if (tier != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(color: tierCol.withAlpha(20), borderRadius: BorderRadius.circular(8)),
-                    child: Text(
-                      '${tier[0].toUpperCase()}${tier.substring(1)} Tier',
-                      style: TextStyle(fontSize: 12, color: tierCol, fontWeight: FontWeight.w700, letterSpacing: 0.5),
-                    ),
+                // Role & Tier Pills
+                Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.center,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceAlt,
+                          borderRadius: BorderRadius.circular(tokens.controlRadius),
+                          border: Border.all(color: tokens.border, width: 1),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(Icons.auto_stories_rounded, size: 12, color: tokens.accent),
+                            const SizedBox(width: 5),
+                            Text(
+                              'Author',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (tier != null && tier.isNotEmpty)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: tierCol.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(tokens.controlRadius),
+                            border: Border.all(color: tierCol.withValues(alpha: 0.55), width: 1),
+                          ),
+                          child: Text(
+                            '${tier[0].toUpperCase()}${tier.substring(1)} Tier',
+                            style: TextStyle(fontSize: 11.5, color: tierCol, fontWeight: FontWeight.w800),
+                          ),
+                        ),
+                      if (isAuthorPro)
+                        Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          decoration: BoxDecoration(
+                            color: tokens.accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(tokens.controlRadius),
+                            border: Border.all(color: tokens.accent, width: 1),
+                          ),
+                          child: Text(
+                            'PRO',
+                            style: TextStyle(fontSize: 11, color: tokens.accent, fontWeight: FontWeight.w900),
+                          ),
+                        ),
+                    ],
                   ),
-                ],
+                ),
 
                 // Bio
                 if (bio.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(32, 12, 32, 0),
+                    padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
                     child: Text(
                       bio,
                       textAlign: TextAlign.center,
                       style: TextStyle(
-                        fontSize: 14, 
-                        color: theme.textTheme.bodyLarge?.color, 
-                        height: 1.4,
+                        fontSize: 13.5,
+                        color: tokens.textSecondary,
+                        height: 1.45,
                         fontWeight: FontWeight.w500,
-                        shadows: [Shadow(color: theme.scaffoldBackgroundColor, blurRadius: 12)],
                       ),
                       maxLines: 3,
                       overflow: TextOverflow.ellipsis,
@@ -438,120 +500,178 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                   ),
 
                 // Social links
-                if (socialLinks.isNotEmpty) ...[const SizedBox(height: 10), _buildSocialLinks(socialLinks, theme)],
+                if (socialLinks.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  _buildSocialLinks(socialLinks, theme, tokens),
+                ],
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 18),
 
-                // Stats row
+                // Interactive Stats PopPanel
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(vertical: 16),
-                    decoration: BoxDecoration(
-                      color: theme.cardColor,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.grey.withAlpha(30)),
-                      boxShadow: [
-                        BoxShadow(color: Colors.black.withAlpha(30), blurRadius: 24, offset: const Offset(0, 8)),
-                      ],
-                    ),
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  child: PopPanel(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    borderRadius: tokens.cardRadius,
+                    shadowOffset: const Offset(2, 2),
+                    backgroundColor: tokens.surface,
                     child: Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                       children: [
-                        _buildStat(_formatCount(seriesCount), 'Series', theme),
-                        _buildStatDivider(),
-                        _buildStat(_formatCount(followersCount), 'Followers', theme),
-                        _buildStatDivider(),
-                        _buildStat(_formatCount(totalViews), 'Views', theme),
+                        Expanded(
+                          child: _buildStat(
+                            _formatCount(seriesCount),
+                            'Series',
+                            tokens,
+                            onTap: () => _tabController.animateTo(0),
+                          ),
+                        ),
+                        _buildStatDivider(tokens),
+                        Expanded(
+                          child: _buildStat(
+                            _formatCount(followersCount),
+                            'Followers',
+                            tokens,
+                            showChevron: true,
+                            onTap: openFollowersList,
+                          ),
+                        ),
+                        _buildStatDivider(tokens),
+                        Expanded(
+                          child: _buildStat(
+                            _formatCount(totalViews),
+                            'Views',
+                            tokens,
+                            onTap: () => _tabController.animateTo(2),
+                          ),
+                        ),
                       ],
                     ),
                   ),
                 ),
 
-                const SizedBox(height: 24),
+                const SizedBox(height: 16),
 
-                // Follow + Tip buttons (other user) OR Edit/Share (self)
+                // Action Bar: Self (Edit + Share + Kelola Followers) vs Other (Reader Follow + Tip / Author-Mode Notice)
                 if (canEditProfile) ...[
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: Column(
                       children: [
-                        Expanded(
-                          child: OutlinedButton.icon(
-                            onPressed: () => _showEditProfileSheet(context, theme, _author),
-                            icon: const Icon(Icons.edit_rounded, size: 18),
-                            label: const Text('Edit Profile', style: TextStyle(fontWeight: FontWeight.bold)),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: theme.primaryColor,
-                              side: BorderSide(color: theme.primaryColor, width: 2),
-                              padding: const EdgeInsets.symmetric(vertical: 14),
-                              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        Row(
+                          children: [
+                            Expanded(
+                              child: PopButton(
+                                label: 'Edit Profile',
+                                icon: Icons.edit_rounded,
+                                isPrimary: false,
+                                height: 44,
+                                onPressed: () => _showEditProfileSheet(context, theme, _author),
+                              ),
                             ),
-                          ),
+                            const SizedBox(width: 10),
+                            PopButton(
+                              label: 'Share',
+                              icon: Icons.share_rounded,
+                              isPrimary: false,
+                              isFullWidth: false,
+                              height: 44,
+                              padding: const EdgeInsets.symmetric(horizontal: 18),
+                              onPressed: () async {
+                                final url = ApiConstants.authorProfileShareUrl(widget.authorId);
+                                // ignore: deprecated_member_use
+                                await Share.share(
+                                  'Lihat profil kreator di AltVerse!\n$url',
+                                  subject: 'Profil Author AltVerse',
+                                );
+                              },
+                            ),
+                          ],
                         ),
-                        const SizedBox(width: 12),
-                        OutlinedButton.icon(
-                          onPressed: () async {
-                            final url = 'https://aureader.com/author/${widget.authorId}';
-                            // ignore: deprecated_member_use
-                            await Share.share(
-                              'Check out my profile on AU Reader!\n$url',
-                              subject: 'AU Reader Author Profile',
-                            );
-                          },
-                          icon: const Icon(Icons.share_rounded, size: 18),
-                          label: const Text('Share', style: TextStyle(fontWeight: FontWeight.bold)),
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: theme.textTheme.bodyLarge?.color,
-                            side: BorderSide(color: Colors.grey.withAlpha(100), width: 2),
-                            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                        const SizedBox(height: 10),
+                        PopPanel(
+                          onTap: openFollowersList,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                          borderRadius: tokens.controlRadius,
+                          shadowOffset: const Offset(2, 2),
+                          backgroundColor: tokens.surface,
+                          child: Row(
+                            children: [
+                              Icon(Icons.people_alt_rounded, size: 19, color: tokens.accent),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Lihat & Kelola Followers (${_formatCount(followersCount)})',
+                                  style: TextStyle(
+                                    fontFamily: tokens.displayFamily,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                              ),
+                              Icon(Icons.chevron_right_rounded, size: 20, color: tokens.textSecondary),
+                            ],
                           ),
                         ),
                       ],
                     ),
                   ),
                 ] else ...[
-                  // Follow + Tip buttons (other user view)
                   Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 400),
+                      constraints: const BoxConstraints(maxWidth: 440),
                       child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Expanded(
-                            child: FilledButton.icon(
-                              onPressed: _toggleFollow,
-                              icon: Icon(_isFollowing ? Icons.check : Icons.person_add_alt_1, size: 20),
-                              label: Text(
-                                _isFollowing ? 'Following' : 'Follow',
-                                style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
+                          if (canFollowAsReader)
+                            Expanded(
+                              child: PopButton(
+                                label: _isFollowing ? 'Following' : 'Follow',
+                                icon: _isFollowing ? Icons.check_rounded : Icons.person_add_alt_1_rounded,
+                                isPrimary: !_isFollowing,
+                                height: 46,
+                                onPressed: _toggleFollow,
                               ),
-                              style: FilledButton.styleFrom(
-                                backgroundColor: _isFollowing ? theme.cardColor : theme.primaryColor,
-                                foregroundColor: _isFollowing
-                                    ? theme.textTheme.bodyLarge?.color
-                                    : theme.colorScheme.onPrimary,
-                                side: _isFollowing ? BorderSide(color: Colors.grey.withAlpha(100), width: 2) : null,
-                                padding: const EdgeInsets.symmetric(vertical: 16),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                            )
+                          else
+                            Expanded(
+                              child: PopPanel(
+                                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+                                borderRadius: tokens.controlRadius,
+                                shadowOffset: Offset.zero,
+                                backgroundColor: tokens.surfaceAlt,
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  children: [
+                                    Icon(Icons.info_outline_rounded, size: 15, color: tokens.textSecondary),
+                                    const SizedBox(width: 6),
+                                    Flexible(
+                                      child: Text(
+                                        'Mode Author tidak bisa Follow',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
                           if (canTip) ...[
-                            const SizedBox(width: 12),
-                            OutlinedButton.icon(
+                            const SizedBox(width: 10),
+                            PopButton(
+                              label: 'Tip',
+                              icon: Icons.monetization_on_rounded,
+                              isPrimary: false,
+                              isFullWidth: false,
+                              height: 46,
+                              foregroundColor: Colors.amber[800],
+                              padding: const EdgeInsets.symmetric(horizontal: 20),
                               onPressed: () => _showTipSheet(context),
-                              icon: const Icon(Icons.monetization_on_rounded, size: 18),
-                              label: const Text('Tip', style: TextStyle(fontWeight: FontWeight.bold)),
-                              style: OutlinedButton.styleFrom(
-                                foregroundColor: Colors.orange,
-                                side: const BorderSide(color: Colors.orange, width: 2),
-                                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 24),
-                                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                              ),
                             ),
                           ],
                         ],
@@ -590,7 +710,9 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                               onPressed: () async {
                                 Navigator.pop(context);
                                 final ok = await authProv.switchRole(role: 'reader');
-                                if (!ok && context.mounted) {
+                                if (ok && context.mounted) {
+                                  context.go('/home');
+                                } else if (!ok && context.mounted) {
                                   ScaffoldMessenger.of(
                                     context,
                                   ).showSnackBar(SnackBar(content: Text(authProv.errorMessage ?? 'Gagal switch role')));
@@ -632,41 +754,38 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                 const SizedBox(height: 8),
               ],
             ), // Column
-              ],
-            ), // Stack
           ), // SliverToBoxAdapter
-
           // ═══════════════ TAB BAR ═══════════════
           SliverPersistentHeader(
             pinned: true,
             delegate: _SliverTabBarDelegate(
               TabBar(
                 controller: _tabController,
-                labelColor: theme.primaryColor,
-                unselectedLabelColor: Colors.grey[500],
-                indicatorColor: theme.primaryColor,
+                labelColor: tokens.accent,
+                unselectedLabelColor: tokens.textSecondary,
+                indicatorColor: tokens.accent,
                 indicatorSize: TabBarIndicatorSize.label,
-                labelStyle: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                labelStyle: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
                 tabs: const [
                   Tab(text: 'Series'),
                   Tab(text: 'Top Supporters'),
                   Tab(text: 'About'),
                 ],
               ),
-              theme.scaffoldBackgroundColor,
+              tokens.background,
             ),
           ),
         ],
         body: TabBarView(
           controller: _tabController,
-          children: [_buildSeriesTab(theme), _buildSupportersTab(theme), _buildAboutTab(theme)],
+          children: [_buildSeriesTab(theme), _buildSupportersTab(theme, tokens), _buildAboutTab(theme, tokens)],
         ),
       ),
     );
   }
 
   // ─── Social Links Row ───
-  Widget _buildSocialLinks(Map<String, dynamic> links, ThemeData theme) {
+  Widget _buildSocialLinks(Map<String, dynamic> links, ThemeData theme, AppThemeTokens tokens) {
     String getUrl(String key) {
       final val = links[key];
       if (val is Map) {
@@ -708,40 +827,40 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
 
     if (socialItems.isEmpty) return const SizedBox.shrink();
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    return Wrap(
+      alignment: WrapAlignment.center,
+      spacing: 8,
+      runSpacing: 6,
       children: socialItems.map((item) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: () {
-              final url = item['url'].toString();
-              if (url.isNotEmpty) {
-                final uri = Uri.parse(url.startsWith('http') ? url : 'https://$url');
-                launchUrl(uri, mode: LaunchMode.externalApplication).catchError((e) {
-                  debugPrint('Gagal membuka URL: $e');
-                  return false;
-                });
-              }
-            },
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              decoration: BoxDecoration(
-                color: theme.primaryColor.withAlpha(15),
-                borderRadius: BorderRadius.circular(16),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(item['icon'] as IconData, size: 14, color: theme.primaryColor),
-                  const SizedBox(width: 4),
-                  Text(
-                    item['label'] as String,
-                    style: TextStyle(fontSize: 11, color: theme.primaryColor, fontWeight: FontWeight.w500),
-                  ),
-                ],
-              ),
+        return InkWell(
+          borderRadius: BorderRadius.circular(tokens.controlRadius),
+          onTap: () {
+            final url = item['url'].toString();
+            if (url.isNotEmpty) {
+              final uri = Uri.parse(url.startsWith('http') ? url : 'https://$url');
+              launchUrl(uri, mode: LaunchMode.externalApplication).catchError((e) {
+                debugPrint('Gagal membuka URL: $e');
+                return false;
+              });
+            }
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: tokens.surfaceAlt,
+              borderRadius: BorderRadius.circular(tokens.controlRadius),
+              border: Border.all(color: tokens.border, width: 1),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(item['icon'] as IconData, size: 14, color: tokens.accent),
+                const SizedBox(width: 4),
+                Text(
+                  item['label'] as String,
+                  style: TextStyle(fontSize: 11.5, color: tokens.textPrimary, fontWeight: FontWeight.w600),
+                ),
+              ],
             ),
           ),
         );
@@ -750,27 +869,52 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
   }
 
   // ─── Stat widget ───
-  Widget _buildStat(String value, String label, ThemeData theme) {
-    return SizedBox(
-      width: 80,
-      child: Column(
-        children: [
-          Text(
-            value,
-            style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: theme.textTheme.displayLarge?.color),
+  Widget _buildStat(
+    String value,
+    String label,
+    AppThemeTokens tokens, {
+    VoidCallback? onTap,
+    bool showChevron = false,
+  }) {
+    final child = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontFamily: tokens.displayFamily,
+            fontSize: 21,
+            fontWeight: FontWeight.w800,
+            color: tokens.textPrimary,
           ),
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500, color: Colors.grey[500]),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 3),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              label,
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tokens.textSecondary),
+            ),
+            if (showChevron) ...[
+              const SizedBox(width: 2),
+              Icon(Icons.chevron_right_rounded, size: 14, color: tokens.accent),
+            ],
+          ],
+        ),
+      ],
+    );
+
+    if (onTap == null) return child;
+    return InkWell(
+      borderRadius: BorderRadius.circular(10),
+      onTap: onTap,
+      child: Padding(padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 6), child: child),
     );
   }
 
-  Widget _buildStatDivider() {
-    return Container(width: 1, height: 40, color: Colors.grey.withAlpha(40));
+  Widget _buildStatDivider(AppThemeTokens tokens) {
+    return Container(width: 1, height: 34, color: tokens.border.withValues(alpha: 0.35));
   }
 
   // ─── Series Tab ───
@@ -824,16 +968,37 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
   }
 
   // ─── Top Supporters Tab ───
-  Widget _buildSupportersTab(ThemeData theme) {
+  Widget _buildSupportersTab(ThemeData theme, AppThemeTokens tokens) {
     if (_topSupporters.isEmpty) {
       return Center(
-        child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            Icon(Icons.volunteer_activism_outlined, size: 48, color: Colors.grey[300]),
-            const SizedBox(height: 8),
-            Text('Belum ada supporter', style: TextStyle(color: Colors.grey[500])),
-          ],
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: PopPanel(
+            padding: const EdgeInsets.all(24),
+            borderRadius: tokens.cardRadius,
+            backgroundColor: tokens.surface,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(Icons.volunteer_activism_outlined, size: 42, color: tokens.textSecondary),
+                const SizedBox(height: 10),
+                Text(
+                  'Belum ada supporter',
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontWeight: FontWeight.w700,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  'Dukungan tip koin dari pembaca akan tampil di papan ini.',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
+                ),
+              ],
+            ),
+          ),
         ),
       );
     }
@@ -849,137 +1014,244 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
         final total = sup['total_spend'] ?? 0;
         final sAvatar = ApiService.getImageUrl(user['avatar_url']);
         final supporterId = user['id'] is int ? user['id'] as int : int.tryParse('${user['id']}');
+        final isTop3 = i < 3;
 
-        return InkWell(
-          borderRadius: BorderRadius.circular(16),
-          onTap: supporterId == null
-              ? null
-              : () => Navigator.push(
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: PopPanel(
+            onTap: supporterId == null
+                ? null
+                : () => Navigator.push(
                     context,
                     MaterialPageRoute(builder: (_) => ReaderProfileScreen(userId: supporterId)),
                   ),
-          child: Container(
-          margin: const EdgeInsets.only(bottom: 12),
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: i < 3
-                ? [const Color(0xFFFFF8E1), const Color(0xFFF5F5F5), const Color(0xFFFBE9E7)][i]
-                : theme.cardColor,
-            borderRadius: BorderRadius.circular(16),
-            border: i < 3
-                ? Border.all(
-                    color: [const Color(0xFFFFD700), const Color(0xFFC0C0C0), const Color(0xFFCD7F32)][i].withAlpha(80),
-                  )
-                : null,
-          ),
-          child: Row(
-            children: [
-              SizedBox(
-                width: 32,
-                child: i < 3
-                    ? Icon(Icons.emoji_events_rounded, size: 22, color: medalColors[i])
-                    : Text(
-                        '${i + 1}',
-                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Colors.grey[600]),
-                        textAlign: TextAlign.center,
-                      ),
-              ),
-              const SizedBox(width: 12),
-              CircleAvatar(
-                radius: 20,
-                backgroundImage: sAvatar.isNotEmpty ? CachedNetworkImageProvider(sAvatar, maxWidth: 150) : null,
-                child: sAvatar.isEmpty ? const Icon(Icons.person, size: 20) : null,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      user['pen_name'] ?? user['name'] ?? 'User',
-                      style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 14),
-                    ),
-                    Text('${_formatCount(total)} coins', style: TextStyle(fontSize: 12, color: Colors.grey[500])),
-                  ],
+            padding: const EdgeInsets.all(14),
+            borderRadius: tokens.cardRadius,
+            shadowOffset: const Offset(2, 2),
+            backgroundColor: isTop3
+                ? Color.alphaBlend(medalColors[i].withValues(alpha: 0.14), tokens.surface)
+                : tokens.surface,
+            borderColor: isTop3 ? medalColors[i] : tokens.border,
+            child: Row(
+              children: [
+                SizedBox(
+                  width: 32,
+                  child: isTop3
+                      ? Icon(Icons.emoji_events_rounded, size: 22, color: medalColors[i])
+                      : Text(
+                          '${i + 1}',
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 15,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textSecondary,
+                          ),
+                          textAlign: TextAlign.center,
+                        ),
                 ),
-              ),
-              Icon(Icons.monetization_on, color: Colors.amber[600], size: 20),
-            ],
+                const SizedBox(width: 12),
+                Container(
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    border: Border.all(color: isTop3 ? medalColors[i] : tokens.border, width: 1.5),
+                  ),
+                  child: CircleAvatar(
+                    radius: 20,
+                    backgroundColor: tokens.surfaceAlt,
+                    backgroundImage: sAvatar.isNotEmpty ? CachedNetworkImageProvider(sAvatar, maxWidth: 150) : null,
+                    child: sAvatar.isEmpty ? Icon(Icons.person_rounded, size: 20, color: tokens.textSecondary) : null,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        user['pen_name'] ?? user['name'] ?? 'Pembaca',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontWeight: FontWeight.w700,
+                          fontSize: 14,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                      Text(
+                        '${_formatCount(total)} koin dukungan',
+                        style: TextStyle(fontSize: 12, color: tokens.textSecondary, fontWeight: FontWeight.w500),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(Icons.monetization_on_rounded, color: Colors.amber[600], size: 20),
+              ],
+            ),
           ),
-        ),
         );
       },
     );
   }
 
+  String _formatJoinedDate(dynamic raw) {
+    if (raw == null) return '';
+    final dt = DateTime.tryParse(raw.toString())?.toLocal();
+    if (dt == null) return '';
+    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+    return '${dt.day} ${months[dt.month - 1]} ${dt.year}';
+  }
+
   // ─── About Tab ───
-  Widget _buildAboutTab(ThemeData theme) {
-    final bio = _author!['bio'] ?? 'No bio available.';
-    final tier = _author!['author_tier'];
+  Widget _buildAboutTab(ThemeData theme, AppThemeTokens tokens) {
+    final rawBio = (_author!['author_bio'] ?? _author!['bio'] ?? '').toString().trim();
+    final tier = (_author!['author_tier'] ?? 'bronze').toString().toLowerCase();
+    final tierCol = _tierColor(tier);
+    final followers = (_author!['followers_count'] as num?)?.toInt() ?? 0;
+    final totalViews = (_author!['total_views'] as num?)?.toInt() ?? 0;
+    final joinedStr = _formatJoinedDate(_author!['joined_at']);
+    final aboutSocialLinks = _parseSocialLinks(_author!['author_social_links'] ?? _author!['social_links']);
+
+    // Next tier milestone aligned with creator tier criteria (Silver: 100 followers + 100 views)
+    final String nextTierName;
+    final int targetFollowers;
+    if (tier == 'bronze' || tier == 'new') {
+      nextTierName = 'Silver Tier';
+      targetFollowers = 100;
+    } else if (tier == 'silver') {
+      nextTierName = 'Gold Tier';
+      targetFollowers = 500;
+    } else if (tier == 'gold') {
+      nextTierName = 'Diamond Tier';
+      targetFollowers = 2000;
+    } else if (tier == 'diamond') {
+      nextTierName = 'Popular Tier';
+      targetFollowers = 7000;
+    } else {
+      nextTierName = 'Tier Tertinggi';
+      targetFollowers = followers > 0 ? followers : 100;
+    }
+    final progress = targetFollowers > 0 ? (followers / targetFollowers).clamp(0.0, 1.0) : 1.0;
 
     return SingleChildScrollView(
       padding: const EdgeInsets.all(20),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // About section
-          const Text('About', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-          const SizedBox(height: 8),
-          Text(bio, style: TextStyle(fontSize: 14, color: Colors.grey[600], height: 1.6)),
-          const SizedBox(height: 24),
-
-          // Info cards
-          _buildInfoCard(
-            Icons.star_rounded,
-            'Author Tier',
-            tier != null ? '${tier[0].toUpperCase()}${tier.substring(1)}' : 'New Author',
-            _tierColor(tier),
-            theme,
+          PopPanel(
+            padding: const EdgeInsets.all(16),
+            borderRadius: tokens.cardRadius,
+            shadowOffset: const Offset(2, 2),
+            backgroundColor: tokens.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Tentang Kreator',
+                  style: TextStyle(
+                    fontFamily: tokens.displayFamily,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                    color: tokens.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  rawBio.isNotEmpty ? rawBio : 'Kreator ini belum menambahkan bio.',
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    color: rawBio.isNotEmpty ? tokens.textPrimary : tokens.textSecondary,
+                    height: 1.55,
+                  ),
+                ),
+                if (joinedStr.isNotEmpty) ...[
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Icon(Icons.calendar_today_rounded, size: 14, color: tokens.textSecondary),
+                      const SizedBox(width: 6),
+                      Text(
+                        'Bergabung sejak $joinedStr',
+                        style: TextStyle(fontSize: 12, color: tokens.textSecondary, fontWeight: FontWeight.w600),
+                      ),
+                    ],
+                  ),
+                ],
+                if (aboutSocialLinks.isNotEmpty) ...[
+                  const SizedBox(height: 14),
+                  Align(
+                    alignment: Alignment.centerLeft,
+                    child: _buildSocialLinks(aboutSocialLinks, Theme.of(context), tokens),
+                  ),
+                ],
+              ],
+            ),
           ),
-          _buildInfoCard(
-            Icons.people_alt_rounded,
-            'Followers',
-            _formatCount(_author!['followers_count'] ?? 0),
-            theme.primaryColor,
-            theme,
-          ),
-          _buildInfoCard(
-            Icons.auto_stories_rounded,
-            'Published Series',
-            '${_author!['series_count'] ?? 0}',
-            Colors.orange,
-            theme,
-          ),
-          _buildInfoCard(
-            Icons.remove_red_eye_rounded,
-            'Total Views',
-            _formatCount(_author!['total_views'] ?? 0),
-            Colors.teal,
-            theme,
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildInfoCard(IconData icon, String title, String value, Color color, ThemeData theme) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(color: Colors.grey.withAlpha(25), borderRadius: BorderRadius.circular(14)),
-      child: Row(
-        children: [
-          Container(
-            width: 40,
-            height: 40,
-            decoration: BoxDecoration(color: color.withAlpha(25), borderRadius: BorderRadius.circular(10)),
-            child: Icon(icon, color: color, size: 20),
-          ),
-          const SizedBox(width: 14),
-          Expanded(child: Text(title, style: const TextStyle(fontSize: 14))),
-          Text(
-            value,
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: theme.textTheme.displayLarge?.color),
+          const SizedBox(height: 14),
+          PopPanel(
+            padding: const EdgeInsets.all(16),
+            borderRadius: tokens.cardRadius,
+            shadowOffset: const Offset(2, 2),
+            backgroundColor: tokens.surface,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 36,
+                      height: 36,
+                      decoration: BoxDecoration(
+                        color: tierCol.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: tierCol.withValues(alpha: 0.5)),
+                      ),
+                      child: Icon(Icons.workspace_premium_rounded, color: tierCol, size: 20),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Status Tier Kreator',
+                            style: TextStyle(fontSize: 12, color: tokens.textSecondary, fontWeight: FontWeight.w600),
+                          ),
+                          Text(
+                            '${tier[0].toUpperCase()}${tier.substring(1)} Tier',
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontSize: 15,
+                              fontWeight: FontWeight.w800,
+                              color: tokens.textPrimary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Text(
+                      nextTierName,
+                      style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: tokens.accent),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 8,
+                    backgroundColor: tokens.surfaceAlt,
+                    valueColor: AlwaysStoppedAnimation<Color>(tokens.accent),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  '${_formatCount(followers)} / ${_formatCount(targetFollowers)} Followers • ${_formatCount(totalViews)} total views',
+                  style: TextStyle(fontSize: 12, color: tokens.textSecondary, fontWeight: FontWeight.w500),
+                ),
+              ],
+            ),
           ),
         ],
       ),
@@ -1016,7 +1288,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     final penNameCtrl = TextEditingController(text: user?['pen_name'] ?? '');
     final bioCtrl = TextEditingController(text: user?['author_bio'] ?? '');
 
-    final socialLinks = user?['author_social_links'];
+    final socialLinks = user?['author_social_links'] ?? user?['social_links'];
     Map<String, dynamic> links = {};
     if (socialLinks != null) {
       links = socialLinks is String ? jsonDecode(socialLinks) : Map<String, dynamic>.from(socialLinks);
@@ -1025,7 +1297,15 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     final igCtrl = TextEditingController(text: _extractUrl(links, 'instagram'));
     final tiktokCtrl = TextEditingController(text: _extractUrl(links, 'tiktok'));
     final wattpadCtrl = TextEditingController(text: _extractUrl(links, 'wattpad'));
+    final twitterCtrl = TextEditingController(text: _extractUrl(links, 'twitter'));
     final webCtrl = TextEditingController(text: _extractUrl(links, 'website'));
+    final socialVisibility = ValueNotifier<Map<String, bool>>({
+      'instagram': _extractVisible(links, 'instagram'),
+      'tiktok': _extractVisible(links, 'tiktok'),
+      'wattpad': _extractVisible(links, 'wattpad'),
+      'twitter': _extractVisible(links, 'twitter'),
+      'website': _extractVisible(links, 'website'),
+    });
 
     final avatarUrl = user?['author_avatar_url'] ?? '';
     final selectedAvatar = ValueNotifier<File?>(null);
@@ -1131,8 +1411,6 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
               ),
               const SizedBox(height: 16),
 
-
-
               // ── Banner Upload Section ──
               const Text('Profile Banner', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
               const SizedBox(height: 8),
@@ -1144,7 +1422,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                       valueListenable: selectedBanner,
                       builder: (context, file, _) {
                         final hasExistingBanner = user?['author_banner_url'] != null && !deleted;
-                        
+
                         return Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
@@ -1161,23 +1439,23 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                                       child: Image.file(file, fit: BoxFit.cover),
                                     )
                                   : hasExistingBanner
-                                      ? ClipRRect(
-                                          borderRadius: BorderRadius.circular(12),
-                                          child: CachedNetworkImage(
-                                            imageUrl: ApiService.getImageUrl(user!['author_banner_url']),
-                                            fit: BoxFit.cover,
-                                          ),
-                                        )
-                                      : Center(
-                                          child: Column(
-                                            mainAxisAlignment: MainAxisAlignment.center,
-                                            children: [
-                                              Icon(Icons.image_outlined, size: 40, color: Colors.grey[400]),
-                                              const SizedBox(height: 8),
-                                              Text('No banner', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
-                                            ],
-                                          ),
-                                        ),
+                                  ? ClipRRect(
+                                      borderRadius: BorderRadius.circular(12),
+                                      child: CachedNetworkImage(
+                                        imageUrl: ApiService.getImageUrl(user!['author_banner_url']),
+                                        fit: BoxFit.cover,
+                                      ),
+                                    )
+                                  : Center(
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        children: [
+                                          Icon(Icons.image_outlined, size: 40, color: Colors.grey[400]),
+                                          const SizedBox(height: 8),
+                                          Text('No banner', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+                                        ],
+                                      ),
+                                    ),
                             ),
                             const SizedBox(height: 12),
                             Row(
@@ -1186,7 +1464,10 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                                   child: OutlinedButton.icon(
                                     onPressed: () async {
                                       final picker = ImagePicker();
-                                      final pickedFile = await picker.pickImage(source: ImageSource.gallery, imageQuality: 85);
+                                      final pickedFile = await picker.pickImage(
+                                        source: ImageSource.gallery,
+                                        imageQuality: 85,
+                                      );
                                       if (pickedFile != null) {
                                         selectedBanner.value = File(pickedFile.path);
                                         isBannerDeleted.value = false;
@@ -1254,15 +1535,72 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
               const SizedBox(height: 24),
 
               _editField('Username', usernameCtrl, hint: 'huruf kecil, angka, underscore'),
-              _editField('Pen Name', penNameCtrl),
-              _editField('Bio', bioCtrl, maxLines: 3),
+              _editField('Pen Name (Nama Pena Kreator)', penNameCtrl),
+              _editField('Bio Kreator', bioCtrl, maxLines: 3),
               const SizedBox(height: 8),
-              const Text('Social Links', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 8),
-              _editField('Instagram URL', igCtrl),
-              _editField('TikTok URL', tiktokCtrl),
-              _editField('Wattpad URL', wattpadCtrl),
-              _editField('Website URL', webCtrl),
+              const Text(
+                'Tautan Sosial Media (Profil Author)',
+                style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Aktifkan toggle untuk menampilkan ikon tautan di profil Author-mu.',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 10),
+              ValueListenableBuilder<Map<String, bool>>(
+                valueListenable: socialVisibility,
+                builder: (context, vis, _) {
+                  void toggleKey(String key, bool val) {
+                    socialVisibility.value = {...vis, key: val};
+                  }
+
+                  return Column(
+                    children: [
+                      _editSocialField(
+                        label: 'Instagram URL',
+                        hint: 'https://instagram.com/username',
+                        icon: Icons.camera_alt_outlined,
+                        ctrl: igCtrl,
+                        isVisible: vis['instagram'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('instagram', v),
+                      ),
+                      _editSocialField(
+                        label: 'TikTok URL',
+                        hint: 'https://tiktok.com/@username',
+                        icon: Icons.music_note_outlined,
+                        ctrl: tiktokCtrl,
+                        isVisible: vis['tiktok'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('tiktok', v),
+                      ),
+                      _editSocialField(
+                        label: 'Wattpad URL',
+                        hint: 'https://wattpad.com/user/username',
+                        icon: Icons.auto_stories_outlined,
+                        ctrl: wattpadCtrl,
+                        isVisible: vis['wattpad'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('wattpad', v),
+                      ),
+                      _editSocialField(
+                        label: 'X / Twitter URL',
+                        hint: 'https://x.com/username',
+                        icon: Icons.alternate_email,
+                        ctrl: twitterCtrl,
+                        isVisible: vis['twitter'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('twitter', v),
+                      ),
+                      _editSocialField(
+                        label: 'Website URL',
+                        hint: 'https://domainmu.com',
+                        icon: Icons.language,
+                        ctrl: webCtrl,
+                        isVisible: vis['website'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('website', v),
+                      ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
@@ -1275,28 +1613,36 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                           : () async {
                               isSaving.value = true;
                               try {
+                                final vis = socialVisibility.value;
+                                final encodedSocial = jsonEncode({
+                                  'instagram': {
+                                    'url': igCtrl.text.trim(),
+                                    'is_visible': (vis['instagram'] ?? true) && igCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'tiktok': {
+                                    'url': tiktokCtrl.text.trim(),
+                                    'is_visible': (vis['tiktok'] ?? true) && tiktokCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'wattpad': {
+                                    'url': wattpadCtrl.text.trim(),
+                                    'is_visible': (vis['wattpad'] ?? true) && wattpadCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'twitter': {
+                                    'url': twitterCtrl.text.trim(),
+                                    'is_visible': (vis['twitter'] ?? true) && twitterCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'website': {
+                                    'url': webCtrl.text.trim(),
+                                    'is_visible': (vis['website'] ?? true) && webCtrl.text.trim().isNotEmpty,
+                                  },
+                                });
                                 final fields = <String, String>{
+                                  'profile_role': 'author',
                                   'username': usernameCtrl.text.trim().toLowerCase(),
                                   'pen_name': penNameCtrl.text.trim(),
                                   'author_bio': bioCtrl.text.trim(),
-                                  'author_social_links': jsonEncode({
-                                    'instagram': {
-                                      'url': igCtrl.text.trim(),
-                                      'is_visible': igCtrl.text.trim().isNotEmpty,
-                                    },
-                                    'tiktok': {
-                                      'url': tiktokCtrl.text.trim(),
-                                      'is_visible': tiktokCtrl.text.trim().isNotEmpty,
-                                    },
-                                    'wattpad': {
-                                      'url': wattpadCtrl.text.trim(),
-                                      'is_visible': wattpadCtrl.text.trim().isNotEmpty,
-                                    },
-                                    'website': {
-                                      'url': webCtrl.text.trim(),
-                                      'is_visible': webCtrl.text.trim().isNotEmpty,
-                                    },
-                                  }),
+                                  'social_links': encodedSocial,
+                                  'author_social_links': encodedSocial,
                                   '_method': 'PUT',
                                 };
 
@@ -1314,8 +1660,6 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                                     files: {'banner': selectedBanner.value!},
                                   );
                                 }
-
-
 
                                 final response = await ApiService.multipart(
                                   ApiEndpoints.updateProfile,
@@ -1337,10 +1681,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                                   debugPrint('Profile update failed: ${response.message}');
                                   if (ctx.mounted) {
                                     ScaffoldMessenger.of(ctx).showSnackBar(
-                                      SnackBar(
-                                        content: Text(userMessage(response)),
-                                        backgroundColor: Colors.red,
-                                      ),
+                                      SnackBar(content: Text(userMessage(response)), backgroundColor: Colors.red),
                                     );
                                   }
                                 }
@@ -1408,6 +1749,66 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     return '';
   }
 
+  bool _extractVisible(Map<String, dynamic> links, String key) {
+    final val = links[key];
+    if (val is Map) {
+      final url = val['url']?.toString().trim() ?? '';
+      if (url.isEmpty) return true;
+      if (val.containsKey('is_visible')) {
+        return val['is_visible'] != false && val['is_visible'] != 'false';
+      }
+      return true;
+    }
+    return true;
+  }
+
+  Widget _editSocialField({
+    required String label,
+    required String hint,
+    required IconData icon,
+    required TextEditingController ctrl,
+    required bool isVisible,
+    required ValueChanged<bool> onVisibilityChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: ctrl,
+              style: const TextStyle(fontSize: 13.5),
+              decoration: InputDecoration(
+                prefixIcon: Icon(icon, size: 18),
+                labelText: label,
+                hintText: hint,
+                labelStyle: TextStyle(fontSize: 12.5, color: Colors.grey[600]),
+                hintStyle: TextStyle(fontSize: 11.5, color: Colors.grey[400]),
+                filled: true,
+                fillColor: Theme.of(context).cardColor,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Tampilkan di profil',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Switch.adaptive(value: isVisible, onChanged: onVisibilityChanged),
+                Text(
+                  isVisible ? 'Tampil' : 'Sembunyi',
+                  style: TextStyle(fontSize: 10, color: Colors.grey[600], fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
 
 // ─── Notification Preferences bottom sheet ───
@@ -1482,7 +1883,8 @@ class _NotifPrefsSheetState extends State<_NotifPrefsSheet> {
         children: [
           Center(
             child: Container(
-              width: 40, height: 4,
+              width: 40,
+              height: 4,
               decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
             ),
           ),
@@ -1498,13 +1900,15 @@ class _NotifPrefsSheetState extends State<_NotifPrefsSheet> {
           if (_isLoading)
             const Center(child: CircularProgressIndicator())
           else
-            ..._labels.entries.map((e) => SwitchListTile(
-              contentPadding: EdgeInsets.zero,
-              title: Text(e.value, style: const TextStyle(fontSize: 14)),
-              value: _prefs[e.key] ?? true,
-              activeThumbColor: theme.primaryColor,
-              onChanged: (v) => setState(() => _prefs[e.key] = v),
-            )),
+            ..._labels.entries.map(
+              (e) => SwitchListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(e.value, style: const TextStyle(fontSize: 14)),
+                value: _prefs[e.key] ?? true,
+                activeThumbColor: theme.primaryColor,
+                onChanged: (v) => setState(() => _prefs[e.key] = v),
+              ),
+            ),
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
@@ -1516,7 +1920,11 @@ class _NotifPrefsSheetState extends State<_NotifPrefsSheet> {
                 shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
               ),
               child: _isSaving
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
                   : const Text('Simpan', style: TextStyle(fontWeight: FontWeight.bold)),
             ),
           ),
@@ -1533,12 +1941,7 @@ class _TipSheet extends StatefulWidget {
   final int myCoins;
   final void Function(int remaining) onSuccess;
 
-  const _TipSheet({
-    required this.authorId,
-    required this.penName,
-    required this.myCoins,
-    required this.onSuccess,
-  });
+  const _TipSheet({required this.authorId, required this.penName, required this.myCoins, required this.onSuccess});
 
   @override
   State<_TipSheet> createState() => _TipSheetState();
@@ -1551,6 +1954,16 @@ class _TipSheetState extends State<_TipSheet> {
   bool _isSending = false;
 
   @override
+  void initState() {
+    super.initState();
+    if (widget.myCoins < 50 && widget.myCoins >= 10) {
+      _selected = 10;
+    } else if (widget.myCoins < 10) {
+      _selected = 10;
+    }
+  }
+
+  @override
   void dispose() {
     _msgCtrl.dispose();
     super.dispose();
@@ -1558,17 +1971,14 @@ class _TipSheetState extends State<_TipSheet> {
 
   Future<void> _send() async {
     if (_selected > widget.myCoins) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Koin tidak cukup'), backgroundColor: Colors.red),
-      );
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(const SnackBar(content: Text('Koin tidak cukup'), backgroundColor: Colors.red));
       return;
     }
     setState(() => _isSending = true);
     try {
-      final body = <String, dynamic>{
-        'author_id': widget.authorId,
-        'amount': _selected,
-      };
+      final body = <String, dynamic>{'author_id': widget.authorId, 'amount': _selected};
       if (_msgCtrl.text.trim().isNotEmpty) body['message'] = _msgCtrl.text.trim();
 
       final res = await ApiService.post(ApiEndpoints.tip, body: body);
@@ -1579,15 +1989,13 @@ class _TipSheetState extends State<_TipSheet> {
         Navigator.pop(context);
         widget.onSuccess(remaining is int ? remaining : int.tryParse('$remaining') ?? 0);
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.message), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res.message), backgroundColor: Colors.red));
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMessage(e)), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(errorMessage(e)), backgroundColor: Colors.red));
       }
     } finally {
       if (mounted) setState(() => _isSending = false);
@@ -1608,7 +2016,8 @@ class _TipSheetState extends State<_TipSheet> {
           // Handle
           Center(
             child: Container(
-              width: 40, height: 4,
+              width: 40,
+              height: 4,
               decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(2)),
             ),
           ),
@@ -1628,14 +2037,45 @@ class _TipSheetState extends State<_TipSheet> {
             ],
           ),
           const SizedBox(height: 6),
-          Text(
-            'Saldo koin kamu: ${widget.myCoins} koin',
-            style: TextStyle(fontSize: 13, color: Colors.grey[500]),
-          ),
+          Text('Saldo koin kamu: ${widget.myCoins} koin', style: TextStyle(fontSize: 13, color: Colors.grey[500])),
+          if (!canAfford) ...[
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: Colors.red.withValues(alpha: 0.35)),
+              ),
+              child: Row(
+                children: [
+                  const Expanded(
+                    child: Text(
+                      'Saldo koinmu belum mencukupi untuk nominal ini.',
+                      style: TextStyle(fontSize: 12, color: Colors.red, fontWeight: FontWeight.w600),
+                    ),
+                  ),
+                  TextButton(
+                    onPressed: () {
+                      Navigator.pop(context);
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => const WalletScreen()),
+                      );
+                    },
+                    child: const Text('Top-Up'),
+                  ),
+                ],
+              ),
+            ),
+          ],
           const SizedBox(height: 20),
 
           // Amount selector
-          Text('Pilih jumlah koin', style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textTheme.bodyLarge?.color)),
+          Text(
+            'Pilih jumlah koin',
+            style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: theme.textTheme.bodyLarge?.color),
+          ),
           const SizedBox(height: 10),
           Wrap(
             spacing: 10,
@@ -1652,11 +2092,15 @@ class _TipSheetState extends State<_TipSheet> {
                     color: selected
                         ? Colors.orange[600]
                         : affordable
-                            ? theme.cardColor
-                            : Colors.grey.withAlpha(40),
+                        ? theme.cardColor
+                        : Colors.grey.withAlpha(40),
                     borderRadius: BorderRadius.circular(12),
                     border: Border.all(
-                      color: selected ? Colors.orange[600]! : affordable ? Colors.grey.withAlpha(60) : Colors.transparent,
+                      color: selected
+                          ? Colors.orange[600]!
+                          : affordable
+                          ? Colors.grey.withAlpha(60)
+                          : Colors.transparent,
                       width: selected ? 2 : 1,
                     ),
                     boxShadow: selected
@@ -1669,7 +2113,11 @@ class _TipSheetState extends State<_TipSheet> {
                       Icon(
                         Icons.monetization_on_rounded,
                         size: 16,
-                        color: selected ? Colors.white : affordable ? Colors.orange[600] : Colors.grey[400],
+                        color: selected
+                            ? Colors.white
+                            : affordable
+                            ? Colors.orange[600]
+                            : Colors.grey[400],
                       ),
                       const SizedBox(width: 4),
                       Text(
@@ -1677,7 +2125,11 @@ class _TipSheetState extends State<_TipSheet> {
                         style: TextStyle(
                           fontWeight: FontWeight.bold,
                           fontSize: 15,
-                          color: selected ? Colors.white : affordable ? theme.textTheme.bodyLarge?.color : Colors.grey[400],
+                          color: selected
+                              ? Colors.white
+                              : affordable
+                              ? theme.textTheme.bodyLarge?.color
+                              : Colors.grey[400],
                         ),
                       ),
                     ],
@@ -1712,10 +2164,18 @@ class _TipSheetState extends State<_TipSheet> {
             child: FilledButton.icon(
               onPressed: _isSending || !canAfford ? null : _send,
               icon: _isSending
-                  ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                    )
                   : const Icon(Icons.send_rounded, size: 18),
               label: Text(
-                _isSending ? 'Mengirim...' : canAfford ? 'Kirim $_selected Koin' : 'Koin Tidak Cukup',
+                _isSending
+                    ? 'Mengirim...'
+                    : canAfford
+                    ? 'Kirim $_selected Koin'
+                    : 'Koin Tidak Cukup',
                 style: const TextStyle(fontSize: 15, fontWeight: FontWeight.bold),
               ),
               style: FilledButton.styleFrom(

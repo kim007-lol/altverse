@@ -4,22 +4,22 @@ import 'package:flutter/material.dart';
 enum AppThemePreset {
   inkPaper(
     label: 'Ink & Paper',
-    tagline: 'Hangat & editorial',
-    description: 'Kertas krem, aksen burnt orange, judul serif. Terasa seperti membaca tankobon.',
+    tagline: 'Klasik & sastra',
+    description: 'Kertas buku krem tua, aksen terakota, judul serif. Terasa seperti membaca novel cetak.',
     nativeBrightness: Brightness.light,
     icon: Icons.menu_book_rounded,
   ),
   midnightInk(
-    label: 'Midnight Ink',
-    tagline: 'Gelap & sinematik',
-    description: 'Hitam pekat, glass panel, neon ungu-cyan. Fokus penuh ke artwork.',
+    label: 'Obsidian Espresso',
+    tagline: 'Gelap hangat & sinematik',
+    description: 'Hitam arang kopi pekat tanpa bias warna ungu, fokus penuh ke cerita dan artwork.',
     nativeBrightness: Brightness.dark,
     icon: Icons.dark_mode_rounded,
   ),
   popPanel(
-    label: 'Pop Panel',
-    tagline: 'Pop & berani',
-    description: 'Kuning komik, outline tebal, judul super bold. Energi seperti cover manga.',
+    label: 'Beige Pop Editorial',
+    tagline: 'Hangat, tegas & Gen-Z friendly',
+    description: 'Palet Linen Cream (#FAF0E6), Warm Bisque (#FFF0DB), dan Latte (#D9B99B) dengan garis Neo-Brutalist proporsional.',
     nativeBrightness: Brightness.light,
     icon: Icons.auto_awesome_rounded,
   );
@@ -97,7 +97,7 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   double get buttonRadius => controlRadius;
   double get inputRadius => controlRadius;
   Color get surfaceSecondary => surfaceAlt;
-  String get fontFamily => 'Plus Jakarta Sans';
+  String get fontFamily => AppTheme.bodyFontFamily;
   bool get isDark => background.computeLuminance() < 0.5;
 
   @override
@@ -226,21 +226,21 @@ class AppTheme {
   static const Color darkTextPrimary = Color(0xFFFFFFFF);
   static const Color darkTextSecondary = Color(0xFFB0B0B0);
 
-  // ─── Preset accent untuk pemilih warna lama ───
+  // ─── Preset accent untuk pemilih warna ───
   static const List<Map<String, dynamic>> presetColors = [
-    {'name': 'Purple', 'color': Color(0xFFC084FC)},
-    {'name': 'Blue', 'color': Color(0xFF3B82F6)},
-    {'name': 'Pink', 'color': Color(0xFFEC4899)},
-    {'name': 'Orange', 'color': Color(0xFFF97316)},
+    {'name': 'Latte Beige', 'color': Color(0xFFD9B99B)},
+    {'name': 'Caramel Roast', 'color': Color(0xFF9E673B)},
+    {'name': 'Terracotta', 'color': Color(0xFFC2410C)},
+    {'name': 'Amber', 'color': Color(0xFFF59E0B)},
     {'name': 'Green', 'color': Color(0xFF22C55E)},
     {'name': 'Teal', 'color': Color(0xFF14B8A6)},
+    {'name': 'Blue', 'color': Color(0xFF3B82F6)},
+    {'name': 'Pink', 'color': Color(0xFFEC4899)},
     {'name': 'Red', 'color': Color(0xFFEF4444)},
-    {'name': 'Indigo', 'color': Color(0xFF6366F1)},
-    {'name': 'Amber', 'color': Color(0xFFF59E0B)},
-    {'name': 'Rose', 'color': Color(0xFFF43F5E)},
+    {'name': 'Purple', 'color': Color(0xFF8B5CF6)},
   ];
 
-  static const Color _defaultPrimary = Color(0xFF8B5CF6);
+  static const Color _defaultPrimary = Color(0xFF9E673B);
 
   // ─── Color helpers ───
 
@@ -260,7 +260,7 @@ class AppTheme {
   }
 
   static Color onColor(Color color) {
-    return color.computeLuminance() > 0.55 ? const Color(0xFF111111) : Colors.white;
+    return color.computeLuminance() > 0.55 ? const Color(0xFF1D1611) : Colors.white;
   }
 
   // ─── Accent bawaan tiap preset ───
@@ -268,34 +268,34 @@ class AppTheme {
   static Color signatureAccent(AppThemePreset preset, Brightness brightness) {
     switch (preset) {
       case AppThemePreset.inkPaper:
-        return brightness == Brightness.light ? const Color(0xFFC2410C) : const Color(0xFFE86B4A);
+        return brightness == Brightness.light ? const Color(0xFFB45309) : const Color(0xFFD99B66);
       case AppThemePreset.midnightInk:
-        return brightness == Brightness.light ? const Color(0xFF7C3AED) : const Color(0xFFA78BFA);
+        return brightness == Brightness.light ? const Color(0xFF8C5830) : const Color(0xFFC68B59);
       case AppThemePreset.popPanel:
-        return brightness == Brightness.light ? const Color(0xFF8B5CF6) : const Color(0xFFA78BFA);
+        return brightness == Brightness.light ? const Color(0xFF9E673B) : const Color(0xFFB87E4F);
     }
   }
 
   // ─── Token sets ───
 
   static const _inkPaperLight = AppThemeTokens(
-    background: Color(0xFFF4EDDF),
-    surface: Color(0xFFFBF6EC),
-    surfaceAlt: Color(0xFFEDE3D2),
+    background: Color(0xFFFAF0E6),
+    surface: Color(0xFFFFF8EE),
+    surfaceAlt: Color(0xFFEED9C4),
     textPrimary: Color(0xFF1B1712),
-    textSecondary: Color(0xFF6F675C),
-    border: Color(0xFFDED3C1),
-    accent: Color(0xFFC2410C),
-    accentSecondary: Color(0xFF0F766E),
+    textSecondary: Color(0xFF685B4E),
+    border: Color(0xFFD8C6AC),
+    accent: Color(0xFFB45309),
+    accentSecondary: Color(0xFFD9B99B),
     danger: Color(0xFFB91C1C),
-    readerBackground: Color(0xFFEFE7D8),
-    chromeBackground: Color(0xFFF4EDDF),
+    readerBackground: Color(0xFFFAF0E6),
+    chromeBackground: Color(0xFFFFF0DB),
     chromeForeground: Color(0xFF1B1712),
     displayFamily: 'Fraunces',
     displayWeight: FontWeight.w700,
     displayTracking: -0.3,
-    cardRadius: 14,
-    controlRadius: 12,
+    cardRadius: 10,
+    controlRadius: 8,
     borderWidth: 1,
     hardShadow: false,
     progressThickness: 2,
@@ -305,114 +305,114 @@ class AppTheme {
     background: Color(0xFF14110D),
     surface: Color(0xFF1E1913),
     surfaceAlt: Color(0xFF2A231B),
-    textPrimary: Color(0xFFF5EEE1),
+    textPrimary: Color(0xFFFAF0E6),
     textSecondary: Color(0xFFB8AC9A),
     border: Color(0xFF3B3328),
-    accent: Color(0xFFE86B4A),
-    accentSecondary: Color(0xFF5EEAD4),
+    accent: Color(0xFFD99B66),
+    accentSecondary: Color(0xFFD9B99B),
     danger: Color(0xFFF87171),
     readerBackground: Color(0xFF0F0C08),
     chromeBackground: Color(0xFF14110D),
-    chromeForeground: Color(0xFFF5EEE1),
+    chromeForeground: Color(0xFFFAF0E6),
     displayFamily: 'Fraunces',
     displayWeight: FontWeight.w700,
     displayTracking: -0.3,
-    cardRadius: 14,
-    controlRadius: 12,
+    cardRadius: 10,
+    controlRadius: 8,
     borderWidth: 1,
     hardShadow: false,
     progressThickness: 2,
   );
 
   static const _midnightInkLight = AppThemeTokens(
-    background: Color(0xFFF6F6FB),
+    background: Color(0xFFFAF0E6),
     surface: Color(0xFFFFFFFF),
-    surfaceAlt: Color(0xFFEDEDF6),
-    textPrimary: Color(0xFF0D0D14),
-    textSecondary: Color(0xFF6B6B7B),
-    border: Color(0xFFE1E1EC),
-    accent: Color(0xFF7C3AED),
-    accentSecondary: Color(0xFF0891B2),
+    surfaceAlt: Color(0xFFEED9C4),
+    textPrimary: Color(0xFF181411),
+    textSecondary: Color(0xFF665A50),
+    border: Color(0xFFD5C3AA),
+    accent: Color(0xFF8C5830),
+    accentSecondary: Color(0xFFD9B99B),
     danger: Color(0xFFDC2626),
-    readerBackground: Color(0xFFEDEDF5),
-    chromeBackground: Color(0xFFF6F6FB),
-    chromeForeground: Color(0xFF0D0D14),
+    readerBackground: Color(0xFFFAF0E6),
+    chromeBackground: Color(0xFFFFF0DB),
+    chromeForeground: Color(0xFF181411),
     displayFamily: 'SpaceGrotesk',
     displayWeight: FontWeight.w700,
     displayTracking: -0.9,
-    cardRadius: 18,
-    controlRadius: 14,
-    borderWidth: 1,
+    cardRadius: 12,
+    controlRadius: 8,
+    borderWidth: 1.5,
     hardShadow: false,
     progressThickness: 2,
   );
 
   static const _midnightInkDark = AppThemeTokens(
-    background: Color(0xFF07070A),
-    surface: Color(0xFF121218),
-    surfaceAlt: Color(0xFF1A1A23),
-    textPrimary: Color(0xFFF2F1F7),
-    textSecondary: Color(0xFFA5A3B3),
-    border: Color(0xFF2A2A35),
-    accent: Color(0xFFA78BFA),
-    accentSecondary: Color(0xFF67E8F9),
+    background: Color(0xFF0E0C0A),
+    surface: Color(0xFF171411),
+    surfaceAlt: Color(0xFF221D19),
+    textPrimary: Color(0xFFFAF0E6),
+    textSecondary: Color(0xFFB5A695),
+    border: Color(0xFF362D25),
+    accent: Color(0xFFC68B59),
+    accentSecondary: Color(0xFFD9B99B),
     danger: Color(0xFFF87171),
-    readerBackground: Color(0xFF050507),
-    chromeBackground: Color(0xFF07070A),
-    chromeForeground: Color(0xFFF2F1F7),
+    readerBackground: Color(0xFF0B0908),
+    chromeBackground: Color(0xFF171411),
+    chromeForeground: Color(0xFFFAF0E6),
     displayFamily: 'SpaceGrotesk',
     displayWeight: FontWeight.w700,
     displayTracking: -0.9,
-    cardRadius: 18,
-    controlRadius: 14,
-    borderWidth: 1,
+    cardRadius: 12,
+    controlRadius: 8,
+    borderWidth: 1.5,
     hardShadow: false,
     progressThickness: 2,
   );
 
   static const _popPanelLight = AppThemeTokens(
-    background: Color(0xFFFAF9F6),
-    surface: Color(0xFFFFFFFF),
-    surfaceAlt: Color(0xFFF4F2F9),
-    textPrimary: Color(0xFF18181B),
-    textSecondary: Color(0xFF71717A),
-    border: Color(0xFFE4E4E7),
-    accent: Color(0xFF8B5CF6),
-    accentSecondary: Color(0xFFFBBF24),
-    danger: Color(0xFFDC2626),
-    readerBackground: Color(0xFFFAF9F6),
-    chromeBackground: Color(0xFFFFFFFF),
-    chromeForeground: Color(0xFF18181B),
+    background: Color(0xFFFAF0E6),
+    surface: Color(0xFFFFF0DB),
+    surfaceAlt: Color(0xFFEED9C4),
+    textPrimary: Color(0xFF1D1611),
+    textSecondary: Color(0xFF6B5A4C),
+    border: Color(0xFFC9B699),
+    accent: Color(0xFF9E673B),
+    accentSecondary: Color(0xFFD9B99B),
+    danger: Color(0xFFB91C1C),
+    readerBackground: Color(0xFFFAF0E6),
+    chromeBackground: Color(0xFFFFF0DB),
+    chromeForeground: Color(0xFF1D1611),
     displayFamily: 'BricolageGrotesque',
     displayWeight: FontWeight.w800,
     displayTracking: -0.5,
-    cardRadius: 16,
-    controlRadius: 12,
-    borderWidth: 1.0,
-    hardShadow: false,
+    cardRadius: 12,
+    controlRadius: 8,
+    borderWidth: 1.5,
+    hardShadow: true,
     progressThickness: 3,
   );
 
   static const _popPanelDark = AppThemeTokens(
-    background: Color(0xFF0F0E14),
-    surface: Color(0xFF181720),
-    surfaceAlt: Color(0xFF23212E),
-    textPrimary: Color(0xFFF8FAFC),
-    textSecondary: Color(0xFF94A3B8),
-    border: Color(0xFF2E2C3D),
-    accent: Color(0xFFA78BFA),
-    accentSecondary: Color(0xFFFBBF24),
+    background: Color(0xFF13100D),
+    surface: Color(0xFF1C1713),
+    surfaceAlt: Color(0xFF27201B),
+    textPrimary: Color(0xFFFAF0E6),
+    textSecondary: Color(0xFFC2B29F),
+    border: Color(0xFF3D3229),
+    accent: Color(0xFFB87E4F),
+    accentSecondary: Color(0xFFD9B99B),
     danger: Color(0xFFF87171),
-    readerBackground: Color(0xFF0F0E14),
-    chromeBackground: Color(0xFF181720),
-    chromeForeground: Color(0xFFF8FAFC),
+    readerBackground: Color(0xFF100D0B),
+    chromeBackground: Color(0xFF1C1713),
+    chromeForeground: Color(0xFFFAF0E6),
     displayFamily: 'BricolageGrotesque',
     displayWeight: FontWeight.w800,
     displayTracking: -0.5,
-    cardRadius: 16,
-    controlRadius: 12,
-    borderWidth: 1.0,
-    hardShadow: false,
+    cardRadius: 12,
+    controlRadius: 8,
+    borderWidth: 1.5,
+    hardShadow: true,
     progressThickness: 3,
   );
 

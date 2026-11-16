@@ -1,10 +1,13 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/websocket_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../shared/providers/notification_provider.dart';
+import '../../shared/utils/notification_navigator.dart';
 
-/// Reader Activity tab — shows reader-specific notifications
+/// Reader Activity tab: shows reader-specific notifications.
 class ActivityScreen extends StatefulWidget {
   const ActivityScreen({super.key});
 
@@ -143,7 +146,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
                           : ListView.builder(
                               padding: const EdgeInsets.symmetric(horizontal: 20),
                               itemCount: _notifications.length,
-                              itemBuilder: (_, i) => _buildNotifTile(_notifications[i], theme),
+                              itemBuilder: (_, i) => _buildNotifTile(
+                                _notifications[i],
+                                i,
+                                theme,
+                              ),
                             ),
                     ),
             ),
@@ -153,58 +160,123 @@ class _ActivityScreenState extends State<ActivityScreen> {
     );
   }
 
-  Widget _buildNotifTile(dynamic notif, ThemeData theme) {
+  Future<void> _markRead(String id, int index) async {
+    try {
+      final res = await ApiService.post(
+        ApiEndpoints.notificationMarkRead(id),
+        body: {},
+      );
+      if (res.success && mounted) {
+        setState(() {
+          _notifications[index]['is_read'] = true;
+          final serverUnread = res.payload is Map
+              ? (res.payload['unread_count'] as num?)?.toInt()
+              : null;
+          _unreadCount = serverUnread ?? (_unreadCount > 0 ? _unreadCount - 1 : 0);
+        });
+        try {
+          Provider.of<NotificationProvider>(context, listen: false)
+              .decrementUnreadCount();
+        } catch (_) {}
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _handleNotifTap(dynamic rawNotif, int index) async {
+    final notif = rawNotif is Map
+        ? Map<String, dynamic>.from(rawNotif)
+        : <String, dynamic>{};
+    if (notif['is_read'] != true && notif['id'] != null) {
+      _markRead(notif['id'].toString(), index);
+    }
+    await navigateFromNotification(context, notif, currentRole: 'reader');
+  }
+
+  Widget _buildNotifTile(dynamic rawNotif, int index, ThemeData theme) {
+    final notif = rawNotif is Map
+        ? Map<String, dynamic>.from(rawNotif)
+        : <String, dynamic>{};
     final isRead = notif['is_read'] == true;
-    final type = notif['type'] ?? '';
-    final icon = _notifIcon(type);
-    final color = _notifColor(type, theme);
+    final dataMap = parseNotificationData(notif['data']);
+    final rawType = (notif['type'] ?? '').toString();
+    final visualType = rawType == 'announcement'
+        ? (dataMap['category'] ?? rawType).toString()
+        : rawType;
+    final icon = _notifIcon(visualType);
+    final color = _notifColor(visualType, theme);
+    final target = resolveNotificationTarget(notif, currentRole: 'reader');
 
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
-      padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: isRead ? Colors.grey.withAlpha(25) : theme.primaryColor.withAlpha(8),
         borderRadius: BorderRadius.circular(14),
         border: isRead ? null : Border.all(color: theme.primaryColor.withAlpha(30)),
       ),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.all(8),
-            decoration: BoxDecoration(color: color.withAlpha(20), shape: BoxShape.circle),
-            child: Icon(icon, color: color, size: 18),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(14),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(14),
+          onTap: () => _handleNotifTap(notif, index),
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  notif['title'] ?? '',
-                  style: TextStyle(fontWeight: isRead ? FontWeight.normal : FontWeight.bold, fontSize: 13),
+                Container(
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: color.withAlpha(20), shape: BoxShape.circle),
+                  child: Icon(icon, color: color, size: 18),
                 ),
-                if (notif['body'] != null) ...[
-                  const SizedBox(height: 3),
-                  Text(
-                    notif['body'],
-                    style: TextStyle(fontSize: 12, color: Colors.grey[600]),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        notif['title'] ?? '',
+                        style: TextStyle(fontWeight: isRead ? FontWeight.normal : FontWeight.bold, fontSize: 13),
+                      ),
+                      if (notif['body'] != null &&
+                          notif['body'].toString().isNotEmpty) ...[
+                        const SizedBox(height: 3),
+                        Text(
+                          notif['body'].toString(),
+                          style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ],
+                      const SizedBox(height: 6),
+                      Row(
+                        children: [
+                          Text(_timeAgo(notif['created_at']), style: TextStyle(fontSize: 10, color: Colors.grey[400])),
+                          if (target != null) ...[
+                            const Spacer(),
+                            NotificationActionBadge(
+                              label: target.actionLabel,
+                              color: color,
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                if (!isRead) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 8,
+                    height: 8,
+                    margin: const EdgeInsets.only(top: 4),
+                    decoration: BoxDecoration(color: theme.primaryColor, shape: BoxShape.circle),
                   ),
                 ],
-                const SizedBox(height: 4),
-                Text(_timeAgo(notif['created_at']), style: TextStyle(fontSize: 10, color: Colors.grey[400])),
               ],
             ),
           ),
-          if (!isRead)
-            Container(
-              width: 8,
-              height: 8,
-              decoration: BoxDecoration(color: theme.primaryColor, shape: BoxShape.circle),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -212,36 +284,52 @@ class _ActivityScreenState extends State<ActivityScreen> {
   Future<void> _markAllRead() async {
     try {
       await ApiService.post(ApiEndpoints.notificationMarkAllRead, body: {'role': 'reader'});
+      if (mounted) {
+        try {
+          Provider.of<NotificationProvider>(context, listen: false)
+              .clearUnreadCount();
+        } catch (_) {}
+      }
       _fetch();
     } catch (_) {}
   }
 
-  // ─── Reader notification types ───
+  // Reader notification types
   IconData _notifIcon(String type) => switch (type) {
-    'comment_reply' => Icons.chat_bubble_outline,
+    'comment_reply' || 'new_comment' => Icons.chat_bubble_outline,
+    'comment_like' || 'series_like' || 'episode_like' => Icons.favorite_rounded,
     'new_episode' => Icons.auto_stories,
     'new_series' => Icons.library_books,
+    'episode_unlock' => Icons.lock_open_rounded,
     'purchase_success' => Icons.check_circle,
-    'follow_update' => Icons.person_add_alt_1,
+    'follow_update' || 'new_follower' => Icons.person_add_alt_1,
     'badge_earned' => Icons.emoji_events_rounded,
+    'mission_complete' => Icons.task_alt_rounded,
     'daily_reward' => Icons.card_giftcard_rounded,
     'level_up' => Icons.trending_up_rounded,
     'season_reward' => Icons.military_tech_rounded,
-    'system' => Icons.info_outline,
+    'topup_approved' || 'coin_adjusted' => Icons.account_balance_wallet_rounded,
+    'topup_rejected' || 'moderation_notice' => Icons.gpp_maybe_rounded,
+    'system' || 'announcement' => Icons.campaign_rounded,
     _ => Icons.notifications_outlined,
   };
 
   Color _notifColor(String type, ThemeData theme) => switch (type) {
-    'comment_reply' => Colors.teal,
+    'comment_reply' || 'new_comment' => Colors.teal,
+    'comment_like' || 'series_like' || 'episode_like' => Colors.redAccent,
     'new_episode' => Colors.blue,
     'new_series' => Colors.indigo,
-    'purchase_success' => Colors.green,
-    'follow_update' => theme.primaryColor,
+    'episode_unlock' || 'purchase_success' => Colors.green,
+    'follow_update' || 'new_follower' => theme.primaryColor,
     'badge_earned' => Colors.amber.shade700,
+    'mission_complete' => Colors.teal,
     'daily_reward' => Colors.green,
     'level_up' => Colors.purple,
     'season_reward' => Colors.deepOrange,
-    'system' => Colors.grey,
+    'topup_approved' => Colors.green,
+    'topup_rejected' || 'moderation_notice' => Colors.redAccent,
+    'coin_adjusted' => Colors.amber.shade700,
+    'system' || 'announcement' => Colors.grey,
     _ => Colors.blueGrey,
   };
 

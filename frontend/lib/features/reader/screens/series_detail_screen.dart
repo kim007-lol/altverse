@@ -7,10 +7,12 @@ import 'package:url_launcher/url_launcher.dart';
 import 'author_profile_screen.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/debouncer.dart';
 import '../../shared/widgets/report_dialog.dart';
 import '../widgets/comment_drawer.dart';
+import '../../author/studio/classic_fase5_reader_logic.dart';
 import 'reading_screen.dart';
 import 'wallet_screen.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -41,6 +43,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   bool _isLoadingEpisodes = false;
   bool _hasMoreEpisodes = true;
   int _episodePage = 1;
+  int _episodeTabIndex = 0; // 0 = Episode List, 1 = Masterlist & Cast
+  ClassicMasterlistData? _masterlist;
 
   // Action guards
   final ActionGuard _likeGuard = ActionGuard();
@@ -52,9 +56,25 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     super.initState();
     _seedFromCache();
     _fetchSeries();
+    _fetchMasterlist();
     if (_episodes.isEmpty) {
       _loadEpisodes();
     }
+  }
+
+  Future<void> _fetchMasterlist() async {
+    try {
+      final res = await ApiService.get(
+        ApiEndpoints.readerSeriesMasterlist(widget.seriesId),
+      );
+      if (mounted && res.success && res.payload is Map) {
+        setState(() {
+          _masterlist = parseClassicMasterlist(
+            Map<String, dynamic>.from(res.payload as Map),
+          );
+        });
+      }
+    } catch (_) {}
   }
 
   void _seedFromCache() {
@@ -145,14 +165,18 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   }
 
   // ─── Toggle Like ───
+  /// Menyukai seri. Like bersifat permanen: sekali ditekan, tombol terkunci
+  /// dan tidak bisa dibatalkan. Panggilan kedua tidak pernah mengirim request,
+  /// sehingga tidak ada risiko "like kedua malah jadi unlike" seperti sebelumnya.
   Future<void> _toggleLike() async {
     if (_series == null) return;
+    if (_isLiked) return; // sudah di-like: tombol terkunci
+
     _likeGuard.run(() async {
-      final wasLiked = _isLiked;
       final oldCount = _series!['total_likes'] ?? 0;
       setState(() {
-        _isLiked = !wasLiked;
-        _series!['total_likes'] = wasLiked ? (oldCount > 0 ? oldCount - 1 : 0) : oldCount + 1;
+        _isLiked = true;
+        _series!['total_likes'] = oldCount + 1;
       });
       try {
         final res = await ApiService.post(ApiEndpoints.likeToggle(widget.seriesId), body: {});
@@ -160,14 +184,17 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
           final data = res.payload;
           if (mounted) {
             setState(() {
-              _isLiked = data['liked'] ?? _isLiked;
+              // Backend memutuskan keadaan akhir; 'created' false berarti user
+              // memang sudah pernah menyukai seri ini sebelumnya.
+              _isLiked = data['liked'] ?? true;
               _series!['total_likes'] = data['total_likes'] ?? _series!['total_likes'];
             });
           }
         } else {
+          // Gagal: kembalikan ke keadaan semula supaya tidak menipu pembaca.
           if (mounted) {
             setState(() {
-              _isLiked = wasLiked;
+              _isLiked = false;
               _series!['total_likes'] = oldCount;
             });
           }
@@ -175,7 +202,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
       } catch (_) {
         if (mounted) {
           setState(() {
-            _isLiked = wasLiked;
+            _isLiked = false;
             _series!['total_likes'] = oldCount;
           });
         }
@@ -250,136 +277,171 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
     final amountController = TextEditingController(text: '10');
     final tokens = AppTheme.tokensOf(context);
+    final authCoins = (context.read<AuthProvider>().user?['coins'] as num?)?.toInt();
+    final seriesCoins = (_series?['user_coins'] as num?)?.toInt();
+    final userCoins = authCoins ?? seriesCoins ?? 0;
 
     showDialog(
       context: context,
-      builder: (ctx) => Dialog(
-        backgroundColor: Colors.transparent,
-        child: PopPanel(
-          color: tokens.surface,
-          borderRadius: tokens.cardRadius + 4,
-          padding: const EdgeInsets.all(20),
-          shadowOffset: const Offset(4, 4),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) {
+          final parsedAmount = int.tryParse(amountController.text) ?? 0;
+          final insufficient = parsedAmount > 0 && userCoins < parsedAmount;
+          return Dialog(
+            backgroundColor: Colors.transparent,
+            child: PopPanel(
+              color: tokens.surface,
+              borderRadius: tokens.cardRadius + 4,
+              padding: const EdgeInsets.all(20),
+              shadowOffset: const Offset(4, 4),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
-                    decoration: BoxDecoration(
-                      color: tokens.accentSecondary,
-                      borderRadius: BorderRadius.circular(tokens.controlRadius),
-                      border: Border.all(color: tokens.border, width: tokens.borderWidth),
-                    ),
-                    child: Icon(Icons.volunteer_activism_rounded, color: tokens.textPrimary, size: 20),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Text(
-                      'Dukung $authorName',
-                      style: TextStyle(
-                        fontFamily: tokens.displayFamily,
-                        fontSize: 17,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.textPrimary,
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(8),
+                        decoration: BoxDecoration(
+                          color: tokens.accentSecondary,
+                          borderRadius: BorderRadius.circular(tokens.controlRadius),
+                          border: Border.all(color: tokens.border, width: tokens.borderWidth),
+                        ),
+                        child: Icon(Icons.volunteer_activism_rounded, color: tokens.textPrimary, size: 20),
                       ),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Text(
+                          'Dukung $authorName',
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 17,
+                            fontWeight: FontWeight.w800,
+                            color: tokens.textPrimary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Kirim coins sebagai apresiasi dan dukungan untuk author ini!',
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 13,
+                      color: tokens.textSecondary,
                     ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Saldo koinmu: $userCoins Koin',
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                      color: tokens.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  TextField(
+                    controller: amountController,
+                    onChanged: (_) => setDialogState(() {}),
+                    keyboardType: TextInputType.number,
+                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontWeight: FontWeight.w700,
+                      fontSize: 16,
+                      color: tokens.textPrimary,
+                    ),
+                    decoration: InputDecoration(
+                      labelText: 'Jumlah Koin',
+                      labelStyle: TextStyle(
+                        fontFamily: AppTheme.bodyFontFamily,
+                        color: tokens.textSecondary,
+                      ),
+                      prefixIcon: Icon(Icons.monetization_on_rounded, color: tokens.accent),
+                      filled: true,
+                      fillColor: tokens.surfaceAlt,
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        borderSide: BorderSide(color: tokens.border, width: tokens.borderWidth),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        borderSide: BorderSide(color: tokens.accent, width: tokens.borderWidth + 0.5),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [5, 10, 25, 50, 100].map((amt) {
+                      return GestureDetector(
+                        onTap: () => setDialogState(() => amountController.text = '$amt'),
+                        child: PopTag(
+                          label: '$amt KOIN',
+                          icon: Icons.monetization_on_rounded,
+                          backgroundColor: tokens.surfaceAlt,
+                          textColor: tokens.textPrimary,
+                          fontSize: 10,
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                        ),
+                      );
+                    }).toList(),
+                  ),
+                  if (insufficient) ...[
+                    const SizedBox(height: 10),
+                    Text(
+                      'Saldo koin kurang ${parsedAmount - userCoins} Koin. Silakan top-up dahulu.',
+                      style: const TextStyle(color: Colors.red, fontSize: 12, fontWeight: FontWeight.w600),
+                    ),
+                  ],
+                  const SizedBox(height: 20),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PopButton(
+                          text: 'Batal',
+                          backgroundColor: tokens.surfaceAlt,
+                          foregroundColor: tokens.textPrimary,
+                          height: 44,
+                          onPressed: () => Navigator.pop(ctx),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: PopButton(
+                          text: insufficient ? 'Top-Up Koin' : 'Kirim',
+                          icon: insufficient ? Icons.add_card_rounded : Icons.send_rounded,
+                          backgroundColor: tokens.accent,
+                          height: 44,
+                          onPressed: () async {
+                            if (insufficient) {
+                              Navigator.pop(ctx);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const WalletScreen()),
+                              );
+                              return;
+                            }
+                            final amount = int.tryParse(amountController.text) ?? 0;
+                            if (amount <= 0) return;
+                            Navigator.pop(ctx);
+                            _sendTip(authorId, amount);
+                          },
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
-              const SizedBox(height: 14),
-              Text(
-                'Kirim coins sebagai apresiasi dan dukungan untuk author ini!',
-                style: TextStyle(
-                  fontFamily: AppTheme.bodyFontFamily,
-                  fontSize: 13,
-                  color: tokens.textSecondary,
-                ),
-              ),
-              const SizedBox(height: 16),
-              TextField(
-                controller: amountController,
-                keyboardType: TextInputType.number,
-                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                style: TextStyle(
-                  fontFamily: tokens.displayFamily,
-                  fontWeight: FontWeight.w700,
-                  fontSize: 16,
-                  color: tokens.textPrimary,
-                ),
-                decoration: InputDecoration(
-                  labelText: 'Jumlah Koin',
-                  labelStyle: TextStyle(
-                    fontFamily: AppTheme.bodyFontFamily,
-                    color: tokens.textSecondary,
-                  ),
-                  prefixIcon: Icon(Icons.monetization_on_rounded, color: tokens.accent),
-                  filled: true,
-                  fillColor: tokens.surfaceAlt,
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(tokens.controlRadius),
-                    borderSide: BorderSide(color: tokens.border, width: tokens.borderWidth),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(tokens.controlRadius),
-                    borderSide: BorderSide(color: tokens.accent, width: tokens.borderWidth + 0.5),
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [5, 10, 25, 50, 100].map((amt) {
-                  return GestureDetector(
-                    onTap: () => amountController.text = '$amt',
-                    child: PopTag(
-                      label: '$amt KOIN',
-                      icon: Icons.monetization_on_rounded,
-                      backgroundColor: tokens.surfaceAlt,
-                      textColor: tokens.textPrimary,
-                      fontSize: 10,
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-                    ),
-                  );
-                }).toList(),
-              ),
-              const SizedBox(height: 20),
-              Row(
-                children: [
-                  Expanded(
-                    child: PopButton(
-                      text: 'Batal',
-                      backgroundColor: tokens.surfaceAlt,
-                      foregroundColor: tokens.textPrimary,
-                      height: 44,
-                      onPressed: () => Navigator.pop(ctx),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: PopButton(
-                      text: 'Kirim',
-                      icon: Icons.send_rounded,
-                      backgroundColor: tokens.accent,
-                      height: 44,
-                      onPressed: () async {
-                        final amount = int.tryParse(amountController.text) ?? 0;
-                        if (amount <= 0) return;
-                        Navigator.pop(ctx);
-                        _sendTip(authorId, amount);
-                      },
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
+            ),
+          );
+        },
       ),
     );
   }
@@ -387,6 +449,9 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   Future<void> _sendTip(int authorId, int amount) async {
     try {
       final res = await ApiService.post(ApiEndpoints.tip, body: {'author_id': authorId, 'amount': amount});
+      if (res.success && mounted) {
+        await context.read<AuthProvider>().refreshProfile();
+      }
       if (mounted) {
         final msg = res.success
             ? (res.data is Map ? res.data['message'] ?? 'Tip berhasil dikirim!' : 'Tip berhasil dikirim!')
@@ -407,7 +472,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   // ─── Episode Tap Handler ───
   void _onEpisodeTap(Map<String, dynamic> ep, bool isLocked, bool isOwnSeries, int coinPrice) {
     if (isOwnSeries && ep['is_premium'] == true) {
-      // Author tapping own premium episode — navigate directly (they have free access via ReadingScreen)
+      // Author tapping own premium episode - navigate directly (they have free access via ReadingScreen)
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -418,7 +483,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     }
 
     if (!isLocked) {
-      // Free or already unlocked — navigate directly
+      // Free or already unlocked - navigate directly
       Navigator.push(
         context,
         MaterialPageRoute(
@@ -428,7 +493,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
       return;
     }
 
-    // Locked — show unlock dialog
+    // Locked - show unlock dialog
     // The series payload has no user_coins field in the current API, so prefer
     // the authenticated wallet balance and fall back to the series payload.
     final authCoins = (context.read<AuthProvider>().user?['coins'] as num?)?.toInt();
@@ -639,10 +704,13 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
 
   void _shareSeries() {
     if (_series == null) return;
-    final title = _series!['title'] ?? 'Series';
-    final slug = _series!['slug'] ?? '';
+    final title = (_series!['title'] ?? 'Series').toString();
+    final url = ApiConstants.seriesShareUrl(
+      _series!['slug'],
+      fallbackId: widget.seriesId,
+    );
     // ignore: deprecated_member_use
-    Share.share('Check out "$title" on AU Reader!\nhttps://aureader.com/series/$slug', subject: title);
+    Share.share('Baca "$title" di AltVerse!\n$url', subject: title);
   }
 
   // ─── Helpers ───
@@ -653,69 +721,214 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     return n.toString();
   }
 
-  /// Determines the label, icon, and color for a given source URL
-  ({String label, IconData icon, Color color}) _getSourceInfo(String url) {
+  /// Determines the label, badge, subtitle, icon, and color for a given source URL
+  ({
+    String badge,
+    String label,
+    String subtitle,
+    String cta,
+    IconData icon,
+    Color color,
+  }) _getSourceInfo(String url) {
     final lower = url.toLowerCase();
-    if (lower.contains('wattpad.com')) {
-      return (label: 'Read on Wattpad', icon: Icons.auto_stories_outlined, color: const Color(0xFFFF6122));
+    if (lower.contains('wattpad')) {
+      return (
+        badge: 'TERSEDIA DI WATTPAD',
+        label: 'Baca Karya Referensi di Wattpad',
+        subtitle: 'Series ini memiliki tautan resmi ke karya Wattpad kreator',
+        cta: 'Buka Wattpad',
+        icon: Icons.auto_stories_rounded,
+        color: const Color(0xFFFF6122),
+      );
     } else if (lower.contains('docs.google.com')) {
-      return (label: 'Open Google Docs', icon: Icons.description_outlined, color: const Color(0xFF4285F4));
+      return (
+        badge: 'DOKUMEN REFERENSI',
+        label: 'Buka Dokumen Cerita (Google Docs)',
+        subtitle: 'Tautan naskah / referensi cerita dari kreator',
+        cta: 'Buka Docs',
+        icon: Icons.description_outlined,
+        color: const Color(0xFF4285F4),
+      );
+    } else if (lower.contains('twitter.com') || lower.contains('x.com')) {
+      return (
+        badge: 'THREAD AU ASLI',
+        label: 'Lihat Thread AU di X / Twitter',
+        subtitle: 'Tautan utas cerita referensi dari kreator',
+        cta: 'Buka Thread',
+        icon: Icons.alternate_email_rounded,
+        color: const Color(0xFF1DA1F2),
+      );
     } else if (lower.contains('medium.com')) {
-      return (label: 'Read on Medium', icon: Icons.article_outlined, color: const Color(0xFF00AB6C));
+      return (
+        badge: 'ARTIKEL REFERENSI',
+        label: 'Baca di Medium',
+        subtitle: 'Tautan tulisan referensi dari kreator',
+        cta: 'Buka Medium',
+        icon: Icons.article_outlined,
+        color: const Color(0xFF00AB6C),
+      );
     } else {
-      return (label: 'Open Source Link', icon: Icons.link, color: Colors.blueGrey);
+      return (
+        badge: 'LINK REFERENSI CERITA',
+        label: 'Buka Tautan Karya / Referensi',
+        subtitle: 'Kreator mencantumkan link referensi eksternal untuk series ini',
+        cta: 'Buka Link',
+        icon: Icons.link_rounded,
+        color: const Color(0xFFD97706),
+      );
     }
   }
 
-  Widget _buildSourceLinkButton(String url, ThemeData theme) {
+  Future<void> _launchSourceUrl(String rawUrl) async {
+    final trimmed = rawUrl.trim();
+    if (trimmed.isEmpty) return;
+    final normalized =
+        trimmed.startsWith('http://') || trimmed.startsWith('https://')
+            ? trimmed
+            : 'https://$trimmed';
+    final uri = Uri.tryParse(normalized);
+    if (uri == null) return;
+    try {
+      await launchUrl(uri, mode: LaunchMode.externalApplication);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('Gagal membuka link: $e'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
+
+  Widget _buildSourceLinkButton(
+    String url,
+    ThemeData theme,
+    AppThemeTokens tokens,
+  ) {
     final info = _getSourceInfo(url);
+    final normalized =
+        url.startsWith('http://') || url.startsWith('https://')
+            ? url
+            : 'https://$url';
+    final hostLabel = Uri.tryParse(normalized)?.host.replaceFirst('www.', '') ?? url;
+
     return GestureDetector(
-      onTap: () async {
-        final uri = Uri.parse(url.startsWith('http') ? url : 'https://$url');
-        try {
-          await launchUrl(uri, mode: LaunchMode.externalApplication);
-        } catch (e) {
-          if (mounted) {
-            ScaffoldMessenger.of(
-              context,
-            ).showSnackBar(SnackBar(content: Text('Gagal membuka link: $e'), backgroundColor: Colors.red));
-          }
-        }
-      },
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        decoration: BoxDecoration(
-          color: info.color.withAlpha(15),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: info.color.withAlpha(60)),
-        ),
+      key: const Key('series-source-url-card'),
+      onTap: () => _launchSourceUrl(url),
+      child: PopPanel(
+        borderRadius: tokens.cardRadius,
+        padding: const EdgeInsets.all(14),
+        shadowOffset: const Offset(3, 3),
+        backgroundColor: tokens.surface,
+        borderColor: info.color.withValues(alpha: 0.55),
         child: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(color: info.color.withAlpha(25), borderRadius: BorderRadius.circular(10)),
-              child: Icon(info.icon, color: info.color, size: 20),
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: info.color.withValues(alpha: 0.14),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: info.color.withValues(alpha: 0.35)),
+              ),
+              child: Icon(info.icon, color: info.color, size: 22),
             ),
             const SizedBox(width: 12),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: info.color,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          info.badge,
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 9,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 0.4,
+                            color: Colors.white,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Flexible(
+                        child: Text(
+                          hostLabel,
+                          style: TextStyle(
+                            fontFamily: tokens.fontFamily,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textSecondary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
                   Text(
                     info.label,
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: info.color),
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    Uri.tryParse(url)?.host ?? url,
-                    style: TextStyle(fontSize: 11, color: Colors.grey[500]),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                    info.subtitle,
+                    style: TextStyle(
+                      fontFamily: tokens.fontFamily,
+                      fontSize: 11.5,
+                      color: tokens.textSecondary,
+                      height: 1.3,
+                    ),
                   ),
                 ],
               ),
             ),
-            Icon(Icons.open_in_new, size: 18, color: info.color),
+            const SizedBox(width: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: info.color,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    info.cta,
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w800,
+                      color: Colors.white,
+                    ),
+                  ),
+                  const SizedBox(width: 4),
+                  const Icon(
+                    Icons.open_in_new_rounded,
+                    size: 14,
+                    color: Colors.white,
+                  ),
+                ],
+              ),
+            ),
           ],
         ),
       ),
@@ -759,7 +972,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     final String coverUrl = ApiService.getImageUrl(_series!['cover_url']);
     final episodes = _episodes;
     final author = _series!['author'] ?? {};
-    final authorName = author['pen_name'] ?? 'Unknown';
+    final authorName = author['pen_name'] ?? author['name'] ?? 'Author';
     final authorAvatar = author['author_avatar_url'] != null
         ? ApiService.getImageUrl(author['author_avatar_url'])
         : null;
@@ -770,9 +983,11 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
     final bool isModern = auType == 'modern';
     final followersCount = _series!['followers_count'] ?? author['followers_count'] ?? 0;
 
-    // Check if current user is the author of this series
-    final currentUserId = context.watch<AuthProvider>().user?['id'];
+    // Check if current user is the author of this series or browsing in author mode
+    final authProvider = context.watch<AuthProvider>();
+    final currentUserId = authProvider.user?['id'];
     final isOwnSeries = currentUserId != null && author['id'] == currentUserId;
+    final canFollowAsReader = !authProvider.isLoggedIn || authProvider.role == 'reader';
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -989,6 +1204,28 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                           fontSize: 10,
                           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
                         ),
+                      if ((_series!['source_url'] ?? '').toString().trim().isNotEmpty)
+                        Builder(
+                          builder: (_) {
+                            final rawSrc = (_series!['source_url'] ?? '').toString().trim();
+                            final srcInfo = _getSourceInfo(rawSrc);
+                            return GestureDetector(
+                              key: const Key('series-source-url-badge'),
+                              onTap: () => _launchSourceUrl(rawSrc),
+                              child: PopTag(
+                                label: srcInfo.badge,
+                                icon: srcInfo.icon,
+                                backgroundColor: srcInfo.color,
+                                textColor: Colors.white,
+                                fontSize: 10,
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                              ),
+                            );
+                          },
+                        ),
                     ],
                   ),
                   const SizedBox(height: 14),
@@ -1050,8 +1287,8 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             ],
                           ),
                         ),
-                        // Follow Button (hide if own series)
-                        if (!isOwnSeries)
+                        // Follow Button (hanya untuk Reader, sembunyikan di seri sendiri atau mode Author)
+                        if (!isOwnSeries && canFollowAsReader)
                           PopButton(
                             text: _isFollowing ? 'Following' : 'Follow',
                             icon: _isFollowing ? Icons.check_rounded : Icons.person_add_alt_1_rounded,
@@ -1105,15 +1342,20 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   // ─── Action Buttons Row: Like • Support • Share ───
                   Row(
                     children: [
-                      // Like Button
+                      // Like Button. Sekali ditekan, ikon terisi dan tombol
+                      // terkunci - like bersifat permanen dan tidak bisa
+                      // dibatalkan, jadi pembaca selalu melihat status likenya.
                       Expanded(
                         child: _ActionButton(
                           icon: _isLiked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                          label: _formatCount(_series!['total_likes'] ?? 0),
+                          label: _isLiked
+                              ? '${_formatCount(_series!['total_likes'] ?? 0)} Disukai'
+                              : _formatCount(_series!['total_likes'] ?? 0),
                           color: _isLiked ? tokens.accent : tokens.textPrimary,
                           backgroundColor: _isLiked ? tokens.accent.withAlpha(20) : tokens.surface,
                           tokens: tokens,
                           onTap: _toggleLike,
+                          enabled: !_isLiked,
                         ),
                       ),
                       // Support / Donate Button (hide if own series)
@@ -1256,15 +1498,36 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                   const SizedBox(height: 14),
 
                   // ─── Source / Wattpad Link ───
-                  if ((_series!['source_url'] ?? '').toString().isNotEmpty)
-                    _buildSourceLinkButton(_series!['source_url'], theme),
+                  if ((_series!['source_url'] ?? '').toString().trim().isNotEmpty)
+                    _buildSourceLinkButton(
+                      (_series!['source_url'] ?? '').toString().trim(),
+                      theme,
+                      tokens,
+                    ),
 
                   const SizedBox(height: 14),
 
-                  // ─── Episodes Section Header ───
-                  PopSectionTitle(
-                    title: 'Daftar Episode (${_series!['episode_count'] ?? episodes.length})',
-                    icon: Icons.format_list_bulleted_rounded,
+                  // ─── Episodes / Masterlist Switcher ───
+                  Row(
+                    children: [
+                      Expanded(
+                        child: PopSectionTitle(
+                          title: 'Daftar Episode (${_series!['episode_count'] ?? episodes.length})',
+                          icon: Icons.format_list_bulleted_rounded,
+                        ),
+                      ),
+                      ChoiceChip(
+                        label: const Text('Episode'),
+                        selected: _episodeTabIndex == 0,
+                        onSelected: (_) => setState(() => _episodeTabIndex = 0),
+                      ),
+                      const SizedBox(width: 6),
+                      ChoiceChip(
+                        label: const Text('Masterlist'),
+                        selected: _episodeTabIndex == 1,
+                        onSelected: (_) => setState(() => _episodeTabIndex = 1),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -1272,9 +1535,245 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
           ),
 
           // ═══════════════════════════════════════
-          // EPISODE LIST
+          // EPISODE LIST / MASTERLIST & CAST
           // ═══════════════════════════════════════
-          episodes.isEmpty
+          _episodeTabIndex == 1
+              ? SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    if ((_masterlist?.cast ?? []).isNotEmpty) ...[
+                      Text(
+                        'CAST KARAKTER',
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.textSecondary,
+                          letterSpacing: 0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      SizedBox(
+                        height: 86,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _masterlist!.cast.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 10),
+                          itemBuilder: (_, idx) {
+                            final c = _masterlist!.cast[idx];
+                            final avatarUrl = c.avatarPath.isNotEmpty
+                                ? ApiService.getImageUrl(c.avatarPath)
+                                : '';
+                            return SizedBox(
+                              width: 170,
+                              child: PopPanel(
+                                borderRadius: tokens.cardRadius,
+                                padding: const EdgeInsets.all(10),
+                                shadowOffset: const Offset(2, 2),
+                                color: tokens.surfaceAlt,
+                                child: Row(
+                                  children: [
+                                    CircleAvatar(
+                                      radius: 20,
+                                      backgroundColor: tokens.surface,
+                                      backgroundImage: avatarUrl.isNotEmpty
+                                          ? CachedNetworkImageProvider(avatarUrl)
+                                          : null,
+                                      child: avatarUrl.isEmpty
+                                          ? Icon(Icons.person_rounded,
+                                              size: 18, color: tokens.textSecondary)
+                                          : null,
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Expanded(
+                                      child: Column(
+                                        mainAxisAlignment: MainAxisAlignment.center,
+                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            c.name,
+                                            maxLines: 1,
+                                            overflow: TextOverflow.ellipsis,
+                                            style: TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 12.5,
+                                              color: tokens.textPrimary,
+                                            ),
+                                          ),
+                                          if (c.handle.isNotEmpty)
+                                            Text(
+                                              c.handle.startsWith('@')
+                                                  ? c.handle
+                                                  : '@${c.handle}',
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                color: tokens.textSecondary,
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                    if ((_masterlist?.parts ?? []).isEmpty)
+                      Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 24),
+                        child: Center(
+                          child: Text(
+                            'Masterlist belum tersedia untuk seri ini.',
+                            style: TextStyle(color: tokens.textSecondary),
+                          ),
+                        ),
+                      )
+                    else
+                      ..._masterlist!.parts.map((part) {
+                        final thumbUrl = part.teaserImage.isNotEmpty
+                            ? ApiService.getImageUrl(part.teaserImage)
+                            : '';
+                        final matched = _episodes
+                            .cast<Map<String, dynamic>?>()
+                            .firstWhere(
+                              (e) => e?['id'] == part.episodeId,
+                              orElse: () => null,
+                            );
+                        final bool isPartLocked = !isOwnSeries &&
+                            (matched != null
+                                ? (matched['is_premium'] == true &&
+                                    matched['is_unlocked'] != true)
+                                : (part.coinPrice > 0 && part.unlocked != true));
+                        return Padding(
+                          padding: const EdgeInsets.only(bottom: 10),
+                          child: PopPanel(
+                            borderRadius: tokens.cardRadius,
+                            shadowOffset: const Offset(2, 2),
+                            color: tokens.surfaceAlt,
+                            padding: const EdgeInsets.all(10),
+                            onTap: () {
+                              if (isPartLocked) {
+                                _onEpisodeTap(
+                                  matched ??
+                                      {
+                                        'id': part.episodeId,
+                                        'title': part.title,
+                                        'episode_number': part.episodeNumber,
+                                        'coin_price': part.coinPrice,
+                                        'is_premium': true,
+                                        'is_unlocked': false,
+                                      },
+                                  true,
+                                  isOwnSeries,
+                                  part.coinPrice,
+                                );
+                                return;
+                              }
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) => ReadingScreen(
+                                    seriesId: widget.seriesId,
+                                    episodeId: part.episodeId,
+                                    initialPanelUid: part.firstPanelUid.isNotEmpty
+                                        ? part.firstPanelUid
+                                        : null,
+                                  ),
+                                ),
+                              );
+                            },
+                            child: Row(
+                              children: [
+                                ClipRRect(
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: Container(
+                                    width: 52,
+                                    height: 62,
+                                    color: tokens.surface,
+                                    child: thumbUrl.isNotEmpty
+                                        ? CachedNetworkImage(
+                                            imageUrl: thumbUrl,
+                                            fit: BoxFit.cover,
+                                          )
+                                        : Center(
+                                            child: Text(
+                                              '#${part.episodeNumber.toStringAsFixed(part.episodeNumber % 1 == 0 ? 0 : 1)}',
+                                              style: TextStyle(
+                                                fontWeight: FontWeight.w800,
+                                                color: tokens.textPrimary,
+                                              ),
+                                            ),
+                                          ),
+                                  ),
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment: CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Part ${part.episodeNumber.toStringAsFixed(part.episodeNumber % 1 == 0 ? 0 : 1)} · ${part.slideCount} Slide',
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w700,
+                                          color: tokens.accent,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        part.title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontFamily: tokens.displayFamily,
+                                          fontWeight: FontWeight.w700,
+                                          fontSize: 14,
+                                          color: tokens.textPrimary,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        part.coinPrice > 0
+                                            ? '${part.coinPrice} Koin'
+                                            : 'Gratis',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: tokens.textSecondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  isPartLocked
+                                      ? Icons.lock_outline_rounded
+                                      : (part.coinPrice > 0
+                                          ? Icons.lock_open_rounded
+                                          : Icons.chevron_right_rounded),
+                                  size: 20,
+                                  color: isPartLocked
+                                      ? tokens.accent
+                                      : tokens.textSecondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+            )
+              : episodes.isEmpty
               ? SliverToBoxAdapter(
                   child: Center(
                     child: Padding(
@@ -1377,14 +1876,44 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
                             ),
                             const SizedBox(width: 4),
                           ],
-                          // Comment icon
+                          // Jumlah suka episode
+                          if (!isLocked) ...[
+                            Icon(Icons.favorite_rounded, size: 14, color: tokens.textSecondary),
+                            const SizedBox(width: 3),
+                            Text(
+                              _formatCount(ep['likes_count'] ?? 0),
+                              style: TextStyle(
+                                fontFamily: AppTheme.bodyFontFamily,
+                                fontSize: 11,
+                                color: tokens.textSecondary,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                          ],
+                          // Comment icon + jumlah komentar
                           if (!isLocked)
-                            IconButton(
-                              icon: Icon(Icons.mode_comment_outlined, size: 18, color: tokens.textSecondary),
-                              onPressed: () => CommentDrawer.show(context, ep['id']),
-                              padding: EdgeInsets.zero,
-                              constraints: const BoxConstraints(),
-                              tooltip: 'Comments',
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  icon: Icon(Icons.mode_comment_outlined, size: 18, color: tokens.textSecondary),
+                                  onPressed: () => CommentDrawer.show(context, ep['id']),
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(),
+                                  tooltip: 'Comments',
+                                ),
+                                if ((ep['comments_count'] ?? 0) > 0) ...[
+                                  const SizedBox(width: 2),
+                                  Text(
+                                    _formatCount(ep['comments_count'] ?? 0),
+                                    style: TextStyle(
+                                      fontFamily: AppTheme.bodyFontFamily,
+                                      fontSize: 11,
+                                      color: tokens.textSecondary,
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
                           const SizedBox(width: 4),
                           // Lock or chevron
@@ -1447,6 +1976,10 @@ class _ActionButton extends StatelessWidget {
   final AppThemeTokens tokens;
   final VoidCallback onTap;
 
+  /// Bila false, tombol tidak menerima ketukan. Dipakai tombol like yang
+  /// terkunci setelah like pertama.
+  final bool enabled;
+
   const _ActionButton({
     required this.icon,
     required this.label,
@@ -1454,12 +1987,13 @@ class _ActionButton extends StatelessWidget {
     required this.backgroundColor,
     required this.tokens,
     required this.onTap,
+    this.enabled = true,
   });
 
   @override
   Widget build(BuildContext context) {
     return PopPanel(
-      onTap: onTap,
+      onTap: enabled ? onTap : null,
       borderRadius: tokens.cardRadius,
       color: backgroundColor,
       shadowOffset: const Offset(2, 2),

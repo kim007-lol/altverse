@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 
 class ApiConstants {
@@ -6,31 +5,33 @@ class ApiConstants {
   // Nilai sebenarnya selalu diambil dari .env; emulator Android memakai
   // 10.0.2.2 lewat API_BASE_URL.
   static String get baseUrl {
+    const defineUrl = String.fromEnvironment('API_BASE_URL');
+    if (defineUrl.trim().isNotEmpty) {
+      return defineUrl.trim();
+    }
     final envUrl = dotenv.isInitialized ? dotenv.env['API_BASE_URL'] : null;
     if (envUrl != null && envUrl.trim().isNotEmpty) {
       return envUrl.trim();
     }
-    if (Platform.isAndroid) {
-      return 'http://10.0.2.2:8080/api/v1';
-    }
-    return 'http://127.0.0.1:8080/api/v1';
+    return 'https://api.altverse.web.id/api/v1';
   }
 
   static String get imageBaseUrl {
+    const defineUrl = String.fromEnvironment('API_IMAGE_URL');
+    if (defineUrl.trim().isNotEmpty) {
+      return defineUrl.trim();
+    }
     final envUrl = dotenv.isInitialized ? dotenv.env['API_IMAGE_URL'] : null;
     if (envUrl != null && envUrl.trim().isNotEmpty) {
       return envUrl.trim();
     }
-    if (Platform.isAndroid) {
-      return 'http://10.0.2.2:8080';
-    }
-    return 'http://127.0.0.1:8080';
+    return 'https://api.altverse.web.id';
   }
 
   /// Public URL Cloudflare R2 (default ke Public Development URL bucket `aureader`,
   /// otomatis beralih bila `R2_PUBLIC_URL` diganti ke custom domain produksi).
   static const String defaultR2PublicUrl =
-      'https://pub-f5ef4dcb047c458ba79723646fa83618.r2.dev';
+      'https://img.altverse.web.id';
 
   static String get r2PublicUrl {
     final raw = dotenv.isInitialized ? dotenv.env['R2_PUBLIC_URL'] : null;
@@ -39,6 +40,80 @@ class ApiConstants {
         : defaultR2PublicUrl;
     return url.endsWith('/') ? url.substring(0, url.length - 1) : url;
   }
+
+  static const String defaultWebAppUrl = 'https://altverse.web.id';
+
+  static String get webAppUrl {
+    const defineUrl = String.fromEnvironment('WEB_APP_URL');
+    final envUrl = dotenv.isInitialized ? dotenv.env['WEB_APP_URL'] : null;
+    final candidate = defineUrl.trim().isNotEmpty
+        ? defineUrl.trim()
+        : (envUrl != null && envUrl.trim().isNotEmpty
+            ? envUrl.trim()
+            : defaultWebAppUrl);
+    return candidate.endsWith('/')
+        ? candidate.substring(0, candidate.length - 1)
+        : candidate;
+  }
+
+  static String _cleanEpisodeSegment(dynamic episodeNumberOrId) {
+    if (episodeNumberOrId is int) return episodeNumberOrId.toString();
+    if (episodeNumberOrId is double) {
+      if (episodeNumberOrId == episodeNumberOrId.roundToDouble()) {
+        return episodeNumberOrId.toInt().toString();
+      }
+      return episodeNumberOrId.toString();
+    }
+    final raw = (episodeNumberOrId ?? '').toString().trim();
+    if (raw.endsWith('.0') && raw.length > 2) {
+      final whole = raw.substring(0, raw.length - 2);
+      if (int.tryParse(whole) != null) return whole;
+    }
+    return raw;
+  }
+
+  static String seriesShareUrl(dynamic slugOrId, {int? fallbackId}) {
+    final primary = (slugOrId ?? '').toString().trim();
+    final ref = primary.isNotEmpty
+        ? primary
+        : (fallbackId != null && fallbackId > 0 ? '$fallbackId' : '');
+    if (ref.isEmpty) return webAppUrl;
+    return '$webAppUrl/series/${Uri.encodeComponent(ref)}';
+  }
+
+  static String episodeShareUrl(
+    dynamic seriesSlugOrId,
+    dynamic episodeNumberOrId, {
+    int? fallbackSeriesId,
+    int? fallbackEpisodeId,
+    String? panelUid,
+  }) {
+    final sPrimary = (seriesSlugOrId ?? '').toString().trim();
+    final sRef = sPrimary.isNotEmpty
+        ? sPrimary
+        : (fallbackSeriesId != null && fallbackSeriesId > 0
+            ? '$fallbackSeriesId'
+            : '');
+    final ePrimary = _cleanEpisodeSegment(episodeNumberOrId);
+    final eRef = ePrimary.isNotEmpty
+        ? ePrimary
+        : (fallbackEpisodeId != null && fallbackEpisodeId > 0
+            ? '$fallbackEpisodeId'
+            : '');
+    if (sRef.isEmpty || eRef.isEmpty) {
+      return seriesShareUrl(sRef, fallbackId: fallbackSeriesId);
+    }
+    final base =
+        '$webAppUrl/series/${Uri.encodeComponent(sRef)}/${Uri.encodeComponent(eRef)}';
+    final uid = (panelUid ?? '').trim();
+    if (uid.isEmpty) return base;
+    return '$base?panel=${Uri.encodeQueryComponent(uid)}';
+  }
+
+  static String authorProfileShareUrl(int authorId) =>
+      '$webAppUrl/author-profile/$authorId';
+
+  static String readerProfileShareUrl(int userId) => '$webAppUrl/u/$userId';
   
 
   // Auth endpoints
@@ -54,7 +129,6 @@ class ApiConstants {
   static const String search = '/reader/search';
   static const String searchSuggestions = '/reader/search/suggestions';
   static const String searchHistory = '/reader/search/history';
-  static const String myProfile = '/reader/profile';
   static const String readingHistory = '/reader/history';
   static const String bookmarks = '/reader/bookmarks';
   static const String collections = '/reader/collections';
@@ -62,6 +136,10 @@ class ApiConstants {
   static const String myComments = '/reader/my-comments';
   static const String following = '/reader/following';
   static const String followers = '/reader/followers';
+  static const String authorFollowers = '/author/followers';
+  static String removeAuthorFollower(int followerId) => '/author/followers/$followerId';
+  static String userFollowers(int userId) => '/users/$userId/followers';
+  static String userFollowing(int userId) => '/users/$userId/following';
   
   // Series & Episodes
   static String seriesDetail(int seriesId) => '/reader/series/$seriesId';
@@ -92,8 +170,6 @@ class ApiConstants {
   // Wallet
   static const String wallet = '/wallet';
   static const String dailyStatus = '/wallet/daily-status';
-  static const String claimDailyReward = '/wallet/daily-reward';
-  static const String sendTip = '/wallet/tip';
   static const String badges = '/wallet/badges';
   static const String tierProgress = '/wallet/tier-progress';
   
@@ -107,22 +183,15 @@ class ApiConstants {
   
   // Leaderboard
   static const String leaderboardOverview = '/leaderboard/overview';
-  static const String topXp = '/leaderboard/top-xp';
-  static const String topSupporters = '/leaderboard/top-supporters';
-  static const String topAuthors = '/leaderboard/top-authors';
   static String authorSupporters(int authorId) => '/leaderboard/author/$authorId/supporters';
-  
+
   // Notifications
   static const String notifications = '/notifications';
-  static const String unreadCount = '/notifications/unread-count';
   static String markRead(String notificationId) => '/notifications/$notificationId/read';
-  static const String markAllRead = '/notifications/read-all';
   static const String notificationPreferences = '/notifications/preferences';
-  static const String cleanupNotifications = '/notifications/cleanup';
-  
+
   // Reports
   static const String reports = '/reports';
-  static const String reportReasons = '/reports/reasons';
   static String reportDetail(int reportId) => '/reports/$reportId';
   
   // Author endpoints
@@ -141,23 +210,14 @@ class ApiConstants {
   // POST /author/uploads/media (multipart) supaya server bisa memaksa
   // kompresi + batas ukuran sebelum file masuk R2.
   static const String uploadMedia = '/author/uploads/media';
-  static const String uploadLimits = '/author/uploads/limits';
   static String episodePages(int episodeId) => '/author/episodes/$episodeId/pages';
   static String reorderPages(int episodeId) => '/author/episodes/$episodeId/reorder';
   static String replacePage(int pageId) => '/author/pages/$pageId';
   static String deletePage(int pageId) => '/author/pages/$pageId';
   
-  // Analytics
-  static const String analyticsOverview = '/author/analytics/overview';
-  static const String analyticsTrend = '/author/analytics/trend';
-  static const String analyticsTopSeries = '/author/analytics/top-series';
-  static const String analyticsTopEpisodes = '/author/analytics/top-episodes';
-  static const String analyticsEngagement = '/author/analytics/engagement';
-  static const String analyticsExport = '/author/analytics/export';
-  
-  // Public
-  static const String genres = '/public/genres';
-  
+  // Analytics. Semua endpoint analytics didefinisikan di api_endpoints.dart
+  // (authorAnalytics*) supaya hanya ada satu sumber dan tidak ada duplikat.
+
   // Top-Up (Reader)
   static const String topupPackages = '/reader/topup/packages';
   static const String topupHistory = '/reader/topup/history';

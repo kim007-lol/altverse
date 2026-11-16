@@ -96,16 +96,16 @@ class _SplashScreenState extends State<SplashScreen>
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
-                      // Logo box dengan aksen ungu brand & hard shadow bersih
+                      // Logo box dengan aksen coklat brand & hard shadow bersih
                       PopPanel(
                         color: tokens.accent,
                         borderRadius: 24,
                         padding: const EdgeInsets.all(22),
                         shadowOffset: const Offset(4, 4),
-                        child: const Icon(
+                        child: Icon(
                           Icons.auto_stories_rounded,
                           size: 56,
-                          color: Colors.white,
+                          color: AppTheme.onColor(tokens.accent),
                         ),
                       ),
                       const SizedBox(height: 24),

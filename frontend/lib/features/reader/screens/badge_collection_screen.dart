@@ -36,8 +36,12 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
       if (!mounted) return;
       if (res.success) {
         final badges = (res.payload['badges'] as List?) ?? [];
-        final earned = badges.where((b) => b['earned_at'] != null).toList();
-        final locked = badges.where((b) => b['earned_at'] == null).toList();
+        final earned = badges
+            .where((b) => b['unlocked'] == true || b['earned_at'] != null)
+            .toList();
+        final locked = badges
+            .where((b) => b['unlocked'] != true && b['earned_at'] == null)
+            .toList();
 
         setState(() {
           _earnedBadges = earned;
@@ -61,9 +65,14 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
   Future<void> _togglePinBadge(Map<String, dynamic> badge) async {
     final badgeId = badge['id'];
     if (badgeId == null) return;
+    final currentlyPinned =
+        badge['is_pinned'] == true || badge['pinned'] == true;
 
     try {
-      final res = await ApiService.post(ApiEndpoints.pinBadge(badgeId));
+      final res = await ApiService.post(
+        ApiEndpoints.pinBadge(badgeId),
+        body: {'pinned': !currentlyPinned},
+      );
       if (res.success && mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -105,7 +114,7 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Badge Collection'), centerTitle: true),
+      appBar: AppBar(title: const Text('Badge Collection'), centerTitle: false),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(

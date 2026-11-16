@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 
-/// Kontainer panel komik adaptif yang mengikuti [AppThemeTokens].
+/// Kontainer panel adaptif yang mengikuti [AppThemeTokens].
 ///
 /// Pada preset Pop Panel (default):
 ///   - Menampilkan border tinta tegas (2px) dan hard shadow pekat offset (4, 4).
@@ -98,11 +98,11 @@ class PopPanel extends StatelessWidget {
   }
 }
 
-/// Tombol interaktif komik dengan tactile press animation.
+/// Tombol interaktif dengan tactile press animation.
 ///
 /// Saat ditekan pada Pop Panel:
 ///   - Tombol bergeser (translate) masuk ke dalam bayangan (2, 2)
-///     seperti menekan tombol fisik komik!
+///     seperti menekan tombol fisik nyata!
 /// Pada tema lain (Ink & Paper / Midnight Ink):
 ///   - Menyesuaikan animasi opacity & scale yang mulus.
 class PopButton extends StatefulWidget {
@@ -263,7 +263,7 @@ class _PopButtonState extends State<PopButton> {
   }
 }
 
-/// Tag / Badge kecil bergaya komik.
+/// Tag / Badge kecil bergaya pop neo-brutalist.
 class PopTag extends StatelessWidget {
   final String label;
   final IconData? icon;
@@ -349,20 +349,12 @@ class PopSectionTitle extends StatelessWidget {
       child: Row(
         children: [
           if (icon != null) ...[
-            Container(
-              padding: const EdgeInsets.all(6),
-              decoration: BoxDecoration(
-                color: tokens.surfaceAlt,
-                borderRadius: BorderRadius.circular(tokens.controlRadius),
-                border: Border.all(color: tokens.border, width: tokens.borderWidth),
-              ),
-              child: Icon(
-                icon,
-                size: 16,
-                color: iconColor ?? tokens.accent,
-              ),
+            Icon(
+              icon,
+              size: 20,
+              color: iconColor ?? tokens.accent,
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 8),
           ],
           Expanded(
             child: Column(
@@ -395,6 +387,86 @@ class PopSectionTitle extends StatelessWidget {
             ),
           ),
           ?trailing,
+        ],
+      ),
+    );
+  }
+}
+
+
+/// Judul layar utama (Home, Discover, Library, dst). Satu ukuran, satu font,
+/// satu posisi, supaya heading tidak melompat saat pindah tab.
+class PopPageHeader extends StatelessWidget {
+  static const double titleSize = 24;
+  static const EdgeInsets padding = EdgeInsets.fromLTRB(20, 16, 20, 10);
+
+  final String title;
+  final String? subtitle;
+  final Widget? badge;
+  final Widget? leading;
+  final Widget? trailing;
+
+  const PopPageHeader({
+    super.key,
+    required this.title,
+    this.subtitle,
+    this.badge,
+    this.leading,
+    this.trailing,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final tokens = AppTheme.tokensOf(context);
+    return Padding(
+      padding: padding,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (leading != null) ...[leading!, const SizedBox(width: 8)],
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontSize: titleSize,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: tokens.displayTracking,
+                          height: 1.15,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (badge != null) ...[const SizedBox(width: 8), badge!],
+                  ],
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontFamily: AppTheme.bodyFontFamily,
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: tokens.textSecondary,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
         ],
       ),
     );

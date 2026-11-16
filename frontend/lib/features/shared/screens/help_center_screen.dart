@@ -9,19 +9,19 @@ class HelpCenterScreen extends StatefulWidget {
 }
 
 class _HelpCenterScreenState extends State<HelpCenterScreen> {
-  static const String _instagramUrl = 'https://www.instagram.com/aureader.id';
-  static const String _emailContact = 'support@aureader.id';
+  static const String _websiteUrl = 'https://altverse.web.id';
+  static const String _emailContact = 'support@altverse.web.id';
 
   static const List<_FaqItem> _faqs = [
     _FaqItem(
       question: 'How do I unlock a locked episode?',
       answer:
-          'Locked episodes require coins to unlock. Top up your coin balance via the Wallet screen, then tap the locked episode to purchase access. Coins are non-expiring — any episode you unlock stays accessible forever on your account.',
+          'Locked episodes require coins to unlock. Top up your coin balance via the Wallet screen, then tap the locked episode to purchase access. Coins are non-expiring; any episode you unlock stays accessible forever on your account.',
     ),
     _FaqItem(
       question: 'How does the XP and leveling system work?',
       answer:
-          'You earn XP by reading episodes, completing daily missions, and engaging with content (likes, comments). Each season resets the leaderboard. Your total level (shown on your profile) never resets — only the seasonal rank does.',
+          'You earn XP by reading episodes, completing daily missions, and engaging with content (likes, comments). Each season resets the leaderboard. Your total level (shown on your profile) never resets; only the seasonal rank does.',
     ),
     _FaqItem(
       question: 'What are Supporter tiers?',
@@ -41,7 +41,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     _FaqItem(
       question: 'Why is my coin balance not updating?',
       answer:
-          'After a top-up, pull to refresh the Wallet screen. If the balance still does not update after 60 seconds, contact support — Midtrans payment webhooks occasionally have delays during peak hours.',
+          'After a top-up, pull to refresh the Wallet screen. If the balance still does not update after 60 seconds, contact support, as Midtrans payment webhooks occasionally have delays during peak hours.',
     ),
     _FaqItem(
       question: 'How do I report inappropriate content?',
@@ -52,12 +52,12 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
 
   final Map<int, bool> _expanded = {};
 
-  Future<void> _openInstagram() async {
-    final uri = Uri.parse(_instagramUrl);
+  Future<void> _openWebsite() async {
+    final uri = Uri.parse(_websiteUrl);
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open Instagram')),
+          const SnackBar(content: Text('Could not open website')),
         );
       }
     }
@@ -65,7 +65,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
 
   Future<void> _sendEmail() async {
     final uri = Uri(scheme: 'mailto', path: _emailContact, queryParameters: {
-      'subject': 'AU Reader Support Request',
+      'subject': 'AltVerse Support Request',
     });
     if (!await launchUrl(uri)) {
       if (mounted) {
@@ -83,8 +83,8 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Help Center', style: TextStyle(fontWeight: FontWeight.bold)),
-        centerTitle: true,
+        title: const Text('Help Center',),
+        centerTitle: false,
         elevation: 0,
         backgroundColor: theme.scaffoldBackgroundColor,
         surfaceTintColor: Colors.transparent,
@@ -112,7 +112,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
                       const Text('How can we help?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                       const SizedBox(height: 4),
                       Text(
-                        'Browse the FAQ below or reach us via Instagram or email.',
+                        'Browse the FAQ below or reach us via our official website or email.',
                         style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                     ],
@@ -193,11 +193,11 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
           ),
           _buildContactTile(
             theme: theme,
-            icon: Icons.camera_alt_outlined,
-            iconColor: Colors.pink[400]!,
-            title: 'Instagram',
-            subtitle: '@aureader.id',
-            onTap: _openInstagram,
+            icon: Icons.language_rounded,
+            iconColor: Colors.orange[400]!,
+            title: 'Website Resmi',
+            subtitle: 'altverse.web.id',
+            onTap: _openWebsite,
           ),
           _buildContactTile(
             theme: theme,

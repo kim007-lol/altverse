@@ -105,7 +105,7 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
     final theme = Theme.of(context);
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Komentar Saya'), centerTitle: true),
+      appBar: AppBar(title: const Text('Komentar Saya'), centerTitle: false),
       body: _buildBody(theme),
     );
   }
@@ -166,14 +166,25 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
           }
 
           final comment = _comments[index];
-          final episode = comment['episode'];
-          final seriesStr = episode != null
-              ? '${episode['series']['title']} - Ep. ${episode['episode_number']}'
-              : 'Unknown Episode';
+          final episode = comment['episode'] is Map ? comment['episode'] as Map : null;
+          final seriesTitle = (comment['series_title'] ??
+                  (episode?['series'] is Map ? episode!['series']['title'] : null) ??
+                  '')
+              .toString()
+              .trim();
+          final epNum = comment['episode_number'] ?? episode?['episode_number'];
+          final epTitle =
+              (comment['episode_title'] ?? episode?['title'] ?? '').toString().trim();
+          final seriesStr = seriesTitle.isNotEmpty
+              ? '$seriesTitle${epNum != null ? ' - Ep. $epNum' : ''}${epTitle.isNotEmpty ? ' ($epTitle)' : ''}'
+              : (epTitle.isNotEmpty
+                  ? epTitle
+                  : (epNum != null ? 'Episode $epNum' : 'Komentar Episode'));
 
-          final dt = DateTime.parse(comment['created_at']);
-          final timeStr =
-              '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}';
+          final dt = DateTime.tryParse((comment['created_at'] ?? '').toString());
+          final timeStr = dt != null
+              ? '${dt.day.toString().padLeft(2, '0')}/${dt.month.toString().padLeft(2, '0')}/${dt.year} ${dt.hour.toString().padLeft(2, '0')}:${dt.minute.toString().padLeft(2, '0')}'
+              : '';
 
           return Container(
             padding: const EdgeInsets.all(16),

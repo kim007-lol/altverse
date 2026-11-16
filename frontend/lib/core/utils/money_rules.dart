@@ -1,7 +1,7 @@
 import '../constants/api_constants.dart';
 import '../services/api_service.dart';
 
-/// Aturan uang platform — kurs coin→IDR, minimum penarikan, dan fee platform.
+/// Aturan uang platform - kurs coin→IDR, minimum penarikan, dan fee platform.
 ///
 /// Sumber kebenaran adalah settings di backend (sys_settings) yang dikirim lewat
 /// GET /wallet. Angka di sini hanya untuk tampilan; server tetap memvalidasi
@@ -115,6 +115,6 @@ class MoneyRules {
     return fallback;
   }
 
-  /// Konversi coin ke Rupiah memakai aturan terbaru — untuk label tampilan.
+  /// Konversi coin ke Rupiah memakai aturan terbaru - untuk label tampilan.
   static int toRupiah(num coins) => coins.toInt() * _current.exchangeRate;
 }

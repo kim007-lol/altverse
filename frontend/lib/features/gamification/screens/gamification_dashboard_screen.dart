@@ -57,8 +57,8 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('XP & Gamification', style: TextStyle(fontWeight: FontWeight.bold)),
-        centerTitle: true,
+        title: const Text('XP & Gamification',),
+        centerTitle: false,
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())

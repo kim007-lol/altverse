@@ -9,7 +9,7 @@ import 'api_service.dart';
 /// dikonfigurasi) sehingga registrasi harus jadi no-op senyap.
 typedef PushTokenProvider = Future<String?> Function();
 
-/// Bentuk pemanggilan POST yang dipakai service ini — default-nya
+/// Bentuk pemanggilan POST yang dipakai service ini - default-nya
 /// [ApiService.post], tapi bisa diganti di test supaya tidak menyentuh
 /// jaringan.
 typedef PushHttpPost = Future<ApiResponse> Function(
@@ -20,7 +20,7 @@ typedef PushHttpPost = Future<ApiResponse> Function(
 /// Mendaftarkan device token push ke backend lewat
 /// `POST notifications/device-token` (`{token, platform, device_name}`).
 ///
-/// SEAM FIREBASE — di sinilah `firebase_messaging` masuk nanti, dan hanya
+/// SEAM FIREBASE - di sinilah `firebase_messaging` masuk nanti, dan hanya
 /// di sini:
 ///
 /// 1. `flutter pub add firebase_core firebase_messaging` (jangan tambahkan
@@ -32,12 +32,12 @@ typedef PushHttpPost = Future<ApiResponse> Function(
 ///       `    await FirebaseMessaging().getToken());`
 /// 3. Panggil `push.registerDeviceToken()` setiap kali token berganti
 ///    (`FirebaseMessaging().onTokenRefresh`) dan setiap kali user berhasil
-///    login/register — sesi baru = device harus terikat ke user yang benar.
+///    login/register - sesi baru = device harus terikat ke user yang benar.
 ///    `AuthProvider` sengaja tidak memanggil service ini hari ini, supaya
 ///    tidak ada jalur yang mengirim token palsu ke backend.
 ///
 /// Selama [tokenProvider] null (kondisi hari ini) semua method return `false`
-/// tanpa request dan tanpa exception — tidak ada yang bisa rusak di UI.
+/// tanpa request dan tanpa exception - tidak ada yang bisa rusak di UI.
 class PushTokenService {
   PushTokenService({
     this.tokenProvider,
@@ -58,7 +58,7 @@ class PushTokenService {
 
   /// Kirim token device ke backend. Return `true` hanya kalau backend menjawab
   /// sukses. Kegagalan (offline, endpoint belum ada, token null) selalu
-  /// dilaporkan sebagai `false` — bukan exception, karena caller-nya best
+  /// dilaporkan sebagai `false` - bukan exception, karena caller-nya best
   /// effort dan tidak boleh mengganggu alur login.
   Future<bool> registerDeviceToken({String? platform, String? deviceName}) async {
     final provider = tokenProvider;
@@ -98,7 +98,7 @@ class PushTokenService {
 
   /// Hapus binding device token saat logout (`DELETE` tidak dipakai di sini
   /// karena backend menyediakan POST idempotent dengan token kosong).
-  /// Belum ada caller-nya hari ini — disiapkan supaya logout nanti tidak
+  /// Belum ada caller-nya hari ini - disiapkan supaya logout nanti tidak
   /// meninggalkan device milik user lain.
   Future<bool> unregisterDeviceToken() async {
     final provider = tokenProvider;

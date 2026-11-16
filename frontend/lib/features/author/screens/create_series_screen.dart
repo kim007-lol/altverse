@@ -333,7 +333,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               ),
               const SizedBox(height: 24),
 
-              // ─── Format Gate (AU Klasik vs AU Modern) ───
+              // ─── Format Gate (AU Classic vs AU Modern) ───
               _label('Pilih Format Cerita AU *', tokens),
               const SizedBox(height: 8),
               Row(
@@ -341,7 +341,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                   Expanded(
                     child: _formatOptionCard(
                       keyName: 'classic',
-                      title: 'AU Klasik',
+                      title: 'AU Classic',
                       subtitle: 'Thread X, Chat WA, Narasi & Upload Gambar',
                       icon: Icons.forum_outlined,
                       tokens: tokens,
@@ -501,7 +501,7 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               ),
               const SizedBox(height: 20),
 
-              // ─── Optional Source URL ───
+              // ─── Optional Source URL (Wattpad / Referensi) ───
               PopPanel(
                 padding: const EdgeInsets.all(14),
                 borderRadius: tokens.cardRadius,
@@ -512,25 +512,48 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                   children: [
                     Row(
                       children: [
-                        Icon(Icons.link_rounded, color: tokens.textSecondary, size: 18),
+                        Container(
+                          padding: const EdgeInsets.all(6),
+                          decoration: BoxDecoration(
+                            color: const Color(0xFFFF6122).withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: const Icon(
+                            Icons.auto_stories_rounded,
+                            color: Color(0xFFFF6122),
+                            size: 16,
+                          ),
+                        ),
                         const SizedBox(width: 8),
-                        Text(
-                          'Tautan Eksternal (Opsional)',
-                          style: TextStyle(
-                            fontFamily: tokens.displayFamily,
-                            fontWeight: FontWeight.w700,
-                            fontSize: 13,
-                            color: tokens.textPrimary,
+                        Expanded(
+                          child: Text(
+                            'Link Wattpad / Referensi Cerita (Opsional)',
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 13,
+                              color: tokens.textPrimary,
+                            ),
                           ),
                         ),
                       ],
                     ),
+                    const SizedBox(height: 8),
+                    Text(
+                      'Jika diisi, pembaca akan melihat penanda & tombol khusus di halaman series untuk membuka karya Wattpad / cerita referensimu.',
+                      style: TextStyle(
+                        fontFamily: tokens.fontFamily,
+                        fontSize: 11.5,
+                        height: 1.4,
+                        color: tokens.textSecondary,
+                      ),
+                    ),
                     const SizedBox(height: 10),
-                    _label('Link Novel Sumber', tokens),
+                    _label('URL Karya Wattpad / Sumber', tokens),
                     const SizedBox(height: 6),
                     _inputField(
                       controller: _sourceCtrl,
-                      hint: 'Wattpad / Google Docs / Twitter AU URL',
+                      hint: 'https://www.wattpad.com/story/...',
                       tokens: tokens,
                     ),
                   ],

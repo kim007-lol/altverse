@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
@@ -23,6 +24,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _pushEnabled = true;
   bool _missionAlerts = true;
   bool _togglingTheme = false;
+  bool _linkingGoogle = false;
 
   /// Preferensi per tipe dari backend; dipakai agar toggle push global tidak
   /// menimpa status enabled tiap tipe notifikasi.
@@ -32,6 +34,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadPrefs();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final auth = context.read<AuthProvider>();
+      if (auth.isLoggedIn) {
+        unawaited(auth.refreshGoogleAuthConfig());
+        unawaited(auth.fetchGoogleLinkStatus());
+      }
+    });
   }
 
   Future<void> _loadPrefs() async {
@@ -127,8 +137,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Settings', style: TextStyle(fontWeight: FontWeight.bold)),
-        centerTitle: true,
+        title: const Text('Settings',),
+        centerTitle: false,
         elevation: 0,
         backgroundColor: theme.scaffoldBackgroundColor,
         surfaceTintColor: Colors.transparent,
@@ -136,6 +146,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
       body: ListView(
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
+          if (auth.isLoggedIn) ...[
+            _sectionHeader(theme, 'Account'),
+            _buildNavTile(
+              theme: theme,
+              icon: auth.googleLinked
+                  ? Icons.verified_user_rounded
+                  : Icons.link_rounded,
+              iconColor: auth.googleLinked
+                  ? Colors.green[600]!
+                  : theme.primaryColor,
+              title: auth.googleLinked
+                  ? 'Akun Google Tertaut'
+                  : 'Tautkan Akun Google',
+              subtitle: auth.googleLinked
+                  ? (auth.googleLinkedEmail ?? auth.userEmail)
+                  : (auth.googleSignInEnabled
+                        ? 'Ketuk untuk menautkan Google ke akun ini'
+                        : 'Login Google belum aktif di server'),
+              onTap: (_linkingGoogle ||
+                      auth.googleLinked ||
+                      !auth.googleSignInEnabled)
+                  ? () {}
+                  : () async {
+                      setState(() => _linkingGoogle = true);
+                      final ok = await auth.linkGoogleAccount();
+                      if (!mounted) return;
+                      setState(() => _linkingGoogle = false);
+                      if (ok) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              auth.googleLinkedEmail != null
+                                  ? 'Akun Google (${auth.googleLinkedEmail}) berhasil ditautkan!'
+                                  : 'Akun Google berhasil ditautkan!',
+                            ),
+                            backgroundColor: Colors.green[600],
+                          ),
+                        );
+                      } else if (auth.errorMessage != null) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(auth.errorMessage!),
+                            backgroundColor: Colors.red[600],
+                          ),
+                        );
+                      }
+                    },
+            ),
+            const SizedBox(height: 8),
+          ],
+
           // ─── Appearance ───────────────────────────────
           _sectionHeader(theme, 'Appearance'),
           _buildNavTile(
@@ -203,8 +264,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
           const SizedBox(height: 8),
 
-          // ─── About ────────────────────────────────────
-          _sectionHeader(theme, 'About'),
+          // ─── About & Legal ───────────────────────────
+          _sectionHeader(theme, 'About & Legal'),
           _buildInfoTile(
             theme: theme,
             icon: Icons.info_outline_rounded,
@@ -214,6 +275,57 @@ class _SettingsScreenState extends State<SettingsScreen> {
               _appVersion,
               style: TextStyle(fontSize: 13, color: Colors.grey[500], fontWeight: FontWeight.w500),
             ),
+          ),
+          _buildNavTile(
+            theme: theme,
+            icon: Icons.privacy_tip_outlined,
+            iconColor: theme.primaryColor,
+            title: 'Privacy Policy',
+            subtitle: 'Kebijakan privasi & perlindungan data',
+            onTap: () async {
+              final uri = Uri.parse('https://altverse.web.id/privacy');
+              if (await canLaunchUrl(uri)) {
+                await launchUrl(uri, mode: LaunchMode.externalApplication);
+              }
+            },
+          ),
+          _buildNavTile(
+            theme: theme,
+            icon: Icons.delete_outline_rounded,
+            iconColor: Colors.red[600]!,
+            title: 'Penghapusan Akun & Data',
+            subtitle: 'Prosedur hapus akun sesuai aturan Play Store',
+            onTap: () {
+              showDialog(
+                context: context,
+                builder: (ctx) => AlertDialog(
+                  title: const Text('Penghapusan Akun & Data'),
+                  content: const Text(
+                    'Sesuai ketentuan Google Play Store, Anda berhak menghapus akun dan seluruh data pribadi kapan saja.\n\n'
+                    'Untuk mengajukan penghapusan akun, silakan kirim email ke support@altverse.web.id atau privacy@altverse.web.id '
+                    'menggunakan alamat email yang terdaftar pada akun AltVerse Anda. Akun dan data pribadi akan dihapus permanen dalam 30 hari.',
+                    style: TextStyle(fontSize: 13, height: 1.4),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(ctx),
+                      child: const Text('Tutup'),
+                    ),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: Colors.red[600]),
+                      onPressed: () async {
+                        Navigator.pop(ctx);
+                        final uri = Uri.parse('mailto:privacy@altverse.web.id?subject=Permintaan%20Penghapusan%20Akun%20AltVerse');
+                        if (await canLaunchUrl(uri)) {
+                          await launchUrl(uri);
+                        }
+                      },
+                      child: const Text('Kirim Email', style: TextStyle(color: Colors.white)),
+                    ),
+                  ],
+                ),
+              );
+            },
           ),
           const SizedBox(height: 32),
         ],

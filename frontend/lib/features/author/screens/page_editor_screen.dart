@@ -7,12 +7,21 @@ import '../../../core/services/image_service.dart';
 import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/user_message.dart';
+import 'classic_studio_screen.dart';
 
 class PageEditorScreen extends StatefulWidget {
   final int episodeId;
   final String episodeTitle;
+  final int? seriesId;
+  final bool isClassicSeries;
 
-  const PageEditorScreen({super.key, required this.episodeId, required this.episodeTitle});
+  const PageEditorScreen({
+    super.key,
+    required this.episodeId,
+    required this.episodeTitle,
+    this.seriesId,
+    this.isClassicSeries = false,
+  });
 
   @override
   State<PageEditorScreen> createState() => _PageEditorScreenState();
@@ -24,6 +33,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   bool _isUploading = false;
   bool _isSaving = false;
   String? _errorMessage;
+  int? _resolvedSeriesId;
+  late bool _isClassicSeries;
 
   // Music state
   String? _existingMusicPath;
@@ -34,6 +45,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   @override
   void initState() {
     super.initState();
+    _isClassicSeries = widget.isClassicSeries;
+    _resolvedSeriesId = widget.seriesId;
     _fetchPages();
     _fetchEpisodeData();
   }
@@ -115,64 +128,119 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     int storedBytes = 0;
     String? lastError;
 
-    for (final file in files) {
-      try {
-        final upload = await ApiService.uploadMedia(file);
-        if (!upload.success) {
-          lastError = upload.message;
+    if (_isClassicSeries) {
+      final uploadedItems = <Map<String, dynamic>>[];
+      for (final file in files) {
+        try {
+          final upload = await ApiService.uploadMedia(file);
+          if (!upload.success) {
+            lastError = upload.message;
+            failCount++;
+            continue;
+          }
+          final media = upload.payload;
+          final path = media is Map ? media['path'] as String? : null;
+          if (path == null || path.isEmpty) {
+            lastError = 'Server belum mengembalikan path file. Coba lagi ya.';
+            failCount++;
+            continue;
+          }
+          final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
+          final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
+          final size = stored ?? file.lengthSync();
+          originalBytes += original ?? size;
+          storedBytes += size;
+          uploadedItems.add({
+            'r2_key': path,
+            'mime_type': (media is Map ? media['mime']?.toString() : null) ?? 'image/webp',
+          });
+        } catch (e) {
+          lastError = errorMessage(e, fallback: 'Halaman gagal diunggah.');
           failCount++;
-          continue;
         }
+      }
 
-        final media = upload.payload;
-        final path = media is Map ? media['path'] as String? : null;
-        if (path == null || path.isEmpty) {
-          lastError = 'Server belum mengembalikan path file. Coba lagi ya.';
-          failCount++;
-          continue;
-        }
-
-        final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
-        final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
-        final size = stored ?? file.lengthSync();
-        originalBytes += original ?? size;
-        storedBytes += size;
-
-        final pageResponse = await ApiService.post(
-          ApiEndpoints.authorPages(widget.episodeId),
-          body: {'image_path': path, 'file_size': size},
-        );
-
-        if (!pageResponse.success) {
-          lastError = pageResponse.message;
-          failCount++;
-          continue;
-        }
-
-        final payload = pageResponse.payload;
-        final page = payload is Map ? payload['page'] : null;
-        if (page is! Map) {
-          lastError = 'Halaman tersimpan tapi datanya tidak terbaca. Muat ulang editor ya.';
-          failCount++;
-          continue;
-        }
-
-        setState(() {
-          _pages.add(
-            _PageItem(
-              id: page['id'],
-              imagePath: path,
-              publicUrl: ApiService.getImageUrl(path),
-              pageOrder: page['page_order'] ?? _pages.length + 1,
-              fileSize: size,
-            ),
+      if (uploadedItems.isNotEmpty) {
+        for (var i = 0; i < uploadedItems.length; i += 20) {
+          final chunk = uploadedItems.sublist(
+            i,
+            (i + 20) > uploadedItems.length ? uploadedItems.length : i + 20,
           );
-        });
-        successCount++;
-      } catch (e) {
-        debugPrint('Upload error: $e');
-        lastError = errorMessage(e, fallback: 'Halaman gagal diunggah.');
-        failCount++;
+          final syncRes = await ApiService.post(
+            ApiEndpoints.authorEpisodeClassicUploadSlides(widget.episodeId),
+            body: {'items': chunk},
+          );
+          if (syncRes.success) {
+            successCount += chunk.length;
+          } else {
+            lastError = syncRes.message;
+            failCount += chunk.length;
+          }
+        }
+        if (successCount > 0) {
+          await _fetchPages();
+        }
+      }
+    } else {
+      for (final file in files) {
+        try {
+          final upload = await ApiService.uploadMedia(file);
+          if (!upload.success) {
+            lastError = upload.message;
+            failCount++;
+            continue;
+          }
+
+          final media = upload.payload;
+          final path = media is Map ? media['path'] as String? : null;
+          if (path == null || path.isEmpty) {
+            lastError = 'Server belum mengembalikan path file. Coba lagi ya.';
+            failCount++;
+            continue;
+          }
+
+          final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
+          final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
+          final size = stored ?? file.lengthSync();
+          originalBytes += original ?? size;
+          storedBytes += size;
+
+          final pageResponse = await ApiService.post(
+            ApiEndpoints.authorPages(widget.episodeId),
+            body: {'image_path': path, 'file_size': size},
+          );
+
+          if (!pageResponse.success) {
+            lastError = pageResponse.message;
+            failCount++;
+            continue;
+          }
+
+          final payload = pageResponse.payload;
+          final page = payload is Map ? payload['page'] : null;
+          if (page is! Map) {
+            lastError = 'Halaman tersimpan tapi datanya tidak terbaca. Muat ulang editor ya.';
+            failCount++;
+            continue;
+          }
+
+          setState(() {
+            _pages.add(
+              _PageItem(
+                id: page['id'],
+                imagePath: path,
+                publicUrl: ApiService.getImageUrl(path),
+                pageOrder: page['page_order'] ?? _pages.length + 1,
+                fileSize: size,
+              ),
+            );
+          });
+          successCount++;
+        } catch (e) {
+          debugPrint('Upload error: $e');
+          lastError = errorMessage(e, fallback: 'Halaman gagal diunggah.');
+          failCount++;
+        }
       }
     }
 
@@ -227,10 +295,35 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
 
     try {
       final response = await ApiService.delete(ApiEndpoints.authorPageDelete(page.id!));
+      if (!mounted) return;
       if (response.success) {
-        setState(() => _pages.removeAt(index));
+        setState(() {
+          _pages.removeAt(index);
+          for (int i = 0; i < _pages.length; i++) {
+            _pages[i].pageOrder = i + 1;
+          }
+        });
+        await _syncReorder();
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              response.message.isNotEmpty ? response.message : 'Gagal menghapus halaman',
+            ),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Terjadi kesalahan saat menghapus halaman'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
   }
 
   @override
@@ -266,6 +359,23 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
               child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
             )
           else ...[
+            if (_isClassicSeries && (_resolvedSeriesId ?? widget.seriesId ?? 0) > 0)
+              IconButton(
+                icon: const Icon(Icons.auto_awesome_outlined),
+                tooltip: 'Buka Studio Classic',
+                onPressed: () {
+                  Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => ClassicStudioScreen(
+                        seriesId: _resolvedSeriesId ?? widget.seriesId!,
+                        episodeId: widget.episodeId,
+                        episodeTitle: widget.episodeTitle,
+                      ),
+                    ),
+                  );
+                },
+              ),
             IconButton(
               icon: const Icon(Icons.add_photo_alternate_outlined),
               onPressed: _addPages,
@@ -299,7 +409,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                   const Text('Belum ada halaman'),
                   const SizedBox(height: 8),
                   Text(
-                    'Tap + untuk menambah halaman — ukuran dan resolusi dirapikan otomatis',
+                    'Tap + untuk menambah halaman. Ukuran dan resolusi dirapikan otomatis',
                     style: TextStyle(fontSize: 12, color: Colors.grey[500]),
                   ),
                   const SizedBox(height: 16),
@@ -480,6 +590,12 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
             _existingMusicPath = ep['music_path'];
             _existingMusicTitle = ep['music_title'];
             _musicTitleCtrl.text = _existingMusicTitle ?? '';
+            if (ep['series_id'] is num) {
+              _resolvedSeriesId ??= (ep['series_id'] as num).toInt();
+            }
+            if (ep['au_type'] != null) {
+              _isClassicSeries = ep['au_type'].toString().toLowerCase() == 'classic';
+            }
           });
         }
       }

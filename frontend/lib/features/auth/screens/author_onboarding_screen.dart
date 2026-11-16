@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
+import '../../../core/theme/app_theme.dart';
 
 /// Mandatory onboarding for Author profile creation.
 /// Shown when a user picks "Author" for the first time or switches to Author without a pen_name.
@@ -55,10 +56,11 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final tokens = AppTheme.tokensOf(context);
+    final onAccent = AppTheme.onColor(tokens.accent);
 
     return Scaffold(
-      backgroundColor: theme.scaffoldBackgroundColor,
+      backgroundColor: tokens.background,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
         elevation: 0,
@@ -88,21 +90,30 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   child: Container(
                     padding: const EdgeInsets.all(16),
                     decoration: BoxDecoration(
-                      color: Colors.amber.withAlpha(20),
+                      color: tokens.surfaceAlt,
                       shape: BoxShape.circle,
+                      border: Border.all(
+                        color: tokens.border,
+                        width: tokens.borderWidth,
+                      ),
                     ),
                     child: Icon(
                       Icons.edit_document,
                       size: 40,
-                      color: Colors.amber[700],
+                      color: tokens.accent,
                     ),
                   ),
                 ),
                 const SizedBox(height: 20),
-                const Center(
+                Center(
                   child: Text(
                     'Buat Profil Author',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      fontFamily: tokens.displayFamily,
+                      fontSize: 24,
+                      fontWeight: FontWeight.w800,
+                      color: tokens.textPrimary,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 8),
@@ -112,7 +123,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                     textAlign: TextAlign.center,
                     style: TextStyle(
                       fontSize: 13,
-                      color: Colors.grey[500],
+                      color: tokens.textSecondary,
                       height: 1.5,
                     ),
                   ),
@@ -158,7 +169,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: Colors.grey[700],
+                    color: tokens.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -166,21 +177,28 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   controller: _penNameCtrl,
                   decoration: InputDecoration(
                     hintText: 'Contoh: Kreator Budi, Senpai Art, dll.',
-                    hintStyle: TextStyle(color: Colors.grey[400], fontSize: 14),
+                    hintStyle: TextStyle(
+                      color: tokens.textSecondary.withAlpha(150),
+                      fontSize: 14,
+                    ),
                     prefixIcon: Icon(
                       Icons.badge_outlined,
-                      color: Colors.amber[700],
+                      color: tokens.accent,
                     ),
                     filled: true,
-                    fillColor: Theme.of(context).cardColor,
+                    fillColor: tokens.surface,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
+                      borderSide: BorderSide(color: tokens.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: tokens.border),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(
-                        color: Colors.amber[700]!,
+                        color: tokens.accent,
                         width: 1.5,
                       ),
                     ),
@@ -210,7 +228,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: Colors.grey[700],
+                    color: tokens.textPrimary,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -219,17 +237,24 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   maxLines: 3,
                   decoration: InputDecoration(
                     hintText: 'Ceritakan tentang dirimu sebagai author...',
-                    hintStyle: TextStyle(color: Colors.grey[400], fontSize: 14),
+                    hintStyle: TextStyle(
+                      color: tokens.textSecondary.withAlpha(150),
+                      fontSize: 14,
+                    ),
                     filled: true,
-                    fillColor: Theme.of(context).cardColor,
+                    fillColor: tokens.surface,
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
-                      borderSide: BorderSide.none,
+                      borderSide: BorderSide(color: tokens.border),
+                    ),
+                    enabledBorder: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      borderSide: BorderSide(color: tokens.border),
                     ),
                     focusedBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(14),
                       borderSide: BorderSide(
-                        color: Colors.amber[700]!,
+                        color: tokens.accent,
                         width: 1.5,
                       ),
                     ),
@@ -242,16 +267,16 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: Colors.blue.withAlpha(10),
+                    color: tokens.surface,
                     borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: Colors.blue.withAlpha(30)),
+                    border: Border.all(color: tokens.border),
                   ),
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Icon(
                         Icons.info_outline,
-                        color: Colors.blue[400],
+                        color: tokens.accent,
                         size: 18,
                       ),
                       const SizedBox(width: 10),
@@ -261,7 +286,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                           'Keduanya bisa dicari secara independen di halaman Discover.',
                           style: TextStyle(
                             fontSize: 12,
-                            color: Colors.blue[700],
+                            color: tokens.textSecondary,
                             height: 1.5,
                           ),
                         ),
@@ -278,27 +303,28 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                   child: ElevatedButton(
                     onPressed: _isLoading ? null : _createAuthorProfile,
                     style: ElevatedButton.styleFrom(
-                      backgroundColor: Colors.amber[700],
-                      foregroundColor: Colors.white,
+                      backgroundColor: tokens.accent,
+                      foregroundColor: onAccent,
                       shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(14),
                       ),
                       elevation: 0,
                     ),
                     child: _isLoading
-                        ? const SizedBox(
+                        ? SizedBox(
                             width: 22,
                             height: 22,
                             child: CircularProgressIndicator(
                               strokeWidth: 2,
-                              color: Colors.white,
+                              color: onAccent,
                             ),
                           )
-                        : const Text(
+                        : Text(
                             'Buat Profil & Lanjut',
                             style: TextStyle(
                               fontSize: 16,
                               fontWeight: FontWeight.w700,
+                              color: onAccent,
                             ),
                           ),
                   ),

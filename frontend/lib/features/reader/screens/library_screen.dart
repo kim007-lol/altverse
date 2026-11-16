@@ -8,7 +8,9 @@ import 'series_detail_screen.dart';
 import 'collections_screen.dart';
 
 class LibraryScreen extends StatefulWidget {
-  const LibraryScreen({super.key});
+  final int initialTab;
+
+  const LibraryScreen({super.key, this.initialTab = 0});
 
   @override
   State<LibraryScreen> createState() => _LibraryScreenState();
@@ -33,15 +35,22 @@ class _LibraryScreenState extends State<LibraryScreen>
   List<dynamic> _unlocked = [];
   bool _unlockedLoading = true;
 
-  final Set<int> _visitedSubTabs = {0};
+  late final Set<int> _visitedSubTabs;
 
   @override
   void initState() {
     super.initState();
-    _tabController = TabController(length: 4, vsync: this);
+    final safeInitial = widget.initialTab.clamp(0, 3);
+    _visitedSubTabs = {safeInitial};
+    _tabController = TabController(length: 4, vsync: this, initialIndex: safeInitial);
     _tabController.addListener(_onSubTabChanged);
     _seedFromCache();
     _fetchHistory();
+    if (safeInitial == 1) {
+      _fetchBookmarks();
+    } else if (safeInitial == 2) {
+      _fetchUnlocked();
+    }
   }
 
   @override
@@ -169,13 +178,10 @@ class _LibraryScreenState extends State<LibraryScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // Header with PopSectionTitle
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
-              child: PopSectionTitle(
+            PopPageHeader(
                 title: 'My Library',
                 subtitle: 'Koleksi & riwayat bacaanmu',
               ),
-            ),
 
             // PopPanel Styled Tabs
             Padding(
@@ -262,23 +268,30 @@ class _LibraryScreenState extends State<LibraryScreen>
       );
     }
 
+    final activeHistory = _history.where((item) {
+      if (item is! Map) return false;
+      final s = item['series'];
+      if (s is Map && s['deleted_at'] != null) return false;
+      return item['deleted_at'] == null;
+    }).toList();
+
     return RefreshIndicator(
       color: tokens.accent,
       onRefresh: _fetchHistory,
       child: ListView.builder(
         padding: const EdgeInsets.all(16),
-        itemCount: _history.length,
+        itemCount: activeHistory.length,
         itemBuilder: (context, i) {
-          final item = _history[i];
+          final item = activeHistory[i];
           final series = item['series'];
           final episode = item['episode'];
           final author = series?['author'];
-          final authorName = author?['pen_name'] ?? 'Unknown';
+          final authorName = author?['pen_name'] ?? author?['name'] ?? 'Unknown';
           final coverUrl = ApiService.getImageUrl(series?['cover_url']);
-          final timeAgo = _formatTimeAgo(item['read_at']);
+          final timeAgo = _formatTimeAgo(item['last_read_at'] ?? item['read_at']);
           final epTitle =
               episode?['title'] ??
-              'Episode ${episode?['episode_number'] ?? ''}';
+              'Episode ${episode?['episode_number'] ?? item['episode_number'] ?? ''}';
 
           return SeriesListCard(
             title: series?['title'] ?? 'Untitled',
@@ -319,14 +332,18 @@ class _LibraryScreenState extends State<LibraryScreen>
       );
     }
 
+    final activeBookmarks = _bookmarks
+        .where((s) => s is Map && s['deleted_at'] == null)
+        .toList();
+
     return RefreshIndicator(
       color: tokens.accent,
       onRefresh: _fetchBookmarks,
       child: ListView.builder(
         padding: const EdgeInsets.all(16),
-        itemCount: _bookmarks.length,
+        itemCount: activeBookmarks.length,
         itemBuilder: (context, i) {
-          final series = _bookmarks[i];
+          final series = activeBookmarks[i];
           final author = series['author'];
           final authorName = author?['pen_name'] ?? 'Unknown';
           final coverUrl = ApiService.getImageUrl(series['cover_url']);

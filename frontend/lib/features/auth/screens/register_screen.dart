@@ -189,7 +189,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void _goToRoleHome(AuthProvider authProvider) {
     final role = authProvider.role;
-    final target = (role == 'admin' || role == 'author') ? '/author-home' : '/home';
+    final target = authProvider.lastGoogleNewAccount
+        ? '/role-choice'
+        : ((role == 'admin' || role == 'author') ? '/author-home' : '/home');
     final current = GoRouterState.of(context).matchedLocation;
     if (current != target) {
       context.go(target);
@@ -344,7 +346,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                   onPressed: _nextStep,
                   style: ElevatedButton.styleFrom(
                     backgroundColor: tokens.accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppTheme.onColor(tokens.accent),
                     elevation: 0,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(12),
@@ -356,7 +358,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       fontFamily: tokens.displayFamily,
                       fontSize: 15,
                       fontWeight: FontWeight.w700,
-                      color: Colors.white,
+                      color: AppTheme.onColor(tokens.accent),
                     ),
                   ),
                 ),
@@ -469,10 +471,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
               // Clean Role Benefits Box
               Container(
                 decoration: BoxDecoration(
-                  color: tokens.isDark ? tokens.surface : const Color(0xFFFAF5FF),
+                  color: tokens.surface,
                   borderRadius: BorderRadius.circular(16),
                   border: Border.all(
-                    color: tokens.isDark ? tokens.border : const Color(0xFFF3E8FF),
+                    color: tokens.border,
                     width: 1.2,
                   ),
                 ),
@@ -606,19 +608,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
                         onPressed: authProvider.isLoading ? null : _handleRegister,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: tokens.accent,
-                          foregroundColor: Colors.white,
+                          foregroundColor: AppTheme.onColor(tokens.accent),
                           elevation: 0,
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),
                           ),
                         ),
                         child: authProvider.isLoading
-                            ? const SizedBox(
+                            ? SizedBox(
                                 height: 20,
                                 width: 20,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                                  valueColor: AlwaysStoppedAnimation<Color>(
+                                    AppTheme.onColor(tokens.accent),
+                                  ),
                                 ),
                               )
                             : Text(
@@ -627,7 +631,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                                   fontFamily: tokens.displayFamily,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w700,
-                                  color: Colors.white,
+                                  color: AppTheme.onColor(tokens.accent),
                                 ),
                               ),
                       ),
@@ -659,14 +663,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         height: 145,
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: isSelected
-              ? (tokens.isDark ? tokens.surfaceAlt : const Color(0xFFF5EEFF))
-              : (tokens.isDark ? tokens.surface : Colors.white),
+          color: isSelected ? tokens.surfaceAlt : tokens.surface,
           borderRadius: BorderRadius.circular(16),
           border: Border.all(
-            color: isSelected
-                ? tokens.accent
-                : (tokens.isDark ? tokens.border : const Color(0xFFE5E7EB)),
+            color: isSelected ? tokens.accent : tokens.border,
             width: isSelected ? 2 : 1,
           ),
         ),
@@ -695,13 +695,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     decoration: BoxDecoration(
                       color: isSelected
                           ? tokens.accent
-                          : (tokens.isDark ? tokens.surfaceAlt : const Color(0xFFF3F4F6)),
+                          : tokens.surfaceAlt,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
                       icon,
                       size: 22,
-                      color: isSelected ? Colors.white : tokens.textSecondary,
+                      color: isSelected
+                          ? AppTheme.onColor(tokens.accent)
+                          : tokens.textSecondary,
                     ),
                   ),
                   const SizedBox(height: 10),

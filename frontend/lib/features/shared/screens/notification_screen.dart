@@ -5,8 +5,7 @@ import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../shared/providers/notification_provider.dart';
 import '../../../core/services/auth_provider.dart';
-import '../../reader/screens/series_detail_screen.dart';
-import '../../reader/screens/reader_profile_screen.dart';
+import '../utils/notification_navigator.dart';
 
 class NotificationScreen extends StatefulWidget {
   const NotificationScreen({super.key});
@@ -63,7 +62,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
     final role = authProv.role;
 
     try {
-      final response = await ApiService.post('notifications/read-all', body: {
+      final response =
+          await ApiService.post(ApiEndpoints.notificationMarkAllRead, body: {
         'role': role,
       });
       if (response.success) {
@@ -89,55 +89,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
     } catch (_) {}
   }
 
-  // Navigate to the relevant in-app screen based on the notification type.
-  // The backend stores a `data` JSONB field on each notification — we read
-  // entity IDs from it so we never navigate blindly.
+  // Navigate to the relevant in-app screen based on the notification type and payload.
   void _navigateFromNotif(Map<String, dynamic> notif) {
-    final type = notif['type'] as String? ?? '';
-    final data = (notif['data'] is Map<String, dynamic>)
-        ? notif['data'] as Map<String, dynamic>
-        : <String, dynamic>{};
-
-    final seriesId = data['series_id'];
-    final userId = data['user_id'] ?? data['follower_id'];
-
-    switch (type) {
-      case 'new_episode':
-      case 'series_like':
-        if (seriesId != null) {
-          Navigator.push(context,
-              MaterialPageRoute(builder: (_) => SeriesDetailScreen(seriesId: seriesId is int ? seriesId : int.tryParse(seriesId.toString()) ?? 0)));
-        }
-        break;
-      case 'new_follower':
-        if (userId != null) {
-          final uid = userId is int ? userId : int.tryParse(userId.toString()) ?? 0;
-          Navigator.push(context,
-              MaterialPageRoute(builder: (_) => ReaderProfileScreen(userId: uid)));
-        }
-        break;
-      case 'tip_received':
-        // Tip comes from a reader — show their profile if we have it.
-        if (userId != null) {
-          final uid = userId is int ? userId : int.tryParse(userId.toString()) ?? 0;
-          Navigator.push(context,
-              MaterialPageRoute(builder: (_) => ReaderProfileScreen(userId: uid)));
-        }
-        break;
-      case 'new_comment':
-      case 'comment_reply':
-      case 'comment_like':
-      case 'episode_like':
-      case 'episode_unlock':
-        if (seriesId != null) {
-          Navigator.push(context,
-              MaterialPageRoute(builder: (_) => SeriesDetailScreen(seriesId: seriesId is int ? seriesId : int.tryParse(seriesId.toString()) ?? 0)));
-        }
-        break;
-      default:
-        // badge_earned, level_up, mission_complete, daily_reward — no deep link needed.
-        break;
-    }
+    final role = Provider.of<AuthProvider>(context, listen: false).role;
+    navigateFromNotification(context, notif, currentRole: role);
   }
 
   String _formatTime(String? dateString) {
@@ -202,6 +157,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
       'comment_like': 'Suka pada komentar',
       'episode_like': 'Suka pada episode',
       'series_like': 'Suka pada serial',
+      'series_like_milestone': 'Pencapaian suka serial',
       'new_episode': 'Episode baru dari penulis yang kamu ikuti',
       'episode_unlock': 'Episode kamu di-unlock pembaca',
       'tip_received': 'Tips yang kamu terima',
@@ -255,9 +211,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Notifications',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+          'Notifications',),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         actions: [
@@ -318,90 +272,114 @@ class _NotificationScreenState extends State<NotificationScreen> {
                 final isUnread =
                     notif['is_read'] == 0 || notif['is_read'] == false;
                 final rawType = (notif['type'] ?? 'default').toString();
-                final dataMap = notif['data'] is Map
-                    ? Map<String, dynamic>.from(notif['data'] as Map)
-                    : <String, dynamic>{};
+                final dataMap = parseNotificationData(notif['data']);
                 final type = (dataMap['category'] ?? rawType).toString();
+                final notifMap = Map<String, dynamic>.from(notif as Map);
+                final role = Provider.of<AuthProvider>(context, listen: false).role;
+                final target = resolveNotificationTarget(notifMap, currentRole: role);
+                final accentColor = _notifColor(type, theme);
 
-                return GestureDetector(
-                  onTap: () {
-                    if (isUnread) {
-                      _markRead(notif['id'].toString(), i);
-                    }
-                    _navigateFromNotif(Map<String, dynamic>.from(notif));
-                  },
-                  child: Container(
-                    margin: const EdgeInsets.only(bottom: 10),
-                    padding: const EdgeInsets.all(14),
-                    decoration: BoxDecoration(
-                      color: isUnread
-                          ? theme.primaryColor.withAlpha(10)
-                          : theme.cardColor,
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: isUnread
+                        ? theme.primaryColor.withAlpha(10)
+                        : theme.cardColor,
+                    borderRadius: BorderRadius.circular(14),
+                    border: isUnread
+                        ? Border.all(color: theme.primaryColor.withAlpha(30))
+                        : null,
+                  ),
+                  child: Material(
+                    color: Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
                       borderRadius: BorderRadius.circular(14),
-                      border: isUnread
-                          ? Border.all(color: theme.primaryColor.withAlpha(30))
-                          : null,
-                    ),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(10),
-                          decoration: BoxDecoration(
-                            color: _notifColor(type, theme).withAlpha(25),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            _notifIcon(type),
-                            color: _notifColor(type, theme),
-                            size: 20,
-                          ),
-                        ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                notif['title'] ?? '',
-                                style: TextStyle(
-                                  fontWeight: isUnread
-                                      ? FontWeight.bold
-                                      : FontWeight.w500,
-                                  fontSize: 13,
-                                ),
+                      onTap: () {
+                        if (isUnread && notif['id'] != null) {
+                          _markRead(notif['id'].toString(), i);
+                        }
+                        _navigateFromNotif(notifMap);
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.all(14),
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: accentColor.withAlpha(25),
+                                shape: BoxShape.circle,
                               ),
-                              if (notif['body'] != null) ...[
-                                const SizedBox(height: 4),
-                                Text(
-                                  notif['body'],
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: Colors.grey[600],
+                              child: Icon(
+                                _notifIcon(type),
+                                color: accentColor,
+                                size: 20,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    notif['title'] ?? '',
+                                    style: TextStyle(
+                                      fontWeight: isUnread
+                                          ? FontWeight.bold
+                                          : FontWeight.w500,
+                                      fontSize: 13,
+                                    ),
                                   ),
-                                ),
-                              ],
-                              const SizedBox(height: 4),
-                              Text(
-                                _formatTime(notif['created_at']),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  color: Colors.grey[400],
+                                  if (notif['body'] != null &&
+                                      notif['body'].toString().isNotEmpty) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      notif['body'].toString(),
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: Colors.grey[600],
+                                      ),
+                                    ),
+                                  ],
+                                  const SizedBox(height: 6),
+                                  Row(
+                                    children: [
+                                      Text(
+                                        _formatTime(notif['created_at']),
+                                        style: TextStyle(
+                                          fontSize: 10,
+                                          color: Colors.grey[400],
+                                        ),
+                                      ),
+                                      if (target != null) ...[
+                                        const Spacer(),
+                                        NotificationActionBadge(
+                                          label: target.actionLabel,
+                                          color: accentColor,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ],
+                              ),
+                            ),
+                            if (isUnread) ...[
+                              const SizedBox(width: 8),
+                              Container(
+                                width: 8,
+                                height: 8,
+                                margin: const EdgeInsets.only(top: 4),
+                                decoration: BoxDecoration(
+                                  color: theme.primaryColor,
+                                  shape: BoxShape.circle,
                                 ),
                               ),
                             ],
-                          ),
+                          ],
                         ),
-                        if (isUnread)
-                          Container(
-                            width: 8,
-                            height: 8,
-                            decoration: BoxDecoration(
-                              color: theme.primaryColor,
-                              shape: BoxShape.circle,
-                            ),
-                          ),
-                      ],
+                      ),
                     ),
                   ),
                 );
@@ -425,7 +403,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
       case 'moderation_notice':
         return Icons.gpp_maybe_rounded;
       case 'author_pro_activated':
+      case 'author_pro_deactivated':
         return Icons.workspace_premium_rounded;
+      case 'new_series':
+        return Icons.library_books_rounded;
       case 'episode':
       case 'new_episode':
       case 'publish':
@@ -443,6 +424,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
       case 'episode_like':
       case 'comment_like':
         return Icons.favorite;
+      case 'series_like_milestone':
+        return Icons.emoji_events;
       case 'reward':
       case 'daily_reward':
         return Icons.card_giftcard;
@@ -479,6 +462,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
       case 'author_pro_activated':
       case 'coin_adjusted':
         return Colors.amber.shade700;
+      case 'author_pro_deactivated':
+        return Colors.deepOrange;
+      case 'new_series':
+        return Colors.indigo;
       case 'episode':
       case 'new_episode':
       case 'publish':

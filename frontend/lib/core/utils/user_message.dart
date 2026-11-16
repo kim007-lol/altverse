@@ -7,7 +7,7 @@ const String kGenericErrorMessage = 'Terjadi kesalahan. Coba lagi ya.';
 /// Pesan yang aman ditampilkan ke pengguna untuk sebuah kegagalan request.
 ///
 /// Aturan produk: tidak ada fallback yang boleh menampilkan kode error atau
-/// teks teknis. Pesan dari server hanya diteruskan untuk error 4xx — di rentang
+/// teks teknis. Pesan dari server hanya diteruskan untuk error 4xx - di rentang
 /// itu isinya keterangan yang bisa ditindaklanjuti pengguna (mis. "Minimal
 /// penarikan 1000 coin"). Selain itu dipakai kalimat umum, sedangkan detail
 /// aslinya tetap dicatat lewat [debugPrint] untuk keperluan pengembangan.

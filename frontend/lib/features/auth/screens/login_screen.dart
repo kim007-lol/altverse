@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/auth_banner.dart';
+import '../widgets/forgot_password_sheet.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -40,7 +41,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _goToRoleHome(AuthProvider authProvider) {
     final role = authProvider.role;
-    final target = (role == 'admin' || role == 'author') ? '/author-home' : '/home';
+    final target = authProvider.lastGoogleNewAccount
+        ? '/role-choice'
+        : ((role == 'admin' || role == 'author') ? '/author-home' : '/home');
     final current = GoRouterState.of(context).matchedLocation;
     if (current != target) {
       context.go(target);
@@ -85,6 +88,15 @@ class _LoginScreenState extends State<LoginScreen> {
     } else if (authProvider.errorMessage != null) {
       _showAuthError(authProvider, 'Google sign-in failed');
     }
+  }
+
+  void _openForgotPasswordSheet() {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
+    ForgotPasswordSheet.show(
+      context,
+      authProvider: authProvider,
+      initialEmail: _emailController.text.trim(),
+    );
   }
 
   @override
@@ -290,7 +302,35 @@ class _LoginScreenState extends State<LoginScreen> {
                             return null;
                           },
                         ),
-                        const SizedBox(height: 20),
+
+                        // Lupa password: rata kanan, aksen halus, membuka
+                        // bottom sheet permintaan link reset (bukan form
+                        // reset in-app; reset terjadi di web lewat email).
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: TextButton(
+                            onPressed: isLoading ? null : _openForgotPasswordSheet,
+                            style: TextButton.styleFrom(
+                              foregroundColor: tokens.accent,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 4,
+                                vertical: 6,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              'Lupa password?',
+                              style: TextStyle(
+                                fontFamily: AppTheme.bodyFontFamily,
+                                fontSize: 13,
+                                fontWeight: FontWeight.w600,
+                                color: tokens.accent,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 12),
 
                         // Primary Login Button
                         SizedBox(
@@ -299,20 +339,20 @@ class _LoginScreenState extends State<LoginScreen> {
                             onPressed: isLoading ? null : _handleLogin,
                             style: ElevatedButton.styleFrom(
                               backgroundColor: tokens.accent,
-                              foregroundColor: Colors.white,
+                              foregroundColor: AppTheme.onColor(tokens.accent),
                               elevation: 0,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(12),
                               ),
                             ),
                             child: isLoading
-                                ? const SizedBox(
+                                ? SizedBox(
                                     height: 20,
                                     width: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2,
                                       valueColor: AlwaysStoppedAnimation<Color>(
-                                        Colors.white,
+                                        AppTheme.onColor(tokens.accent),
                                       ),
                                     ),
                                   )
@@ -322,7 +362,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                       fontFamily: tokens.displayFamily,
                                       fontSize: 15,
                                       fontWeight: FontWeight.w700,
-                                      color: Colors.white,
+                                      color: AppTheme.onColor(tokens.accent),
                                     ),
                                   ),
                           ),

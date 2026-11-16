@@ -83,7 +83,7 @@ class _PaymentWebViewScreenState extends State<PaymentWebViewScreen>
     return Scaffold(
       appBar: AppBar(
         title: const Text('Pembayaran'),
-        centerTitle: true,
+        centerTitle: false,
         leading: IconButton(
           icon: const Icon(Icons.close),
           onPressed: () => Navigator.pop(context, false),

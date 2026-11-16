@@ -6,7 +6,7 @@ import 'package:au_reader/core/services/google_auth_client.dart';
 
 /// Client asli hanya boleh menganggap dirinya siap saat:
 /// ada `GOOGLE_CLIENT_ID`, bukan web, dan platformnya Android.
-/// Semua jalur "tidak siap" harus mengembalikan null tanpa menyentuh plugin —
+/// Semua jalur "tidak siap" harus mengembalikan null tanpa menyentuh plugin -
 /// itulah yang membuat build desktop/test tetap aman.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -54,5 +54,13 @@ void main() {
     );
     debugDefaultTargetPlatformOverride = TargetPlatform.windows;
     expect(await GoogleSignInAuthClient().requestIdToken(), isNull);
+  });
+
+  test('updateServerClientId mengaktifkan Android meski .env kosong', () {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final client = GoogleSignInAuthClient();
+    expect(client.isConfigured, isFalse);
+    client.updateServerClientId('backend-cid.apps.googleusercontent.com');
+    expect(client.isConfigured, isTrue);
   });
 }

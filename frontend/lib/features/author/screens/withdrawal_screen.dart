@@ -509,18 +509,18 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
   }
 
   Widget _buildWithdrawalTile(dynamic w) {
-    final status = w['status'] ?? '';
+    final status = (w['status'] ?? '').toString();
     final statusColor = switch (status) {
-      'completed' => Colors.green,
+      'completed' || 'success' => Colors.green,
       'pending' => Colors.orange,
       'processing' => Colors.blue,
       _ => Colors.red,
     };
     final statusLabel = switch (status) {
-      'completed' => 'Selesai',
+      'completed' || 'success' => 'Selesai',
       'pending' => 'Menunggu',
       'processing' => 'Diproses',
-      'rejected' => 'Ditolak',
+      'rejected' || 'failed' => 'Ditolak',
       _ => status.toString(),
     };
 
@@ -535,7 +535,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
-                Text('${_formatNumber(w['amount_coins'])} Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text('${_formatNumber(w['coins'] ?? w['amount_coins'] ?? 0)} Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -548,7 +548,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
             ),
             const SizedBox(height: 8),
             Text('Rp ${_formatNumber(w['amount_idr'])}', style: TextStyle(color: Colors.grey[600])),
-            Text('${w['bank_name']} - ${w['bank_account_number']}', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
+            Text('${w['bank_name']} - ${w['account_number'] ?? w['bank_account_number'] ?? ''}', style: TextStyle(color: Colors.grey[500], fontSize: 12)),
             if (w['notes'] != null && w['notes'].toString().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),

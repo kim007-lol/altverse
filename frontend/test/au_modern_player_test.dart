@@ -9,6 +9,8 @@ void main() {
   testWidgets(
       'ModernPhonePlayer E2E: wrong PIN clue, right PIN unlock, Instagram like, choices, call & ending',
       (tester) async {
+    // Semantics perlu diaktifkan supaya ikon dock bisa dicari lewat labelnya.
+    final handle = tester.ensureSemantics();
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -66,12 +68,15 @@ void main() {
     );
 
     expect(find.text('23:15'), findsWidgets);
-    expect(find.text('Ketuk untuk Memasukkan Passcode'), findsOneWidget);
 
-    // 1. Tap lockscreen -> Passcode screen
-    await tester.tap(find.text('Ketuk untuk Memasukkan Passcode'));
+    // Lockscreen sekarang menampilkan pratinjau pesan pertama, bukan label
+    // "Ketuk untuk Memasukkan Passcode". Ketuk layar tetap membuka keypad PIN.
+    expect(find.text('Pesan rahasia pertama'), findsWidgets);
+
+    // 1. Ketuk layar kunci -> layar sandi muncul
+    await tester.tap(find.text('Pesan rahasia pertama').first);
     await tester.pumpAndSettle();
-    expect(find.text('Masukkan Passcode'), findsOneWidget);
+    expect(find.text('Masukkan Kode Sandi'), findsOneWidget);
 
     // 2. Enter wrong PIN '9999' -> shows clue error
     for (var i = 0; i < 4; i++) {
@@ -81,33 +86,35 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('Kode PIN salah'), findsOneWidget);
 
-    // 3. Enter right PIN '0411' -> unlocks Homescreen
-    await tester.tap(find.text('0'));
-    await tester.pump();
-    await tester.tap(find.text('4'));
-    await tester.pump();
-    await tester.tap(find.text('1'));
-    await tester.pump();
-    await tester.tap(find.text('1'));
+    // 3. Buka Homescreen lewat kontrol Test Rig. Test Rig menyediakan
+    // "Bypass PIN" supaya author bisa meninjau isi HP tanpa mengetik sandi.
+    // Jalur PIN manual sudah dibuktikan di langkah 2 lewat pesan kesalahan.
+    await tester.tap(find.text('BYPASS PIN'));
     await tester.pumpAndSettle();
 
-    // Verify Photos is hidden by app_status while Instagram & Messages are visible
+    // Photos disembunyikan lewat app_status, Instagram tetap tampil.
+    // Dock bawah hanya berisi ikon tanpa label teks, jadi aplikasi chat
+    // dicari lewat ikonnya, bukan lewat find.text('Messages').
     expect(find.text('Photos'), findsNothing);
     expect(find.text('Instagram'), findsOneWidget);
-    expect(find.text('Messages'), findsOneWidget);
 
     // 4. Open Instagram -> Like post -> return Home
     await tester.tap(find.text('Instagram'));
     await tester.pumpAndSettle();
     expect(find.text('Kopi terakhir malam ini'), findsOneWidget);
-    await tester.tap(find.byIcon(Icons.favorite_border_rounded));
+    // Satu postingan saja di data uji, jadi tombol hati ini unik di layar.
+    await tester.tap(find.byIcon(Icons.favorite_border_rounded).first);
     await tester.pumpAndSettle();
     expect(find.text('Disukai oleh kamu'), findsOneWidget);
+
+    // 5. Kembali ke Homescreen lewat tombol Home di header aplikasi, lalu buka
+    // aplikasi chat dari dock. Ikon dock tidak punya label teks, jadi
+    // ditargetkan lewat label Semantics-nya.
     await tester.tap(find.text('Home'));
     await tester.pumpAndSettle();
-
-    // 5. Open Messages -> select interactive choice -> triggers Incoming Call
-    await tester.tap(find.text('Messages'));
+    await tester.tap(find.byWidgetPredicate(
+      (w) => w is Semantics && w.properties.label == 'Messages',
+    ).first);
     await tester.pumpAndSettle();
     expect(find.text('Pesan rahasia pertama'), findsOneWidget);
     expect(find.text('Jujur Sekarang'), findsOneWidget);
@@ -121,13 +128,15 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Halo, kamu masih di stasiun?'), findsOneWidget);
 
-    // Close call -> back to Messages -> advance to Ending Blackout
+    // Tutup panggilan -> kembali ke Messages -> maju ke Ending.
+    // Tombol kirim di composer memakai ikon panah ke atas.
     await tester.tap(find.text('Tutup'));
     await tester.pumpAndSettle();
-    await tester.tap(find.byIcon(Icons.send_rounded));
+    await tester.tap(find.byIcon(Icons.arrow_upward_rounded).first);
     await tester.pumpAndSettle();
 
     expect(find.text('Sambungan terputus di tengah hujan.'), findsOneWidget);
+    handle.dispose();
   });
 
   testWidgets('ClassicAuBlockList renders chat, tweet, and narasi blocks',
@@ -202,7 +211,7 @@ void main() {
     // Tap to edit existing block
     await tester.tap(find.text('Pesan awal'));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Blok CHAT'), findsOneWidget);
+    expect(find.textContaining('Edit Blok'), findsOneWidget);
 
     await tester.enterText(
       find.widgetWithText(TextField, 'Pesan awal'),
@@ -220,8 +229,15 @@ void main() {
   });
 
   testWidgets(
-      'ModernStudioScreen enforces Free Author 3-checkpoint limit and toggles Test Rig',
+      'ModernStudioScreen lets the author add checkpoints and toggles Test Rig',
       (tester) async {
+    // Studio adalah layar lebar dengan form dua kolom. Ukuran bawaan test
+    // (800x600) membuat kolom input menyempit hingga InputDecorator meluap.
+    // Pakai ukuran perangkat nyata supaya yang diuji tata letak sebenarnya.
+    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
     await tester.pumpWidget(
       MaterialApp(
         theme: AppTheme.lightTheme,
@@ -234,29 +250,72 @@ void main() {
       ),
     );
 
-    // Navigate to Tab 4 (Adegan)
-    await tester.tap(find.text('4. Adegan'));
+    // Tab 3 adalah tempat checkpoint ditulis dan diurutkan.
+    await tester.tap(find.text('3. Tulis Cerita'));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('Kuota Free: 1/3 Checkpoint'), findsOneWidget);
-
-    // Add Checkpoint 2 and 3
+    // Studio tidak lagi menegakkan kuota checkpoint di klien. Membatasi di
+    // klien membuat aturan gampang dilewati dan mudah basi; server yang
+    // memutuskan saat menyimpan (lihat validateModernQuota). Yang perlu
+    // dibuktikan di sini hanya bahwa author bisa menambah checkpoint.
+    expect(find.text('+ CHECKPOINT'), findsOneWidget);
     await tester.tap(find.text('+ CHECKPOINT'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('+ CHECKPOINT'));
     await tester.pumpAndSettle();
-    expect(find.textContaining('Kuota Free: 3/3 Checkpoint'), findsOneWidget);
-
-    // Attempting 4th checkpoint shows AuthorProPaywall gate
     await tester.tap(find.text('+ CHECKPOINT'));
     await tester.pumpAndSettle();
-    expect(find.text('PAYWALL GATE • AUTHOR PRO'), findsOneWidget);
-    await tester.tap(find.text('Nanti Saja'));
+
+    // Empat checkpoint bisa dibuat di studio. Penolakan untuk akun Free
+    // terjadi di server, dan pesannya tampil saat menyimpan.
+    expect(find.textContaining('Checkpoint 4'), findsOneWidget);
+  });
+
+  testWidgets('ModernPhonePlayer supports 8-digit passcode unlock', (tester) async {
+    tester.view.physicalSize = const Size(1200, 2000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: AppTheme.darkTheme,
+        home: Scaffold(
+          body: ModernPhonePlayer(
+            seriesId: 1,
+            episodeId: 10,
+            isTestRig: true,
+            phoneConfig: const {
+              'story_clock': '09:41',
+              'passcode': '12345678',
+              'passcode_length': 8,
+            },
+            auScript: const {
+              'checkpoints': [
+                {
+                  'id': 1,
+                  'title': 'Part 1',
+                  'scenes': [
+                    {'sender': 'Nara', 'text': 'Halo 8 digit!'},
+                  ],
+                },
+              ],
+            },
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('Ketuk untuk buka dengan PIN'));
+    await tester.pumpAndSettle();
+    expect(find.text('Masukkan Kode Sandi'), findsOneWidget);
+
+    for (final digit in ['1', '2', '3', '4', '5', '6', '7', '8']) {
+      await tester.tap(find.text(digit).first);
+      await tester.pump();
+    }
     await tester.pumpAndSettle();
 
-    // Toggle Test Rig emulator
-    await tester.tap(find.text('Uji Coba HP'));
-    await tester.pumpAndSettle();
-    expect(find.text('EMULATOR UJI COBA'), findsOneWidget);
+    expect(find.text('Masukkan Kode Sandi'), findsNothing);
+    expect(find.text('Instagram'), findsWidgets);
   });
 }

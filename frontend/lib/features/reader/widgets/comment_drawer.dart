@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
+import '../../../core/widgets/user_nameplate.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../screens/reader_profile_screen.dart';
 import '../screens/author_profile_screen.dart';
@@ -231,7 +232,7 @@ class _CommentDrawerState extends State<CommentDrawer> {
                 ),
               ),
 
-              // Comment List — uses scrollController from DraggableScrollableSheet
+              // Comment List - uses scrollController from DraggableScrollableSheet
               Expanded(
                 child: _isLoading
                     ? const Center(child: CircularProgressIndicator())
@@ -267,15 +268,19 @@ class _CommentDrawerState extends State<CommentDrawer> {
                           final avatarField = role == 'author'
                               ? 'author_avatar_url'
                               : 'avatar_url';
-                          final nameField = role == 'author'
-                              ? 'pen_name'
-                              : 'name';
+                          final penName = user['pen_name'];
+                          final name = user['name'];
+                          final username = user['username'];
+                          final displayName = (penName != null && penName.toString().isNotEmpty)
+                              ? penName.toString()
+                              : (name != null && name.toString().isNotEmpty)
+                                  ? name.toString()
+                                  : (username != null ? username.toString() : 'User');
 
                           final rawAvatarUrl = user[avatarField];
                           final avatarUrl = rawAvatarUrl != null
                               ? ApiService.getImageUrl(rawAvatarUrl)
                               : null;
-                          final displayName = user[nameField] ?? 'User';
                           final isLiked = c['is_liked'] == true;
                           final pinnedBadges = (user['badges'] as List?) ?? [];
 
@@ -301,9 +306,6 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                   backgroundImage: avatarUrl != null
                                       ? ResizeImage(
                                           CachedNetworkImageProvider(avatarUrl),
-                                          // Avatar 36 dp; bitmap profil aslinya
-                                          // bisa 512-1024 px. Lebar saja yang
-                                          // dibatasi supaya rasio aspek aman.
                                           width: (36 *
                                                   MediaQuery.devicePixelRatioOf(
                                                     context,
@@ -323,20 +325,15 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                   children: [
                                     Row(
                                       children: [
-                                        Icon(
-                                          role == 'author'
-                                              ? Icons.edit_document
-                                              : Icons.person,
-                                          size: 14,
-                                          color: Colors.grey[600],
-                                        ),
-                                        const SizedBox(width: 4),
-                                        Text(
-                                          displayName,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.bold,
-                                            fontSize: 13,
-                                          ),
+                                        UserNameplateWidget(
+                                          name: displayName,
+                                          username: username?.toString(),
+                                          nameplateId: user['nameplate_id']?.toString(),
+                                          specialBadge: user['special_badge']?.toString(),
+                                          authorTier: user['author_tier']?.toString(),
+                                          isAuthorPro: user['is_author_pro'] == true,
+                                          role: role.toString(),
+                                          fontSize: 13,
                                         ),
                                         if (pinnedBadges.isNotEmpty)
                                           const SizedBox(width: 6),

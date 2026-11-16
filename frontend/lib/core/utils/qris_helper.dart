@@ -1,7 +1,10 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../constants/api_endpoints.dart';
 import '../services/api_service.dart';
@@ -10,15 +13,14 @@ import '../widgets/pop_panel.dart';
 
 /// Generator QRIS Dinamis Standar EMVCo Indonesia (Tag 54 + CRC16-CCITT Tag 63)
 /// untuk merchant resmi `himstore` (NMID: ID1026562324149) serta konfirmasi
-/// WhatsApp Admin (`085755334065`).
+/// bukti transfer langsung ke antrean Web Admin Altverse.
 class QrisHelper {
   static const String merchantName = 'himstore';
   static const String nmid = 'ID1026562324149';
   static const String subId = 'A01';
   static const String printedBy = '93600915';
   static const String city = 'Kota Surabaya';
-  static const String adminWhatsAppDisplay = '085755334065';
-  static const String adminWhatsAppE164 = '6285755334065';
+  static const String supportEmail = 'support@altverse.web.id';
   static const String assetImagePath = 'assets/images/qris_himstore.jpg';
 
   /// Payload EMVCo asli yang didekode langsung dari kartu QRIS GPN `himstore`.
@@ -84,29 +86,39 @@ class QrisHelper {
         );
   }
 
-  static Uri buildWhatsAppUri(String message) {
-    return Uri.parse(
-      'https://wa.me/$adminWhatsAppE164?text=${Uri.encodeComponent(message)}',
+  static Uri buildSupportEmailUri({String? subject, String? body}) {
+    final query = <String, String>{};
+    if (subject != null && subject.trim().isNotEmpty) {
+      query['subject'] = subject.trim();
+    }
+    if (body != null && body.trim().isNotEmpty) {
+      query['body'] = body.trim();
+    }
+    return Uri(
+      scheme: 'mailto',
+      path: supportEmail,
+      queryParameters: query.isEmpty ? null : query,
     );
   }
 
-  static Future<bool> openWhatsAppConfirmation(
+  static Future<bool> openSupportEmail(
     BuildContext context, {
-    required String message,
+    String? subject,
+    String? body,
   }) async {
-    final uri = buildWhatsAppUri(message);
+    final uri = buildSupportEmailUri(subject: subject, body: body);
     try {
       final launched = await launchUrl(
         uri,
         mode: LaunchMode.externalApplication,
       );
       if (!launched && context.mounted) {
-        await Clipboard.setData(ClipboardData(text: adminWhatsAppDisplay));
+        await Clipboard.setData(const ClipboardData(text: supportEmail));
         if (context.mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
               content: Text(
-                'Nomor WA Admin (085755334065) telah disalin ke clipboard.',
+                'Email bantuan ($supportEmail) telah disalin ke clipboard.',
               ),
             ),
           );
@@ -114,12 +126,12 @@ class QrisHelper {
       }
       return launched;
     } catch (_) {
-      await Clipboard.setData(const ClipboardData(text: adminWhatsAppDisplay));
+      await Clipboard.setData(const ClipboardData(text: supportEmail));
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Nomor WA Admin (085755334065) telah disalin ke clipboard.',
+              'Email bantuan ($supportEmail) telah disalin ke clipboard.',
             ),
           ),
         );
@@ -395,6 +407,107 @@ class QrisDynamicCard extends StatefulWidget {
 
 class _QrisDynamicCardState extends State<QrisDynamicCard> {
   bool _showOriginalSheet = false;
+  bool _isSavingQr = false;
+  static const MethodChannel _mediaSaverChannel =
+      MethodChannel('com.altverse.app/media_saver');
+
+  Future<void> _downloadQrToDevice(String payload, String formattedAmount) async {
+    setState(() => _isSavingQr = true);
+    try {
+      final bytes = await QrisImageExporter.renderCardToPng(
+        payload: payload,
+        merchantName: QrisHelper.merchantName,
+        nmid: QrisHelper.nmid,
+        subId: QrisHelper.subId,
+        amountIdr: widget.amountIdr,
+      );
+      final filename =
+          'qris_himstore_${widget.amountIdr}_${DateTime.now().millisecondsSinceEpoch}.png';
+
+      String? savedLocation;
+      if (Platform.isAndroid) {
+        try {
+          savedLocation = await _mediaSaverChannel.invokeMethod<String>(
+            'savePngToGallery',
+            {'bytes': bytes, 'filename': filename},
+          );
+        } catch (_) {}
+      }
+
+      if (savedLocation == null) {
+        final dir = await getDownloadsDirectory() ??
+            await getApplicationDocumentsDirectory();
+        final file = File('${dir.path}/$filename');
+        await file.writeAsBytes(bytes, flush: true);
+        savedLocation = file.path;
+      }
+
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            'QRIS Rp $formattedAmount berhasil diunduh ($savedLocation)',
+          ),
+          backgroundColor: Colors.green.shade700,
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal mengunduh gambar QRIS. Coba lagi.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingQr = false);
+    }
+  }
+
+  /// Menyimpan atau membagikan kartu QRIS sebagai gambar.
+  ///
+  /// QR perlu tersimpan sebagai berkas agar pembaca bisa membukanya di aplikasi
+  /// m-banking/e-wallet yang berbeda sambil tetap melihat nominalnya. Berkas
+  /// ditulis ke direktori sementara lalu diserahkan ke share sheet sistem, yang
+  /// juga menyediakan opsi "Simpan ke Galeri".
+  Future<void> _saveOrShareQr(String payload, String formattedAmount) async {
+    setState(() => _isSavingQr = true);
+    try {
+      final bytes = await QrisImageExporter.renderCardToPng(
+        payload: payload,
+        merchantName: QrisHelper.merchantName,
+        nmid: QrisHelper.nmid,
+        subId: QrisHelper.subId,
+        amountIdr: widget.amountIdr,
+      );
+      final dir = await getTemporaryDirectory();
+      final file = File(
+        '${dir.path}/qris_himstore_${widget.amountIdr}_${DateTime.now().millisecondsSinceEpoch}.png',
+      );
+      await file.writeAsBytes(bytes, flush: true);
+
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path, mimeType: 'image/png')],
+          text:
+              'QRIS himstore - ${widget.itemLabel} - Rp $formattedAmount. Scan untuk bayar dengan nominal otomatis.',
+          subject: 'QRIS himstore',
+        ),
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal menyiapkan gambar QRIS. Coba lagi.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSavingQr = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -615,6 +728,42 @@ class _QrisDynamicCardState extends State<QrisDynamicCard> {
                   style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
                 ),
               ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.black87,
+                  side: const BorderSide(color: Colors.black54),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: _isSavingQr
+                    ? null
+                    : () => _downloadQrToDevice(payload, formattedAmount),
+                icon: _isSavingQr
+                    ? const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : const Icon(Icons.download_rounded, size: 14),
+                label: const Text(
+                  'Download QRIS',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(
+                  foregroundColor: Colors.black87,
+                  side: const BorderSide(color: Colors.black54),
+                  visualDensity: VisualDensity.compact,
+                ),
+                onPressed: _isSavingQr
+                    ? null
+                    : () => _saveOrShareQr(payload, formattedAmount),
+                icon: const Icon(Icons.share_rounded, size: 14),
+                label: const Text(
+                  'Bagikan QR',
+                  style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700),
+                ),
+              ),
             ],
           ),
         ],
@@ -682,15 +831,121 @@ class _QrMatrixPainter extends CustomPainter {
   }
 }
 
+/// Merender kartu QRIS menjadi gambar PNG agar bisa disimpan atau dibagikan.
+///
+/// QR di layar digambar lewat CustomPainter, jadi tidak bisa langsung dipakai
+/// di aplikasi lain (m-banking) yang butuh berkas gambar. Fungsi ini menggambar
+/// ulang kartu lengkap (QR + nama merchant + NMID + nominal) pada kanvas
+/// berukuran tetap, lepas dari ukuran layar, lalu mengembalikan byte PNG.
+class QrisImageExporter {
+  QrisImageExporter._();
+
+  /// [logicalWidth] menentukan lebar kartu; piksel akhir diskalakan [pixelRatio]
+  /// supaya tajam saat diperbesar (default 3x).
+  static Future<Uint8List> renderCardToPng({
+    required String payload,
+    required String merchantName,
+    required String nmid,
+    required String subId,
+    required int amountIdr,
+    double logicalWidth = 360,
+    double pixelRatio = 3.0,
+  }) async {
+    const double pad = 24;
+    const double qrSize = 240;
+    final double cardHeight = qrSize + 150;
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder);
+
+    // Skala ke atas supaya hasilnya tajam saat dipakai di aplikasi lain.
+    canvas.scale(pixelRatio);
+
+    final width = logicalWidth;
+    final height = cardHeight;
+
+    // Latar kartu putih + border tipis.
+    final cardPaint = Paint()..color = Colors.white;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(0, 0, width, height),
+        const Radius.circular(16),
+      ),
+      cardPaint,
+    );
+
+    // Judul QRIS.
+    _paintText(
+      canvas,
+      'QRIS',
+      x: pad,
+      y: pad,
+      fontSize: 22,
+      weight: FontWeight.w900,
+    );
+
+    final double qrLeft = (width - qrSize) / 2;
+    final double qrTop = pad + 40;
+
+    // Kotak QR.
+    final matrix = QrisHelper.encodeQrMatrixV9L(payload);
+    final matrixPainter = _QrMatrixPainter(matrix);
+    canvas.save();
+    canvas.translate(qrLeft, qrTop);
+    matrixPainter.paint(canvas, const Size(qrSize, qrSize));
+    canvas.restore();
+
+    // Nama merchant + NMID + nominal, rata tengah.
+    _paintText(canvas, merchantName,
+        centeredInWidth: width, y: qrTop + qrSize + 12, fontSize: 22, weight: FontWeight.w900);
+    _paintText(canvas, 'NMID : $nmid / $subId',
+        centeredInWidth: width, y: qrTop + qrSize + 42, fontSize: 12, weight: FontWeight.w700, color: Colors.black87);
+    _paintText(canvas, 'Nominal: Rp ${QrisHelper.formatRupiah(amountIdr)}',
+        centeredInWidth: width, y: qrTop + qrSize + 64, fontSize: 15, weight: FontWeight.w900, color: const Color(0xFF1B7F3B));
+
+    final picture = recorder.endRecording();
+    final image = await picture.toImage(
+      (width * pixelRatio).round(),
+      (height * pixelRatio).round(),
+    );
+    final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+    image.dispose();
+    if (byteData == null) {
+      throw Exception('Gagal merender gambar QRIS.');
+    }
+    return byteData.buffer.asUint8List();
+  }
+
+  /// Menggambar satu baris teks pada kanvas. Bila [centeredInWidth] diisi, teks
+  /// dirata-tengahkan terhadap lebar itu; jika tidak, digambar di [x].
+  static void _paintText(
+    Canvas canvas,
+    String text, {
+    double x = 0,
+    required double y,
+    required double fontSize,
+    required FontWeight weight,
+    double? centeredInWidth,
+    Color color = Colors.black,
+  }) {
+    final tp = TextPainter(
+      text: TextSpan(
+        text: text,
+        style: TextStyle(color: color, fontSize: fontSize, fontWeight: weight),
+      ),
+      textDirection: TextDirection.ltr,
+    )..layout();
+    final dx = centeredInWidth != null ? (centeredInWidth - tp.width) / 2 : x;
+    tp.paint(canvas, Offset(dx, y));
+  }
+}
+
 /// Bottom sheet pembayaran QRIS `himstore` + unggah foto bukti transfer ke R2
-/// + konfirmasi WhatsApp `085755334065` yang dipakai bersama untuk Top-Up Koin
-/// Pembaca maupun Upgrade Author Pro.
+/// untuk Top-Up Koin Pembaca maupun Upgrade Author Pro (verifikasi in-app via Web Admin).
 class QrisPaymentBottomSheet extends StatefulWidget {
   final String title;
   final String itemLabel;
   final int amountIdr;
   final String orderOrRefId;
-  final String whatsappMessage;
   final String? initialProofUrl;
   final ValueChanged<String>? onProofUploaded;
   final VoidCallback? onDone;
@@ -701,7 +956,6 @@ class QrisPaymentBottomSheet extends StatefulWidget {
     required this.itemLabel,
     required this.amountIdr,
     required this.orderOrRefId,
-    required this.whatsappMessage,
     this.initialProofUrl,
     this.onProofUploaded,
     this.onDone,
@@ -716,6 +970,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
   bool _isUploadingProof = false;
   String? _uploadedProofUrl;
   File? _localProofFile;
+  bool _hasPendingLocalFile = false;
 
   @override
   void initState() {
@@ -726,19 +981,34 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
     }
   }
 
-  Future<void> _pickAndUploadProof() async {
+  Future<void> _pickProofImage() async {
     try {
       final picked = await _picker.pickImage(
         source: ImageSource.gallery,
         imageQuality: 85,
       );
       if (picked == null || !mounted) return;
-      final file = File(picked.path);
       setState(() {
-        _isUploadingProof = true;
-        _localProofFile = file;
+        _localProofFile = File(picked.path);
+        _hasPendingLocalFile = true;
       });
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal memilih gambar bukti transfer.'),
+            backgroundColor: Colors.red,
+          ),
+        );
+      }
+    }
+  }
 
+  Future<void> _submitProof() async {
+    final file = _localProofFile;
+    if (file == null || _isUploadingProof) return;
+    setState(() => _isUploadingProof = true);
+    try {
       final res = await ApiService.multipart(
         ApiEndpoints.topupProof(widget.orderOrRefId),
         files: {'file': file},
@@ -749,6 +1019,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
         final url = (data['proof_url'] ?? '').toString();
         setState(() {
           _uploadedProofUrl = url.isNotEmpty ? url : 'uploaded';
+          _hasPendingLocalFile = false;
           _isUploadingProof = false;
         });
         if (url.isNotEmpty) {
@@ -758,7 +1029,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
             content: Text(
-              'Foto bukti transfer berhasil dikirim ke Admin untuk verifikasi!',
+              'Bukti transfer berhasil dikirim ke Web Admin untuk verifikasi!',
             ),
             backgroundColor: Colors.green,
           ),
@@ -770,7 +1041,7 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
             content: Text(
               res.message.isNotEmpty
                   ? res.message
-                  : 'Gagal mengunggah bukti transfer. Coba lagi.',
+                  : 'Gagal mengirim bukti transfer. Coba lagi.',
             ),
             backgroundColor: Colors.red,
           ),
@@ -781,12 +1052,27 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
         setState(() => _isUploadingProof = false);
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('Gagal memilih gambar bukti transfer.'),
+            content: Text('Gagal mengirim foto bukti transfer.'),
             backgroundColor: Colors.red,
           ),
         );
       }
     }
+  }
+
+  String _buildSupportEmailBody() {
+    final buf = StringBuffer(
+      'Halo Tim Support Altverse,\n\n'
+      'Mohon bantuannya untuk verifikasi pembayaran QRIS berikut:\n'
+      '- Nomor Pemesanan: ${widget.orderOrRefId}\n'
+      '- Item: ${widget.itemLabel}\n'
+      '- Nominal QRIS: Rp ${QrisHelper.formatRupiah(widget.amountIdr)}',
+    );
+    if (_uploadedProofUrl != null &&
+        _uploadedProofUrl!.startsWith('http')) {
+      buf.write('\n- Link Bukti TF: $_uploadedProofUrl');
+    }
+    return buf.toString();
   }
 
   @override
@@ -795,6 +1081,9 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
     final formatted = QrisHelper.formatRupiah(widget.amountIdr);
     final hasProof =
         _uploadedProofUrl != null && _uploadedProofUrl!.trim().isNotEmpty;
+    final isProofSubmitted = hasProof && !_hasPendingLocalFile;
+    final canSubmitLocalFile =
+        _localProofFile != null && (!hasProof || _hasPendingLocalFile);
 
     return SafeArea(
       child: SingleChildScrollView(
@@ -867,14 +1156,54 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       Flexible(
-                        child: Text(
-                          'ID Pesanan: ${widget.orderOrRefId}',
-                          style: TextStyle(
-                            fontFamily: tokens.displayFamily,
-                            fontSize: 12,
-                            fontWeight: FontWeight.w800,
-                            color: tokens.textPrimary,
-                          ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Nomor Pemesanan',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: tokens.textSecondary,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Flexible(
+                                  child: SelectableText(
+                                    widget.orderOrRefId,
+                                    style: TextStyle(
+                                      fontFamily: tokens.displayFamily,
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w800,
+                                      color: tokens.textPrimary,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                InkWell(
+                                  onTap: () {
+                                    Clipboard.setData(
+                                      ClipboardData(text: widget.orderOrRefId),
+                                    );
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      const SnackBar(
+                                        content: Text(
+                                          'Nomor pemesanan berhasil disalin!',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: Icon(
+                                    Icons.copy_rounded,
+                                    size: 14,
+                                    color: tokens.accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
                         ),
                       ),
                       Text(
@@ -890,8 +1219,9 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    '1. Scan QRIS himstore di atas menggunakan m-Banking atau e-Wallet (nominal Rp $formatted otomatis muncul).\n'
-                    '2. Unggah foto/screenshot bukti transfer pada tombol di bawah agar langsung muncul di Panel Admin, atau konfirmasi via WhatsApp ${QrisHelper.adminWhatsAppDisplay}.',
+                    '1. Scan QRIS himstore di atas (atau klik Download QRIS) dengan nominal otomatis Rp $formatted.\n'
+                    '2. Pilih foto bukti bayar lalu tekan "Kirim" agar otomatis masuk antrean verifikasi Web Admin.\n'
+                    '3. Admin akan memverifikasi dan menambahkan saldo/paket langsung ke akunmu.',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.45,
@@ -966,54 +1296,108 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
                   if (_localProofFile != null || hasProof)
                     const SizedBox(height: 10),
                   PopButton(
-                    label: hasProof
-                        ? 'Ganti Foto Bukti Transfer'
-                        : 'Pilih & Kirim Foto Bukti Transfer',
-                    icon: Icons.upload_file_rounded,
-                    isPrimary: !hasProof,
-                    isLoading: _isUploadingProof,
-                    onPressed: _isUploadingProof ? null : _pickAndUploadProof,
+                    label: _localProofFile != null
+                        ? 'Ganti Foto Bukti Bayar'
+                        : (isProofSubmitted
+                            ? 'Ganti Foto Bukti Terkirim'
+                            : 'Pilih Foto Bukti Bayar'),
+                    icon: Icons.photo_library_rounded,
+                    isPrimary: !isProofSubmitted && _localProofFile == null,
+                    onPressed: _isUploadingProof ? null : _pickProofImage,
                   ),
+                  if (canSubmitLocalFile) ...[
+                    const SizedBox(height: 10),
+                    PopButton(
+                      label: 'Kirim Bukti Pembayaran ke Admin',
+                      icon: Icons.send_rounded,
+                      isPrimary: true,
+                      isLoading: _isUploadingProof,
+                      onPressed: _isUploadingProof ? null : _submitProof,
+                    ),
+                  ],
                 ],
               ),
             ),
             const SizedBox(height: 14),
 
-            PopButton(
-              label:
-                  'Konfirmasi via WhatsApp (${QrisHelper.adminWhatsAppDisplay})',
-              icon: Icons.chat_rounded,
-              isPrimary: true,
-              backgroundColor: Colors.green.shade700,
-              foregroundColor: Colors.white,
-              onPressed: () async {
-                final extraProof = (hasProof &&
-                        _uploadedProofUrl != null &&
-                        _uploadedProofUrl!.startsWith('http'))
-                    ? '\n- Foto Bukti TF: $_uploadedProofUrl'
-                    : '';
-                await QrisHelper.openWhatsAppConfirmation(
-                  context,
-                  message: '${widget.whatsappMessage}$extraProof',
-                );
-                if (widget.onDone != null) widget.onDone!();
-              },
-            ),
+            if (isProofSubmitted) ...[
+              PopPanel(
+                padding: const EdgeInsets.all(14),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(2, 2),
+                backgroundColor: Colors.green.withValues(alpha: 0.08),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Bukti Terkirim ke Antrean Verifikasi Admin!',
+                      style: TextStyle(
+                        fontFamily: tokens.displayFamily,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w800,
+                        color: Colors.green.shade800,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Nomor Pemesanan (${widget.orderOrRefId}) sudah tercatat di sistem. Status akan otomatis diperbarui setelah Admin menyetujui pembayaranmu.',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: tokens.textSecondary,
+                        height: 1.4,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    PopButton(
+                      label: 'Selesai',
+                      icon: Icons.check_circle_outline_rounded,
+                      isPrimary: true,
+                      onPressed: () {
+                        if (widget.onDone != null) widget.onDone!();
+                        Navigator.pop(context);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ] else ...[
+              PopPanel(
+                padding: const EdgeInsets.all(12),
+                borderRadius: tokens.cardRadius,
+                shadowOffset: const Offset(1.5, 1.5),
+                backgroundColor: tokens.surfaceSecondary,
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 18,
+                      color: tokens.textSecondary,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Upload foto bukti transfer lalu klik "Kirim Bukti Pembayaran" agar order langsung masuk antrean verifikasi Web Admin.',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                          height: 1.35,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 8),
             PopButton(
-              label: 'Salin Nomor WA Admin (${QrisHelper.adminWhatsAppDisplay})',
-              icon: Icons.copy_rounded,
+              label: 'Butuh Bantuan? (${QrisHelper.supportEmail})',
+              icon: Icons.support_agent_rounded,
               isPrimary: false,
-              onPressed: () {
-                Clipboard.setData(
-                  const ClipboardData(text: QrisHelper.adminWhatsAppDisplay),
-                );
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(
-                    content: Text(
-                      'Nomor WhatsApp Admin 085755334065 berhasil disalin!',
-                    ),
-                  ),
+              onPressed: () async {
+                await QrisHelper.openSupportEmail(
+                  context,
+                  subject: 'Bantuan Pembayaran QRIS ${widget.orderOrRefId}',
+                  body: _buildSupportEmailBody(),
                 );
               },
             ),

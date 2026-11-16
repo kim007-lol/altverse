@@ -34,6 +34,8 @@ class _FakeAuthApi implements AuthApi {
   _FakeAuthApi({
     this.googleConfig,
     this.googleSignIn,
+    this.googleStatus,
+    this.googleLink,
     this.login,
     this.register,
     this.throwSocketOn = const {},
@@ -42,6 +44,8 @@ class _FakeAuthApi implements AuthApi {
   /// Respons per endpoint (lihat [_route]).
   final ApiResponse? googleConfig;
   final ApiResponse? googleSignIn;
+  final ApiResponse? googleStatus;
+  final ApiResponse? googleLink;
   final ApiResponse? login;
   final ApiResponse? register;
 
@@ -57,6 +61,10 @@ class _FakeAuthApi implements AuthApi {
         return googleConfig;
       case ApiEndpoints.googleSignIn:
         return googleSignIn;
+      case ApiEndpoints.googleStatus:
+        return googleStatus;
+      case ApiEndpoints.googleLink:
+        return googleLink;
       case ApiEndpoints.login:
         return login;
       case ApiEndpoints.register:
@@ -120,7 +128,7 @@ class _FakeGoogleClient implements GoogleAuthClient {
   }
 }
 
-/// Client yang future-nya bisa dikendalikan dari test — dipakai untuk
+/// Client yang future-nya bisa dikendalikan dari test - dipakai untuk
 /// menangkap state "sedang memproses" (spinner) di layar.
 class _ControllableGoogleClient implements GoogleAuthClient {
   final Completer<String?> _completer = Completer<String?>();
@@ -140,7 +148,7 @@ class _ControllableGoogleClient implements GoogleAuthClient {
 
 /// Gagal N kali untuk `GET auth/google/config`, lalu menjawab `enabled:true`.
 /// Dipakai membuktikan kegagalan sesaat tidak di-cache sebagai jawaban server
-/// (kalau di-cache, tombol Google mati untuk sisa sesi — bug nyata).
+/// (kalau di-cache, tombol Google mati untuk sisa sesi - bug nyata).
 class _FlakyConfigApi implements AuthApi {
   _FlakyConfigApi({this.failuresBeforeSuccess = 1});
 
@@ -212,7 +220,7 @@ void main() {
   // dotenv berskala global; test override debug tidak boleh bocor ke test lain.
   tearDown(() => dotenv.clean());
 
-  /// Snapshot bagian sesi dari storage — persis kunci yang dibaca ulang oleh
+  /// Snapshot bagian sesi dari storage - persis kunci yang dibaca ulang oleh
   /// `AuthProvider.checkToken()` saat app dibuka kembali.
   Map<String, String?> sessionSnapshot() => {
         'auth_token': prefs.getString('auth_token'),
@@ -243,7 +251,7 @@ void main() {
     });
 
     test('override debug .env mati secara default (dotenv belum di-load)', () {
-      // `dotenv.env` melempar kalau load() belum jalan — seam harus aman.
+      // `dotenv.env` melempar kalau load() belum jalan - seam harus aman.
       expect(googleEnvValue(googleClientIdEnvKey), isNull);
       expect(googleAuthButtonDebugOverride, isFalse);
     });
@@ -479,6 +487,24 @@ void main() {
       expect(prefs.getString('refresh_token'), 'reg_refresh');
       expect(api.realtimeConnects, 1);
     });
+
+    test('googleSignIn tracks new_account and clears it cleanly', () async {
+      final newUserSession = {
+        ..._session(prefix: 'gnew'),
+        'new_account': true,
+      };
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+        googleSignIn: _ok(newUserSession),
+      );
+      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: api);
+
+      expect(await provider.googleSignIn(), isTrue);
+      expect(provider.lastGoogleNewAccount, isTrue);
+
+      provider.clearGoogleNewAccount();
+      expect(provider.lastGoogleNewAccount, isFalse);
+    });
   });
 
   group('PushTokenService', () {
@@ -544,7 +570,7 @@ void main() {
     });
   });
 
-  group('GoogleAuthSection — gerbang visibilitas di layar auth', () {
+  group('GoogleAuthSection - gerbang visibilitas di layar auth', () {
     // Kenapa section-nya di-pump sendiri, bukan LoginScreen/RegisterScreen
     // utuh: baris "Don't have an account? Register" milik layar lama sudah
     // overflow di lingkungan test (font test jauh lebih lebar dari Roboto,
@@ -673,7 +699,7 @@ void main() {
     // ─── Integrasi layar ───
     // LoginScreen di-pump utuh dengan textScaler kecil: tanpa scaler, baris
     // "Don't have an account? Register" milik layar lama overflow karena font
-    // test (Ahem) jauh lebih lebar dari Roboto — bukan regresi Google.
+    // test (Ahem) jauh lebih lebar dari Roboto - bukan regresi Google.
     testWidgets('LoginScreen menanyakan config saat dibuka & menaruh tombol di bawah Login', (tester) async {
       final api = _FakeAuthApi(
         googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
@@ -729,4 +755,64 @@ void main() {
       expect(find.byType(OutlinedButton), findsNothing);
     });
   });
+
+  group('GoogleAuthFailure & account linking', () {
+    test('GoogleAuthFailure memunculkan errorMessage yang jelas dan menjaga sesi tetap kosong', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+      );
+      final provider = AuthProvider(
+        googleAuthClient: _FailingGoogleClient('Konfigurasi Google Sign-In Android belum lengkap.'),
+        http: api,
+      );
+
+      expect(await provider.googleSignIn(), isFalse);
+      expect(provider.errorMessage, contains('Konfigurasi Google Sign-In'));
+      expect(provider.isLoggedIn, isFalse);
+      expect(provider.isLoading, isFalse);
+      expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
+    });
+
+    test('payload sukses tanpa access_token ditolak tanpa meninggalkan sesi loggedIn palsu', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+        googleSignIn: _ok({'user': {'id': 1}}),
+      );
+      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: api);
+
+      expect(await provider.googleSignIn(), isFalse);
+      expect(provider.isLoggedIn, isFalse);
+      expect(provider.errorMessage, isNotNull);
+    });
+
+    test('fetchGoogleLinkStatus dan linkGoogleAccount memperbarui status tautan Google', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+        login: _ok(_session(prefix: 'pw')),
+        googleStatus: _ok({'linked': false}),
+        googleLink: _ok({'linked': true, 'email': 'linked@gmail.com'}),
+      );
+      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(token: 'link-tok'), http: api);
+      expect(await provider.login(email: 'reader@example.com', password: 'secret'), isTrue);
+
+      await provider.fetchGoogleLinkStatus();
+      expect(provider.googleLinked, isFalse);
+
+      expect(await provider.linkGoogleAccount(), isTrue);
+      expect(provider.googleLinked, isTrue);
+      expect(provider.googleLinkedEmail, 'linked@gmail.com');
+      expect(api.bodyFor('POST', ApiEndpoints.googleLink), {'id_token': 'link-tok'});
+    });
+  });
+}
+
+class _FailingGoogleClient implements GoogleAuthClient {
+  _FailingGoogleClient(this.message);
+  final String message;
+
+  @override
+  bool get isConfigured => true;
+
+  @override
+  Future<String?> requestIdToken() async => throw GoogleAuthFailure(message);
 }

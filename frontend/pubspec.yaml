@@ -1,5 +1,5 @@
 name: au_reader
-description: "A new Flutter project."
+description: "AltVerse (Alternative Universe) - Interactive AU Fiction & Webtoon App"
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -55,6 +55,10 @@ dependencies:
   web_socket_channel: ^3.0.3
   flutter_dotenv: ^5.2.1
   google_sign_in: ^7.2.0
+  font_awesome_flutter: ^11.0.0
+  screenshot: ^3.0.0
+  archive: ^4.7.0
+  image: ^4.12.0
 
 dev_dependencies:
   flutter_test:
@@ -103,11 +107,24 @@ flutter:
           weight: 600
         - asset: assets/fonts/Fraunces-Bold.ttf
           weight: 700
+        - asset: assets/fonts/Fraunces-Bold.ttf
+          weight: 800
     - family: SpaceGrotesk
       fonts:
         - asset: assets/fonts/SpaceGrotesk-Medium.ttf
           weight: 500
         - asset: assets/fonts/SpaceGrotesk-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/SpaceGrotesk-Bold.ttf
+          weight: 800
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/Inter-Bold.ttf
           weight: 700
     - family: BricolageGrotesque
       fonts:

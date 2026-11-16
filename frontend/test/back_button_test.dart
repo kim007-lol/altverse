@@ -7,7 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 /// Aturan produk: setiap layar yang dibuka dari layar lain wajib punya tombol
 /// kembali, termasuk selama kontennya masih dimuat. Karena itu cabang loading
 /// tidak boleh lagi membangun `Scaffold(body: Center(CircularProgressIndicator))`
-/// polos — gunakan `LoadingScreen` yang menampilkan tombol kembali saat rute
+/// polos - gunakan `LoadingScreen` yang menampilkan tombol kembali saat rute
 /// bisa di-pop.
 ///
 /// Detektor statis di bawah menutup celah itu, dan diuji sendiri dengan sampel

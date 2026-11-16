@@ -99,6 +99,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
 
   // ─── Data Fetching ───
   Future<void> fetchDashboardData({bool forceRefresh = false}) async {
+    context.read<AuthProvider>().refreshProfile();
     MoneyRules.refresh().then((_) {
       if (mounted) {
         setState(() {
@@ -229,7 +230,7 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
               color: tokens.accent,
               child: SingleChildScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(20, 20, 20, 120),
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 120),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [

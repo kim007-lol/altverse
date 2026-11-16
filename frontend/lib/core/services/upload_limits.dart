@@ -7,7 +7,7 @@ import 'api_service.dart';
 ///
 /// Angkanya milik admin (sys_settings, diubah lewat dashboard) dan dilaporkan
 /// ulang oleh GET /author/uploads/limits, jadi klien tidak pernah menaruh
-/// konstanta sendiri — dulu klien hardcode "10MB" dan "400px" sementara server
+/// konstanta sendiri - dulu klien hardcode "10MB" dan "400px" sementara server
 /// membolehkan hal lain, dan hasil akhirnya halaman jadi burik.
 ///
 /// Nilai default di bawah ini sengaja sama dengan DefaultPolicy() di backend,

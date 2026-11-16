@@ -270,15 +270,11 @@ class _SearchScreenState extends State<SearchScreen>
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             // ─── Header ───
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 16, 20, 8),
-              child: Row(
-                children: [
-                  // Discover juga dipakai sebagai tab, tapi Home membukanya
-                  // lewat Navigator.push — tampilkan tombol kembali hanya saat
-                  // layar ini memang berada di atas tumpukan navigasi.
-                  if (Navigator.canPop(context)) ...[
-                    PopPanel(
+            PopPageHeader(
+              title: 'Discover',
+              subtitle: 'Cari cerita AU, kreator, dan genre favoritmu',
+              leading: Navigator.canPop(context)
+                  ? PopPanel(
                       borderRadius: 18,
                       padding: EdgeInsets.zero,
                       shadowOffset: const Offset(2, 2),
@@ -291,31 +287,17 @@ class _SearchScreenState extends State<SearchScreen>
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                         color: tokens.textPrimary,
                       ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: Text(
-                      'Discover',
-                      style: TextStyle(
-                        fontFamily: tokens.displayFamily,
-                        fontSize: 26,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.6,
-                        color: tokens.textPrimary,
-                      ),
-                    ),
-                  ),
-                  if (!_isLoading && _totalResults > 0)
-                    PopTag(
+                    )
+                  : null,
+              trailing: (!_isLoading && _totalResults > 0)
+                  ? PopTag(
                       label: '$_totalResults SERIES',
                       backgroundColor: tokens.accentSecondary,
                       textColor: tokens.textPrimary,
                       fontSize: 9.5,
                       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                    ),
-                ],
-              ),
+                    )
+                  : null,
             ),
 
             // ─── Search Bar ───
@@ -372,7 +354,7 @@ class _SearchScreenState extends State<SearchScreen>
                   for (final fmt in const [
                     {'key': 'all', 'label': 'Semua Format', 'icon': Icons.apps_rounded},
                     {'key': 'modern', 'label': 'AU Modern', 'icon': Icons.smartphone_rounded},
-                    {'key': 'classic', 'label': 'AU Klasik', 'icon': Icons.forum_outlined},
+                    {'key': 'classic', 'label': 'AU Classic', 'icon': Icons.forum_outlined},
                   ])
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -711,6 +693,7 @@ class _SearchScreenState extends State<SearchScreen>
         ..._userResults.map((user) {
           final u = user as Map<String, dynamic>;
           final role = u['role'] ?? 'reader';
+          final isAuthor = role == 'author' || u['has_author_profile'] == true;
           final username = u['username'] ?? '';
           final displayName = u['name'] ?? 'Unknown';
           final avatarUrl = ApiService.getImageUrl(u['avatar_url']);
@@ -732,7 +715,7 @@ class _SearchScreenState extends State<SearchScreen>
                 context,
                 MaterialPageRoute(
                   builder: (_) =>
-                      role == 'author' ? AuthorProfileScreen(authorId: uid) : ReaderProfileScreen(userId: uid),
+                      isAuthor ? AuthorProfileScreen(authorId: uid) : ReaderProfileScreen(userId: uid),
                 ),
               );
             },
@@ -798,7 +781,7 @@ class _SearchScreenState extends State<SearchScreen>
                       ],
                       const SizedBox(height: 3),
                       PopTag(
-                        label: role == 'author' ? 'AUTHOR' : 'LV.$level READER',
+                        label: isAuthor ? 'AUTHOR' : 'LV.$level READER',
                         backgroundColor: tokens.accentSecondary,
                         textColor: tokens.textPrimary,
                         fontSize: 8.5,
@@ -851,7 +834,7 @@ class _SearchScreenState extends State<SearchScreen>
 }
 
 // ═══════════════════════════════════════════════════════
-// Rank Card — List item with PopPanel
+// Rank Card - List item with PopPanel
 // ═══════════════════════════════════════════════════════
 class _RankCard extends StatelessWidget {
   final int rank;

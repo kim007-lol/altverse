@@ -13,11 +13,19 @@ class ApiEndpoints {
   static const String updateProfile = 'auth/profile';
   static const String switchRole = 'auth/switch-role';
 
+  /// Permintaan link reset password (publik, tanpa sesi). Backend menjawab 200
+  /// dengan pesan yang sama baik email terdaftar maupun tidak
+  /// (anti-enumeration); penggantian password terjadi di web app lewat link
+  /// yang dikirim ke email, bukan di dalam app ini.
+  static const String forgotPassword = 'auth/forgot-password';
+
   // Google sign-in. Config lebih dulu ditanya (GET) supaya tombol bisa
   // disembunyikan tanpa menebak-nebak; POST menukar Google ID token dengan
   // session token yang sama seperti login email/password.
   static const String googleConfig = 'auth/google/config';
   static const String googleSignIn = 'auth/google';
+  static const String googleStatus = 'auth/google/status';
+  static const String googleLink = 'auth/google/link';
 
   // ─── Public ───
   static const String genres = 'public/genres';
@@ -55,10 +63,6 @@ class ApiEndpoints {
   static String deleteComment(int commentId) => 'comments/$commentId';
   static const String myComments = 'reader/my-comments';
 
-  // ─── Daily Login XP ───
-  static const String dailyLoginClaim = 'daily-login';
-  static const String dailyLoginStatus = 'daily-login/status';
-
   // ─── Reader: FYP & Search ───
   static const String fyp = 'reader/fyp';
   static const String search = 'reader/search';
@@ -70,9 +74,14 @@ class ApiEndpoints {
   static String bookmarkCheck(int seriesId) =>
       'reader/bookmarks/$seriesId/check';
 
-  // ─── Reader: Following ───
+  // ─── Reader: Following & Author Followers ───
   static const String following = 'reader/following';
   static const String followers = 'reader/followers';
+  static const String authorFollowers = 'author/followers';
+  static String authorRemoveFollower(int followerId) =>
+      'author/followers/$followerId';
+  static String userFollowers(int userId) => 'users/$userId/followers';
+  static String userFollowing(int userId) => 'users/$userId/following';
   static String followToggle(int userId) => 'reader/follow/$userId/toggle';
   static String followCheck(int userId) => 'reader/follow/$userId/check';
   static String authorProfile(int userId) => 'reader/author/$userId/profile';
@@ -88,6 +97,27 @@ class ApiEndpoints {
       'reader/series/$seriesId/verify-passcode';
   static String updateProgress(int seriesId, int episodeId) =>
       'reader/series/$seriesId/episodes/$episodeId/progress';
+
+  /// Sinkronisasi posisi baca AU lintas perangkat. Auto-save lokal tetap
+  /// jalur utama; endpoint ini jaring pengamannya.
+  static String auProgress(int seriesId, int episodeId) =>
+      'reader/series/$seriesId/episodes/$episodeId/au-progress';
+  static String readerSeriesMasterlist(dynamic seriesIdOrSlug) =>
+      'reader/series/$seriesIdOrSlug/masterlist';
+  static String readerPanelBookmark(String panelUid) =>
+      'reader/panels/${Uri.encodeComponent(panelUid)}/bookmark';
+  static String readerBookmarksPanels({int? seriesId, int limit = 20}) {
+    final base = 'reader/bookmarks/panels?limit=$limit';
+    return seriesId != null ? '$base&series_id=$seriesId' : base;
+  }
+  static String readerPanelComments(
+    String panelUid, {
+    int cursor = 0,
+    int limit = 20,
+  }) =>
+      'reader/panels/${Uri.encodeComponent(panelUid)}/comments?cursor=$cursor&limit=$limit';
+  static String readerPanelCommentDelete(int commentId) =>
+      'reader/panel-comments/$commentId';
   static String likeToggle(int seriesId) => 'reader/series/$seriesId/like';
   static String episodeLikeToggle(int seriesId, int episodeId) =>
       'reader/series/$seriesId/episodes/$episodeId/like';
@@ -105,6 +135,10 @@ class ApiEndpoints {
   static const String deleteBanner = 'author/banner';
   static const String authorDashboard = 'author/dashboard';
   static const String authorProStatus = 'author/pro/status';
+  /// Kontrak skema AU Modern. Diambil dari server supaya Studio app dan web
+  /// memakai katalog adegan, aplikasi, dan batas kuota yang sama persis.
+  static const String authorAuSchema = 'author/au/schema';
+  static const String auSchema = authorAuSchema;
   static const String authorProSubscribe = 'author/pro/subscribe';
   static const String authorAnalyticsOverview = 'author/analytics/overview';
   static const String authorAnalyticsTrend = 'author/analytics/trend';
@@ -142,6 +176,35 @@ class ApiEndpoints {
       'author/episodes/$episodeId/reorder';
   static String authorPageDelete(int pageId) => 'author/pages/$pageId';
 
+  // ─── Author: AU Classic iFake Studio v2 ───
+  static const String authorClassicSchema = 'author/classic/schema';
+  static String authorClassicCharacters(int seriesId) =>
+      'author/series/$seriesId/classic-characters';
+  static String authorClassicCharacterUpdate(int seriesId, String charKey) =>
+      'author/series/$seriesId/classic-characters/$charKey';
+  static String authorEpisodeClassicStudio(int episodeId) =>
+      'author/episodes/$episodeId/classic-studio';
+  static String authorEpisodeClassicSettings(int episodeId) =>
+      'author/episodes/$episodeId/classic-settings';
+  static String authorEpisodeClassicPanels(int episodeId) =>
+      'author/episodes/$episodeId/panels';
+  static String authorClassicPanel(String panelUid) =>
+      'author/panels/$panelUid';
+  static String authorClassicPanelDuplicate(String panelUid) =>
+      'author/panels/$panelUid/duplicate';
+  static String authorEpisodeClassicPanelsReorder(int episodeId) =>
+      'author/episodes/$episodeId/panels/reorder';
+  static String authorClassicPanelRenderUpload(String panelUid) =>
+      'author/panels/$panelUid/render-upload';
+  static String authorEpisodeExportZip(int episodeId) =>
+      'author/episodes/$episodeId/export-zip';
+  static String authorSeriesClassicAssets(int seriesId) =>
+      'author/series/$seriesId/classic-assets';
+  static String authorSeriesClassicAssetDelete(int seriesId, int assetId) =>
+      'author/series/$seriesId/classic-assets/$assetId';
+  static String authorEpisodeClassicUploadSlides(int episodeId) =>
+      'author/episodes/$episodeId/panels/upload-slides';
+
   // ─── Leaderboard ───
   static const String leaderboardOverview = 'leaderboard/overview';
   static const String leaderboardTopXp = 'leaderboard/top-xp';
@@ -151,7 +214,6 @@ class ApiEndpoints {
       'leaderboard/author/$authorId/supporters';
 
   // ─── Reader Profile ───
-  static const String readerProfile = 'reader/profile';
   static String readerProfilePublic(int userId) => 'reader/profile/$userId';
 
   // ─── Search Suggestions & History ───

@@ -231,7 +231,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       'duration_days': 30,
       'price_idr': 29000,
       'monthly_equivalent_idr': 29000,
-      'badge': 'COBA PRO',
+      'badge': 'FLEKSIBEL',
       'is_lifetime': false,
     },
     {
@@ -240,7 +240,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       'duration_days': 90,
       'price_idr': 75000,
       'monthly_equivalent_idr': 25000,
-      'badge': 'HEMAT 15% • PALING LARIS',
+      'badge': 'HEMAT 14% • PALING LARIS',
       'is_lifetime': false,
     },
     {
@@ -249,7 +249,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       'duration_days': 365,
       'price_idr': 249000,
       'monthly_equivalent_idr': 20750,
-      'badge': 'HEMAT 30% • PRO CREATOR',
+      'badge': 'HEMAT 28% • PRO CREATOR',
       'is_lifetime': false,
     },
     {
@@ -405,15 +405,11 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     return null;
   }
 
-  Future<void> _submitSubscription({bool openWhatsApp = true}) async {
+  Future<void> _submitSubscription() async {
     final rawNote = _paymentNoteCtrl.text.trim();
     final note = rawNote.isEmpty
-        ? 'Konfirmasi via WhatsApp ${QrisHelper.adminWhatsAppDisplay}'
+        ? 'Pengajuan QRIS in-app via panel Web Admin'
         : rawNote;
-
-    final pkg = _selectedPackage;
-    final pkgName = (pkg['name'] ?? 'Author Pro').toString();
-    final basePrice = (pkg['price_idr'] as num?)?.toInt() ?? 75000;
 
     setState(() => _isSubmitting = true);
     try {
@@ -429,35 +425,16 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       if (res.success && res.payload is Map) {
         final orderData = Map<String, dynamic>.from(res.payload as Map);
         final refCode = (orderData['reference_code'] ?? 'PRO-ORDER').toString();
-        String? finalProofUrl = _uploadedProofUrl;
         if (_localProofFile != null && refCode.isNotEmpty) {
           final uploaded = await _uploadProofFile(refCode, _localProofFile!);
           if (!mounted) return;
           if (uploaded != null && uploaded.isNotEmpty) {
-            finalProofUrl = uploaded;
             orderData['proof_url'] = uploaded;
           }
         }
         setState(() {
           _submittedOrder = orderData;
         });
-        if (openWhatsApp) {
-          final extraProof = (finalProofUrl != null &&
-                  finalProofUrl.startsWith('http'))
-              ? '\n- Foto Bukti TF: $finalProofUrl'
-              : '';
-          final waMsg =
-              'Halo Admin Altverse, saya ingin konfirmasi pembayaran QRIS (himstore) untuk langganan *Author Pro*:\n'
-              '- Kode Referensi: *$refCode*\n'
-              '- Paket: *$pkgName*\n'
-              '- Nominal QRIS: *Rp ${_formatIdr(basePrice)}*\n'
-              '- Catatan Pengirim: $note$extraProof\n\n'
-              'Mohon bantuannya untuk verifikasi dan aktivasi akun Author Pro saya. Terima kasih!';
-          await QrisHelper.openWhatsAppConfirmation(
-            context,
-            message: waMsg,
-          );
-        }
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             const SnackBar(
@@ -478,24 +455,12 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       }
     } catch (_) {
       if (mounted) {
-        final fallbackMsg =
-            'Halo Admin Altverse, saya ingin konfirmasi pembayaran QRIS (himstore) untuk langganan *Author Pro*:\n'
-            '- Paket: *$pkgName*\n'
-            '- Nominal QRIS: *Rp ${_formatIdr(basePrice)}*\n'
-            '- Catatan Pengirim: $note';
-        if (openWhatsApp) {
-          await QrisHelper.openWhatsAppConfirmation(
-            context,
-            message: fallbackMsg,
-          );
-        } else {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Gagal mengirim konfirmasi. Periksa koneksi Anda.'),
-              backgroundColor: Colors.red,
-            ),
-          );
-        }
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Gagal mengirim konfirmasi. Periksa koneksi Anda.'),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     } finally {
       if (mounted) setState(() => _isSubmitting = false);
@@ -537,7 +502,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                 const PopSectionTitle(
                   title: 'Keuntungan Eksklusif Author Pro',
                   subtitle:
-                      'Dirancang untuk kreator AU Klasik & AU Modern Interaktif',
+                      'Dirancang untuk kreator AU Classic & AU Modern Interaktif',
                 ),
                 const SizedBox(height: 12),
                 _buildComparisonCard(tokens),
@@ -899,17 +864,6 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       final total =
           (_submittedOrder!['total_transfer_idr'] as num?)?.toInt() ??
               basePrice;
-      final extraProof =
-          (hasProof && _uploadedProofUrl!.startsWith('http'))
-              ? '\n- Foto Bukti TF: $_uploadedProofUrl'
-              : '';
-      final waMsg =
-          'Halo Admin Altverse, saya ingin konfirmasi pembayaran QRIS (himstore) untuk langganan *Author Pro*:\n'
-          '- Kode Referensi: *$ref*\n'
-          '- Paket: *$pkgName*\n'
-          '- Nominal QRIS: *Rp ${_formatIdr(total)}*\n'
-          '- Catatan Pengirim: ${_paymentNoteCtrl.text.trim().isEmpty ? "-" : _paymentNoteCtrl.text.trim()}$extraProof\n\n'
-          'Mohon bantuannya untuk verifikasi dan aktivasi akun Author Pro saya. Terima kasih!';
 
       return PopPanel(
         padding: const EdgeInsets.all(18),
@@ -939,9 +893,8 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
             Text(
               'Kode Referensi: $ref\n'
               'Merchant QRIS: ${QrisHelper.merchantName} (NMID: ${QrisHelper.nmid})\n'
-              'Nominal Pembayaran: Rp ${_formatIdr(total)}\n'
-              'WhatsApp Konfirmasi: ${QrisHelper.adminWhatsAppDisplay}\n\n'
-              'Unggah foto bukti pembayaran QRIS di bawah (atau kirim ke WhatsApp Admin) agar status Author Pro segera diaktifkan.',
+              'Nominal Pembayaran: Rp ${_formatIdr(total)}\n\n'
+              'Unggah foto bukti pembayaran QRIS di bawah agar pengajuan masuk antrean verifikasi Web Admin.',
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.45,
@@ -985,14 +938,16 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
             ),
             const SizedBox(height: 8),
             PopButton(
-              label:
-                  'Buka Chat WhatsApp Admin (${QrisHelper.adminWhatsAppDisplay})',
-              icon: Icons.chat_rounded,
-              isPrimary: true,
-              backgroundColor: Colors.green.shade700,
-              foregroundColor: Colors.white,
+              label: 'Butuh Bantuan? (${QrisHelper.supportEmail})',
+              icon: Icons.support_agent_rounded,
+              isPrimary: false,
               onPressed: () {
-                QrisHelper.openWhatsAppConfirmation(context, message: waMsg);
+                QrisHelper.openSupportEmail(
+                  context,
+                  subject: 'Bantuan Author Pro $ref',
+                  body:
+                      'Kode Referensi: $ref\nPaket: $pkgName\nNominal: Rp ${_formatIdr(total)}',
+                );
               },
             ),
             const SizedBox(height: 8),
@@ -1048,7 +1003,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                       ),
                     ),
                     Text(
-                      'Nominal otomatis terisi saat QR di-scan • WA: ${QrisHelper.adminWhatsAppDisplay}',
+                      'Nominal otomatis terisi saat QR di-scan • Verifikasi via panel Web Admin',
                       style: TextStyle(
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
@@ -1136,26 +1091,13 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
           ),
           const SizedBox(height: 18),
           PopButton(
-            label:
-                'Kirim Bukti & Konfirmasi WA (${QrisHelper.adminWhatsAppDisplay})',
-            icon: Icons.chat_rounded,
-            isPrimary: true,
-            backgroundColor: Colors.green.shade700,
-            foregroundColor: Colors.white,
-            isLoading: _isSubmitting || _isUploadingProof,
-            onPressed: (_isSubmitting || _isUploadingProof)
-                ? null
-                : () => _submitSubscription(openWhatsApp: true),
-          ),
-          const SizedBox(height: 8),
-          PopButton(
-            label: 'Kirim Bukti ke Panel Admin Saja',
+            label: 'Kirim Bukti & Ajukan Author Pro',
             icon: Icons.verified_rounded,
-            isPrimary: false,
+            isPrimary: true,
             isLoading: _isSubmitting || _isUploadingProof,
             onPressed: (_isSubmitting || _isUploadingProof)
                 ? null
-                : () => _submitSubscription(openWhatsApp: false),
+                : () => _submitSubscription(),
           ),
         ],
       ),

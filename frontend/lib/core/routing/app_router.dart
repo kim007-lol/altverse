@@ -34,6 +34,7 @@ class AppRouter {
 
         final isAuthor = auth.role == 'author' || auth.role == 'admin';
         if (location == '/' || location == '/login' || location == '/register' || location == '/onboarding') {
+          if (auth.lastGoogleNewAccount) return '/role-choice';
           return isAuthor ? '/author-home' : '/home';
         }
         // Beranda harus cocok dengan peran; halaman lain memakai Navigator.push

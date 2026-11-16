@@ -4,6 +4,7 @@ import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
+import '../../../core/widgets/user_nameplate.dart';
 import 'reader_guide_screen.dart';
 import '../../reader/screens/reader_profile_screen.dart';
 import '../../reader/screens/author_profile_screen.dart';
@@ -231,18 +232,27 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
         ? DateTime.parse(_season!['end_date']).difference(DateTime.now()).inDays
         : 0;
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 6),
-      child: Row(
-        children: [
-          Expanded(
-            child: PopSectionTitle(
-              title: 'Leaderboard',
-              subtitle: _season != null
+    return PopPageHeader(
+      title: 'Leaderboard',
+      subtitle: _season != null
                   ? '${_season!['name']} • $daysLeft hari lagi'
                   : 'Peringkat pembaca & author teratas',
+      trailing: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          PopPanel(
+            onTap: () => _showSeasonRewardsModal(context, tokens),
+            padding: const EdgeInsets.all(8),
+            borderRadius: tokens.buttonRadius,
+            shadowOffset: const Offset(2, 2),
+            backgroundColor: tokens.surface,
+            child: Icon(
+              Icons.workspace_premium_outlined,
+              color: Colors.amber[700],
+              size: 20,
             ),
           ),
+          const SizedBox(width: 8),
           PopPanel(
             onTap: () => Navigator.push(
               context,
@@ -581,16 +591,17 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    name,
-                    style: TextStyle(
-                      fontFamily: tokens.displayFamily,
-                      fontSize: 13,
-                      fontWeight: FontWeight.w700,
-                      color: tokens.textPrimary,
-                    ),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  UserNameplateWidget(
+                    name: name,
+                    username: userData['username']?.toString(),
+                    nameplateId: userData['nameplate_id']?.toString(),
+                    specialBadge: userData['special_badge']?.toString(),
+                    authorTier: authorTier?.toString(),
+                    isAuthorPro: userData['is_author_pro'] == true,
+                    role: type == 'author' ? 'author' : userData['role']?.toString(),
+                    rank: rank,
+                    fontSize: 12.0,
+                    showHandle: true,
                   ),
                   if (type == 'author' && authorTier != null) ...[
                     const SizedBox(height: 2),
@@ -670,5 +681,146 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       return '${(num / 1000).toStringAsFixed(1)}K';
     }
     return num.toString();
+  }
+
+  void _showSeasonRewardsModal(BuildContext context, AppThemeTokens tokens) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: tokens.surface,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (ctx) {
+        return DraggableScrollableSheet(
+          initialChildSize: 0.75,
+          minChildSize: 0.45,
+          maxChildSize: 0.92,
+          expand: false,
+          builder: (_, scrollCtrl) {
+            return ListView(
+              controller: scrollCtrl,
+              padding: const EdgeInsets.all(20),
+              children: [
+                Row(
+                  children: [
+                    Icon(Icons.workspace_premium, color: Colors.amber[700], size: 24),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Katalog Hadiah Turnamen Musim',
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w800,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  'Hadiah turnamen 90 hari resmi Altverse. Koin dibagikan secara otomatis pada akhir musim.',
+                  style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                ),
+                const SizedBox(height: 16),
+                _buildRewardCategoryCard(
+                  title: 'Top Reader XP',
+                  icon: Icons.monetization_on_outlined,
+                  color: Colors.amber[700]!,
+                  tokens: tokens,
+                  items: [
+                    'Peringkat #1: 100 Koin + Champion Badge + Apex Gold Nameplate',
+                    'Peringkat #2: 60 Koin + Podium Perak Badge + Silver Sheen Nameplate',
+                    'Peringkat #3: 40 Koin + Podium Perunggu Badge + Bronze Sheen Nameplate',
+                    'Peringkat #4 - #10: 20 Koin + Top 10 Global Badge + Top 10 Slate Nameplate',
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _buildRewardCategoryCard(
+                  title: 'Top Author (Kreator AU)',
+                  icon: Icons.verified_outlined,
+                  color: Colors.pink[400]!,
+                  tokens: tokens,
+                  items: [
+                    'Peringkat #1: 60 Hari Author Pro + Featured Banner Beranda + Author of Season Badge',
+                    'Peringkat #2 - #3: 30 Hari Author Pro + Rekomendasi Unggulan + Elite Author Badge',
+                    'Peringkat #4 - #10: 14 Hari Author Pro + Top Author Badge',
+                  ],
+                ),
+                const SizedBox(height: 12),
+                _buildRewardCategoryCard(
+                  title: 'Top Supporter (Sultan Donatur)',
+                  icon: Icons.diamond_outlined,
+                  color: Colors.teal[400]!,
+                  tokens: tokens,
+                  items: [
+                    'Peringkat #1: Emperor Supporter Badge + Imperial Violet Nameplate + Spotlight AU',
+                    'Peringkat #2 - #3: Royal Supporter Badge + Royal Diamond Nameplate',
+                    'Peringkat #4 - #10: Top Supporter Badge',
+                  ],
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  Widget _buildRewardCategoryCard({
+    required String title,
+    required IconData icon,
+    required Color color,
+    required AppThemeTokens tokens,
+    required List<String> items,
+  }) {
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: tokens.surfaceSecondary,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: tokens.border, width: 1.5),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, color: color, size: 16),
+              const SizedBox(width: 6),
+              Text(
+                title,
+                style: TextStyle(
+                  fontFamily: tokens.displayFamily,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                  color: color,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ...items.map(
+            (it) => Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text('• ', style: TextStyle(color: tokens.textSecondary, fontSize: 11)),
+                  Expanded(
+                    child: Text(
+                      it,
+                      style: TextStyle(fontSize: 11, color: tokens.textPrimary, height: 1.3),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

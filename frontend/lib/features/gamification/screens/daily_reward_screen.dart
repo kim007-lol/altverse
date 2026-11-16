@@ -91,9 +91,7 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
     return Scaffold(
       appBar: AppBar(
         title: const Text(
-          'Daily Rewards',
-          style: TextStyle(fontWeight: FontWeight.bold),
-        ),
+          'Daily Rewards',),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
       ),

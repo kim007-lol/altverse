@@ -7,8 +7,8 @@ import 'create_series_screen.dart';
 import 'episode_management_screen.dart';
 
 /// AU Studio Hub (menggantikan layar Coming Soon lama):
-/// Memastikan alur Context-First tanpa orphan draft — penulis memilih series
-/// yang ada untuk langsung menulis episode di Kanvas AU Klasik / Studio HP AU
+/// Memastikan alur Context-First tanpa orphan draft - penulis memilih series
+/// yang ada untuk langsung menulis episode di Kanvas AU Classic / Studio HP AU
 /// Modern, atau membuat series baru dengan Format Gate.
 class AuBuilderPlaceholderScreen extends StatefulWidget {
   const AuBuilderPlaceholderScreen({super.key});
@@ -80,7 +80,7 @@ class _AuBuilderPlaceholderScreenState
                 const PopSectionTitle(
                   title: 'Pilih Konteks Series (Tanpa Draft Yatim)',
                   subtitle:
-                      'Pilih series di bawah untuk langsung menulis episode baru di Kanvas AU Klasik atau Studio HP AU Modern.',
+                      'Pilih series di bawah untuk langsung menulis episode baru di Kanvas AU Classic atau Studio HP AU Modern.',
                 ),
                 const SizedBox(height: 14),
                 PopButton(

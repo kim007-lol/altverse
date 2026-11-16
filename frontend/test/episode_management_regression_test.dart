@@ -209,7 +209,7 @@ void main() {
       await tester.tap(find.text('Tambah Episode').last);
       await waitFor(
         tester,
-        () => find.text('Pilih Mode Editor AU Klasik').evaluate().isNotEmpty,
+        () => find.text('Pilih Mode Editor AU Classic').evaluate().isNotEmpty,
       );
       // The editor chooser identifies the exact episode selected for editing.
       expect(find.text('Episode: New draft'), findsOneWidget);

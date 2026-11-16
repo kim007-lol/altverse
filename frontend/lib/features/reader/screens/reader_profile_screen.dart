@@ -9,6 +9,7 @@ import 'package:provider/provider.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
 import '../../../core/theme/app_theme.dart';
@@ -16,10 +17,13 @@ import '../../../core/widgets/pop_panel.dart';
 import '../../../core/utils/user_message.dart';
 import '../../../core/widgets/loading_screen.dart';
 import '../../gamification/screens/gamification_dashboard_screen.dart';
+import 'author_profile_screen.dart';
+import 'badge_collection_screen.dart';
+import 'design_theme_screen.dart';
+import 'following_screen.dart';
+import 'library_screen.dart';
 import 'my_comments_screen.dart';
 import 'theme_color_screen.dart';
-import 'design_theme_screen.dart';
-import 'badge_collection_screen.dart';
 import 'wallet_screen.dart';
 import '../../shared/screens/reports_screen.dart';
 import '../../shared/screens/settings_screen.dart';
@@ -41,8 +45,6 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
   bool _isLoading = true;
   bool _hasError = false;
   Map<String, dynamic>? _data;
-  bool _isFollowing = false;
-  bool _followLoading = false;
   bool _isSelf = false;
 
   @override
@@ -52,7 +54,6 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     if (cached != null && cached.success && cached.payload is Map) {
       final body = Map<String, dynamic>.from(cached.payload as Map);
       _data = body;
-      _isFollowing = body['is_following'] == true;
       _isSelf = body['is_self'] == true;
       _isLoading = false;
     }
@@ -66,7 +67,6 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
         final body = res.payload;
         setState(() {
           _data = body is Map ? Map<String, dynamic>.from(body) : _data;
-          _isFollowing = body is Map ? (body['is_following'] ?? false) : _isFollowing;
           _isSelf = body is Map ? (body['is_self'] ?? false) : _isSelf;
           _hasError = _data == null;
           _isLoading = false;
@@ -89,25 +89,12 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     }
   }
 
-  Future<void> _toggleFollow() async {
-    if (_followLoading) return;
-    setState(() => _followLoading = true);
-    final was = _isFollowing;
-    setState(() => _isFollowing = !was);
-
-    try {
-      final res = await ApiService.post(ApiEndpoints.followToggle(widget.userId), body: {});
-      if (res.success) {
-        final data = res.payload;
-        if (mounted) setState(() => _isFollowing = data['following'] ?? !was);
-      } else {
-        if (mounted) setState(() => _isFollowing = was);
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isFollowing = was);
-    } finally {
-      if (mounted) setState(() => _followLoading = false);
-    }
+  String _readerRankTitle(int level) {
+    if (level >= 20) return 'Legenda Arsip';
+    if (level >= 10) return 'Kolektor Cerita';
+    if (level >= 5) return 'Pembaca Aktif';
+    if (level >= 2) return 'Penjelajah AU';
+    return 'Pembaca Baru';
   }
 
   // ═══════════════════════════════════════════════════
@@ -159,15 +146,16 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
   }
 
   Widget _buildSocialLinks(Map<String, dynamic> links, ThemeData theme) {
+    final tokens = AppTheme.tokensOf(context);
     String getUrl(String key) {
       final val = links[key];
       if (val is Map) {
         if (val['is_visible'] == false || val['is_visible'] == 'false') {
           return '';
         }
-        return val['url']?.toString() ?? '';
+        return (val['url']?.toString() ?? '').trim();
       }
-      if (val is String) return val;
+      if (val is String) return val.trim();
       return '';
     }
 
@@ -200,13 +188,15 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
 
     if (socialItems.isEmpty) return const SizedBox.shrink();
 
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: socialItems.map((item) {
-        return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Wrap(
+        alignment: WrapAlignment.center,
+        spacing: 8,
+        runSpacing: 6,
+        children: socialItems.map((item) {
+          return InkWell(
+            borderRadius: BorderRadius.circular(tokens.controlRadius),
             onTap: () {
               final url = item['url'].toString();
               if (url.isNotEmpty) {
@@ -220,24 +210,25 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
               decoration: BoxDecoration(
-                color: theme.primaryColor.withAlpha(15),
-                borderRadius: BorderRadius.circular(16),
+                color: tokens.surfaceAlt,
+                borderRadius: BorderRadius.circular(tokens.controlRadius),
+                border: Border.all(color: tokens.border, width: 1),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(item['icon'] as IconData, size: 14, color: theme.primaryColor),
+                  Icon(item['icon'] as IconData, size: 14, color: tokens.accent),
                   const SizedBox(width: 4),
                   Text(
                     item['label'] as String,
-                    style: TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: theme.primaryColor),
+                    style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
                   ),
                 ],
               ),
             ),
-          ),
-        );
-      }).toList(),
+          );
+        }).toList(),
+      ),
     );
   }
 
@@ -275,14 +266,28 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     // tab never crashes on a null cast.
     final raw = _data!;
     final user = (raw['user'] as Map<String, dynamic>?) ?? raw;
-    final xp = (raw['xp'] as Map<String, dynamic>?) ??
+    final xp =
+        (raw['xp'] as Map<String, dynamic>?) ??
         <String, dynamic>{
           'level': raw['level'] ?? user['level'] ?? 1,
-          'current_xp': raw['exp_points'] ?? user['exp_points'] ?? 0,
-          'next_level_xp': ((raw['level'] ?? user['level'] ?? 1) as num) * 100,
+          'current_xp': raw['xp_in_level'] ??
+              user['xp_in_level'] ??
+              raw['exp_points'] ??
+              user['exp_points'] ??
+              0,
+          'next_level_xp': raw['xp_needed'] ??
+              user['xp_needed'] ??
+              raw['next_level_xp'] ??
+              ((raw['level'] ?? user['level'] ?? 1) as num) * 100,
         };
+    final lifetimeXp =
+        raw['exp_points'] ?? raw['lifetime_xp'] ?? user['exp_points'] ?? 0;
     final badges = (raw['badges'] as List?) ?? const [];
-    final stats = (raw['stats'] as Map<String, dynamic>?) ??
+    final followingAuthors = (raw['following_authors'] as List?) ?? const [];
+    final hasAuthorProfile = raw['has_author_profile'] == true || user['has_author_profile'] == true;
+    final bannerUrl = ApiService.getImageUrl(raw['banner_url'] ?? user['banner_url']);
+    final stats =
+        (raw['stats'] as Map<String, dynamic>?) ??
         <String, dynamic>{
           'following': raw['following_count'] ?? user['following_count'] ?? 0,
           'followers': raw['followers_count'] ?? user['followers_count'] ?? 0,
@@ -292,527 +297,859 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     final supporterLevel = user['supporter_level'] as Map<String, dynamic>?;
 
     final name = user['name'] ?? 'User';
-    final username = user['username'] ??
-        (user['email'] is String ? (user['email'] as String).split('@').first : null);
+    final username = user['username'] ?? (user['email'] is String ? (user['email'] as String).split('@').first : null);
     final handle = '@${username ?? 'user'}';
     final bio = user['bio'] ?? '';
     final avatarUrl = ApiService.getImageUrl(user['avatar_url']);
 
-    final level = xp['level'] ?? 0;
+    final level = (xp['level'] as num?)?.toInt() ?? 1;
     final currentXp = xp['current_xp'] ?? 0;
     final nextLevelXp = xp['next_level_xp'] ?? 100;
     final xpProgress = nextLevelXp > 0 ? (currentXp / nextLevelXp).clamp(0.0, 1.0) : 0.0;
 
     final followingCount = stats['following'] ?? 0;
+    final bookmarksCount = stats['bookmarks'] ?? 0;
     final unlockedCount = stats['unlocked'] ?? 0;
 
     final supporterName = supporterLevel?['name'];
     final supporterCol = _supporterColor(supporterName);
 
     final pinnedBadges = badges.where((b) => b['is_pinned'] == true).toList();
-    final socialLinks = _parseSocialLinks(user['social_links']);
+    final socialLinks = _parseSocialLinks(user['social_links'] ?? raw['social_links']);
     final tokens = AppTheme.tokensOf(context);
 
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: AppBar(
         title: Text(
-          name,
+          _isSelf ? 'Profil Saya' : name,
           style: TextStyle(
             fontFamily: tokens.displayFamily,
-            fontWeight: FontWeight.w700,
+            fontWeight: FontWeight.w800,
             fontSize: 18,
             color: tokens.textPrimary,
           ),
         ),
-        centerTitle: true,
+        centerTitle: false,
         elevation: 0,
         backgroundColor: tokens.background,
         surfaceTintColor: Colors.transparent,
       ),
-      body: SingleChildScrollView(
-        child: Column(
-          children: [
-            // ═══════════════════════════════════════════════════
-            // 1. PROFILE HEADER
-            // ═══════════════════════════════════════════════════
-            const SizedBox(height: 16),
-            Center(
-              child: Stack(
+      body: RefreshIndicator(
+        color: tokens.accent,
+        onRefresh: _fetchProfile,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          child: Column(
+            children: [
+              // ═══════════════════════════════════════════════════
+              // 1. PROFILE HERO HEADER (selaras dengan Author Profile)
+              // ═══════════════════════════════════════════════════
+              Stack(
+                clipBehavior: Clip.none,
                 alignment: Alignment.center,
                 children: [
-                  Container(
-                    width: 108,
-                    height: 108,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(
-                        color: supporterName != null ? supporterCol : tokens.border,
-                        width: tokens.borderWidth + 1,
-                      ),
-                      boxShadow: [
-                        BoxShadow(
-                          color: tokens.isDark ? Colors.black45 : const Color(0x10000000),
-                          offset: const Offset(0, 3),
-                          blurRadius: 8,
+                  Column(
+                    children: [
+                      Container(
+                        height: 92,
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceAlt,
+                          border: Border(bottom: BorderSide(color: tokens.border.withAlpha(80), width: 1)),
+                          image: bannerUrl.isNotEmpty
+                              ? DecorationImage(image: CachedNetworkImageProvider(bannerUrl), fit: BoxFit.cover)
+                              : null,
+                          gradient: bannerUrl.isEmpty
+                              ? LinearGradient(
+                                  begin: Alignment.topLeft,
+                                  end: Alignment.bottomRight,
+                                  colors: [tokens.accent.withAlpha(38), tokens.surfaceAlt],
+                                )
+                              : null,
                         ),
+                      ),
+                      const SizedBox(height: 56),
+                    ],
+                  ),
+                  Positioned(
+                    top: 38,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      clipBehavior: Clip.none,
+                      children: [
+                        Container(
+                          width: 108,
+                          height: 108,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: tokens.surface,
+                            border: Border.all(
+                              color: supporterName != null ? supporterCol : tokens.accent,
+                              width: tokens.borderWidth + 1.5,
+                            ),
+                            boxShadow: tokens.hardShadow
+                                ? [BoxShadow(color: tokens.border, offset: const Offset(3, 3), blurRadius: 0)]
+                                : [
+                                    BoxShadow(
+                                      color: Colors.black.withAlpha(tokens.isDark ? 60 : 18),
+                                      offset: const Offset(0, 4),
+                                      blurRadius: 10,
+                                    ),
+                                  ],
+                          ),
+                          padding: const EdgeInsets.all(3),
+                          child: CircleAvatar(
+                            radius: 49,
+                            backgroundColor: tokens.surfaceSecondary,
+                            backgroundImage: avatarUrl.isNotEmpty
+                                ? CachedNetworkImageProvider(avatarUrl, maxWidth: 300)
+                                : null,
+                            child: avatarUrl.isEmpty
+                                ? Icon(Icons.person_rounded, size: 48, color: tokens.textSecondary)
+                                : null,
+                          ),
+                        ),
+                        if (pinnedBadges.isNotEmpty)
+                          Positioned(
+                            bottom: -6,
+                            child: Row(
+                              children: pinnedBadges.take(2).map((b) {
+                                final visual = badgeVisualFor(b);
+                                return Container(
+                                  margin: const EdgeInsets.symmetric(horizontal: 2),
+                                  padding: const EdgeInsets.all(4),
+                                  decoration: BoxDecoration(
+                                    color: tokens.surface,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(color: tokens.border, width: 1.5),
+                                  ),
+                                  child: Icon(visual.icon, size: 15, color: visual.color),
+                                );
+                              }).toList(),
+                            ),
+                          ),
                       ],
                     ),
-                    child: CircleAvatar(
-                      radius: 52,
-                      backgroundColor: tokens.surfaceSecondary,
-                      backgroundImage: avatarUrl.isNotEmpty ? CachedNetworkImageProvider(avatarUrl, maxWidth: 300) : null,
-                      child: avatarUrl.isEmpty ? Icon(Icons.person, size: 52, color: tokens.textSecondary) : null,
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Flexible(
+                      child: Text(
+                        name,
+                        overflow: TextOverflow.ellipsis,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontFamily: tokens.displayFamily,
+                          fontSize: 23,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                          color: tokens.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (pinnedBadges.isNotEmpty) const SizedBox(width: 6),
+                    ...pinnedBadges.take(2).map((b) {
+                      final visual = badgeVisualFor(b);
+                      return Padding(
+                        padding: const EdgeInsets.only(right: 4.0),
+                        child: Icon(visual.icon, size: 20, color: visual.color),
+                      );
+                    }),
+                  ],
+                ),
+              ),
+              if (handle != '@user')
+                Padding(
+                  padding: const EdgeInsets.only(top: 3),
+                  child: Text(
+                    handle,
+                    style: TextStyle(fontSize: 13.5, color: tokens.textSecondary, fontWeight: FontWeight.w600),
+                  ),
+                ),
+
+              const SizedBox(height: 10),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                alignment: WrapAlignment.center,
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: tokens.accent.withAlpha(22),
+                      borderRadius: BorderRadius.circular(tokens.controlRadius),
+                      border: Border.all(color: tokens.accent.withAlpha(110), width: 1),
+                    ),
+                    child: Text(
+                      'Lv.$level • ${_readerRankTitle(level)}',
+                      style: TextStyle(
+                        fontFamily: tokens.displayFamily,
+                        fontSize: 11,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.accent,
+                      ),
                     ),
                   ),
-                  if (pinnedBadges.isNotEmpty)
-                    Positioned(
-                      bottom: -6,
+                  if (supporterName != null)
+                    PopTag(label: '${supporterName.toString().toUpperCase()} SUPPORTER', isAccent: true, fontSize: 11),
+                  if (hasAuthorProfile)
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      decoration: BoxDecoration(
+                        color: tokens.surfaceAlt,
+                        borderRadius: BorderRadius.circular(tokens.controlRadius),
+                        border: Border.all(color: tokens.border, width: 1),
+                      ),
                       child: Row(
-                        children: pinnedBadges.take(2).map((b) {
-                          final visual = badgeVisualFor(b);
-                          return Container(
-                            margin: const EdgeInsets.symmetric(horizontal: 2),
-                            padding: const EdgeInsets.all(4),
-                            decoration: BoxDecoration(
-                              color: tokens.surface,
-                              shape: BoxShape.circle,
-                              border: Border.all(color: tokens.border, width: 1.5),
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(Icons.auto_stories_rounded, size: 12, color: tokens.textPrimary),
+                          const SizedBox(width: 4),
+                          Text(
+                            'Juga Kreator',
+                            style: TextStyle(
+                              fontFamily: tokens.displayFamily,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: tokens.textPrimary,
                             ),
-                            child: Icon(visual.icon, size: 16, color: visual.color),
-                          );
-                        }).toList(),
+                          ),
+                        ],
                       ),
                     ),
                 ],
               ),
-            ),
-            const SizedBox(height: 16),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Flexible(
-                  child: Text(
-                    name,
-                    overflow: TextOverflow.ellipsis,
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontFamily: tokens.displayFamily,
-                      fontSize: 24,
-                      fontWeight: FontWeight.w800,
-                      letterSpacing: -0.5,
-                      color: tokens.textPrimary,
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 8),
-                ...pinnedBadges.take(2).map((b) {
-                  final visual = badgeVisualFor(b);
-                  return Padding(
-                    padding: const EdgeInsets.only(right: 6.0),
-                    child: Icon(visual.icon, size: 22, color: visual.color),
-                  );
-                }),
-              ],
-            ),
-            if (handle != '@user')
-              Padding(
-                padding: const EdgeInsets.only(top: 4.0),
-                child: Text(
-                  handle,
-                  style: TextStyle(
-                    fontSize: 14,
-                    color: tokens.textSecondary,
-                    fontWeight: FontWeight.w500,
-                  ),
-                ),
-              ),
 
-            // Supporter Tier Badge
-            if (supporterName != null)
+              // Bio
               Padding(
-                padding: const EdgeInsets.only(top: 8.0),
-                child: PopTag(
-                  label: '${supporterName.toString().toUpperCase()} SUPPORTER',
-                  isAccent: true,
-                  fontSize: 11,
-                ),
-              ),
-
-            // Bio
-            if (bio.isNotEmpty)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(32, 12, 32, 0),
+                padding: const EdgeInsets.fromLTRB(28, 12, 28, 0),
                 child: Text(
-                  bio,
+                  bio.toString().trim().isNotEmpty
+                      ? bio.toString().trim()
+                      : (_isSelf
+                            ? 'Tambahkan bio singkat tentang genre atau AU favoritmu.'
+                            : 'Pembaca aktif di Altverse.'),
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: tokens.textSecondary, height: 1.4),
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: tokens.textSecondary,
+                    height: 1.45,
+                    fontStyle: bio.toString().trim().isEmpty ? FontStyle.italic : FontStyle.normal,
+                  ),
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
 
-            // Social Links
-            if (socialLinks.isNotEmpty) ...[const SizedBox(height: 12), _buildSocialLinks(socialLinks, theme)],
+              // Social Links
+              if (socialLinks.isNotEmpty) ...[const SizedBox(height: 12), _buildSocialLinks(socialLinks, theme)],
 
-            const SizedBox(height: 20),
+              const SizedBox(height: 18),
 
-            // Edit Profile / Share / Follow
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Row(
-                children: [
-                  if (_isSelf) ...[
-                    Expanded(
-                      child: PopButton(
-                        label: 'Edit Profile',
-                        icon: Icons.edit_outlined,
-                        isPrimary: false,
-                        onPressed: () => _showEditProfileSheet(context, theme, user),
+              // Action Bar:
+              // - Self: Edit Profile + Share
+              // - Public Reader: TIDAK ada tombol Follow (Reader hanya melakukan Following,
+              //   bukan di-follow). Jika user punya profil Author, beri pintasan ke Author Profile!
+              if (_isSelf)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: PopButton(
+                          label: 'Edit Profil',
+                          icon: Icons.edit_outlined,
+                          isPrimary: false,
+                          height: 44,
+                          onPressed: () => _showEditProfileSheet(context, theme, user),
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: PopButton(
-                        label: 'Share',
-                        icon: Icons.share_outlined,
-                        isPrimary: false,
-                        onPressed: () async {
-                          final url = 'https://aureader.com/u/${widget.userId}';
-                          // ignore: deprecated_member_use
-                          await Share.share('Check out my profile on AU Reader!\n$url', subject: 'AU Reader Profile');
-                        },
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: PopButton(
+                          label: 'Bagikan',
+                          icon: Icons.share_outlined,
+                          isPrimary: false,
+                          height: 44,
+                          onPressed: () async {
+                            final url = ApiConstants.readerProfileShareUrl(widget.userId);
+                            // ignore: deprecated_member_use
+                            await Share.share(
+                              'Lihat profil pembacaku di AltVerse!\n$url',
+                              subject: 'AltVerse Reader Profile',
+                            );
+                          },
+                        ),
                       ),
-                    ),
-                  ] else ...[
-                    Expanded(
-                      child: PopButton(
-                        label: _isFollowing ? 'Following' : 'Follow',
-                        icon: _isFollowing ? Icons.check : Icons.person_add,
-                        isPrimary: !_isFollowing,
-                        onPressed: _toggleFollow,
+                    ],
+                  ),
+                )
+              else if (hasAuthorProfile)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: PopButton(
+                    label: 'Lihat Profil Kreator',
+                    icon: Icons.auto_stories_rounded,
+                    isPrimary: true,
+                    height: 44,
+                    onPressed: () {
+                      Navigator.push(
+                        context,
+                        MaterialPageRoute(builder: (_) => AuthorProfileScreen(authorId: widget.userId)),
+                      );
+                    },
+                  ),
+                ),
+
+              const SizedBox(height: 20),
+
+              // ═══════════════════════════════════════════════════
+              // 2. READER STATS (interaktif -> Following / Library)
+              // ═══════════════════════════════════════════════════
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: PopPanel(
+                  padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 10),
+                  borderRadius: tokens.cardRadius,
+                  shadowOffset: const Offset(3, 3),
+                  backgroundColor: tokens.surface,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    children: [
+                      _buildStatColumn(
+                        'Following',
+                        _formatCount(followingCount is int ? followingCount : int.tryParse('$followingCount') ?? 0),
+                        tokens,
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => FollowingScreen(
+                              userId: _isSelf ? null : widget.userId,
+                              subjectName: _isSelf ? null : name,
+                            ),
+                          ),
+                        ),
                       ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ═══════════════════════════════════════════════════
-            // 2. READER STATS
-            // ═══════════════════════════════════════════════════
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: PopPanel(
-                padding: const EdgeInsets.symmetric(vertical: 16, horizontal: 12),
-                borderRadius: tokens.cardRadius,
-                shadowOffset: const Offset(3, 3),
-                backgroundColor: tokens.surface,
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                  children: [
-                    _buildStatColumn('Following', _formatCount(followingCount), tokens),
-                    _buildStatDivider(tokens),
-                    _buildStatColumn('Bookmarks', _formatCount(stats['bookmarks'] ?? 0), tokens),
-                    _buildStatDivider(tokens),
-                    _buildStatColumn('Unlocked', _formatCount(unlockedCount), tokens),
-                  ],
+                      _buildStatDivider(tokens),
+                      _buildStatColumn(
+                        'Bookmarks',
+                        _formatCount(bookmarksCount is int ? bookmarksCount : int.tryParse('$bookmarksCount') ?? 0),
+                        tokens,
+                        onTap: _isSelf
+                            ? () => Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const LibraryScreen(initialTab: 1)),
+                              )
+                            : null,
+                      ),
+                      _buildStatDivider(tokens),
+                      _buildStatColumn(
+                        'Unlocked',
+                        _formatCount(unlockedCount is int ? unlockedCount : int.tryParse('$unlockedCount') ?? 0),
+                        tokens,
+                        onTap: _isSelf
+                            ? () => Navigator.push(
+                                context,
+                                MaterialPageRoute(builder: (_) => const LibraryScreen(initialTab: 2)),
+                              )
+                            : null,
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
 
-            const SizedBox(height: 20),
+              const SizedBox(height: 20),
 
-            // ═══════════════════════════════════════════════════
-            // 3. XP PROGRESS & GAMIFICATION
-            // ═══════════════════════════════════════════════════
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: PopPanel(
-                padding: const EdgeInsets.all(18),
-                borderRadius: tokens.cardRadius,
-                shadowOffset: const Offset(3, 3),
-                backgroundColor: tokens.surface,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Row(
-                          children: [
-                            Icon(Icons.stars_rounded, color: tokens.accent, size: 22),
-                            const SizedBox(width: 8),
-                            Text(
-                              'XP Progress',
+              // ═══════════════════════════════════════════════════
+              // 3. XP PROGRESS & GAMIFICATION
+              // ═══════════════════════════════════════════════════
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: PopPanel(
+                  padding: const EdgeInsets.all(18),
+                  borderRadius: tokens.cardRadius,
+                  shadowOffset: const Offset(3, 3),
+                  backgroundColor: tokens.surface,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          Row(
+                            children: [
+                              Icon(Icons.stars_rounded, color: tokens.accent, size: 22),
+                              const SizedBox(width: 8),
+                              Text(
+                                'XP Progress',
+                                style: TextStyle(
+                                  fontFamily: tokens.displayFamily,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 16,
+                                  color: tokens.textPrimary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                              color: tokens.surfaceSecondary,
+                              borderRadius: BorderRadius.circular(6),
+                              border: Border.all(color: tokens.border, width: 1.5),
+                            ),
+                            child: Text(
+                              'Level $level',
                               style: TextStyle(
                                 fontFamily: tokens.displayFamily,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 16,
-                                color: tokens.textPrimary,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.accent,
+                                fontSize: 13,
                               ),
                             ),
-                          ],
-                        ),
-                        Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                          decoration: BoxDecoration(
-                            color: tokens.surfaceSecondary,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: tokens.border, width: 1.5),
                           ),
-                          child: Text(
-                            'Level $level',
-                            style: TextStyle(
-                              fontFamily: tokens.displayFamily,
-                              fontWeight: FontWeight.w800,
-                              color: tokens.accent,
-                              fontSize: 13,
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      Container(
+                        height: 12,
+                        decoration: BoxDecoration(
+                          color: tokens.surfaceSecondary,
+                          borderRadius: BorderRadius.circular(6),
+                          border: Border.all(color: tokens.border, width: 1.5),
+                        ),
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: xpProgress.toDouble(),
+                            backgroundColor: Colors.transparent,
+                            valueColor: AlwaysStoppedAnimation(tokens.accent),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: [
+                          Text(
+                            '$currentXp / $nextLevelXp XP • Total $lifetimeXp XP',
+                            style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tokens.textSecondary),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+
+              const SizedBox(height: 20),
+
+              // ═══════════════════════════════════════════════════
+              // KREATOR YANG DIIKUTI (mengisi profil dengan nilai fungsional)
+              // ═══════════════════════════════════════════════════
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Kreator yang Diikuti',
+                      style: TextStyle(
+                        fontFamily: tokens.displayFamily,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    if ((followingCount is int ? followingCount : int.tryParse('$followingCount') ?? 0) > 0)
+                      GestureDetector(
+                        onTap: () => Navigator.push(
+                          context,
+                          MaterialPageRoute(
+                            builder: (_) => FollowingScreen(
+                              userId: _isSelf ? null : widget.userId,
+                              subjectName: _isSelf ? null : name,
                             ),
                           ),
                         ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    Container(
-                      height: 12,
-                      decoration: BoxDecoration(
-                        color: tokens.surfaceSecondary,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: tokens.border, width: 1.5),
-                      ),
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: xpProgress.toDouble(),
-                          backgroundColor: Colors.transparent,
-                          valueColor: AlwaysStoppedAnimation(tokens.accent),
+                        child: Text(
+                          'Lihat Semua',
+                          style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: tokens.accent),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.end,
-                      children: [
-                        Text(
-                          '$currentXp / $nextLevelXp XP',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: tokens.textSecondary,
-                          ),
-                        ),
-                      ],
-                    ),
                   ],
-                ),
-              ),
-            ),
-
-            const SizedBox(height: 24),
-
-            // ═══════════════════════════════════════════════════
-            // ACHIEVEMENTS (Badges)
-            // ═══════════════════════════════════════════════════
-            if (badges.isNotEmpty) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('Achievements', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
                 ),
               ),
               const SizedBox(height: 10),
-              SizedBox(
-                height: 80,
-                child: ListView.builder(
-                  scrollDirection: Axis.horizontal,
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  itemCount: badges.length,
-                  itemBuilder: (context, i) {
-                    final badge = badges[i];
-                    final visual = badgeVisualFor(badge);
-                    final bColor = visual.color;
-                    return GestureDetector(
-                      onTap: () => _showBadgeDetail(context, badge),
-                      child: Container(
-                        width: 70,
-                        margin: const EdgeInsets.only(right: 12),
-                        child: Column(
-                          children: [
-                            Container(
-                              width: 48,
-                              height: 48,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: bColor.withAlpha(25),
-                                border: Border.all(color: bColor.withAlpha(120)),
+              if (followingAuthors.isNotEmpty)
+                SizedBox(
+                  height: 112,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    itemCount: followingAuthors.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 10),
+                    itemBuilder: (context, i) {
+                      final a = followingAuthors[i] as Map;
+                      final aid = a['id'] is int ? a['id'] as int : int.tryParse('${a['id'] ?? 0}') ?? 0;
+                      final pen = (a['pen_name'] ?? a['name'] ?? 'Author').toString();
+                      final tier = (a['author_tier'] ?? 'bronze').toString();
+                      final img = ApiService.getImageUrl(a['avatar_url']);
+                      return SizedBox(
+                        width: 110,
+                        child: PopPanel(
+                          onTap: aid > 0
+                              ? () => Navigator.push(
+                                  context,
+                                  MaterialPageRoute(builder: (_) => AuthorProfileScreen(authorId: aid)),
+                                )
+                              : null,
+                          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
+                          borderRadius: tokens.cardRadius,
+                          shadowOffset: const Offset(2, 2),
+                          backgroundColor: tokens.surface,
+                          child: Column(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              Container(
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  border: Border.all(color: tokens.accent, width: 1.5),
+                                ),
+                                child: CircleAvatar(
+                                  radius: 22,
+                                  backgroundColor: tokens.surfaceAlt,
+                                  backgroundImage: img.isNotEmpty
+                                      ? CachedNetworkImageProvider(img, maxWidth: 150)
+                                      : null,
+                                  child: img.isEmpty
+                                      ? Icon(Icons.person_rounded, size: 20, color: tokens.textSecondary)
+                                      : null,
+                                ),
                               ),
-                              child: Center(
-                                child: Icon(visual.icon, size: 22, color: bColor),
+                              const SizedBox(height: 6),
+                              Text(
+                                pen,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontFamily: tokens.displayFamily,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                  color: tokens.textPrimary,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              badge['name'] ?? '',
-                              style: TextStyle(fontSize: 9, fontWeight: FontWeight.w600, color: bColor),
-                              textAlign: TextAlign.center,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ],
+                              const SizedBox(height: 2),
+                              Text(
+                                tier.toUpperCase(),
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w800,
+                                  color: tokens.textSecondary,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                      );
+                    },
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: PopPanel(
+                    padding: const EdgeInsets.all(14),
+                    borderRadius: tokens.cardRadius,
+                    shadowOffset: const Offset(2, 2),
+                    backgroundColor: tokens.surface,
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceAlt,
+                            borderRadius: BorderRadius.circular(tokens.controlRadius),
+                          ),
+                          child: Icon(Icons.auto_awesome_outlined, size: 20, color: tokens.accent),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            _isSelf
+                                ? 'Belum mengikuti kreator. Ikuti author favoritmu agar tak ketinggalan update episode.'
+                                : 'Pembaca ini belum mengikuti kreator mana pun.',
+                            style: TextStyle(fontSize: 12, color: tokens.textSecondary, height: 1.4),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+
+              const SizedBox(height: 20),
+
+              // ═══════════════════════════════════════════════════
+              // ACHIEVEMENTS (Badges - selalu tampil rapi, tidak kosong melompong)
+              // ═══════════════════════════════════════════════════
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Achievements & Badges',
+                      style: TextStyle(
+                        fontFamily: tokens.displayFamily,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w800,
+                        color: tokens.textPrimary,
+                      ),
+                    ),
+                    if (_isSelf)
+                      GestureDetector(
+                        onTap: () =>
+                            Navigator.push(context, MaterialPageRoute(builder: (_) => const BadgeCollectionScreen())),
+                        child: Text(
+                          '${badges.length} Terbuka',
+                          style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: tokens.accent),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 10),
+              if (badges.isNotEmpty)
+                SizedBox(
+                  height: 86,
+                  child: ListView.builder(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 24),
+                    itemCount: badges.length,
+                    itemBuilder: (context, i) {
+                      final badge = badges[i];
+                      final visual = badgeVisualFor(badge);
+                      final bColor = visual.color;
+                      return GestureDetector(
+                        onTap: () => _showBadgeDetail(context, badge),
+                        child: Container(
+                          width: 74,
+                          margin: const EdgeInsets.only(right: 12),
+                          child: Column(
+                            children: [
+                              Container(
+                                width: 50,
+                                height: 50,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: bColor.withAlpha(25),
+                                  border: Border.all(color: bColor.withAlpha(140), width: 1.5),
+                                ),
+                                child: Center(child: Icon(visual.icon, size: 22, color: bColor)),
+                              ),
+                              const SizedBox(height: 5),
+                              Text(
+                                badge['name'] ?? '',
+                                style: TextStyle(fontSize: 10, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                                textAlign: TextAlign.center,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                )
+              else
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: PopPanel(
+                    padding: const EdgeInsets.all(14),
+                    borderRadius: tokens.cardRadius,
+                    shadowOffset: const Offset(2, 2),
+                    backgroundColor: tokens.surface,
+                    child: Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: tokens.surfaceAlt,
+                            borderRadius: BorderRadius.circular(tokens.controlRadius),
+                          ),
+                          child: Icon(Icons.military_tech_outlined, size: 20, color: tokens.textSecondary),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Text(
+                            _isSelf
+                                ? 'Belum ada badge terbuka. Selesaikan misi membaca dan ikuti kreator untuk membuka lencana.'
+                                : 'Pembaca ini belum memamerkan lencana pencapaian.',
+                            style: TextStyle(fontSize: 12, color: tokens.textSecondary, height: 1.4),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 16),
+
+              // ═══════════════════════════════════════════════════
+              // 4. ACCOUNT & SETTINGS ACTIONS (ListTiles)
+              // ═══════════════════════════════════════════════════
+              // We only show these if the logged in user is viewing their own profile
+              if (_isSelf) ...[
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('My Activity', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                _buildListTile(
+                  icon: Icons.monetization_on_rounded,
+                  iconColor: Colors.amber[600]!,
+                  title: 'My Wallet & Coins',
+                  subtitle: 'Coin balance: ${_selfCoins(user)}',
+                  onTap: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
+                  },
+                ),
+                _buildListTile(
+                  icon: Icons.military_tech_rounded,
+                  iconColor: theme.primaryColor,
+                  title: 'Badge Collection',
+                  subtitle: '${badges.length} badges earned',
+                  onTap: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const BadgeCollectionScreen()));
+                  },
+                ),
+                _buildListTile(
+                  icon: Icons.track_changes_rounded,
+                  iconColor: Colors.deepPurple[400]!,
+                  title: 'Gamification Dashboard',
+                  subtitle: 'Monitor XP & daily limit',
+                  onTap: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const GamificationDashboardScreen()));
+                  },
+                ),
+                _buildListTile(
+                  icon: Icons.forum_rounded,
+                  iconColor: Colors.blue[400]!,
+                  title: 'My Comments',
+                  subtitle: 'View your comment history',
+                  onTap: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const MyCommentsScreen()));
+                  },
+                ),
+
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text('Settings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                  ),
+                ),
+                _buildListTile(
+                  icon: Icons.published_with_changes_rounded,
+                  iconColor: Colors.green[600]!,
+                  title: 'Switch to Author',
+                  subtitle: 'Manage your series and dashboard',
+                  onTap: () {
+                    final authProv = Provider.of<AuthProvider>(context, listen: false);
+                    showDialog(
+                      context: context,
+                      builder: (_) => AlertDialog(
+                        title: const Text('Switch to Author'),
+                        content: const Text(
+                          'Change role to Author? Game features (XP, missions, etc) will be deactivated for author profile.',
+                        ),
+                        actions: [
+                          TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
+                          FilledButton(
+                            onPressed: () async {
+                              Navigator.pop(context);
+                              if (authProv.hasAuthorProfile) {
+                                final ok = await authProv.switchRole(role: 'author');
+                                if (ok && context.mounted) {
+                                  context.go('/author-home');
+                                } else if (!ok && context.mounted) {
+                                  ScaffoldMessenger.of(
+                                    context,
+                                  ).showSnackBar(SnackBar(content: Text(authProv.errorMessage ?? 'Gagal switch role')));
+                                }
+                              } else {
+                                context.go('/author-onboarding');
+                              }
+                            },
+                            child: const Text('Switch Role'),
+                          ),
+                        ],
                       ),
                     );
                   },
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
-
-            // ═══════════════════════════════════════════════════
-            // 4. ACCOUNT & SETTINGS ACTIONS (ListTiles)
-            // ═══════════════════════════════════════════════════
-            // We only show these if the logged in user is viewing their own profile
-            if (_isSelf) ...[
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 8),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('My Activity', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                _buildListTile(
+                  icon: Icons.style_rounded,
+                  iconColor: tokens.accent,
+                  title: 'Tema & Gaya Desain',
+                  subtitle: 'Pilih Pop Panel, Ink & Paper, atau Midnight Ink',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DesignThemeScreen())),
                 ),
-              ),
-              _buildListTile(
-                icon: Icons.monetization_on_rounded,
-                iconColor: Colors.amber[600]!,
-                title: 'My Wallet & Coins',
-                subtitle: 'Coin balance: ${_selfCoins(user)}',
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const WalletScreen()));
-                },
-              ),
-              _buildListTile(
-                icon: Icons.military_tech_rounded,
-                iconColor: theme.primaryColor,
-                title: 'Badge Collection',
-                subtitle: '${badges.length} badges earned',
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const BadgeCollectionScreen()));
-                },
-              ),
-              _buildListTile(
-                icon: Icons.track_changes_rounded,
-                iconColor: Colors.deepPurple[400]!,
-                title: 'Gamification Dashboard',
-                subtitle: 'Monitor XP & daily limit',
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const GamificationDashboardScreen()));
-                },
-              ),
-              _buildListTile(
-                icon: Icons.forum_rounded,
-                iconColor: Colors.blue[400]!,
-                title: 'My Comments',
-                subtitle: 'View your comment history',
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const MyCommentsScreen()));
-                },
-              ),
-
-              const Padding(
-                padding: EdgeInsets.symmetric(horizontal: 24, vertical: 16),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text('Settings', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
+                _buildListTile(
+                  icon: Icons.palette_outlined,
+                  iconColor: Colors.deepOrangeAccent,
+                  title: 'Tema Warna Aksen',
+                  subtitle: 'Kustomisasi warna tombol & sorotan',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThemeColorScreen())),
                 ),
-              ),
-              _buildListTile(
-                icon: Icons.published_with_changes_rounded,
-                iconColor: Colors.green[600]!,
-                title: 'Switch to Author',
-                subtitle: 'Manage your series and dashboard',
-                onTap: () {
-                  final authProv = Provider.of<AuthProvider>(context, listen: false);
-                  showDialog(
-                    context: context,
-                    builder: (_) => AlertDialog(
-                      title: const Text('Switch to Author'),
-                      content: const Text(
-                        'Change role to Author? Game features (XP, missions, etc) will be deactivated for author profile.',
-                      ),
-                      actions: [
-                        TextButton(onPressed: () => Navigator.pop(context), child: const Text('Cancel')),
-                        FilledButton(
-                          onPressed: () async {
-                            Navigator.pop(context);
-                            if (authProv.hasAuthorProfile) {
-                              final ok = await authProv.switchRole(role: 'author');
-                              if (!ok && context.mounted) {
-                                ScaffoldMessenger.of(
-                                  context,
-                                ).showSnackBar(SnackBar(content: Text(authProv.errorMessage ?? 'Gagal switch role')));
-                              }
-                            } else {
-                              context.go('/author-onboarding');
-                            }
-                          },
-                          child: const Text('Switch Role'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-              _buildListTile(
-                icon: Icons.style_rounded,
-                iconColor: tokens.accent,
-                title: 'Tema & Gaya Desain',
-                subtitle: 'Pilih Pop Panel, Ink & Paper, atau Midnight Ink',
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const DesignThemeScreen())),
-              ),
-              _buildListTile(
-                icon: Icons.palette_outlined,
-                iconColor: Colors.deepOrangeAccent,
-                title: 'Tema Warna Aksen',
-                subtitle: 'Kustomisasi warna tombol & sorotan',
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ThemeColorScreen())),
-              ),
-              _buildListTile(
-                icon: Icons.flag_rounded,
-                iconColor: Colors.orange[600]!,
-                title: 'My Reports',
-                subtitle: 'View your submitted reports',
-                onTap: () {
-                  Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()));
-                },
-              ),
-              _buildListTile(
-                icon: Icons.settings_rounded,
-                iconColor: Colors.grey[700]!,
-                title: 'Settings',
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
-              ),
-              _buildListTile(
-                icon: Icons.help_rounded,
-                iconColor: Colors.grey[700]!,
-                title: 'Help Center',
-                onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpCenterScreen())),
-              ),
-              _buildListTile(
-                icon: Icons.logout_rounded,
-                iconColor: Colors.red[600]!,
-                title: 'Logout',
-                onTap: () async {
-                  final authProv = Provider.of<AuthProvider>(context, listen: false);
-                  await authProv.logout();
-                  if (context.mounted) context.go('/login');
-                },
-              ),
-              const SizedBox(height: 40),
+                _buildListTile(
+                  icon: Icons.flag_rounded,
+                  iconColor: Colors.orange[600]!,
+                  title: 'My Reports',
+                  subtitle: 'View your submitted reports',
+                  onTap: () {
+                    Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen()));
+                  },
+                ),
+                _buildListTile(
+                  icon: Icons.settings_rounded,
+                  iconColor: Colors.grey[700]!,
+                  title: 'Settings',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                ),
+                _buildListTile(
+                  icon: Icons.help_rounded,
+                  iconColor: Colors.grey[700]!,
+                  title: 'Help Center',
+                  onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpCenterScreen())),
+                ),
+                _buildListTile(
+                  icon: Icons.logout_rounded,
+                  iconColor: Colors.red[600]!,
+                  title: 'Logout',
+                  onTap: () async {
+                    final authProv = Provider.of<AuthProvider>(context, listen: false);
+                    await authProv.logout();
+                    if (context.mounted) context.go('/login');
+                  },
+                ),
+                const SizedBox(height: 40),
+              ],
+              if (!_isSelf) const SizedBox(height: 36),
             ],
-          ],
+          ),
         ),
       ),
     );
@@ -822,29 +1159,43 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
   // HELPER WIDGETS
   // ═══════════════════════════════════════════════════
 
-  Widget _buildStatColumn(String label, String value, AppThemeTokens tokens) {
-    return Column(
-      children: [
-        Text(
-          value,
-          style: TextStyle(
-            fontFamily: tokens.displayFamily,
-            fontSize: 20,
-            fontWeight: FontWeight.w800,
-            color: tokens.textPrimary,
+  Widget _buildStatColumn(String label, String value, AppThemeTokens tokens, {VoidCallback? onTap}) {
+    final col = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      child: Column(
+        children: [
+          Text(
+            value,
+            style: TextStyle(
+              fontFamily: tokens.displayFamily,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              color: tokens.textPrimary,
+            ),
           ),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          label,
-          style: TextStyle(
-            fontSize: 12,
-            color: tokens.textSecondary,
-            fontWeight: FontWeight.w600,
+          const SizedBox(height: 4),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: onTap != null ? tokens.accent : tokens.textSecondary,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (onTap != null) ...[
+                const SizedBox(width: 2),
+                Icon(Icons.arrow_forward_ios_rounded, size: 9.5, color: tokens.accent),
+              ],
+            ],
           ),
-        ),
-      ],
+        ],
+      ),
     );
+    if (onTap == null) return col;
+    return InkWell(borderRadius: BorderRadius.circular(tokens.controlRadius), onTap: onTap, child: col);
   }
 
   Widget _buildStatDivider(AppThemeTokens tokens) {
@@ -871,9 +1222,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
                   color: bColor.withAlpha(25),
                   border: Border.all(color: bColor, width: 2),
                 ),
-                child: Center(
-                  child: Icon(visual.icon, size: 30, color: bColor),
-                ),
+                child: Center(child: Icon(visual.icon, size: 30, color: bColor)),
               ),
               const SizedBox(height: 12),
               Text(
@@ -945,11 +1294,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: tokens.textSecondary,
-                        fontWeight: FontWeight.w500,
-                      ),
+                      style: TextStyle(fontSize: 11, color: tokens.textSecondary, fontWeight: FontWeight.w500),
                     ),
                   ],
                 ],
@@ -979,7 +1324,15 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     final igCtrl = TextEditingController(text: _extractUrl(links, 'instagram'));
     final tiktokCtrl = TextEditingController(text: _extractUrl(links, 'tiktok'));
     final wattpadCtrl = TextEditingController(text: _extractUrl(links, 'wattpad'));
+    final twitterCtrl = TextEditingController(text: _extractUrl(links, 'twitter'));
     final webCtrl = TextEditingController(text: _extractUrl(links, 'website'));
+    final socialVisibility = ValueNotifier<Map<String, bool>>({
+      'instagram': _extractVisible(links, 'instagram'),
+      'tiktok': _extractVisible(links, 'tiktok'),
+      'wattpad': _extractVisible(links, 'wattpad'),
+      'twitter': _extractVisible(links, 'twitter'),
+      'website': _extractVisible(links, 'website'),
+    });
 
     final avatarUrl = user?['avatar_url'] ?? '';
     final selectedAvatar = ValueNotifier<File?>(null);
@@ -1084,15 +1437,69 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
               const SizedBox(height: 16),
 
               _editField('Username', usernameCtrl, hint: 'huruf kecil, angka, underscore'),
-              _editField('Nama Tampilan', nameCtrl),
-              _editField('Bio', bioCtrl, maxLines: 3),
+              _editField('Nama Tampilan (Reader)', nameCtrl),
+              _editField('Bio Reader', bioCtrl, maxLines: 3),
               const SizedBox(height: 8),
-              const Text('Social Links', style: TextStyle(fontWeight: FontWeight.w600, fontSize: 14)),
-              const SizedBox(height: 8),
-              _editField('Instagram URL', igCtrl),
-              _editField('TikTok URL', tiktokCtrl),
-              _editField('Wattpad URL', wattpadCtrl),
-              _editField('Website URL', webCtrl),
+              const Text('Tautan Sosial Media (Profil Reader)', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
+              const SizedBox(height: 4),
+              Text(
+                'Aktifkan toggle untuk menampilkan ikon tautan di profil Reader-mu.',
+                style: TextStyle(fontSize: 12, color: Colors.grey[600]),
+              ),
+              const SizedBox(height: 10),
+              ValueListenableBuilder<Map<String, bool>>(
+                valueListenable: socialVisibility,
+                builder: (context, vis, _) {
+                  void toggleKey(String key, bool val) {
+                    socialVisibility.value = {...vis, key: val};
+                  }
+
+                  return Column(
+                    children: [
+                      _editSocialField(
+                        label: 'Instagram URL',
+                        hint: 'https://instagram.com/username',
+                        icon: Icons.camera_alt_outlined,
+                        ctrl: igCtrl,
+                        isVisible: vis['instagram'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('instagram', v),
+                      ),
+                      _editSocialField(
+                        label: 'TikTok URL',
+                        hint: 'https://tiktok.com/@username',
+                        icon: Icons.music_note_outlined,
+                        ctrl: tiktokCtrl,
+                        isVisible: vis['tiktok'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('tiktok', v),
+                      ),
+                      _editSocialField(
+                        label: 'Wattpad URL',
+                        hint: 'https://wattpad.com/user/username',
+                        icon: Icons.auto_stories_outlined,
+                        ctrl: wattpadCtrl,
+                        isVisible: vis['wattpad'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('wattpad', v),
+                      ),
+                      _editSocialField(
+                        label: 'X / Twitter URL',
+                        hint: 'https://x.com/username',
+                        icon: Icons.alternate_email,
+                        ctrl: twitterCtrl,
+                        isVisible: vis['twitter'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('twitter', v),
+                      ),
+                      _editSocialField(
+                        label: 'Website URL',
+                        hint: 'https://domainmu.com',
+                        icon: Icons.language,
+                        ctrl: webCtrl,
+                        isVisible: vis['website'] ?? true,
+                        onVisibilityChanged: (v) => toggleKey('website', v),
+                      ),
+                    ],
+                  );
+                },
+              ),
               const SizedBox(height: 16),
               SizedBox(
                 width: double.infinity,
@@ -1105,28 +1512,36 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
                           : () async {
                               isSaving.value = true;
                               try {
+                                final vis = socialVisibility.value;
+                                final encodedSocial = jsonEncode({
+                                  'instagram': {
+                                    'url': igCtrl.text.trim(),
+                                    'is_visible': (vis['instagram'] ?? true) && igCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'tiktok': {
+                                    'url': tiktokCtrl.text.trim(),
+                                    'is_visible': (vis['tiktok'] ?? true) && tiktokCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'wattpad': {
+                                    'url': wattpadCtrl.text.trim(),
+                                    'is_visible': (vis['wattpad'] ?? true) && wattpadCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'twitter': {
+                                    'url': twitterCtrl.text.trim(),
+                                    'is_visible': (vis['twitter'] ?? true) && twitterCtrl.text.trim().isNotEmpty,
+                                  },
+                                  'website': {
+                                    'url': webCtrl.text.trim(),
+                                    'is_visible': (vis['website'] ?? true) && webCtrl.text.trim().isNotEmpty,
+                                  },
+                                });
                                 final fields = <String, String>{
+                                  'profile_role': 'reader',
                                   'username': usernameCtrl.text.trim().toLowerCase(),
                                   'name': nameCtrl.text.trim(),
                                   'bio': bioCtrl.text.trim(),
-                                  'author_social_links': jsonEncode({
-                                    'instagram': {
-                                      'url': igCtrl.text.trim(),
-                                      'is_visible': igCtrl.text.trim().isNotEmpty,
-                                    },
-                                    'tiktok': {
-                                      'url': tiktokCtrl.text.trim(),
-                                      'is_visible': tiktokCtrl.text.trim().isNotEmpty,
-                                    },
-                                    'wattpad': {
-                                      'url': wattpadCtrl.text.trim(),
-                                      'is_visible': wattpadCtrl.text.trim().isNotEmpty,
-                                    },
-                                    'website': {
-                                      'url': webCtrl.text.trim(),
-                                      'is_visible': webCtrl.text.trim().isNotEmpty,
-                                    },
-                                  }),
+                                  'social_links': encodedSocial,
+                                  'author_social_links': encodedSocial,
                                   '_method': 'PUT',
                                 };
 
@@ -1155,10 +1570,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
                                   debugPrint('Profile update failed: ${response.message}');
                                   if (ctx.mounted) {
                                     ScaffoldMessenger.of(ctx).showSnackBar(
-                                      SnackBar(
-                                        content: Text(userMessage(response)),
-                                        backgroundColor: Colors.red,
-                                      ),
+                                      SnackBar(content: Text(userMessage(response)), backgroundColor: Colors.red),
                                     );
                                   }
                                 }
@@ -1224,5 +1636,69 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     if (val is Map) return val['url']?.toString() ?? '';
     if (val is String) return val;
     return '';
+  }
+
+  bool _extractVisible(Map<String, dynamic> links, String key) {
+    final val = links[key];
+    if (val is Map) {
+      final url = val['url']?.toString().trim() ?? '';
+      if (url.isEmpty) return true;
+      if (val.containsKey('is_visible')) {
+        return val['is_visible'] != false && val['is_visible'] != 'false';
+      }
+      return true;
+    }
+    return true;
+  }
+
+  Widget _editSocialField({
+    required String label,
+    required String hint,
+    required IconData icon,
+    required TextEditingController ctrl,
+    required bool isVisible,
+    required ValueChanged<bool> onVisibilityChanged,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: Row(
+        children: [
+          Expanded(
+            child: TextField(
+              controller: ctrl,
+              style: const TextStyle(fontSize: 13.5),
+              decoration: InputDecoration(
+                prefixIcon: Icon(icon, size: 18),
+                labelText: label,
+                hintText: hint,
+                labelStyle: TextStyle(fontSize: 12.5, color: Colors.grey[600]),
+                hintStyle: TextStyle(fontSize: 11.5, color: Colors.grey[400]),
+                filled: true,
+                fillColor: Theme.of(context).cardColor,
+                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: BorderSide.none),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+          ),
+          const SizedBox(width: 8),
+          Tooltip(
+            message: 'Tampilkan di profil',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Switch.adaptive(
+                  value: isVisible,
+                  onChanged: onVisibilityChanged,
+                ),
+                Text(
+                  isVisible ? 'Tampil' : 'Sembunyi',
+                  style: TextStyle(fontSize: 10, color: Colors.grey[600], fontWeight: FontWeight.w600),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

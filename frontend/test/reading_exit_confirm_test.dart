@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+
 import 'package:au_reader/core/services/api_service.dart';
 import 'package:au_reader/core/services/auth_provider.dart';
 import 'package:au_reader/features/reader/screens/reading_screen.dart';
@@ -9,13 +10,24 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+/// Perilaku keluar dari reader AU Classic.
+///
+/// Keputusan produk: menekan Back TIDAK memunculkan dialog konfirmasi. Posisi
+/// baca disimpan otomatis, jadi pembaca bisa keluar kapan saja tanpa kehilangan
+/// tempat. "Ulangi dari Awal" tersedia terpisah bagi yang memang ingin
+/// mengulang dari detik pertama.
+///
+/// File ini dulu mengunci perilaku lama (dialog "Keluar dari bacaan?"). Test
+/// diperbarui mengikuti keputusan tersebut.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late HttpServer server;
   late Map<String, dynamic> responseData;
+  int requestsDone = 0;
 
   setUp(() async {
     HttpOverrides.global = null;
+    requestsDone = 0;
     SharedPreferences.setMockInitialValues({});
     responseData = {
       'locked': false,
@@ -40,6 +52,7 @@ void main() {
       req.response.headers.contentType = ContentType.json;
       req.response.write(jsonEncode({'success': true, 'data': responseData}));
       await req.response.close();
+      requestsDone++;
     });
   });
 
@@ -93,58 +106,76 @@ void main() {
     await pumpReaderShell(tester);
     await waitFor(
       tester,
-      () => find.text('Narasi pembuka').evaluate().isNotEmpty,
+      () =>
+          requestsDone >= 2 &&
+          find.text('Narasi pembuka').evaluate().isNotEmpty,
     );
   }
 
-  testWidgets('on-screen back asks for confirmation and cancel stays', (
+  testWidgets('on-screen back leaves immediately without a modal', (
     tester,
   ) async {
     await openReader(tester);
     await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
     await tester.pumpAndSettle();
-    expect(find.text('Keluar dari bacaan?'), findsOneWidget);
-    expect(
-      find.text('Jika keluar, saat dibuka lagi bacaan akan dimulai dari awal.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Lanjut Baca'));
-    await tester.pumpAndSettle();
-    expect(find.text('Keluar dari bacaan?'), findsNothing);
-    expect(find.text('Narasi pembuka'), findsOneWidget);
-  });
 
-  testWidgets('confirm exit pops reader and reopening starts from beginning', (
-    tester,
-  ) async {
-    await openReader(tester);
-    await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Keluar'));
-    await tester.pumpAndSettle();
+    expect(find.text('Keluar dari bacaan?'), findsNothing);
     expect(find.text('Narasi pembuka'), findsNothing);
     expect(find.text('Buka Reader'), findsOneWidget);
+  });
+
+  testWidgets('back saves classic position before leaving', (tester) async {
+    await openReader(tester);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final keys = prefs
+        .getKeys()
+        .where((k) => k.startsWith('au_classic_state_'))
+        .toList();
+    expect(keys, isNotEmpty,
+        reason: 'posisi baca harus disimpan supaya pembaca tidak kehilangan tempat');
+  });
+
+  testWidgets('device back route leaves without a modal', (tester) async {
+    await openReader(tester);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+
+    expect(find.text('Keluar dari bacaan?'), findsNothing);
+    expect(find.text('Buka Reader'), findsOneWidget);
+  });
+
+  testWidgets('reopening keeps the saved position', (tester) async {
+    await openReader(tester);
+    await tester.tap(find.byIcon(Icons.arrow_back_rounded).first);
+    await tester.pumpAndSettle();
+
+    final prefs = await SharedPreferences.getInstance();
+    final key = prefs
+        .getKeys()
+        .firstWhere((k) => k.startsWith('au_classic_state_'));
+    final saved =
+        jsonDecode(prefs.getString(key) ?? '{}') as Map<String, dynamic>;
+    saved['scroll_offset'] = 420.0;
+    await prefs.setString(key, jsonEncode(saved));
 
     await tester.tap(find.text('Buka Reader'));
     await waitFor(
       tester,
       () => find.text('Narasi pembuka').evaluate().isNotEmpty,
     );
+
+    // Tidak ada modal, dan state tersimpan tetap utuh setelah dibuka lagi.
+    expect(find.text('Keluar dari bacaan?'), findsNothing);
+    final after = await SharedPreferences.getInstance();
+    final reloaded =
+        jsonDecode(after.getString(key) ?? '{}') as Map<String, dynamic>;
+    expect(reloaded['scroll_offset'], 420.0);
   });
 
-  testWidgets('device back route is guarded by the same confirmation', (
-    tester,
-  ) async {
-    await openReader(tester);
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('Keluar dari bacaan?'), findsOneWidget);
-    await tester.tap(find.text('Lanjut Baca'));
-    await tester.pumpAndSettle();
-    expect(find.text('Narasi pembuka'), findsOneWidget);
-  });
-
-  testWidgets('own-episode paywall back is guarded by exit confirmation', (
+  testWidgets('own-episode paywall back leaves without a modal', (
     tester,
   ) async {
     responseData = {
@@ -158,39 +189,31 @@ void main() {
     await pumpReaderShell(tester);
     await waitFor(
       tester,
-      () => find.text('Episode Premium Kamu').evaluate().isNotEmpty,
+      () =>
+          requestsDone >= 2 &&
+          find.text('Episode Premium Kamu').evaluate().isNotEmpty,
     );
     await tester.tap(find.text('Kembali'));
     await tester.pumpAndSettle();
-    expect(find.text('Keluar dari bacaan?'), findsOneWidget);
-    await tester.tap(find.text('Lanjut Baca'));
-    await tester.pumpAndSettle();
+
     expect(find.text('Keluar dari bacaan?'), findsNothing);
-    expect(find.text('Episode Premium Kamu'), findsOneWidget);
+    expect(find.text('Buka Reader'), findsOneWidget);
   });
 
-  testWidgets('end-page back to series is guarded by exit confirmation', (
+  testWidgets('end-page back to series leaves without a modal', (
     tester,
   ) async {
-    responseData = {
-      'locked': false,
-      'is_own_episode': false,
-      'episode': {'id': 2, 'title': 'Episode Uji'},
-      'au_type': 'classic',
-      'pages': <dynamic>[],
-      'au_script': <String, dynamic>{},
-    };
     await pumpReaderShell(tester);
     await waitFor(
       tester,
-      () => find.text('Episode Selesai').evaluate().isNotEmpty,
+      () =>
+          requestsDone >= 2 &&
+          find.text('Episode Selesai').evaluate().isNotEmpty,
     );
     await tester.tap(find.text('Kembali ke Seri'));
     await tester.pumpAndSettle();
-    expect(find.text('Keluar dari bacaan?'), findsOneWidget);
-    await tester.tap(find.text('Lanjut Baca'));
-    await tester.pumpAndSettle();
+
     expect(find.text('Keluar dari bacaan?'), findsNothing);
-    expect(find.text('Episode Selesai'), findsOneWidget);
+    expect(find.text('Buka Reader'), findsOneWidget);
   });
 }

@@ -11,7 +11,7 @@ class MissionsScreen extends StatefulWidget {
 
 class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProviderStateMixin {
   bool _isLoading = true;
-  // Mission ids with an in-flight claim — blocks double-tap double-claim.
+  // Mission ids with an in-flight claim - blocks double-tap double-claim.
   final Set<int> _claimingMissions = {};
   bool _hasError = false;
   List<dynamic> _dailyMissions = [];
@@ -168,7 +168,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
     if (_isLoading) {
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(title: const Text('Missions'), centerTitle: true),
+        appBar: AppBar(title: const Text('Missions'), centerTitle: false),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -176,7 +176,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
     if (_hasError) {
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(title: const Text('Missions'), centerTitle: true),
+        appBar: AppBar(title: const Text('Missions'), centerTitle: false),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),
@@ -218,7 +218,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
         title: const Text('Missions'),
-        centerTitle: true,
+        centerTitle: false,
         actions: [
           IconButton(icon: const Icon(Icons.help_outline), onPressed: _showHowItWorks, tooltip: 'How it works'),
         ],

@@ -273,7 +273,7 @@ class ReaderGuideScreen extends StatelessWidget {
             _buildInfoCard(
               theme,
               'Season Rewards',
-              'Top 5 Global XP: #1: 50 coins, #2: 40 coins, #3: 30 coins, #4: 20 coins, #5: 10 coins. Top 3 Supporter & Author dapat recognition badges.',
+              'Top 10 Global XP: #1: 100 koin + Apex Gold Nameplate, #2: 60 koin + Silver Sheen Nameplate, #3: 40 koin + Bronze Sheen Nameplate, #4-#10: 20 koin + Top 10 Slate Nameplate. Top Authors: 60/30/14 hari Author Pro + Rare Badges. Top Supporters: Emperor & Royal Supporter Badges + Background ID Ungu.',
               Icons.card_giftcard,
               Colors.amber,
             ),
@@ -424,7 +424,7 @@ class ReaderGuideScreen extends StatelessWidget {
                     'Lifetime missions memberikan coin rewards',
                     Colors.green,
                   ),
-                  _buildCoinMethodRow(Icons.emoji_events_rounded, 'Season Rewards', 'Top 5 XP dapat 10-50 coins per season', Colors.green),
+                  _buildCoinMethodRow(Icons.emoji_events_rounded, 'Season Rewards', 'Top 10 Global XP turnamen resmi mendapat 20-100 koin per season', Colors.green),
                 ],
               ),
             ),

@@ -161,10 +161,22 @@ class ApiService {
   static String getImageUrl(String? path) {
     if (path == null || path.trim().isEmpty) return '';
     final raw = path.trim();
+    final lower = raw.toLowerCase();
+    if (lower.startsWith('javascript:') ||
+        lower.startsWith('vbscript:') ||
+        lower.startsWith('data:') ||
+        lower.startsWith('file:') ||
+        lower.startsWith('about:') ||
+        lower.startsWith('blob:') ||
+        raw.contains('..') ||
+        raw.contains('\\')) {
+      return '';
+    }
     final r2Base = ApiConstants.r2PublicUrl;
 
     if (raw.startsWith('r2://')) {
       final key = raw.substring(5).replaceFirst(RegExp(r'^/+'), '');
+      if (key.startsWith('proofs/') || key.startsWith('private/')) return '';
       return '$r2Base/$key';
     }
 
@@ -181,6 +193,7 @@ class ApiService {
               raw.contains('10.0.2.2') ||
               raw.contains('192.168.'))) {
         final key = raw.substring(imgIdx + '/images/'.length);
+        if (key.startsWith('proofs/') || key.startsWith('private/')) return '';
         return '$r2Base/$key';
       }
       return raw;
@@ -190,12 +203,15 @@ class ApiService {
     if (cleanPath.startsWith('images/')) {
       cleanPath = cleanPath.substring('images/'.length);
     }
+    if (cleanPath.startsWith('proofs/') || cleanPath.startsWith('private/')) {
+      return '';
+    }
     return '$r2Base/$cleanPath';
   }
 
   /// Resolves an image path to a URL served by the Go image proxy.
   /// Sebelumnya sempat mencoba endpoint pre-signed `public/image-url` yang
-  /// tidak pernah didaftarkan di backend — setiap panggilan 404 lalu jatuh ke
+  /// tidak pernah didaftarkan di backend - setiap panggilan 404 lalu jatuh ke
   /// proxy ini juga, jadi round-trip-nya dihapus.
   static Future<String> getPresignedImageUrl(String? path) async {
     if (path == null || path.isEmpty) return '';
@@ -348,9 +364,29 @@ class ApiService {
     final ep = endpoint.toLowerCase();
     if (ep.contains('auth/login') ||
         ep.contains('auth/logout') ||
-        ep.contains('auth/register')) {
+        ep.contains('auth/register') ||
+        ep.contains('auth/switch-role')) {
       _getCache.clear();
       _staleCache.clear();
+      return;
+    }
+    if (ep.contains('wallet/tip') ||
+        ep.contains('/unlock') ||
+        ep.contains('topup') ||
+        ep.contains('withdrawal')) {
+      bool isFinancialOrProfile(String key) =>
+          key.contains('wallet') ||
+          key.contains('transaction') ||
+          key.contains('withdrawal') ||
+          key.contains('topup') ||
+          key.contains('auth/me') ||
+          key.contains('profile') ||
+          key.contains('author') ||
+          key.contains('series') ||
+          key.contains('episode') ||
+          key.contains('dashboard');
+      _getCache.removeWhere((k, _) => isFinancialOrProfile(k.toLowerCase()));
+      _staleCache.removeWhere((k, _) => isFinancialOrProfile(k.toLowerCase()));
       return;
     }
     if (ep.contains('notifications') || ep.contains('track/read')) {
@@ -399,10 +435,14 @@ class ApiService {
     _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
     final encoded = body != null ? jsonEncode(body) : null;
+    // Endpoint auth publik: 401 di sini bukan sesi kedaluwarsa, jadi jangan
+    // memicu refresh token / force-logout (forgot-password justru dipakai
+    // saat user tidak bisa masuk).
     final isSignIn = const [
       'auth/login',
       'auth/register',
       'auth/google',
+      'auth/forgot-password',
     ].any((path) => uri.path.endsWith('/$path'));
     return _send(
       () =>
@@ -591,7 +631,7 @@ class ApiService {
   /// `compute` spawns isolate baru untuk setiap panggilan dan harus menyalin
   /// body string ke sana, jadi biaya tetapnya beberapa milidetik. Sebagian
   /// besar respons app ini kecil (auth/me, unread-count, wallet, toggle like/
-  /// follow/bookmark, progress) — di bawah ambang ini jsonDecode inline justru
+  /// follow/bookmark, progress) - di bawah ambang ini jsonDecode inline justru
   /// lebih cepat. Payload besar seperti feed /reader/fyp dan daftar halaman
   /// episode (puluhan-ratusan KB) tetap masuk isolate supaya UI frame tidak
   /// tersendat.
@@ -658,7 +698,7 @@ class ApiResponse {
   });
 
   /// Backend membungkus semua respons sebagai {success, message, data: ...}.
-  /// [data] menyimpan envelope utuh; [payload] adalah isi `data` — Map, List,
+  /// [data] menyimpan envelope utuh; [payload] adalah isi `data` - Map, List,
   /// atau apa pun yang dikirim server. Pakai [payload] untuk membaca field
   /// hasil, dan [data] kalau butuh envelope (mis. `data['meta']`).
   dynamic get payload {

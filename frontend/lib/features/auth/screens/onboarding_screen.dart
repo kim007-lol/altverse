@@ -46,7 +46,7 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
     {
       'name': 'Avid Reader',
       'icon': Icons.menu_book_rounded,
-      'desc': 'Selesaikan membaca 5 episode komik dalam satu hari.',
+      'desc': 'Selesaikan membaca 5 episode AU dalam satu hari.',
     },
     {
       'name': 'Patron Creator',

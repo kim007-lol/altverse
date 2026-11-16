@@ -63,20 +63,26 @@ class AuthProvider extends ChangeNotifier {
   String? _token;
   Map<String, dynamic>? _user;
   String? _errorMessage;
-  Color _primaryColor = const Color(0xFF8B5CF6);
   ThemeMode _themeMode = ThemeMode.light;
   AppThemePreset _designPreset = AppThemePreset.popPanel;
+  Color _primaryColor = AppTheme.signatureAccent(
+    AppThemePreset.popPanel,
+    Brightness.light,
+  );
 
   /// Transport HTTP (default: ApiService asli).
   final AuthApi _http;
 
-  /// Seam token Google. Defaultnya [UnconfiguredGoogleAuthClient] — lihat
+  /// Seam token Google. Defaultnya [UnconfiguredGoogleAuthClient] - lihat
   /// `google_auth_client.dart` untuk cara menggantinya.
   final GoogleAuthClient _googleAuthClient;
 
   bool _googleAuthEnabledOnServer = false;
   bool _googleAuthConfigChecked = false;
+  bool _lastGoogleNewAccount = false;
+  bool _googleLinked = false;
   String? _googleClientId;
+  String? _googleLinkedEmail;
 
   AuthProvider({GoogleAuthClient? googleAuthClient, AuthApi? http})
     : _googleAuthClient = googleAuthClient ?? defaultGoogleAuthClient,
@@ -118,6 +124,23 @@ class AuthProvider extends ChangeNotifier {
   /// Apakah backend mengaktifkan Google sign-in (hasil GET terakhir).
   bool get googleAuthEnabledOnServer => _googleAuthEnabledOnServer;
 
+  /// Apakah akun ini sudah ditautkan ke Google.
+  bool get googleLinked => _googleLinked;
+
+  /// Email Google yang tertaut (jika tersedia).
+  String? get googleLinkedEmail => _googleLinkedEmail;
+
+  /// True jika Google sign-in terakhir baru saja membuat akun baru dan belum
+  /// memilih peran di `/role-choice`.
+  bool get lastGoogleNewAccount => _lastGoogleNewAccount;
+
+  void clearGoogleNewAccount() {
+    if (_lastGoogleNewAccount) {
+      _lastGoogleNewAccount = false;
+      notifyListeners();
+    }
+  }
+
   /// Gerbang tampilan tombol Google di layar auth.
   ///
   /// Backend adalah pemilik kebenaran (`GET auth/google/config -> enabled`).
@@ -133,7 +156,7 @@ class AuthProvider extends ChangeNotifier {
   /// Kegagalan (404 karena route belum ada, server mati, JSON aneh) BUKAN
   /// jawaban: tombol tetap tersembunyi tanpa dialog, tetapi hasilnya tidak
   /// di-cache. Dengan begitu satu kali offline saat layar login dibuka tidak
-  /// mematikan tombol Google untuk seluruh sesi — percobaan berikutnya (layar
+  /// mematikan tombol Google untuk seluruh sesi - percobaan berikutnya (layar
   /// dibuka lagi, atau [googleSignIn] dipanggil) bertanya ulang ke server.
   Future<bool> refreshGoogleAuthConfig() async {
     // null = server tidak memberi jawaban; jangan menimpa jawaban terakhir.
@@ -153,6 +176,9 @@ class AuthProvider extends ChangeNotifier {
     if (enabled != null) {
       _googleAuthEnabledOnServer = enabled;
       _googleClientId = clientId;
+      if (_googleAuthClient is GoogleSignInAuthClient) {
+        _googleAuthClient.updateServerClientId(clientId);
+      }
       _googleAuthConfigChecked = true;
       notifyListeners();
     }
@@ -161,14 +187,15 @@ class AuthProvider extends ChangeNotifier {
 
   /// Login dengan Google.
   ///
-  /// Alur: (a) tanya backend `GET auth/google/config` — kalau `enabled` false,
+  /// Alur: (a) tanya backend `GET auth/google/config` - kalau `enabled` false,
   /// berhenti di sini dengan pesan yang jelas; (b) minta Google ID token lewat
   /// [GoogleAuthClient] (seam); (c) `POST auth/google` bertukar ID token dengan
-  /// session; (d) simpan sesi lewat [_persistSession] — jalur yang SAMA persis
+  /// session; (d) simpan sesi lewat [_persistSession] - jalur yang SAMA persis
   /// dengan [login], termasuk WebSocket.
   Future<bool> googleSignIn() async {
     _isLoading = true;
     _errorMessage = null;
+    _lastGoogleNewAccount = false;
     notifyListeners();
 
     try {
@@ -199,7 +226,9 @@ class AuthProvider extends ChangeNotifier {
 
       if (response.success) {
         // (d) Persis jalur login email/password: satu tempat persist sesi.
-        await _persistSession(_payload(data), applyServerTheme: true);
+        final payload = _payload(data);
+        _lastGoogleNewAccount = _isTruthy(payload['new_account']);
+        await _persistSession(payload, applyServerTheme: true);
         notifyListeners();
         return true;
       } else {
@@ -209,6 +238,10 @@ class AuthProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
+    } on GoogleAuthFailure catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
     } on SocketException {
       _errorMessage =
           'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
@@ -225,6 +258,89 @@ class AuthProvider extends ChangeNotifier {
     } catch (e) {
       _errorMessage = 'Terjadi kesalahan: ${e.toString()}';
       debugPrint('Google sign-in error: $e');
+      notifyListeners();
+      return false;
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  /// Ambil status penautan akun Google dari server.
+  Future<void> fetchGoogleLinkStatus() async {
+    if (!_isLoggedIn) return;
+    try {
+      final response = await _http.get(ApiEndpoints.googleStatus);
+      if (response.success) {
+        final payload = _payload(response.data);
+        _googleLinked = _isTruthy(payload['linked']);
+        final rawEmail = payload['email']?.toString().trim();
+        _googleLinkedEmail =
+            (rawEmail == null || rawEmail.isEmpty) ? null : rawEmail;
+        notifyListeners();
+      }
+    } catch (_) {
+      // Offline / gagal sementara: pertahankan state terakhir.
+    }
+  }
+
+  /// Tautkan akun Google ke user yang sedang login.
+  Future<bool> linkGoogleAccount() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+
+    try {
+      final enabled = _googleAuthConfigChecked
+          ? _googleAuthEnabledOnServer
+          : await refreshGoogleAuthConfig();
+      if (!enabled) {
+        _errorMessage = 'Tautan Google belum diaktifkan di server.';
+        notifyListeners();
+        return false;
+      }
+
+      final idToken = await _googleAuthClient.requestIdToken();
+      if (idToken == null || idToken.trim().isEmpty) {
+        return false;
+      }
+
+      final response = await _http.post(
+        ApiEndpoints.googleLink,
+        body: {'id_token': idToken},
+      );
+      final data = response.data;
+      if (response.success) {
+        final payload = _payload(data);
+        _googleLinked = true;
+        final rawEmail = payload['email']?.toString().trim();
+        if (rawEmail != null && rawEmail.isNotEmpty) {
+          _googleLinkedEmail = rawEmail;
+        }
+        notifyListeners();
+        return true;
+      } else {
+        _errorMessage = data == null
+            ? userMessage(response)
+            : _extractError(data is Map<String, dynamic> ? data : {});
+        notifyListeners();
+        return false;
+      }
+    } on GoogleAuthFailure catch (e) {
+      _errorMessage = e.message;
+      notifyListeners();
+      return false;
+    } on SocketException {
+      _errorMessage =
+          'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
+      notifyListeners();
+      return false;
+    } on TimeoutException {
+      _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
+      notifyListeners();
+      return false;
+    } catch (e) {
+      _errorMessage = 'Gagal menautkan Google: ${e.toString()}';
       notifyListeners();
       return false;
     } finally {
@@ -256,6 +372,7 @@ class AuthProvider extends ChangeNotifier {
   }) async {
     _isLoading = true;
     _errorMessage = null;
+    _lastGoogleNewAccount = false;
     notifyListeners();
 
     try {
@@ -302,6 +419,7 @@ class AuthProvider extends ChangeNotifier {
   Future<bool> login({required String email, required String password}) async {
     _isLoading = true;
     _errorMessage = null;
+    _lastGoogleNewAccount = false;
     notifyListeners();
 
     try {
@@ -342,6 +460,76 @@ class AuthProvider extends ChangeNotifier {
     } finally {
       _isLoading = false;
       notifyListeners();
+    }
+  }
+
+  /// Pesan seragam backend saat permintaan link reset diterima (200).
+  ///
+  /// Backend sengaja memakai kalimat yang sama untuk email terdaftar maupun
+  /// tidak (anti-enumeration). App hanya menampilkannya apa adanya dan tidak
+  /// boleh pernah menyimpulkan "email tidak terdaftar" dari respons ini.
+  static const String _passwordResetSentMessage =
+      'Jika email ini terdaftar, link reset password sudah dikirim. '
+      'Cek inbox atau folder spam kamu.';
+
+  /// Pesan umum saat server tidak terjangkau (offline, timeout, DNS, dsb).
+  static const String _passwordResetNetworkMessage =
+      'Tidak dapat terhubung ke server. Periksa koneksi internet kamu, '
+      'lalu coba lagi.';
+
+  /// Minta link reset password dikirim ke [email].
+  ///
+  /// Hasilnya record ({success, message}) supaya pemanggil (bottom sheet)
+  /// bisa menampilkan pesan backend apa adanya: 200 selalu pesan seragam
+  /// anti-enumeration, 422/429/503 membawa pesan server yang bisa
+  /// ditindaklanjuti, dan kegagalan jaringan memakai pesan umum Indonesia.
+  ///
+  /// Tidak seperti [login]/[googleSignIn], method ini TIDAK menyentuh sesi:
+  /// tidak ada token, tidak ada WebSocket, tidak ada perubahan isLoading
+  /// global (state loading dikelola sheet pemanggil). Reset password sendiri
+  /// terjadi di web app lewat link email; app hanya meminta pengiriman email.
+  Future<({bool success, String message})> requestPasswordReset(
+    String email,
+  ) async {
+    final trimmed = email.trim();
+    if (trimmed.isEmpty) {
+      return (success: false, message: 'Email wajib diisi.');
+    }
+
+    try {
+      final response = await _http.post(
+        ApiEndpoints.forgotPassword,
+        body: {'email': trimmed},
+      );
+      final data = response.data;
+
+      if (response.success) {
+        final serverMessage = data is Map<String, dynamic>
+            ? data['message']?.toString().trim()
+            : null;
+        return (
+          success: true,
+          message: (serverMessage != null && serverMessage.isNotEmpty)
+              ? serverMessage
+              : _passwordResetSentMessage,
+        );
+      }
+
+      // 422 (validasi), 429 (rate limit), 503 (belum dikonfigurasi): pesan
+      // backend diteruskan apa adanya lewat jalur extract yang sama dengan
+      // login. Tanpa envelope (kegagalan jaringan dari ApiService) pakai
+      // pesan umum, bukan teks teknis.
+      final message = data is Map<String, dynamic>
+          ? _extractError(data)
+          : _passwordResetNetworkMessage;
+      return (success: false, message: message);
+    } on SocketException {
+      return (success: false, message: _passwordResetNetworkMessage);
+    } on TimeoutException {
+      return (success: false, message: 'Koneksi timeout. Silakan coba lagi.');
+    } catch (e) {
+      debugPrint('Password reset request error: $e');
+      return (success: false, message: _passwordResetNetworkMessage);
     }
   }
 
@@ -447,12 +635,18 @@ class AuthProvider extends ChangeNotifier {
     if (sessionVersion == _sessionVersion) await _clearSession();
   }
 
-  // Profile existence helpers
+  // Profile existence helpers.
+  //
+  // Sumber kebenaran adalah backend (usr_role_profiles). Sejak akun punya
+  // profil per-peran, "punya profil author" berarti punya baris profil author,
+  // bukan sekadar sedang berperan sebagai author. Fallback pen_name hanya
+  // dipakai bila backend belum mengirim penanda (versi lama).
   bool get hasReaderProfile =>
       (_user?['has_reader_profile'] == true) ||
       (_user?['name'] != null && (_user!['name'] as String).isNotEmpty);
   bool get hasAuthorProfile =>
       (_user?['has_author_profile'] == true) ||
+      (_user?['role'] == 'author') ||
       (_user?['pen_name'] != null && (_user!['pen_name'] as String).isNotEmpty);
 
   /// Switch role (Reader <-> Author)
@@ -502,6 +696,7 @@ class AuthProvider extends ChangeNotifier {
         if (payload['refresh_token'] != null) {
           await _api.setRefreshToken(payload['refresh_token']);
         }
+        _lastGoogleNewAccount = false;
         await _saveSession();
         return true;
       } else {
@@ -541,8 +736,12 @@ class AuthProvider extends ChangeNotifier {
     Map<String, dynamic> payload, {
     required bool applyServerTheme,
   }) async {
+    final accessToken = payload['access_token']?.toString().trim() ?? '';
+    if (accessToken.isEmpty) {
+      throw const FormatException('access_token kosong');
+    }
     _sessionVersion++;
-    _token = payload['access_token'];
+    _token = accessToken;
     _user = payload['user'];
     _isLoggedIn = true;
 
@@ -553,7 +752,7 @@ class AuthProvider extends ChangeNotifier {
 
     // Sync tokens ke ApiService agar request berikutnya membawa header Bearer
     // dan 401 bisa di-refresh otomatis.
-    if (_token != null) await _api.setToken(_token!);
+    await _api.setToken(accessToken);
     if (payload['refresh_token'] != null) {
       await _api.setRefreshToken(payload['refresh_token']);
     }
@@ -580,6 +779,9 @@ class AuthProvider extends ChangeNotifier {
     _token = null;
     _user = null;
     _isLoggedIn = false;
+    _lastGoogleNewAccount = false;
+    _googleLinked = false;
+    _googleLinkedEmail = null;
     _errorMessage = null;
     final clearingTokens = _api.clearToken();
     WebSocketService().disconnect();
@@ -599,11 +801,16 @@ class AuthProvider extends ChangeNotifier {
     if (savedMode != null) {
       _themeMode = savedMode == 'light' ? ThemeMode.light : ThemeMode.dark;
     }
-    if (savedColor != null) {
-      _primaryColor = AppTheme.getColorFromHex(savedColor);
-    }
     if (savedPreset != null) {
       _designPreset = AppThemePreset.fromStorage(savedPreset);
+    }
+    if (savedColor != null) {
+      _primaryColor = AppTheme.getColorFromHex(savedColor);
+    } else {
+      _primaryColor = AppTheme.signatureAccent(
+        _designPreset,
+        _themeMode == ThemeMode.dark ? Brightness.dark : Brightness.light,
+      );
     }
     notifyListeners();
   }
@@ -656,12 +863,12 @@ class AuthProvider extends ChangeNotifier {
         res = await _http.post(ApiEndpoints.updateProfile, body: body);
       }
     } catch (_) {
-      // Offline / server menolak — pilihan lokal tetap dipakai.
+      // Offline / server menolak - pilihan lokal tetap dipakai.
     }
   }
 
   /// Backend Go membungkus semua respons sebagai {success, message, data:{...}},
-  /// sedangkan ApiResponse.data menyimpan envelope utuh — ambil isi `data`.
+  /// sedangkan ApiResponse.data menyimpan envelope utuh - ambil isi `data`.
   Map<String, dynamic> _payload(dynamic body) {
     if (body is Map && body['data'] is Map) {
       return Map<String, dynamic>.from(body['data'] as Map);
