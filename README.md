@@ -1,175 +1,214 @@
-# AU Reader V2
+# Altverse - Platform Cerita AU (Alternative Universe)
 
-Platform baca webtoon/komik dengan sistem coin, gamifikasi (misi, badge, XP,
-season), aplikasi Flutter untuk reader/author, dan panel admin Next.js.
+Platform baca dan kreasi cerita Alternative Universe (AU Classic dan AU Modern Phone interaktif) dengan sistem monetisasi koin berbayar, gamifikasi kompetitif (XP, level, misi, badge koleksi, hadiah turnamen musim), aplikasi mobile Flutter untuk reader dan author, web app Next.js untuk reader dan creator studio, serta panel administrasi Next.js.
 
-> Dokumen lama di root repo (`BUG_REPORT.md`, `TODO.md`, `MISSIONS_*.md`, dll.)
-> berasal dari era backend Laravel dan **tidak lagi menjadi acuan**. Sumber
-> kebenaran ada di kode `backend_golang/`, `frontend/`, dan `web_admin/`.
+> **Status Pembaruan Terakhir**: 10 November 2026 (2026-11-10)  
+> Seluruh sistem backend, web app, web admin, dan mobile flutter telah disinkronkan ke arsitektur terbaru. Dokumen historis lama di root repository berasal dari era prototipe Laravel dan **tidak lagi menjadi acuan**. Sumber kebenaran arsitektur berada pada direktori `backend_golang/`, `frontend/`, `web_app/`, dan `web_admin/`.
 
-## Stack
+---
 
-| Bagian | Teknologi |
-| --- | --- |
-| API | Go 1.25, Gin, GORM + PostgreSQL (pgx), Redis |
-| Storage | Cloudflare R2 (S3-compatible), image proxy bawaan |
-| Pembayaran | Midtrans Snap + webhook bertanda tangan |
-| Aplikasi | Flutter (provider, go_router, http, just_audio) |
-| Admin | Next.js 16, React 19, TanStack Query, Zustand, Tailwind v4 |
+## 1. Arsitektur dan Stack Teknologi
 
-## Struktur
+Sistem Altverse dibangun di atas 4 pilar arsitektur utama:
+
+| Komponen | Direktori | Port Default | Teknologi Utama | Peran dan Tanggung Jawab |
+| --- | --- | --- | --- | --- |
+| **REST API & Realtime Backend** | `backend_golang/` | `8080` | Go 1.25, Gin, GORM, PostgreSQL (pgx), Redis | Single source of truth untuk autentikasi JWT, transaksi koin atomik, schema validation AU, WebSocket realtime, dan engine gamifikasi. |
+| **Web Reader & Author Studio** | `web_app/` | `3001` | Next.js 16, React 19, TypeScript, Tailwind CSS, Lucide React, Zustand | Antarmuka web modern untuk membaca AU (Classic & Modern Player), Studio Kreator visual, manajemen profil, leaderboard, dan katalog turnamen. |
+| **Panel Kontrol Administrasi** | `web_admin/` | `3000` | Next.js 16, React 19, TanStack Query, Radix UI, Tailwind CSS, Lucide React | Panel tata kelola konten, audit logs, verifikasi penarikan author, pemrosesan top-up, dan penutupan musim (Finalize Season Engine). |
+| **Aplikasi Mobile Pembaca & Kreator** | `frontend/` | N/A (App) | Flutter 3.41+ / Dart 3.11+, Provider, GoRouter, Material Icons | Aplikasi mobile komprehensif untuk iOS dan Android: membaca AU offline/online, interaksi komentar, Modern Studio, dan personalisasi tema. |
+
+---
+
+## 2. Struktur Direktori Proyek
 
 ```
-backend_golang/   # API Go: cmd, config, controllers, services, repositories,
-                  # models, migrations/*.sql, pkg/{r2,cache,midtrans,platformsettings}
-frontend/         # Aplikasi Flutter (core/ + features/)
-web_admin/        # Panel admin Next.js (app/dashboard/*)
+altverse/
+├── backend_golang/       # Core API Server Go
+│   ├── cmd/              # Entry point aplikasi (main.go) dan seed database (seed/main.go)
+│   ├── controllers/      # HTTP handlers: admin, author, reader, gamification, auth
+│   ├── dto/              # Data Transfer Objects & JSON projection filters
+│   ├── internal/database # Inisialisasi DB, indeks performa, dan migrasi auto
+│   ├── migrations/       # Skrip SQL migration berurutan (000001 s/d 000022+)
+│   ├── models/           # Definisi entitas GORM (content, user, tracking, finance, gamification)
+│   ├── pkg/              # Library internal: modernau, cache, r2, midtrans, platformsettings
+│   ├── repositories/     # Abstraksi akses basis data dengan GORM
+│   ├── routes/           # Registrasi routing Gin (API v1, admin, webhooks)
+│   └── services/         # Logika bisnis transaksi uang, unlock episode, gamifikasi, seasons
+├── frontend/             # Aplikasi Mobile Flutter
+│   ├── lib/core/         # Services (API, Auth, Theme), routing (GoRouter), tema, widgets global
+│   ├── lib/features/     # Fitur modular: auth, reader, author, gamification
+│   └── test/             # Unit test dan widget test Flutter
+├── web_app/              # Next.js Web Application
+│   ├── app/              # App router: /read, /series, /author, /leaderboard, /wallet, /profile
+│   ├── components/       # Komponen UI: reader (Classic/Modern), shared (UserNameplate, pop-art)
+│   └── lib/              # API client, store Zustand (auth, theme), schema AU Classic & Modern
+└── web_admin/            # Next.js Admin Panel
+    ├── app/dashboard/    # Manajemen: users, content, finance, seasons, reports, audit, settings
+    ├── components/       # Komponen dashboard, dialog konfirmasi, tabel data
+    └── lib/              # Axios API client dengan token interceptor
 ```
 
-## Kebutuhan
+---
 
-- Go 1.25+
-- PostgreSQL 14+
-- Redis 7+ (dipakai cache/rate limit/WebSocket)
-- Flutter 3.41+ / Dart 3.11+
-- Node.js 20+ dan npm
-- Opsional: kredensial Cloudflare R2 dan Midtrans
+## 3. Fitur Utama yang Berjalan
 
-## 1. Backend (port 8080)
+### A. AU Modern Phone Studio & Player
+* **Engine Simulasi Ponsel Interaktif**: Mendukung alur cerita digital berbasis smartphone virtual:
+  * Lockscreen kustom (jam, tanggal, cuaca, wallpaper, nama pemilik HP).
+  * Aplikasi Chatting (antarmuka mirip WhatsApp & iMessage dengan bubble percakapan dinamis).
+  * Media Sosial Feed (postingan mirip X/Twitter dan foto carousel Instagram).
+  * Galeri Foto, Catatan Karakter (Notes), Rekaman Suara (Voice Note), dan Simulasi Panggilan Suara.
+* **Fitur Nama Kustom Karakter**: Pembaca dapat memasukkan nama mereka sendiri, dan dialog cerita otomatis memanggil nama tersebut (`{{reader_name}}` & `{{name}}`).
+* **AU Classic Studio**: Antarmuka penyusunan cerita bergaya visual card storytelling dengan upload media panel yang efisien.
 
+### B. Sistem Turnamen Musim Leaderboard & Engine Finalize
+Musim kompetisi resmi berlangsung secara periodik per 90 hari:
+* **Top Reader XP**:
+  * Peringkat #1: 100 Koin + Rare Badge `Season Champion` + Background ID `Apex Gold`
+  * Peringkat #2: 60 Koin + Rare Badge `Podium Perak` + Background ID `Silver Sheen`
+  * Peringkat #3: 40 Koin + Rare Badge `Podium Perunggu` + Background ID `Bronze Sheen`
+  * Peringkat #4 - #10: 20 Koin + Rare Badge `Top 10 Global` + Background ID `Top 10 Slate`
+* **Top Authors**:
+  * Peringkat #1: 60 Hari Author Pro + Featured Homepage Banner + Rare Badge `Author of the Season` + Background ID `Pro Author`
+  * Peringkat #2 - #3: 30 Hari Author Pro + Slot Rekomendasi Unggulan + Rare Badge `Elite Author`
+  * Peringkat #4 - #10: 14 Hari Author Pro + Rare Badge `Top Author`
+* **Top Supporters**:
+  * Peringkat #1: Rare Badge `Emperor Supporter` + Background ID `Imperial Violet` + Spotlight AU
+  * Peringkat #2 - #3: Rare Badge `Royal Supporter` + Background ID `Royal Diamond`
+  * Peringkat #4 - #10: Rare Badge `Top Supporter`
+* **Engine Penutupan Musim (`POST /api/v1/admin/seasons/:id/finalize`)**:
+  * Mengunci klasemen akhir dan membagikan koin secara otomatis via transaksi tercatat `season_reward`.
+  * Memperpanjang masa aktif Author Pro bagi pemenang author.
+  * Mengirimkan notifikasi in-app kepada seluruh penerima hadiah.
+  * Secara otomatis membuat musim kompetisi baru berdurasi 90 hari.
+
+### C. Sistem Background ID (Nameplate) & Rare Badges
+* **Background ID (Plat Identitas Nama)**: Menampilkan bingkai visual pop-art di latar belakang nama pengguna pada Leaderboard, Kolom Komentar, dan Profil. Varian yang tersedia: `gold_champion`, `silver_podium`, `bronze_podium`, `royal_gem`, `pro_author`, `top_ten`, dan `default`.
+* **Rare Status Badges (Strictly Zero Emojis)**:
+  * Menggunakan icon bawaan platform: `lucide-react` pada Web (`Crown`, `Gem`, `Sparkles`, `Award`, `ShieldCheck`) dan `Icons.*` bawaan Flutter pada Mobile (`Icons.workspace_premium`, `Icons.diamond`, `Icons.verified`, `Icons.military_tech`, `Icons.shield`).
+
+### D. Kebijakan Monetisasi Koin
+* **Zero Free Coins for Readers**: Koin di dalam platform hanya diperoleh melalui pembelian resmi (Top Up via Midtrans). Misi harian, streak membaca, dan aktivitas non-transaksi hanya memberikan XP (tidak memberikan koin gratis).
+* **Satu-satunya Pengecualian**: Koin tunai turnamen resmi yang dibagikan pada akhir musim (100, 60, 40, 20 koin) kepada Top 10 Global XP Reader.
+
+### E. Sistem Desain & Switch Role
+* **Sistem Tema**: Tema default Pop Panel Beige V2 (`altverse_theme_beige_v2`), Ink & Paper, dan Midnight Ink.
+* **Perpindahan Peran Aman (Switch Role)**: Pengguna dapat beralih peran antara Reader dan Author secara instan dengan penerbitan JWT token pair baru dari backend tanpa error hak akses 403.
+
+---
+
+## 4. Panduan Menjalankan Layanan Lokal
+
+### Kebutuhan Perangkat Lunak
+* Go 1.25+
+* Node.js 20+ dan npm
+* Flutter 3.41+ dan Dart 3.11+
+* PostgreSQL 14+ (atau Supabase PostgreSQL)
+* Redis 7+ (port 6380 atau 6379)
+
+---
+
+### Langkah 1: Menjalankan Redis
+```bash
+# Pastikan server Redis berjalan pada port yang dikonfigurasi (misal: 6380)
+redis-server.exe --port 6380
+```
+
+---
+
+### Langkah 2: Menjalankan Backend Go (Port 8080)
 ```bash
 cd backend_golang
-cp .env.example .env      # sesuaikan DB, Redis, JWT, R2, Midtrans
-```
 
-Buat database (default `au_reader_go`), lalu terapkan migrasi SQL **berurutan**.
-Tidak ada migration runner bawaan; gunakan `psql` atau `golang-migrate`:
+# 1. Salin konfigurasi environment
+cp .env.example .env
 
-```bash
-# Linux/macOS/Git Bash
-for f in migrations/*.up.sql; do psql "$DATABASE_URL" -f "$f" || break; done
-```
+# 2. Terapkan migrasi skema basis data
+# Gunakan psql atau eksekusi migrations/*.up.sql secara berurutan
 
-```powershell
-# PowerShell
-Get-ChildItem migrations\*.up.sql | Sort-Object Name | ForEach-Object {
-  psql $env:DATABASE_URL -f $_.FullName
-}
-```
-
-Beberapa tabel/kolom terbaru (`adm_audit_logs`, `soc_collections`,
-`trx_withdrawals.coins`, `gam_user_badges.is_pinned`) juga disinkronkan lewat
-`AutoMigrate` saat server pertama kali dijalankan.
-
-Jalankan API:
-
-```bash
-go run ./cmd/main.go
-```
-
-Lalu seed data awal (idempoten, aman diulang):
-
-```bash
+# 3. Jalankan seed data awal (idempoten)
 go run ./cmd/seed/main.go
+
+# 4. Jalankan REST API server
+go run ./cmd/main.go
+# Atau jalankan binary yang sudah dikompilasi: ./bin/server.exe
 ```
 
-Seed membuat:
+---
 
-- Admin default `admin@aureader.com` / `Admin@1234`
-  (override dengan `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD`).
-- 8 misi aktif yang cocok dengan kode activity backend (daily + weekly).
-- 9 badge dengan kondisi yang benar-benar dievaluasi `badge_service.go`.
-- Season aktif 30 hari, hanya jika belum ada season aktif.
+### Langkah 3: Menjalankan Web App Pembaca & Author Studio (Port 3001)
+```bash
+cd web_app
 
-Helper Windows: `START_BACKEND.bat` (menyalin `.env.example` bila `.env` belum
-ada) dan `SETUP_PROJECT.bat` untuk menyiapkan dependensi ketiga bagian.
+# 1. Pasang dependensi
+npm install
 
-## 2. Aplikasi Flutter
+# 2. Jalankan development server Next.js pada port 3001
+npm run dev
+```
+Akses web app di: `http://localhost:3001`
 
+---
+
+### Langkah 4: Menjalankan Web Admin Panel (Port 3000)
+```bash
+cd web_admin
+
+# 1. Pasang dependensi
+npm install
+
+# 2. Jalankan development server Next.js pada port 3000
+npm run dev -- -p 3000
+```
+Akses web admin di: `http://localhost:3000`  
+Akun default admin: `admin@gmail.com` / `hakim123`  
+*(Catatan Keamanan: Akun admin diisolasi secara ketat dan hanya dapat digunakan untuk masuk ke portal Web Admin; login ke Web App atau Mobile ditolak dengan 403 Forbidden, dan akun admin dikecualikan dari Leaderboard)*
+
+---
+
+### Langkah 5: Menjalankan Aplikasi Mobile Flutter
 ```bash
 cd frontend
+
+# 1. Ambil paket dependensi
 flutter pub get
+
+# 2. Jalankan aplikasi pada target perangkat yang diinginkan
 flutter run
 ```
 
-`frontend/.env` (atau `.env.example`) menentukan alamat API:
+---
 
-```dotenv
-# Emulator Android
-API_BASE_URL=http://10.0.2.2:8080/api/v1
-API_IMAGE_URL=http://10.0.2.2:8080
+## 5. Pengujian & Verifikasi Kualitas (Quality Assurance)
 
-# Desktop / emulator iOS / HP fisik via WiFi
-# API_BASE_URL=http://127.0.0.1:8080/api/v1
-# API_BASE_URL=http://<IP_LAN_PC>:8080/api/v1
-```
-
-Fallback di kode juga memakai port **8080**. Login sebagai reader untuk melihat
-misi; role author memiliki dashboard author.
-
-## 3. Panel admin
+Semua komponen memiliki skrip pengujian untuk memastikan stabilitas kode:
 
 ```bash
-cd web_admin
-npm install
-cp .env.example .env.local   # NEXT_PUBLIC_API_URL=http://127.0.0.1:8080/api/v1
-npm run dev
-```
-
-Buka `http://localhost:3000`, login dengan akun admin hasil seed. Access token
-berlaku 15 menit dan di-refresh otomatis oleh axios interceptor; refresh token
-berlaku 7 hari dan dicabut saat logout.
-
-## Konfigurasi penting
-
-- **Port**: backend default `8080` (`APP_PORT`). Jangan tertukar dengan port
-  Flutter/admin.
-- **Midtrans**: top-up memanggil Snap API dan membutuhkan `MIDTRANS_SERVER_KEY`.
-  Tanpa key, endpoint top-up membalas 503 (tidak lagi mengembalikan URL palsu).
-  Webhook `/webhooks/midtrans` memverifikasi signature SHA512 dan menolak
-  notifikasi bila server key kosong.
-- **R2**: bila kredensial kosong, upload/avatar/banner membalas 503 dan image
-  proxy nonaktif; fitur baca tetap berjalan.
-- **Platform settings** (`sys_settings.platform_settings`): minimum penarikan,
-  fee platform, kurs coin→IDR, dan batas tip harian dibaca jalur uang. Mode
-  maintenance **ditegakkan**: request pembaca dibalas 503, sementara panel
-  admin, auth, webhook Midtrans, `/health`, dan WebSocket tetap terbuka agar
-  admin bisa mematikan mode ini dan pembayaran berjalan tetap settle.
-- **Aturan uang ke aplikasi**: `GET /wallet` ikut mengirim `coin_to_idr_rate`,
-  `min_withdrawal_coins`, `min_withdrawal_idr`, `platform_fee_percent` dan
-  `max_tips_per_day`. Flutter membacanya lewat `core/utils/money_rules.dart`
-  (fallback 80 / 1.000 coin / 20%, diuji di `frontend/test/money_rules_test.dart`)
-  sehingga angka di layar tidak lagi asumsi.
-- **Role**: `reader`, `author`, `admin`. Endpoint `/admin/*` dijaga role admin.
-
-## Build & test
-
-```bash
-# Backend
+# 1. Verifikasi Backend Go (Unit Test DTO & Services)
 cd backend_golang
-go build ./...
-go test ./...
+go test ./dto/... ./services/...
 
-# Flutter
+# 2. Verifikasi Tipe Data Web App
+cd web_app
+npx tsc --noEmit
+
+# 3. Verifikasi Tipe Data Web Admin
+cd web_admin
+npx tsc --noEmit
+
+# 4. Verifikasi Statis Flutter
 cd frontend
 flutter analyze
 flutter test
-
-# Admin
-cd web_admin
-npm run lint
-npm run build
 ```
 
-## Catatan keamanan
+---
 
-- Jangan commit file `.env` berisi kredensial. `frontend/.env` sudah dilepas
-  dari index git (`git rm --cached`), tetap ada di disk untuk pengembangan
-  lokal, dan diabaikan `.gitignore`. Jangan `git add -f` file itu.
-- Semua endpoint uang (top-up, withdrawal, unlock, tip) memakai transaksi
-  atomik/idempoten di backend. Batas tip harian dihitung **di dalam** transaksi
-  dengan advisory lock per pengirim, jadi dua request serentak tidak bisa
-  melampaui batas. Jangan menambah penulisan saldo di luar service transaksi.
-- Pekerjaan latar (broadcast, notifikasi tip, penghitung view, subscriber Redis
-  WebSocket) dijalankan lewat `helper.SafeGo` agar panic tidak menjatuhkan
-  proses API. Jangan memakai `go func()` telanjang di jalur request.
+## 6. Standar Keamanan & Integritas Data
+
+1. **Transaksi Atomik Moneter**: Semua operasi perubahan saldo (top-up koin, withdrawal pendapatan kreator, unlock episode berbayar, donasi tip) wajib menggunakan transaksi basis data dengan advisory locks untuk mencegah double-spending serentak.
+2. **Kerahasiaan Kredensial**: File `.env` pada semua direktori dilarang di-commit ke repositori Git.
+3. **Pemberitahuan Aman di Latar Belakang**: Seluruh worker asynchronous (pengiriman notifikasi, audit logging, broadcast pesan) dieksekusi melalui wrapper `helper.SafeGo` guna mencegah server crash akibat panic yang tidak tertangani.
+4. **Isolasi Payload Pengguna**: Proyeksi pengguna publik (`dto.PublicUser`) menyaring data sensitif (email, password hash, status koin pribadi) agar tidak bocor ke publik.
+5. **Isolasi Portal Administrator & Leaderboard**: Akun dengan role `admin` dibatasi hanya untuk portal Web Admin (`web_admin`). Backend, Next.js Auth API Route, serta Flutter Auth Service menolak akses login admin ke sisi Reader/Author Web & Mobile. Admin juga secara ketat dikecualikan dari agregasi XP, Top Author, dan Top Supporter pada Leaderboard.

@@ -16,7 +16,7 @@ export function Providers({ children }: { children: React.ReactNode }) {
         // menjaga entri pencarian lama tidak menumpuk tanpa batas.
         gcTime: 120_000,
         // Tanpa ini, setiap alt-tab memicu ulang SEMUA query yang sudah stale
-        // — di halaman finance itu tiga request sekaligus hanya karena kembali
+        // - di halaman finance itu tiga request sekaligus hanya karena kembali
         // ke jendela browser. Data admin dibaca ulang lewat invalidation
         // setelah mutasi, bukan lewat fokus jendela.
         refetchOnWindowFocus: false,

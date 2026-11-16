@@ -56,7 +56,7 @@ export function rehydrateAuth() {
       const user = JSON.parse(raw) as AdminUser;
       useAuthStore.setState({ user, token });
     } catch {
-      // stale data — ignore
+      // stale data - ignore
     }
   }
   useAuthStore.setState({ hydrated: true });

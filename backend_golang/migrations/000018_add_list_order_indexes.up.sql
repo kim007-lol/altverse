@@ -9,7 +9,7 @@
 --      WHERE followed_id = ? ORDER BY created_at DESC, follower_id DESC
 --      WHERE follower_id  = ? ORDER BY created_at DESC, followed_id  DESC
 --    created_at pada soc_follows tidak unik (dua follow bisa terjadi di detik
---    yang sama), jadi kolom PK lawan-nya dipakai sebagai tiebreaker — dan
+--    yang sama), jadi kolom PK lawan-nya dipakai sebagai tiebreaker - dan
 --    sekaligus penutup indeks. Primary key (follower_id, followed_id) tidak
 --    memuat created_at sehingga tidak bisa dipakai untuk urutan ini.
 CREATE INDEX IF NOT EXISTS idx_soc_follows_followed_created
@@ -43,7 +43,7 @@ CREATE INDEX IF NOT EXISTS idx_soc_comments_episode_top
 --    Tanpa ORDER BY eksplisit urutan balasan serah; indeks ini menutup keduanya.
 --    Tidak dibuat parsial karena models.Comment.DeletedAt bertipe *time.Time,
 --    yang tidak memicu soft-delete otomatis GORM, jadi query Preload tidak
---    pernah mengirim `deleted_at IS NULL` — predikat parsial tidak akan
+--    pernah mengirim `deleted_at IS NULL` - predikat parsial tidak akan
 --    pernah terimplikasi.
 CREATE INDEX IF NOT EXISTS idx_soc_comments_parent_created
     ON soc_comments (parent_id, created_at ASC, id ASC);

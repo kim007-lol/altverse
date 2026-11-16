@@ -33,7 +33,7 @@ export default function LoginPage() {
       }
 
       if (user?.role !== "admin") {
-        toast.error("Access denied — admin accounts only.");
+        toast.error("Access denied: admin accounts only.");
         return;
       }
 

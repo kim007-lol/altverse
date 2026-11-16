@@ -1,4 +1,4 @@
-# Deepdive Codebase — AU Reader (`altverse`)
+# Deepdive Codebase - AU Reader (`altverse`)
 
 **Tanggal:** 29 Oktober 2026
 **Cakupan:** `backend_golang/` (~12k LOC Go), `frontend/` (~26k LOC Dart, 66 file), `web_admin/` (~3k LOC TS/TSX), migrasi SQL, dan dokumentasi repo.
@@ -24,7 +24,7 @@ Hal yang **sudah baik**:
 
 Hal yang **paling perlu diketahui** (detail di §13):
 
-1. **Adjust coin admin mengubah saldo lebih dulu, lalu gagal menulis ledger secara senyap** — saldo berubah tanpa jejak karena kolom/enum yang di-INSERT tidak ada.
+1. **Adjust coin admin mengubah saldo lebih dulu, lalu gagal menulis ledger secara senyap** - saldo berubah tanpa jejak karena kolom/enum yang di-INSERT tidak ada.
 2. **Endpoint publik membocorkan data**: series draft bisa diakses, dan objek `author` menyertakan `email` + `coins` user.
 3. **Logout adalah no-op**: JTI access token dipakai untuk menghapus refresh token yang JTI-nya berbeda; refresh token sesi tetap valid 7 hari.
 4. **Gamifikasi setengah ter-wire**: XP hanya diberikan saat klaim misi; pelacakan aktivitas dan badge tidak pernah dipanggil; tabel misi/badge/season tidak di-seed.
@@ -155,7 +155,7 @@ PostgreSQL
 | `/track/*` | `Auth` | track read/view (di luar prefix `/api/v1`) |
 | `/ws`, `/images/*`, `/health` | publik | realtime, proxy gambar, health |
 
-**Duplikasi disengaja**: hampir semua fitur reader punya dua jalur — path lama dan "Flutter contract alias" (mis. `POST /topup` dan `POST /reader/topup/create`). Ini mempermudah migrasi klien tetapi menggandakan permukaan API dan menyulitkan audit.
+**Duplikasi disengaja**: hampir semua fitur reader punya dua jalur - path lama dan "Flutter contract alias" (mis. `POST /topup` dan `POST /reader/topup/create`). Ini mempermudah migrasi klien tetapi menggandakan permukaan API dan menyulitkan audit.
 
 ---
 
@@ -217,7 +217,7 @@ middleware.Auth ──► parse access, tolak type!=access,
 | **Logout tidak menghapus apa pun** | `auth_controller.go:92-96` mengirim JTI *access token*; `auth_service.go:148-150` menghapus refresh token berdasarkan JTI itu | Sesi refresh tetap hidup 7 hari setelah logout. Hanya `logout-all` yang efektif |
 | Access token tidak bisa dicabut | Tidak ada denylist; `middleware/auth.go:25-34` hanya verifikasi signature | Ban user (`POST /admin/users/:id/status`) tidak memutus sesi; token valid sampai 15 menit (refresh tetap bisa) |
 | JWT secret fallback hardcoded | `config/config.go:89` (`change-this-super-secret-key`) | Token bisa dipalsukan bila produksi lupa set env |
-| CORS default `*` + credentials | `config/config.go:112`, `middleware/cors.go` (baris ini historis. Kini `gin-contrib/cors` di `cmd/main.go:159-173`: `AllowCredentials` **otomatis dimatikan** bila allowlist masih memuat `*`, jadi kombinasi berisikunya tidak bisa lagi terjadi tanpa sengaja. Default `ALLOWED_ORIGINS` tetap `*` — production harus mengisi env; lihat §17) | Kombinasi berisiko; browser menolak `*` + credentials, jadi perilaku bergantung konfigurasi |
+| CORS default `*` + credentials | `config/config.go:112`, `middleware/cors.go` (baris ini historis. Kini `gin-contrib/cors` di `cmd/main.go:159-173`: `AllowCredentials` **otomatis dimatikan** bila allowlist masih memuat `*`, jadi kombinasi berisikunya tidak bisa lagi terjadi tanpa sengaja. Default `ALLOWED_ORIGINS` tetap `*` - production harus mengisi env; lihat §17) | Kombinasi berisiko; browser menolak `*` + credentials, jadi perilaku bergantung konfigurasi |
 | Rate limit in-memory & `Throttle` stub | `middleware/rate_limiter.go`: limiter per instance; `Throttle` mengabaikan parameter dan selalu `RateLimit(GET)` | Tidak efektif multi-instance; konfigurasi throttle tidak berfungsi |
 | WS memakai `?token=` dan `InsecureSkipVerify: true` | `ws/hub.go:43-60` | Token muncul di URL/log; origin tidak divalidasi (CSWSH) |
 | `sub` ganda di Claims | `helper/jwt.go:23-28`: `UserID json:"sub"` + embedded `RegisteredClaims.Subject` | Berfungsi karena field dangkal menang, tetapi `sub` bertipe angka (non-standar JWT); jangan andalkan `GetSubject()` |
@@ -282,7 +282,7 @@ Admin POST /admin/withdrawals/:id/process {approved}
   → approved: success; rejected: failed + kembalikan coin yang ditahan
 ```
 
-Verifikasi: klaim bahwa klien bisa menentukan `AmountIDR` seenaknya **tidak benar** — bila klien mengirim `amount_coins`, server menghitung ulang IDR; bila hanya `amount_idr`, coin = ceil(IDR/80) sehingga payout tetap ter-backing coin. Yang tersisa:
+Verifikasi: klaim bahwa klien bisa menentukan `AmountIDR` seenaknya **tidak benar** - bila klien mengirim `amount_coins`, server menghitung ulang IDR; bila hanya `amount_idr`, coin = ceil(IDR/80) sehingga payout tetap ter-backing coin. Yang tersisa:
 
 - Tidak ada bukti transfer/reversal setelah status `success`.
 - `withdrawalView` yang menerjemahkan `success→completed`, `failed→rejected` (`wallet_controller.go:224-267`) **tidak dipakai**; `GetWithdrawals` mengembalikan status enum mentah.
@@ -314,7 +314,7 @@ Verifikasi: klaim bahwa klien bisa menentukan `AmountIDR` seenaknya **tidak bena
 | Top-up | Rp1.100–1.500 / coin |
 | Withdrawal backend | Rp80 / coin (bagi hasil 80:20), min 1.000 coin |
 | Dashboard author Flutter | Rp70 / coin (`dashboard_screen.dart:302`) |
-| Settings admin | coin_to_idr_rate 1500, fee 30%, min withdrawal Rp50.000 (`settings_controller.go:14-30`) — **tidak dikonsumsi kode mana pun** |
+| Settings admin | coin_to_idr_rate 1500, fee 30%, min withdrawal Rp50.000 (`settings_controller.go:14-30`) - **tidak dikonsumsi kode mana pun** |
 
 Settings admin hanya in-memory dan tidak dipakai withdrawal/top-up, jadi angkanya menyesatkan.
 
@@ -444,7 +444,7 @@ GET /ws?token=JWT  → satu koneksi per user; koneksi lama diganti
 - Layar besar (600–1.700 baris) dengan parsing manual dan dua katalog endpoint → perubahan kontrak mahal dan rawan regresi.
 - Loading/error tidak konsisten: sebagian punya retry, sebagian hanya spinner, sebagian menelan error.
 - Beberapa controller dialog/form tidak di-dispose; subscription audio tidak dibatalkan.
-- Beberapa layar kemungkinan tidak terjangkau dari navigasi (mis. `BadgesScreen`, `DailyRewardScreen`, `RankingInfoScreen`, `TierBenefitScreen`) — perlu dicek ulang saat refactor.
+- Beberapa layar kemungkinan tidak terjangkau dari navigasi (mis. `BadgesScreen`, `DailyRewardScreen`, `RankingInfoScreen`, `TierBenefitScreen`) - perlu dicek ulang saat refactor.
 - `fl_chart` dan `shimmer` ada di pubspec tetapi tidak dipakai; chart analytics dibuat manual.
 
 ---
@@ -456,7 +456,7 @@ GET /ws?token=JWT  → satu koneksi per user; koneksi lama diganti
 - Seluruh halaman adalah client component; tidak ada server fetching, `middleware.ts`, `error.tsx`, atau `loading.tsx`.
 - Guard hanya di `app/dashboard/layout.tsx:12-18`: cek `user.role` dari Zustand, bukan validitas token. Sebelum rehydrate → blank screen.
 - Token di `localStorage` (`admin_token`), tanpa refresh flow; access token 15 menit → admin logout sendiri tiap 15 menit.
-- Interceptor 401 (`lib/api.ts:15-25`) menghapus storage dan `window.location.href="/login"` — juga berlaku untuk request login, sehingga password salah memicu reload dan toast error hilang.
+- Interceptor 401 (`lib/api.ts:15-25`) menghapus storage dan `window.location.href="/login"` - juga berlaku untuk request login, sehingga password salah memicu reload dan toast error hilang.
 - Logout hanya membersihkan localStorage; tidak memanggil `/auth/logout`, cache React Query tidak dibersihkan.
 - Base URL fallback `http://127.0.0.1:8000/api/v1`; backend default 8080; tidak ada `.env.example`.
 
@@ -517,7 +517,7 @@ Tabel di atas adalah kondisi **saat deepdive**. Perbaikan yang dikerjakan setela
 
 ## 13. Daftar masalah prioritas
 
-### P0 — perbaiki sebelum produksi
+### P0 - perbaiki sebelum produksi
 
 | # | Masalah | Bukti | Dampak |
 |---|---|---|---|
@@ -525,7 +525,7 @@ Tabel di atas adalah kondisi **saat deepdive**. Perbaikan yang dikerjakan setela
 | 2 | Endpoint publik membocorkan `email` + `coins` author dan series draft | `repositories/series_repository.go:59-71`; `models/content.go:41`; `models/user.go:8,20` | Pelanggaran privasi; konten belum rilis bisa dibaca |
 | 3 | Logout no-op; access token tidak bisa dicabut; ban tidak memutus sesi | `auth_controller.go:92-96`; `auth_service.go:148-150`; `middleware/auth.go` | Sesi tetap hidup setelah logout/ban |
 
-### P1 — integritas & fitur inti
+### P1 - integritas & fitur inti
 
 | # | Masalah | Bukti |
 |---|---|---|
@@ -539,7 +539,7 @@ Tabel di atas adalah kondisi **saat deepdive**. Perbaikan yang dikerjakan setela
 | 11 | Tombol simpan page editor no-op; reorder fire-and-forget | `page_editor_screen.dart:358-405` |
 | 12 | Status withdrawal mentah vs label UI; filter admin `rejected` tidak cocok | `withdrawal_controller.go:47`; `withdrawal_screen.dart:371-383` |
 
-### P2 — hardening & kualitas
+### P2 - hardening & kualitas
 
 | # | Masalah | Bukti |
 |---|---|---|
@@ -604,7 +604,7 @@ Sembilan fase perbaikan dari daftar masalah §13 sudah dikerjakan. Ringkasan per
 Yang ditutup pada tahap audit terakhir:
 
 - Enam temuan audit admin web: `deleted_at` dikirim eksplisit (takedown terbaca benar), pesan 422 field-first di toast, konfirmasi withdrawal di-reset saat gagal, `logout` admin tanpa refresh token basi, 401 pasca-retry membersihkan sesi, `queued: 0` konsisten dengan "No recipients found".
-- `helper.SafeGo` (baru, dengan test) untuk broadcast, notifikasi tip, penghitung view, dan subscriber Redis WebSocket — panic di pekerjaan latar tidak lagi menjatuhkan proses; subscriber juga memulihkan diri per pesan lalu reconnect.
+- `helper.SafeGo` (baru, dengan test) untuk broadcast, notifikasi tip, penghitung view, dan subscriber Redis WebSocket - panic di pekerjaan latar tidak lagi menjatuhkan proses; subscriber juga memulihkan diri per pesan lalu reconnect.
 - Aturan uang tidak lagi di-hardcode di aplikasi: `GET /wallet` mengirim `coin_to_idr_rate`, `min_withdrawal_coins`, `min_withdrawal_idr`, `platform_fee_percent`, `max_tips_per_day`; Flutter membacanya lewat `core/utils/money_rules.dart` dan memakainya di layar penarikan, dashboard author, dan panduan author (teks minimum lama 10.000 coin sudah dibetulkan).
 - `TextEditingController` dialog penarikan kini di-dispose saat dialog ditutup.
 
@@ -623,12 +623,12 @@ Hasil verifikasi akhir (satu putaran, tanpa deploy):
 |---|---|
 | `go build ./...` | Lulus |
 | `go vet ./...` | Lulus |
-| `go test ./...` | Lulus — 7 paket punya test (`cmd/seed`, `controllers/reader`, `helper`, `middleware`, `pkg/midtrans`, `repositories`, `services`), 17 paket tanpa test |
+| `go test ./...` | Lulus - 7 paket punya test (`cmd/seed`, `controllers/reader`, `helper`, `middleware`, `pkg/midtrans`, `repositories`, `services`), 17 paket tanpa test |
 | `gofmt -l .` | Kosong |
 | `flutter analyze --no-pub` | `No issues found!` |
-| `flutter test` | Lulus — 6 test `money_rules_test.dart` |
+| `flutter test` | Lulus - 6 test `money_rules_test.dart` |
 | `npm run lint` (admin) | Bersih |
-| `npm run build` (admin) | Lulus — Next.js 16.2.9, 15 route statis |
+| `npm run build` (admin) | Lulus - Next.js 16.2.9, 15 route statis |
 | `git diff --check` | Bersih |
 | Cek suntingan silang skema | Seed & settings SQL dicocokkan dengan `migrations/000001`, `000004`, `000008`: kolom, `UNIQUE (email)`, `UNIQUE (slug)`, `UNIQUE (key)`, `gam_mission_type` (`daily|weekly|onetime`), `?::jsonb` |
 | Kode misi/badge | Delapan `condition_type` seed = persis `activityMissionMap`; empat tipe badge seed = konstanta `badge_service.go`; kini dijaga test seeder |
@@ -648,16 +648,16 @@ Batasan yang tersisa (dinyatakan jujur, bukan lolos diam-diam):
 
 ## 17. Eksekusi optimasi (Fase A–G), media pipeline, & verifikasi akhir
 
-Setelah §16, permintaan berikutnya adalah optimasi: "kerjakan semuanya secara bertahap", plus tiga syarat eksplisit untuk media — **semua file (PNG, musik, dll.) terkompresi otomatis sebelum masuk R2**, **hasil kompresi tidak boleh bikin foto jadi burik**, dan **harus ada batas upload lagu & gambar**. Tujuh fase dikerjakan berurutan; fase yang saling bebas dijalankan sebagai agen paralel.
+Setelah §16, permintaan berikutnya adalah optimasi: "kerjakan semuanya secara bertahap", plus tiga syarat eksplisit untuk media - **semua file (PNG, musik, dll.) terkompresi otomatis sebelum masuk R2**, **hasil kompresi tidak boleh bikin foto jadi burik**, dan **harus ada batas upload lagu & gambar**. Tujuh fase dikerjakan berurutan; fase yang saling bebas dijalankan sebagai agen paralel.
 
 | Fase | Isi utama |
 |---|---|
 | A Throttle & proxy gambar | `middleware.Limit(Bucket)` menggantikan `Throttle` stub: kuota per user (bukan per IP bersama) dengan Redis + fallback memori, header `X-RateLimit-*`, 12 test di `rate_limiter_test.go`. Image proxy mengirim `ETag`/`Last-Modified` (304 tanpa membaca body), `Accept-Ranges: bytes` + dukungan Range, streaming (bukan buffer penuh), dan cache LRU byte-bounded (`pkg/cache/lru.go`, `IMAGE_CACHE_MB` = 256) |
 | B Media pipeline | Paket baru `pkg/media` (`detect`, `image`, `audio`, `policy`, `media`) di belakang semua jalur upload: halaman episode, musik, cover, avatar. Batas & kualitas datang dari `pkg/platformsettings` sehingga admin bisa mengubahnya tanpa deploy. `helper/upload.go` membaca part dengan plafon ingest dan memetakan penolakan ke pesan yang menyebut batasnya |
 | C Gamifikasi async | `services/activity_queue.go` + `activity_service.go`: pekerjaan XP/misi/badge/support pindah ke antrean terbatas ber- worker (bukan goroutine per request), dengan counter `ran`/`dropped`/`pending` (`QueueStats`). `xp_service.go` dan `gamification_batch_test.go` menegakkan pembaruan batch alih-alih loop per baris |
-| D DTO privat + indeks | `dto/public_user.go` (baru): `PublicUser`, `FollowEntry`, `LeaderboardEntry`, `CommentEntry` — proyeksi datar untuk data user orang lain; test-nya mengunci daftar kunci yang boleh keluar dan melarang `author_tier`, email, dsb. ke klien. Migrasi `000015`–`000018` menambah indeks komposit/partial untuk leaderboard, katalog publik, agregat admin ber-dasar waktu, dan urutan daftar |
+| D DTO privat + indeks | `dto/public_user.go` (baru): `PublicUser`, `FollowEntry`, `LeaderboardEntry`, `CommentEntry` - proyeksi datar untuk data user orang lain; test-nya mengunci daftar kunci yang boleh keluar dan melarang `author_tier`, email, dsb. ke klien. Migrasi `000015`–`000018` menambah indeks komposit/partial untuk leaderboard, katalog publik, agregat admin ber-dasar waktu, dan urutan daftar |
 | E Flutter reader | Decode gambar dibatasi (`memCacheWidth`/`cacheWidth` di kartu, home, reader, detail seri, avatar komentar) sehingga RAM tidak penuh oleh bitmap 2048px; `compute(jsonDecode, body)` untuk payload besar di `api_service.dart`; `reading_screen.dart` dan `home_screen.dart` dibangun ulang mengikuti token tema 3 preset |
-| F Timeout & observabilitas | Timeout koneksi DB lewat DSN (`connect_timeout`, `statement_timeout`, `idle_in_transaction_session_timeout` — `config.DBStatementTimeoutSecs` dkk.), `/health/ready` (baru) memprobe Postgres + Redis dengan deadline per probe dan menampilkan uptime, goroutine, isi antrean gamifikasi; `http.Server` dengan `ReadHeaderTimeout`/`IdleTimeout`/`MaxHeaderBytes`; dashboard admin jadi paralel; admin web: `gcTime`, `refetchOnWindowFocus: false`, input pencarian di-debounce |
+| F Timeout & observabilitas | Timeout koneksi DB lewat DSN (`connect_timeout`, `statement_timeout`, `idle_in_transaction_session_timeout` - `config.DBStatementTimeoutSecs` dkk.), `/health/ready` (baru) memprobe Postgres + Redis dengan deadline per probe dan menampilkan uptime, goroutine, isi antrean gamifikasi; `http.Server` dengan `ReadHeaderTimeout`/`IdleTimeout`/`MaxHeaderBytes`; dashboard admin jadi paralel; admin web: `gcTime`, `refetchOnWindowFocus: false`, input pencarian di-debounce |
 | G Verifikasi | Satu putaran build + test + audit silang untuk ketiga surface (bagian bawah §17 ini) |
 
 ### Yang ditutup di Fase D dan mengapa bentuknya begitu
@@ -666,7 +666,7 @@ Setelah §16, permintaan berikutnya adalah optimasi: "kerjakan semuanya secara b
 - **Angka tile Following dikirim.** `followers_count` dan `series_count` tidak pernah ada di respons mana pun, jadi setiap tile tertulis "0 followers 0 series". `SocialController.followCounts` mengambil keduanya dengan **dua query `GROUP BY` per halaman** (bukan 2 query × per_baris), dan definisi "seri" disamakan dengan kartu author di `discover_controller.GetAuthorProfile` (`status <> 'draft' AND deleted_at IS NULL`) supaya dua tempat tidak beda angka. Query best-effort: kalau salah satu gagal, angkanya tampil 0, bukan seluruh layar gagal.
 - **Regression yang ditakutkan tidak terjadi.** `GetTopAuthors` memproyeksi manual dan tetap mengirim `author_tier`; `leaderboard_screen.dart` dan `comment_drawer.dart` dibaca ulang dan tidak kehilangan satu field pun yang mereka pakai.
 
-### Media pipeline (Fase B) — aturan "lebih kecil, tidak pernah lebih buruk"
+### Media pipeline (Fase B) - aturan "lebih kecil, tidak pernah lebih buruk"
 
 Ini jawaban langsung untuk tiga syarat user, dan peraturannya ada di satu tempat (`pkg/media/policy.go`, `DefaultPolicy`):
 
@@ -677,7 +677,7 @@ Ini jawaban langsung untuk tiga syarat user, dan peraturannya ada di satu tempat
 | Durasi maksimum musik | 600 detik | Ditolak sebelum transcode (ErrTooLong) |
 | Sisi terpanjang gambar | 2048 px | Hanya di-downscale bila **lebih besar**; tidak pernah upscale |
 | Kualitas JPEG re-encode | 88 | Tinggi; dipakai hanya saat re-encode benar-benar menghemat byte |
-| Pass-through di bawah | 350 KiB | File kecil disimpan apa adanya — tidak di-recompress, tidak kehilangan kualitas kedua kalinya |
+| Pass-through di bawah | 350 KiB | File kecil disimpan apa adanya - tidak di-recompress, tidak kehilangan kualitas kedua kalinya |
 | Bitrate musik | 128 kbps MP3 | Hanya dipakai saat transcode menghasilkan file lebih kecil |
 | Saklar kompresi | `CompressEnabled: true` | Batas tetap ditegakkan walaupun kompresi dimatikan |
 
@@ -685,17 +685,17 @@ Dua penjaga yang membuat "burik" tidak mungkin terjadi secara diam-diam: encoder
 
 ### Keputusan yang diambil sadar, bukan kelalaian
 
-- **`ReadTimeout` dan `WriteTimeout` server sengaja 0.** Diverifikasi dari sumber GOROOT: `ReadHeaderTimeout` deadline-nya dicabut sebelum handler jalan (aman dipasang), tetapi `ReadTimeout` memasang deadline baca-seluruh-request yang tidak pernah dicabut untuk koneksi yang di-`Hijack` — dan `/ws` di-hijack. `WriteTimeout` dipasang lewat defer tepat sebelum handler dan ikut memotong streaming proxy gambar dari R2. Jadi yang dipasang hanya `ReadHeaderTimeout: 10s`, `IdleTimeout: 90s`, `MaxHeaderBytes: 1 MiB`; perlindungan latensinya dipindah ke tempat yang benar: plafon ukuran body per rute, rate limit per user, dan `statement_timeout` di DSN.
+- **`ReadTimeout` dan `WriteTimeout` server sengaja 0.** Diverifikasi dari sumber GOROOT: `ReadHeaderTimeout` deadline-nya dicabut sebelum handler jalan (aman dipasang), tetapi `ReadTimeout` memasang deadline baca-seluruh-request yang tidak pernah dicabut untuk koneksi yang di-`Hijack` - dan `/ws` di-hijack. `WriteTimeout` dipasang lewat defer tepat sebelum handler dan ikut memotong streaming proxy gambar dari R2. Jadi yang dipasang hanya `ReadHeaderTimeout: 10s`, `IdleTimeout: 90s`, `MaxHeaderBytes: 1 MiB`; perlindungan latensinya dipindah ke tempat yang benar: plafon ukuran body per rute, rate limit per user, dan `statement_timeout` di DSN.
 - **Timeout SQL lewat DSN, bukan refactor `WithContext` per repository.** Mengubah ~11 repository menjadi context-aware adalah diff besar yang tidak menambah apa pun di atas menyetel `statement_timeout`/`idle_in_transaction_session_timeout` di koneksi: Postgres tetap membatalkan query lambat, dan session yang menggantung tidak menahan pool. Satu-satunya jalur yang memang butuh context per query sudah punya sendiri (`runDashboardAggregates`, probe `/health/ready`).
 - **`QueueStats` sengaja tidak masuk interface `ActivityService`.** Test yang ada melakukan assertion tipe `.(*activityService)`; `main.go` membacanya lewat type-assertion opsional, jadi tidak ada kontrak publik yang berubah.
 
-### Dashboard admin paralel — dan bukti keamanan concurreny-nya
+### Dashboard admin paralel - dan bukti keamanan concurreny-nya
 
-Sembilan agregat `GetOverview` dulu jalan berurutan; latensi endpoint = jumlah semuanya, dan salah satunya (`SUM` penuh `trx_top_ups`) tidak bertumbuh kecil. Sekarang satu goroutine per agregat dengan `sync.WaitGroup` + semaphore `dashboardMaxWorkers = 4` dan `context.WithTimeout(c.Request.Context(), 5s)` per query, sehingga latensi endpoint = agregat terlambat, bukan total — dan satu agregat lambat tidak menyeret seluruh halaman.
+Sembilan agregat `GetOverview` dulu jalan berurutan; latensi endpoint = jumlah semuanya, dan salah satunya (`SUM` penuh `trx_top_ups`) tidak bertumbuh kecil. Sekarang satu goroutine per agregat dengan `sync.WaitGroup` + semaphore `dashboardMaxWorkers = 4` dan `context.WithTimeout(c.Request.Context(), 5s)` per query, sehingga latensi endpoint = agregat terlambat, bukan total - dan satu agregat lambat tidak menyeret seluruh halaman.
 
-Dua hal yang diverifikasi ke sumber GORM v1.31.1, bukan diasumsikan: `WithContext` memanggil `Session(&Session{Context: ctx})`, dan `Session` **mencopy `Statement`** (`gorm.go:280-283` → `statement.go:529`: `Clauses` map baru, buffer SQL dan `Vars` disalin) — yang dibagi antar goroutine hanya `ConnPool` (`*sql.DB`, memang safe concurrently). Karena tidak dua goroutine menulis field yang sama dan pembacaan `dashboardMetrics` terjadi setelah `wg.Wait()`, keamanannya datang dari edge happens-before WaitGroup. Test-nya menjaga kontrak yang tidak bisa dijaga oleh kompilasi: tiap agregat memegang `Statement` sendiri (dedup by pointer), context-nya turunan request + punya deadline dalam plafon, panic di satu agregat tidak menjatuhkan proses (goroutine itu di luar jangkauan recovery Gin), dan ketika **semua** query gagal klien tetap menerima 200 dengan **sembilan kunci yang sama** bernilai nol — bentuk respons tidak pernah berubah.
+Dua hal yang diverifikasi ke sumber GORM v1.31.1, bukan diasumsikan: `WithContext` memanggil `Session(&Session{Context: ctx})`, dan `Session` **mencopy `Statement`** (`gorm.go:280-283` → `statement.go:529`: `Clauses` map baru, buffer SQL dan `Vars` disalin) - yang dibagi antar goroutine hanya `ConnPool` (`*sql.DB`, memang safe concurrently). Karena tidak dua goroutine menulis field yang sama dan pembacaan `dashboardMetrics` terjadi setelah `wg.Wait()`, keamanannya datang dari edge happens-before WaitGroup. Test-nya menjaga kontrak yang tidak bisa dijaga oleh kompilasi: tiap agregat memegang `Statement` sendiri (dedup by pointer), context-nya turunan request + punya deadline dalam plafon, panic di satu agregat tidak menjatuhkan proses (goroutine itu di luar jangkauan recovery Gin), dan ketika **semua** query gagal klien tetap menerima 200 dengan **sembilan kunci yang sama** bernilai nol - bentuk respons tidak pernah berubah.
 
-Perbaikan data yang ikut keluar: pendapatan dihitung dari `trx_top_ups` karena ledger `trx_transactions` **tidak punya kolom `status`** — query lama selalu error dan `total_revenue_idr` selalu 0, di dashboard maupun `GetOverview` finance. Jendela waktu juga tidak lagi konkatenasi string: `INTERVAL '<...>'` diganti `?::interval` ter-parameterisasi, dan `GetAuthorEarnings` yang tadinya memindai SELURUH riwayat dua kali (count + halaman) sekarang menghormati `period` dengan default 30 hari, sama seperti `GetOverview`. `finance_controller_test.go` membuktikannya dari statement DryRun: dua cabang CTE harus terpotong `$N::interval`, jumlah placeholder = jumlah argumen, dan tidak ada `?` yang tertinggal. `web_admin/app/dashboard/finance/page.tsx` ikut disambungkan supaya pemilih period benar-benar mengatur kedua leaderboard (sebelumnya "Top Author Earners" diam-diam tidak ikut berubah) dan judul kartu menyebut rentang + sumber angkanya.
+Perbaikan data yang ikut keluar: pendapatan dihitung dari `trx_top_ups` karena ledger `trx_transactions` **tidak punya kolom `status`** - query lama selalu error dan `total_revenue_idr` selalu 0, di dashboard maupun `GetOverview` finance. Jendela waktu juga tidak lagi konkatenasi string: `INTERVAL '<...>'` diganti `?::interval` ter-parameterisasi, dan `GetAuthorEarnings` yang tadinya memindai SELURUH riwayat dua kali (count + halaman) sekarang menghormati `period` dengan default 30 hari, sama seperti `GetOverview`. `finance_controller_test.go` membuktikannya dari statement DryRun: dua cabang CTE harus terpotong `$N::interval`, jumlah placeholder = jumlah argumen, dan tidak ada `?` yang tertinggal. `web_admin/app/dashboard/finance/page.tsx` ikut disambungkan supaya pemilih period benar-benar mengatur kedua leaderboard (sebelumnya "Top Author Earners" diam-diam tidak ikut berubah) dan judul kartu menyebut rentang + sumber angkanya.
 
 ### Hasil verifikasi Fase G (satu putaran)
 
@@ -704,23 +704,23 @@ Perbaikan data yang ikut keluar: pendapatan dihitung dari `trx_top_ups` karena l
 | `gofmt -l .` (backend) | Kosong |
 | `go build ./...` | Lulus |
 | `go vet ./...` | Lulus |
-| `go test -count=1 -timeout 420s ./...` | Lulus — **15 paket** punya test dan semuanya `ok`: `cmd/seed`, `config`, `controllers/admin`, `controllers/reader`, `controllers/shared`, `dto`, `helper`, `middleware`, `pkg/media`, `pkg/midtrans`, `pkg/platformsettings`, `pkg/r2`, `repositories`, `services` |
-| `npx tsc --noEmit` + `npm run build` (admin) | Lulus — Next 16.2.9, 15 route statis ter-prerender |
+| `go test -count=1 -timeout 420s ./...` | Lulus - **15 paket** punya test dan semuanya `ok`: `cmd/seed`, `config`, `controllers/admin`, `controllers/reader`, `controllers/shared`, `dto`, `helper`, `middleware`, `pkg/media`, `pkg/midtrans`, `pkg/platformsettings`, `pkg/r2`, `repositories`, `services` |
+| `npx tsc --noEmit` + `npm run build` (admin) | Lulus - Next 16.2.9, 15 route statis ter-prerender |
 | `flutter analyze` | `No issues found!` (35,7 s) |
-| `flutter test` | Lulus — 6 test `money_rules_test.dart` |
-| `flutter build apk --debug` | Lulus — `frontend/build/app/outputs/flutter-apk/app-debug.apk` |
+| `flutter test` | Lulus - 6 test `money_rules_test.dart` |
+| `flutter build apk --debug` | Lulus - `frontend/build/app/outputs/flutter-apk/app-debug.apk` |
 | `git diff --check` | Bersih |
 | Kontrak JSON dashboard admin | 9 kunci diuji eksplisit terhadap `web_admin/app/dashboard/page.tsx`; tidak ada yang di-rename |
 | Sumber GORM & net/http | `Session`/`Statement.clone()` dan siklus `ReadHeaderTimeout` vs `ReadTimeout`/`WriteTimeout` dibaca dari modul cache/GOROOT sebelum keputusan timeout dan paralelisme diambil |
-| File mati | `routes/router.go`, `middleware/cors.go`, `scheduler/flusher.go` dihapus (konsumen terakhir sudah tidak ada; `flusher` mengonsumsi key Redis yang tidak pernah diisi). Baris temuan §4 tentang `middleware/cors.go` kini historis — filenya sudah tidak ada |
+| File mati | `routes/router.go`, `middleware/cors.go`, `scheduler/flusher.go` dihapus (konsumen terakhir sudah tidak ada; `flusher` mengonsumsi key Redis yang tidak pernah diisi). Baris temuan §4 tentang `middleware/cors.go` kini historis - filenya sudah tidak ada |
 
 ### Batasan yang tersisa
 
 1. `-race` tidak bisa dijalankan di lingkungan ini (`go: -race requires cgo`, tidak ada C compiler). Keamanan concurreny dashboard dan antrean gamifikasi dibuktikan lewat reasoning + test perilaku (Statement sendiri-sendiri, peak worker, panic recovery), bukan detektor race.
-2. Migrasi `000011`–`000018` **ditulis tapi belum diterapkan** — skema dikelola owner. Tanpa `000015`–`000018` query lama tetap benar, hanya lebih lambat; sebagian indeks yang diklaim file-file itu belum ada di DB.
-3. Tidak ada `EXPLAIN`/pengukuran latensi sungguhan: tidak ada DB produksi di sini, jadi klaim "endpoint = agregat terlambat" dan penghematan indeks bersifat struktural, bukan terukur. `trx_episode_unlocks.created_at` (predikat baru di CTE earnings) belum punya indeks berawalan waktu — kandidat fase berikutnya.
+2. Migrasi `000011`–`000018` **ditulis tapi belum diterapkan** - skema dikelola owner. Tanpa `000015`–`000018` query lama tetap benar, hanya lebih lambat; sebagian indeks yang diklaim file-file itu belum ada di DB.
+3. Tidak ada `EXPLAIN`/pengukuran latensi sungguhan: tidak ada DB produksi di sini, jadi klaim "endpoint = agregat terlambat" dan penghematan indeks bersifat struktural, bukan terukur. `trx_episode_unlocks.created_at` (predikat baru di CTE earnings) belum punya indeks berawalan waktu - kandidat fase berikutnya.
 4. Kompresi media belum dipanggil end-to-end ke R2; jalur image/audio diuji dengan test paket dan fixture, dan `ffmpeg`/`ffprobe` harus tersedia di host (`MEDIA_FFMPEG_PATH`, `MEDIA_FFPROBE_PATH`). Tanpa keduanya, musik tetap ditolak/dilayani sesuai batas tapi tidak ditranscode.
-5. `period=all` di finance = 36.500 hari (~100 tahun), bukan tiadanya predikat — supaya satu bentuk query tetap berlaku untuk semua opsi.
+5. `period=all` di finance = 36.500 hari (~100 tahun), bukan tiadanya predikat - supaya satu bentuk query tetap berlaku untuk semua opsi.
 6. MuMu/emulator tidak dijalankan ulang pada putaran ini; verifikasi Flutter berhenti di analyze + unit test + APK debug.
 7. Tidak ada commit dan tidak ada deploy. 225 path masih working tree (±4.500 baris tambah di backend, 2.900 di Flutter, 700 di admin web).
 
@@ -751,18 +751,18 @@ gagal, 4 "belum terpasang"**.
 | Logout | logout dengan refresh di body mencabut JTI itu (refresh berikutnya 401); `logout-all` 200 dan seluruh refresh sesi mati |
 | Hub | `/ws?token=` hanya menerima access token; tanpa token dan dengan refresh token koneksi ditutup; `/ws/stats` menghitung klien |
 
-### Temuan 1 — `helper.NoContent` bukan 204
+### Temuan 1 - `helper.NoContent` bukan 204
 
 `helper/response.go:59-65` sengaja membalas **200 + `{success:true,message}`**.
 28 handler memakainya (logout, mark-read, delete series/episode/koleksi,
 progress baca, dsb). Draf awal suite ini menandai 5 titik gagal karena
 mengharapkan 204 status; setelah kode dibaca, yang salah adalah ekspektasi
 testnya. Klien Flutter memakai `response.success || statusCode == 204`, jadi
-tidak ada yang rusak. Sisanya hanya nama fungsi yang menyesatkan — bukan bug.
+tidak ada yang rusak. Sisanya hanya nama fungsi yang menyesatkan - bukan bug.
 
-### Temuan 2 — 11 dari 13 tipe preferensi tidak punya produser
+### Temuan 2 - 11 dari 13 tipe preferensi tidak punya produser
 
-Pemindaian seluruh backend: `notifSvc.Create` dipanggil di **3 titik saja** —
+Pemindaian seluruh backend: `notifSvc.Create` dipanggil di **3 titik saja** -
 `wallet_controller.go:653` (`tip_received`), `unlock_service.go:147`
 (`episode_unlock`), `broadcast_controller.go:53` (`announcement`).
 Yang tidak pernah dipancarkan siapa pun: `new_follower`, `new_comment`,
@@ -773,13 +773,13 @@ keadaan follow benar-benar berubah di DB, tapi nol notifikasi (WS dan REST).
 `SocialController` memang tidak punya dependensi `notifSvc`. Dampak ke
 pengguna: layar pengaturan Flutter menawarkan saklar "Mission alerts"
 (`settings_screen.dart:95-111` menulis `mission_complete`) dan tombol push
-global yang menulis ulang 13 tipe — semuanya saklar mati. Tiga layar
+global yang menulis ulang 13 tipe - semuanya saklar mati. Tiga layar
 (`author_notification_screen.dart`, `activity_screen.dart`) sudah menyiapkan
 ikon/warna/label untuk tipe-tipe yang tak pernah datang itu.
 `announcement` adalah kasus terbalik: dipancarkan, tapi tidak ada di katalog,
 sehingga user tidak bisa mematikannya.
 
-### Temuan 3 — Google: fiturnya tidak ada
+### Temuan 3 - Google: fiturnya tidak ada
 
 Rute 404 semua (`/auth/google`, `/auth/google/callback`,
 `/auth/social/google`, `/notifications/device-token`, `/notifications/fcm`).
@@ -808,7 +808,7 @@ tidak bisa membangunkan ponsel dari background.
 
 Temuan 2 dan 3 di atas sudah ditindaklanjuti, dan suite yang sama dijalankan
 ulang dari keadaan bersih. Hasil akhir: **109 lulus, 0 gagal, 1 "belum
-terpasang"** — satu-satunya todo adalah tripwire `enabled=true` yang memang
+terpasang"** - satu-satunya todo adalah tripwire `enabled=true` yang memang
 baru menyala setelah kredensial Google asli diisi owner.
 
 Status per area:

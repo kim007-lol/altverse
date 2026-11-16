@@ -8,7 +8,7 @@
 // (reader + author), satu admin (seeder), penyesuaian koin, dua tip, satu
 // broadcast target=reader, enam toggle follow, satu serial + episode premium
 // yang diterbitkan lalu DIHAPUS lagi di bagian 6c, satu unlock episode, klaim
-// hadiah harian, dan satu klaim misi. Semua objek baru milik akun e2e — tidak
+// hadiah harian, dan satu klaim misi. Semua objek baru milik akun e2e - tidak
 // menyentuh data siapa pun.
 //
 // Keranjang rate-limit auth = 10 request/menit per IP. Panggilan
@@ -44,11 +44,11 @@ const CANONICAL_NOTIF_TYPES = [
 function check(name, ok, detail) {
   if (ok) {
     pass++;
-    console.log(`  PASS  ${name}${detail ? ` — ${detail}` : ""}`);
+    console.log(`  PASS  ${name}${detail ? ` - ${detail}` : ""}`);
   } else {
     fail++;
-    failures.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  FAIL  ${name}${detail ? ` — ${detail}` : ""}`);
+    failures.push(`${name}${detail ? ` - ${detail}` : ""}`);
+    console.log(`  FAIL  ${name}${detail ? ` - ${detail}` : ""}`);
   }
 }
 
@@ -59,19 +59,19 @@ function check(name, ok, detail) {
 function todo(name, ok, detail) {
   if (ok) {
     xpasses.push(name);
-    console.log(`  XPASS ${name} — ternyata sudah terpasang! ${detail ?? ""}`);
+    console.log(`  XPASS ${name} - ternyata sudah terpasang! ${detail ?? ""}`);
   } else {
     todoCount++;
-    todos.push(`${name}${detail ? ` — ${detail}` : ""}`);
-    console.log(`  TODO  ${name} — ${detail ?? "fitur belum terpasang"}`);
+    todos.push(`${name}${detail ? ` - ${detail}` : ""}`);
+    console.log(`  TODO  ${name} - ${detail ?? "fitur belum terpasang"}`);
   }
 }
 
 // note() = pengamatan yang tidak dinilai lulus/gagal: perilaku benar tapi
 // layak dicatat, atau batasan yang sudah didokumentasikan sebelumnya.
 function note(name, detail) {
-  notes.push(`${name}${detail ? ` — ${detail}` : ""}`);
-  console.log(`  i     ${name}${detail ? ` — ${detail}` : ""}`);
+  notes.push(`${name}${detail ? ` - ${detail}` : ""}`);
+  console.log(`  i     ${name}${detail ? ` - ${detail}` : ""}`);
 }
 
 function section(title) {
@@ -105,7 +105,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 /**
  * Cek apakah sebuah tipe notifikasi pernah tercatat untuk penerima.
  * Menghapus kebutuhan akan filter tipe di sisi server: cukup scan 4 halaman
- * pertama (per_page maks 50) — cukup untuk akun e2e yang baru dibuat.
+ * pertama (per_page maks 50) - cukup untuk akun e2e yang baru dibuat.
  */
 async function hasNotifOfType(token, type, maxPages = 4) {
   for (let page = 1; page <= maxPages; page++) {
@@ -295,7 +295,7 @@ const run = async () => {
   await sleep(65000);
 
   // ── 4. Notifikasi via REST ────────────────────────────────────────────────
-  section("4. Notifikasi — kontrak REST");
+  section("4. Notifikasi - kontrak REST");
   {
     const list = await req("GET", "/notifications?role=author", { token: author.token });
     check(
@@ -388,7 +388,7 @@ const run = async () => {
       // Kontrak proyek: helper.NoContent (helper/response.go:59-65) sengaja
       // membalas 200 + envelope {success:true,message}, BUKAN 204. 28 handler
       // bergantung pada ini dan klien Flutter membaca flag `success`, jadi ini
-      // bukan bug — ekspektasi 204 di draf awal test inilah yang salah.
+      // bukan bug - ekspektasi 204 di draf awal test inilah yang salah.
       check(
         "POST /notifications/:id/read = 200 + envelope sukses, unread turun 1",
         mark.status === 200 && mark.json?.success === true &&
@@ -429,7 +429,7 @@ const run = async () => {
 
     const cleaned = await req("POST", "/notifications/cleanup", { token: author.token, body: { days: 0 } });
     check("POST /notifications/cleanup = 200 deleted_count", cleaned.status === 200 && typeof cleaned.json?.data?.deleted_count === "number", `HTTP ${cleaned.status} deleted=${cleaned.json?.data?.deleted_count}`);
-    if (cleaned.json?.data?.deleted_count === 0) note("cleanup days=0 jatuh ke default 30 hari (services/notification_service.go) — baris hari ini tidak ikut terhapus", `deleted=${cleaned.json?.data?.deleted_count}`);
+    if (cleaned.json?.data?.deleted_count === 0) note("cleanup days=0 jatuh ke default 30 hari (services/notification_service.go) - baris hari ini tidak ikut terhapus", `deleted=${cleaned.json?.data?.deleted_count}`);
 
     const roleAuthor = await req("GET", "/notifications?role=author", { token: author.token });
     const typesSeen = [...new Set((roleAuthor.json?.data?.data ?? []).map((n) => n.type))];
@@ -491,7 +491,7 @@ const run = async () => {
     const seen = [...new Set((roleFilter.json?.data?.data ?? []).map((n) => n.type))];
 
     // new_follower adalah fitur yang sedang dikerjakan; setelah produser masuk,
-    // ketiganya harus hijau. Sebelum itu merah — dan itu memang diinginkan.
+    // ketiganya harus hijau. Sebelum itu merah - dan itu memang diinginkan.
     check("author menerima push new_follower lewat WS", !!pushedFollow, `push=${JSON.stringify(pushedFollow?.data ?? null).slice(0, 160)}`);
     if (pushedFollow) proven.add("new_follower");
     check(
@@ -501,7 +501,7 @@ const run = async () => {
     );
     check("?role=author memuat tip_received + new_follower", seen.includes("new_follower") && seen.includes("tip_received"), `types=${seen.join(",")}`);
 
-    // Mekanisme follow sendiri memang bekerja — itu diuji sebagai check biasa.
+    // Mekanisme follow sendiri memang bekerja - itu diuji sebagai check biasa.
     const stateOn = await req("GET", `/reader/follow/${author.id}/check`, { token: reader.token });
     const followingOn = stateOn.json?.data?.is_following ?? stateOn.json?.data?.following;
     check("check follow: reader benar-benar mengikuti author", stateOn.status === 200 && followingOn === true, `HTTP ${stateOn.status} is_following=${followingOn}`);
@@ -645,7 +645,7 @@ const run = async () => {
             earned, earned ? "ada baris badge_earned" : "badge naik tapi tidak ada notifikasinya");
         } else {
           note("tidak ada badge baru di run ini, badge_earned tidak bisa dibuktikan runtime",
-            `badge penulis ${badgesBefore} → ${badgesAfter} — kepastian jalur ini datang dari unit test agen gamifikasi`);
+            `badge penulis ${badgesBefore} → ${badgesAfter} - kepastian jalur ini datang dari unit test agen gamifikasi`);
         }
       }
     }
@@ -693,7 +693,7 @@ const run = async () => {
       const pushedLvl = await readerSock4.waitFor((m) => m.type === "notification" && m.data?.type === "level_up", 5000);
       check("level naik dari klaim harian → notifikasi level_up", !!pushedLvl, `level ${lvlBefore} → ${lvlAfter}`);
     } else {
-      note("level tidak naik setelah klaim harian", `level ${lvlBefore} → ${lvlAfter} — level_up memang tidak boleh fired`);
+      note("level tidak naik setelah klaim harian", `level ${lvlBefore} → ${lvlAfter} - level_up memang tidak boleh fired`);
     }
 
     // Misi: klaim yang berhasil harus memancarkan mission_complete.
@@ -718,7 +718,7 @@ const run = async () => {
       // mission_complete "mati" padahal produsernya baru saja menyala.
       if (missionProven) proven.add("mission_complete");
     } else {
-      note("tidak ada misi yang bisa diklaim untuk akun baru", `missions=${Array.isArray(list) ? list.length : "?"} — mission_complete tidak bisa dibuktikan di run ini`);
+      note("tidak ada misi yang bisa diklaim untuk akun baru", `missions=${Array.isArray(list) ? list.length : "?"} - mission_complete tidak bisa dibuktikan di run ini`);
     }
 
     readerSock4.close();
@@ -740,17 +740,17 @@ const run = async () => {
     check("setelah logout-all, refresh sesi mana pun = 401", refreshAll.status === 401, `HTTP ${refreshAll.status}`);
 
     const stillAlive = await req("GET", "/auth/me", { token: t2 });
-    note("access token lama tetap berlaku sampai kedaluwarsa (tidak ada denylist access) — batasan yang sudah didokumentasikan", `HTTP ${stillAlive.status}`);
+    note("access token lama tetap berlaku sampai kedaluwarsa (tidak ada denylist access) - batasan yang sudah didokumentasikan", `HTTP ${stillAlive.status}`);
 
     const noBody = await req("POST", "/auth/logout", { token: t2 });
     check("logout tanpa body tetap diterima (cabut semua sesi)", noBody.status === 200 && noBody.json?.success === true, `HTTP ${noBody.status}`);
-    note("kontrak helper.NoContent = 200 + envelope, bukan 204 (helper/response.go:59-60); 28 handler memakainya — nama fungsinya menyesatkan, perilakunya konsisten", `${out.status}/${outAll.status}/${noBody.status} semuanya 200`);
+    note("kontrak helper.NoContent = 200 + envelope, bukan 204 (helper/response.go:59-60); 28 handler memakainya - nama fungsinya menyesatkan, perilakunya konsisten", `${out.status}/${outAll.status}/${noBody.status} semuanya 200`);
   }
 
   // ── 8. Google: kerangka tanpa kredensial ──────────────────────────────────
   // Fitur sengaja dibangun "menyala sendiri" begitu pemilik mengisi
   // GOOGLE_CLIENT_ID (+ google-services.json). Hari ini yang boleh diharapkan:
-  // /config jujur berkata disabled, dan tiga endpoint alur menolak 503 — bukan
+  // /config jujur berkata disabled, dan tiga endpoint alur menolak 503 - bukan
   // 404 (rutenya ada) dan bukan 200 (sesi palsu tidak mungkin terjadi).
   section("8. Google: kerangka tanpa kredensial");
   {
@@ -779,7 +779,7 @@ const run = async () => {
         signIn !== null && ![200, 201].includes(signIn.status) && !signIn.json?.data?.access_token,
         `HTTP ${signIn?.status} access_token=${!!signIn?.json?.data?.access_token}`);
     } else {
-      note("Google sudah dikonfigurasi di server — uji 503 dilewati", "credential sudah diisi, Suite harus dites alur aslinya");
+      note("Google sudah dikonfigurasi di server - uji 503 dilewati", "credential sudah diisi, Suite harus dites alur aslinya");
     }
     todo("config melaporkan enabled=true (tripwire: menyala begitu kredensial masuk)",
       data.enabled === true, "isi GOOGLE_CLIENT_ID (+ android/ios client id) di backend .env, lalu restart");
@@ -831,7 +831,7 @@ const run = async () => {
   // setiap kali sebuah tipe benar-benar menghasilkan baris notifikasi.
   section("9. Produser vs katalog preferensi");
   {
-    // Access token reader masih berlaku (tidak ada denylist access) — jadi
+    // Access token reader masih berlaku (tidak ada denylist access) - jadi
     // preferensi dibaca tanpa login ulang yang bisa kena rate limit BucketAuth.
     let prefToken = reader.token;
     let prefs = await req("GET", "/notifications/preferences", { token: prefToken });
@@ -858,7 +858,7 @@ const run = async () => {
     check("setiap tipe katalog punya produser yang benar-benar menyala",
       silent.length === 0,
       silent.length ? `${silent.length} tipe tetap mati: ${silent.join(", ")}` : "semua tipe non-situasional terbukti");
-    note("tipe yang terbukti menghasilkan notifikasi di run ini", `${proven.size} tipe — ${[...proven].sort().join(", ")}`);
+    note("tipe yang terbukti menghasilkan notifikasi di run ini", `${proven.size} tipe - ${[...proven].sort().join(", ")}`);
     for (const s of situational) {
       note(`${s} ${proven.has(s) ? "terbukti di run ini" : "tidak terbukti di run ini"}`,
         proven.has(s) ? "" : "sengaja longgar: bergantung level/badge yang memang berubah");
@@ -876,7 +876,7 @@ const run = async () => {
     for (const t of todos) console.log(`  - ${t}`);
   }
   if (xpasses.length) {
-    console.log("\nXPASS — fitur ternyata sudah terpasang, promosikan jadi check():");
+    console.log("\nXPASS - fitur ternyata sudah terpasang, promosikan jadi check():");
     for (const x of xpasses) console.log(`  - ${x}`);
   }
   if (notes.length) {

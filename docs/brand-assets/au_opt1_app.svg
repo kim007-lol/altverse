@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="shadow-au1" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="14" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Warm Cream Linen Paper #FFF5EB -->
+  <rect x="18" y="18" width="476" height="476" rx="116" ry="116" 
+        fill="#FFF5EB" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Subtle corner comic accent tag -->
+  <path d="M 44 44 L 130 44 C 130 44, 44 130, 44 130 Z" fill="#FFC837" opacity="0.45"/>
+
+  <!-- Group of Interlocking "AU" Lettering -->
+  <g transform="translate(10, 16)" filter="url(#shadow-au1)">
+    <!-- HURUF 'U' (Di sebelah kanan, bertumpuk di belakang kaki kanan 'A') -->
+    <!-- Sunny Pop Yellow #FFC837 with chunky ink outline -->
+    <path d="M 270 140 
+             L 326 140 
+             C 336 140, 344 148, 344 158 
+             L 344 286 
+             C 344 326, 372 344, 404 344 
+             C 436 344, 464 326, 464 286 
+             L 464 158 
+             C 464 148, 472 140, 482 140 
+             L 490 140 
+             C 490 140, 502 140, 502 152 
+             L 502 288 
+             C 502 364, 456 408, 396 408 
+             C 336 408, 290 364, 290 288 
+             L 290 158 
+             C 290 148, 278 140, 270 140 Z" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="14" 
+          stroke-linejoin="round"/>
+
+    <!-- Inner U gleam -->
+    <path d="M 474 160 L 474 280 C 474 300, 466 315, 450 325" 
+          stroke="#FFE28A" stroke-width="8" stroke-linecap="round" fill="none"/>
+
+    <!-- HURUF 'A' (Di sebelah kiri depan, overlapping di atas 'U') -->
+    <!-- Vibrant Comic Coral #FF5A3C with chunky ink outline -->
+    <path d="M 148 106 
+             C 160 92, 180 92, 192 106 
+             L 310 376 
+             C 318 394, 308 410, 288 410 
+             L 246 410 
+             C 234 410, 224 402, 218 390 
+             L 194 336 
+             L 142 336 
+             L 120 390 
+             C 114 402, 104 410, 92 410 
+             L 48 410 
+             C 28 410, 18 394, 26 376 
+             L 148 106 Z" 
+          fill="#FF5A3C" 
+          stroke="#1D1611" 
+          stroke-width="15" 
+          stroke-linejoin="round" 
+          stroke-linecap="round"/>
+
+    <!-- Left highlight gleam on 'A' -->
+    <path d="M 160 118 L 56 354 C 52 362, 56 370, 64 370 L 72 370 L 170 144 Z" 
+          fill="#FF8570" opacity="0.8"/>
+
+    <!-- Dialogue Bubble Counter inside 'A' (Chat AU) -->
+    <path d="M 140 196 
+             L 196 196 
+             C 204 196, 210 202, 210 210 
+             L 210 248 
+             C 210 256, 204 262, 196 262 
+             L 174 262 
+             L 162 278 
+             L 160 262 
+             L 140 262 
+             C 132 262, 126 256, 126 248 
+             L 126 210 
+             C 126 202, 132 196, 140 196 Z" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="9" 
+          stroke-linejoin="round"/>
+
+    <!-- 3 little chat dots -->
+    <circle cx="154" cy="228" r="4.5" fill="#1D1611"/>
+    <circle cx="168" cy="228" r="4.5" fill="#1D1611"/>
+    <circle cx="182" cy="228" r="4.5" fill="#1D1611"/>
+
+    <!-- AU Comic Star Spark (Top right of 'U') -->
+    <path d="M 436 94 L 442 110 L 458 116 L 442 122 L 436 138 L 430 122 L 414 116 L 430 110 Z" 
+          fill="#FF5A3C" 
+          stroke="#1D1611" 
+          stroke-width="5" 
+          stroke-linejoin="round"/>
+  </g>
+</svg>

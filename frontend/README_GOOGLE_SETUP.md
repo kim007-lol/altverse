@@ -1,8 +1,8 @@
-# Setup Google Sign-In (dan push token) — apa yang ditaruh di mana
+# Setup Google Sign-In (dan push token) - apa yang ditaruh di mana
 
 Kondisi hari ini: **tidak ada kredensial**. Tombol Google di layar login/register
 disembunyikan karena backend menjawab `GET /api/v1/auth/google/config` →
-`{enabled: false}` (atau endpoint-nya 404 / server mati — hasilnya sama: tombol
+`{enabled: false}` (atau endpoint-nya 404 / server mati - hasilnya sama: tombol
 tidak tampil, tidak ada dialog error). Tidak ada paket Google/Firebase di
 `pubspec.yaml`, dan tidak ada perubahan Gradle.
 
@@ -27,7 +27,7 @@ Backend harus mengaktifkan route-nya dan memvalidasi ID token Google:
 
 Selama `enabled` false, app tidak akan pernah menampilkan tombolnya.
 
-## 2. `.env` (frontend/.env — salin dari `.env.example`)
+## 2. `.env` (frontend/.env - salin dari `.env.example`)
 
 ```
 GOOGLE_CLIENT_ID=1234567890-abcdefg.apps.googleusercontent.com
@@ -40,7 +40,7 @@ Optional (development): `GOOGLE_AUTH_FORCE_BUTTON=true` memaksa tombol tampil
 untuk menata layout. Menekan tombol itu tetap menanyakan izin ke backend, jadi
 tidak ada login palsu yang bisa terjadi.
 
-## 3. Kredensial Android — letak file
+## 3. Kredensial Android - letak file
 
 Letakkan `google-services.json` hasil download dari Google Cloud Console
 (project yang sama dengan client id di langkah 2) di:
@@ -91,7 +91,7 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
 }
 ```
 
-`requestIdToken()` mengembalikan `null` untuk "dibatalkan/unavailable" —
+`requestIdToken()` mengembalikan `null` untuk "dibatalkan/unavailable" -
 `AuthProvider.googleSignIn()` sudah memetakannya ke pesan yang jelas.
 
 ## 5. Wiring (satu baris)

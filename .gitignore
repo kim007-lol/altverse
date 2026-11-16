@@ -1,5 +1,5 @@
 # ─────────────────────────────────────────────────────────────────────────────
-# Secrets — JANGAN PERNAH di-commit. Kalau salah satu file ini pernah masuk
+# Secrets - JANGAN PERNAH di-commit. Kalau salah satu file ini pernah masuk
 # history, rotasi kredensialnya: menghapus file tidak menghapus jejaknya.
 # ─────────────────────────────────────────────────────────────────────────────
 .env
@@ -18,9 +18,12 @@
 
 # ─── Scratch / temp ───
 /tmp/
+/scratch/
 /tmp_cleanup*.php
 *.log
 *.tmp
+mumu_qc_launch.png
+e2e_publish_and_qc.ps1
 
 # ─── Build artifacts ───
 aureader-dev.exe

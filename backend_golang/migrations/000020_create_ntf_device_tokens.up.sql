@@ -4,7 +4,7 @@
 -- POST /api/v1/notifications/device-token. Baris ini nantinya dibaca oleh
 -- pengirim push (services.PushSender) untuk mengetahui perangkat mana yang
 -- harus disentuh; sebelum Firebase dikonfigurasi, tidak ada konsumen yang
--- membaca tabel ini — jadi ia hanya menampung pendaftaran.
+-- membaca tabel ini - jadi ia hanya menampung pendaftaran.
 --
 -- Bentuk mengikuti ntf_preferences di 000006_create_ntf_tables.up.sql:
 -- BIGSERIAL PK, FK ke usr_users dengan ON DELETE CASCADE (hapus akun → hapus
@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS ntf_device_tokens (
 -- Akses path daftar perangkat: repositories.DeviceTokenRepository.ListByUser
 -- memakai WHERE user_id = ? ORDER BY created_at DESC, id DESC, jadi indeks
 -- komposit ini menutup filter sekaligus urutan tanpa sort penuh. Indeks
--- tunggal (user_id) sengaja TIDAK dibuat — kolom pemimpinnya sudah tercakup
+-- tunggal (user_id) sengaja TIDAK dibuat - kolom pemimpinnya sudah tercakup
 -- di sini dan di uidx_ntf_device_tokens_user_token (lihat alasan yang sama pada
 -- migrasi 000018).
 CREATE INDEX IF NOT EXISTS idx_ntf_device_tokens_user_created

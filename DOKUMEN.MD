@@ -42,7 +42,7 @@ Berdasarkan riset mendalam terhadap fenomena fiksi penggemar di platform X (Twit
 
   4. **Messages (*Guided Typing Engine*):** Pembaca mengetik di papan ketik virtual, namun huruf dan kalimat yang terkirim dikendalikan oleh skrip cerita penulis (*auto-guided dialogue*), menciptakan sensasi mengetik dialog sendiri secara imersif.
 
-  5. **Panggilan Suara / FaceTime Masuk:** Muncul sebagai *overlay* darurat dengan dering, timer aktif, dan transkrip teks dinamis. Panggilan bertindak sebagai **gerbang wajib (*mandatory gate*)**—cerita tidak akan melompat ke babak berikutnya jika telepon belum dijawab.
+  5. **Panggilan Suara / FaceTime Masuk:** Muncul sebagai *overlay* darurat dengan dering, timer aktif, dan transkrip teks dinamis. Panggilan bertindak sebagai **gerbang wajib (*mandatory gate*)** - cerita tidak akan melompat ke babak berikutnya jika telepon belum dijawab.
 
   6. **Safari sebagai Saklar Checkpoint (*Scene Switcher*):** Browser di dalam simulasi HP difungsikan sebagai daftar Checkpoint 1 sampai 5. Memilih checkpoint memicu saklar adegan (*stage trigger*) yang meluncurkan utas obrolan baru atau panggilan masuk berikutnya.
 
@@ -711,7 +711,7 @@ Berdasarkan kesepakatan sesi *brainstorming*, platform membutuhkan pembeda visua
 
 
 
-### 8.1. Level 1: Label Format Utama (*Format Badge* — Wajib di Kartu & Detail)
+### 8.1. Level 1: Label Format Utama (*Format Badge* - Wajib di Kartu & Detail)
 
 Setiap karya memiliki label format yang menjadi pembeda utama:
 
@@ -735,27 +735,27 @@ Pembaca AU tidak mencari genre bioskop konvensional saja, melainkan dunia fiksi 
 
 * **Setting Dunia:**
 
-  * `#LokalAU` — Karakter dengan nama Indonesia, realitas KRL, kosan, ojol, warung kopi.
+  * `#LokalAU` - Karakter dengan nama Indonesia, realitas KRL, kosan, ojol, warung kopi.
 
-  * `#CollegeAU` — Kehidupan mahasiswa, kampus, BEM, kating vs maba.
+  * `#CollegeAU` - Kehidupan mahasiswa, kampus, BEM, kating vs maba.
 
-  * `#OfficeAU` — Bos x karyawan, lembur kantor, korporat.
+  * `#OfficeAU` - Bos x karyawan, lembur kantor, korporat.
 
-  * `#CoffeeShopAU` — Barista, pelanggan tetap, pertemuan tidak sengaja.
+  * `#CoffeeShopAU` - Barista, pelanggan tetap, pertemuan tidak sengaja.
 
-  * `#BackstageAU` — Dunia panggung, idol, aktor, dan kehidupan di balik layar.
+  * `#BackstageAU` - Dunia panggung, idol, aktor, dan kehidupan di balik layar.
 
 * **Tropes / Dinamika Cerita:**
 
-  * `#FakeDating` — Pacaran pura-pura yang berakhir saling cinta.
+  * `#FakeDating` - Pacaran pura-pura yang berakhir saling cinta.
 
-  * `#EnemiestoLovers` — Dari musuh bebuyutan menjadi kekasih.
+  * `#EnemiestoLovers` - Dari musuh bebuyutan menjadi kekasih.
 
-  * `#FriendstoLovers` — Sahabat masa kecil / sahabat kampus jadi cinta.
+  * `#FriendstoLovers` - Sahabat masa kecil / sahabat kampus jadi cinta.
 
-  * `#SlowBurn` — Dinamika tarik-ulur yang berkembang perlahan.
+  * `#SlowBurn` - Dinamika tarik-ulur yang berkembang perlahan.
 
-  * `#RoommatesAU` — Tinggal satu atap atau bersebelahan kamar kos.
+  * `#RoommatesAU` - Tinggal satu atap atau bersebelahan kamar kos.
 
 
 
@@ -763,13 +763,13 @@ Pembaca AU tidak mencari genre bioskop konvensional saja, melainkan dunia fiksi 
 
 Ditampilkan pada kartu pratinjau atau halaman detail karya untuk menonjolkan fitur unik HP yang disiapkan author:
 
-*  `Voice Call` — Terdapat simulasi telepon suara masuk sebagai gerbang cerita.
+*  `Voice Call` - Terdapat simulasi telepon suara masuk sebagai gerbang cerita.
 
-*  `Passcode Puzzle` — Membutuhkan pemecahan teka-teki sandi untuk membuka HP.
+*  `Passcode Puzzle` - Membutuhkan pemecahan teka-teki sandi untuk membuka HP.
 
-*  `Instagram Active` — Feed foto, bio, dan tombol like Instagram karakter dapat dieksplorasi.
+*  `Instagram Active` - Feed foto, bio, dan tombol like Instagram karakter dapat dieksplorasi.
 
-*  `Checkpoints (1–5)` — Cerita terbagi ke dalam babak saklar di Safari.
+*  `Checkpoints (1–5)` - Cerita terbagi ke dalam babak saklar di Safari.
 
 
 

@@ -1,4 +1,4 @@
-# Implementation Plan — AU Reader V2: Fix & Feature Completion
+# Implementation Plan - AU Reader V2: Fix & Feature Completion
 
 ## Ringkasan
 
@@ -8,7 +8,7 @@ Perbaikan 7 item yang sudah diidentifikasi dari deep dive codebase: 4 bug nyata 
 
 ## Scope Lengkap
 
-### 🔴 BUG 1: Leaderboard — item tidak bisa diklik ke profil
+### 🔴 BUG 1: Leaderboard - item tidak bisa diklik ke profil
 
 **File:** `leaderboard_screen.dart`
 **Masalah:** `_buildRankTile()` dibungkus `Container` biasa, tidak ada `onTap`.
@@ -19,7 +19,7 @@ Perbaikan 7 item yang sudah diidentifikasi dari deep dive codebase: 4 bug nyata 
 
 ---
 
-### 🔴 BUG 2: Top Supporters di Author Profile — tidak bisa diklik
+### 🔴 BUG 2: Top Supporters di Author Profile - tidak bisa diklik
 
 **File:** `author_profile_screen.dart`
 **Masalah:** `ListView.builder` supporter list berisi `Container` tanpa `InkWell`.
@@ -27,7 +27,7 @@ Perbaikan 7 item yang sudah diidentifikasi dari deep dive codebase: 4 bug nyata 
 
 ---
 
-### 🔴 BUG 3: Settings & Help Center — menu kosong
+### 🔴 BUG 3: Settings & Help Center - menu kosong
 
 **File:** `reader_profile_screen.dart` + 2 file baru
 **Masalah:** `onTap: () {}` (tidak melakukan apa-apa).
@@ -46,15 +46,15 @@ Perbaikan 7 item yang sudah diidentifikasi dari deep dive codebase: 4 bug nyata 
 
 ---
 
-### 🟡 BUG 4: Dark Mode — backend ada, UI tidak ada
+### 🟡 BUG 4: Dark Mode - backend ada, UI tidak ada
 
 **File:** `auth_provider.dart`, `reader_profile_screen.dart`
 **Temuan:** `toggleThemeMode()` dan `isDarkMode` **sudah ada di AuthProvider**. `main.dart` sudah wire `themeMode: auth.themeMode`. Yang kurang hanya: **tidak ada tombol toggle di UI**.
-**Fix:** Tambah toggle switch di Settings Screen (item 1 di atas) — tidak perlu buat provider baru.
+**Fix:** Tambah toggle switch di Settings Screen (item 1 di atas) - tidak perlu buat provider baru.
 
 ---
 
-### 🟡 BUG 5: Share Series — method dipanggil tapi tidak didefinisikan
+### 🟡 BUG 5: Share Series - method dipanggil tapi tidak didefinisikan
 
 **File:** `series_detail_screen.dart`
 **Temuan:** `val == 'share'` memanggil `_shareSeries()` di popup menu (line 698) tapi method `_shareSeries()` **tidak ada di file** → akan crash saat ditekan.
@@ -75,7 +75,7 @@ Import `share_plus` sudah ada di pubspec.
 **Temuan:** Tidak ada data `popular_authors` dari API dan tidak ditampilkan di UI.
 **Rencana:**
 
-- Backend Go: Tambah field `popular_authors` ke response `/reader/fyp` — query 5 author dengan followers terbanyak
+- Backend Go: Tambah field `popular_authors` ke response `/reader/fyp` - query 5 author dengan followers terbanyak
 - Frontend: Tambah section "Popular Authors" setelah "Trending Now", horizontal scroll, setiap kartu menampilkan avatar + pen_name + tier badge + tombol Follow, bisa diklik ke `AuthorProfileScreen`
 
 ---
@@ -118,7 +118,7 @@ Import `share_plus` sudah ada di pubspec.
 
 ## Urutan Eksekusi
 
-1. Fix \_shareSeries() (paling critical — crash)
+1. Fix \_shareSeries() (paling critical - crash)
 2. Fix leaderboard click
 3. Fix supporter click
 4. Settings Screen (dark mode toggle + notif prefs)
@@ -137,7 +137,7 @@ Sudah cukup data. Sekarang saya sudah punya gambaran lengkap dari seluruh codeba
 
 ---
 
-## 🔍 Hasil Deep Dive — Temuan Faktual dari Kode
+## 🔍 Hasil Deep Dive - Temuan Faktual dari Kode
 
 Sebelum brainstorming, inilah yang saya temukan langsung dari kodenya:
 
@@ -151,13 +151,13 @@ Sebelum brainstorming, inilah yang saya temukan langsung dari kodenya:
 
 ### ❌ Yang Mockup-nya Ada Tapi Tidak Berfungsi / Kosong
 
-1. **Leaderboard — avatar & nama TIDAK bisa diklik** → `_buildRankTile()` dibungkus `Container` biasa, tidak ada `onTap`. Orang di leaderboard tidak bisa diklik ke profilnya, padahal di sosmed manapun ini selalu bisa.
+1. **Leaderboard - avatar & nama TIDAK bisa diklik** → `_buildRankTile()` dibungkus `Container` biasa, tidak ada `onTap`. Orang di leaderboard tidak bisa diklik ke profilnya, padahal di sosmed manapun ini selalu bisa.
 
-2. **Top Supporters di Author Profile — TIDAK bisa diklik** → `ListView.builder` berisi `Container` biasa tanpa `InkWell`/`GestureDetector`. Kamu bisa lihat nama supporter tapi tidak bisa tap ke profil mereka.
+2. **Top Supporters di Author Profile - TIDAK bisa diklik** → `ListView.builder` berisi `Container` biasa tanpa `InkWell`/`GestureDetector`. Kamu bisa lihat nama supporter tapi tidak bisa tap ke profil mereka.
 
-3. **Settings di Reader Profile — KOSONG** → `onTap: () {}` (tidak ada navigasi). Menu "Settings" ada di UI tapi tidak ke mana-mana.
+3. **Settings di Reader Profile - KOSONG** → `onTap: () {}` (tidak ada navigasi). Menu "Settings" ada di UI tapi tidak ke mana-mana.
 
-4. **Help Center di Reader Profile — KOSONG** → sama, `onTap: () {}`.
+4. **Help Center di Reader Profile - KOSONG** → sama, `onTap: () {}`.
 
 5. **Dark Mode** → **TIDAK ADA implementasinya sama sekali** di codebase. Doc bilang ada, guide bilang ada, tapi ThemeMode/brightness toggle tidak ditemukan di satu pun file dart. Hanya `isDark` untuk membaca state tema saat ini, tidak ada toggle.
 
@@ -167,11 +167,11 @@ Sebelum brainstorming, inilah yang saya temukan langsung dari kodenya:
 
 ---
 
-## 💬 Brainstorming — Mari Diskusi
+## 💬 Brainstorming - Mari Diskusi
 
 Dari temuan di atas, ada **prioritas yang berbeda-beda**. Saya bagi jadi 3 kelompok supaya kita bisa diskusi mana yang mau digarap duluan:
 
-### 🔴 Kelompok 1 — Harus Diperbaiki Segera (Bug Nyata)
+### 🔴 Kelompok 1 - Harus Diperbaiki Segera (Bug Nyata)
 
 Ini bukan fitur baru, tapi **yang ada sudah setengah jalan**:
 
@@ -186,22 +186,22 @@ Ada di menu tapi tidak ke mana-mana. Bikin pengguna bertanya-tanya apakah app-ny
 
 ---
 
-### 🟡 Kelompok 2 — Fitur yang Sudah Direncanakan Tapi Belum Ada
+### 🟡 Kelompok 2 - Fitur yang Sudah Direncanakan Tapi Belum Ada
 
-**D. Dark Mode** — tidak ada sama sekali di kode, padahal user sudah bisa pilih tema warna. Ini pasangannya.
+**D. Dark Mode** - tidak ada sama sekali di kode, padahal user sudah bisa pilih tema warna. Ini pasangannya.
 
-**E. Share series** — import sudah ada, tinggal disambungkan ke UI.
+**E. Share series** - import sudah ada, tinggal disambungkan ke UI.
 
-**F. Popular Authors di Home** — ada di panduan, ada di API (kemungkinan), tapi tidak ditampilkan.
+**F. Popular Authors di Home** - ada di panduan, ada di API (kemungkinan), tapi tidak ditampilkan.
 
 ---
 
-### 🟢 Kelompok 3 — Hal yang Perlu Kita Diskusikan Desainnya
+### 🟢 Kelompok 3 - Hal yang Perlu Kita Diskusikan Desainnya
 
 **G. Wattpad link di Series Detail**
-Ini sudah jalan secara teknis. Tapi pertanyaannya: apakah author juga bisa mengisi link ini **per-series** (bukan hanya di profil author)? Saat ini link source URL diisi di form "Create Series" — apakah juga bisa diedit di halaman "Edit Series"?
+Ini sudah jalan secara teknis. Tapi pertanyaannya: apakah author juga bisa mengisi link ini **per-series** (bukan hanya di profil author)? Saat ini link source URL diisi di form "Create Series" - apakah juga bisa diedit di halaman "Edit Series"?
 
-**H. Home screen — Author name/avatar di series card tidak bisa diklik**
+**H. Home screen - Author name/avatar di series card tidak bisa diklik**
 Di kartu series di Home, ada nama author tapi tidak bisa diklik ke profil author-nya. Konsisten dengan sosmed lain seharusnya bisa.
 
 ---
@@ -209,5 +209,5 @@ Di kartu series di Home, ada nama author tapi tidak bisa diklik ke profil author
 **Pertanyaan untuk brainstorming:**
 
 1. Dari kelompok 1, mana yang paling mengganggu kamu secara pribadi saat pakai app ini?
-2. Dark mode — apakah ini prioritas tinggi, atau masih bisa ditunda?
-3. Untuk leaderboard dan top supporters yang bisa diklik — ketika diklik, mana yang lebih logis: langsung ke halaman profil penuh, atau muncul mini card/popup dulu?
+2. Dark mode - apakah ini prioritas tinggi, atau masih bisa ditunda?
+3. Untuk leaderboard dan top supporters yang bisa diklik - ketika diklik, mana yang lebih logis: langsung ke halaman profil penuh, atau muncul mini card/popup dulu?

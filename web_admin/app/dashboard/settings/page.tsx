@@ -375,8 +375,29 @@ export default function SettingsPage() {
           </div>
         </CardHeader>
         <CardContent className="space-y-3">
-          {form.author_pro_packages.map((pkg, idx) => {
+          {(() => {
+            const basePkg =
+              form.author_pro_packages.find((p) => !p.is_lifetime && p.duration_days <= 31) ??
+              form.author_pro_packages.find((p) => !p.is_lifetime && p.duration_days > 0);
+            const baseMonthly = basePkg && basePkg.duration_days > 0
+              ? Math.round((basePkg.price_idr * 30) / basePkg.duration_days)
+              : 0;
+            return form.author_pro_packages.map((pkg, idx) => {
             const isLife = pkg.is_lifetime || pkg.duration_days >= 3650;
+            const monthlyEq =
+              !isLife && pkg.duration_days > 0
+                ? Math.round((pkg.price_idr * 30) / pkg.duration_days)
+                : 0;
+            const savingsPct =
+              !isLife && baseMonthly > 0 && monthlyEq > 0 && monthlyEq < baseMonthly
+                ? Math.round(((baseMonthly - monthlyEq) / baseMonthly) * 100)
+                : 0;
+            const suggestedBadge =
+              savingsPct >= 20
+                ? `PALING HEMAT (${savingsPct}%)`
+                : savingsPct > 0
+                ? `Hemat ${savingsPct}%`
+                : "Fleksibel";
             return (
               <div
                 key={idx}
@@ -384,15 +405,23 @@ export default function SettingsPage() {
                   isLife ? "border-amber-500/40 bg-amber-500/5" : "bg-muted/20"
                 }`}
               >
-                <div className="flex items-center justify-between">
-                  <div className="flex items-center gap-2">
+                <div className="flex items-center justify-between flex-wrap gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
                     <Badge variant={isLife ? "default" : "secondary"} className="font-mono text-xs">
                       {pkg.id}
                     </Badge>
-                    {isLife && (
+                    {isLife ? (
                       <Badge className="bg-amber-500 text-white text-[10px]">
                         LIFETIME (SELAMANYA)
                       </Badge>
+                    ) : (
+                      <span className="text-xs text-muted-foreground">
+                        Setara{" "}
+                        <strong className="text-foreground">
+                          Rp {monthlyEq.toLocaleString("id-ID")}/bln
+                        </strong>
+                        {savingsPct > 0 ? ` • Hemat ${savingsPct}% vs bulanan` : ""}
+                      </span>
                     )}
                   </div>
                   <div className="flex items-center gap-2">
@@ -473,7 +502,18 @@ export default function SettingsPage() {
                     />
                   </div>
                   <div className="space-y-1">
-                    <Label className="text-xs">Label Badge Promo</Label>
+                    <div className="flex items-center justify-between">
+                      <Label className="text-xs">Label Badge Promo</Label>
+                      {!isLife && pkg.badge !== suggestedBadge && (
+                        <button
+                          type="button"
+                          onClick={() => updateProPkg(idx, { badge: suggestedBadge })}
+                          className="text-[11px] text-primary hover:underline cursor-pointer"
+                        >
+                          Pakai saran: {suggestedBadge}
+                        </button>
+                      )}
+                    </div>
                     <Input
                       value={pkg.badge}
                       onChange={(e) => updateProPkg(idx, { badge: e.target.value })}
@@ -483,7 +523,8 @@ export default function SettingsPage() {
                 </div>
               </div>
             );
-          })}
+            });
+          })()}
         </CardContent>
       </Card>
 
@@ -518,7 +559,10 @@ export default function SettingsPage() {
                     <strong className="text-foreground">
                       {(pkg.coins + pkg.bonus).toLocaleString()} Koin
                     </strong>{" "}
-                    — Rp {pkg.price_idr.toLocaleString("id-ID")}
+                    - Rp {pkg.price_idr.toLocaleString("id-ID")}
+                    {pkg.coins + pkg.bonus > 0
+                      ? ` (~Rp ${Math.round(pkg.price_idr / (pkg.coins + pkg.bonus)).toLocaleString("id-ID")}/koin)`
+                      : ""}
                   </span>
                 </div>
                 {form.coin_packages.length > 1 && (
@@ -631,7 +675,7 @@ export default function SettingsPage() {
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <Label>Withdrawal Fee — Free Author (%)</Label>
+              <Label>Withdrawal Fee - Free Author (%)</Label>
               <Input
                 type="number"
                 min={0}
@@ -721,7 +765,7 @@ export default function SettingsPage() {
                 value={form.image_jpeg_quality}
                 onChange={(e) => setNum("image_jpeg_quality", e.target.value)}
               />
-              <p className="text-xs text-muted-foreground">88 = tajam untuk teks balon komik</p>
+              <p className="text-xs text-muted-foreground">88 = tajam untuk teks visual AU Classic</p>
             </div>
           </div>
 
@@ -790,7 +834,7 @@ export default function SettingsPage() {
                 })
               }
             >
-              {form.maintenance_mode ? "Active — Click to Disable" : "Inactive — Click to Enable"}
+              {form.maintenance_mode ? "Active (Click to Disable)" : "Inactive (Click to Enable)"}
             </Button>
           </div>
         </CardContent>

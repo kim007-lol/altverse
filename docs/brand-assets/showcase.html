@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Altverse Refined "AU" Brand Icons - Super Clean</title>
+  <style>
+    :root {
+      --bg: #101015;
+      --card-bg: #181822;
+      --card-border: #2c2c3c;
+      --text: #fdfbf7;
+      --text-muted: #9e9eb4;
+      --coral: #ff5a3c;
+      --amber: #ffc837;
+      --cream: #fff5eb;
+    }
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+    }
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      padding: 40px 24px 80px;
+      line-height: 1.5;
+    }
+    .container {
+      max-width: 1200px;
+      margin: 0 auto;
+    }
+    header {
+      text-align: center;
+      margin-bottom: 48px;
+    }
+    .badge {
+      display: inline-block;
+      padding: 6px 16px;
+      border-radius: 9999px;
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      background: rgba(255, 90, 60, 0.15);
+      color: #ff7b61;
+      border: 1.5px solid rgba(255, 90, 60, 0.4);
+      margin-bottom: 16px;
+    }
+    h1 {
+      font-size: 38px;
+      font-weight: 900;
+      letter-spacing: -0.02em;
+      margin-bottom: 12px;
+      background: linear-gradient(135deg, #ffffff 0%, #ffc837 100%);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+    }
+    p.lead {
+      font-size: 16px;
+      color: var(--text-muted);
+      max-width: 720px;
+      margin: 0 auto;
+    }
+
+    /* Comparison Grid */
+    .options-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 32px;
+      margin-bottom: 56px;
+    }
+    .option-card {
+      background: var(--card-bg);
+      border: 2px solid var(--card-border);
+      border-radius: 28px;
+      padding: 32px;
+      display: flex;
+      flex-direction: column;
+      position: relative;
+      transition: transform 0.2s, border-color 0.2s;
+    }
+    .option-card:hover {
+      transform: translateY(-4px);
+      border-color: #ff5a3c;
+    }
+    .option-card.featured {
+      border-color: #ff5a3c;
+      box-shadow: 0 0 40px rgba(255, 90, 60, 0.2);
+    }
+    .option-tag {
+      font-size: 12px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: #ffc837;
+      margin-bottom: 8px;
+    }
+    .option-title {
+      font-size: 24px;
+      font-weight: 900;
+      color: #fff;
+      margin-bottom: 8px;
+    }
+    .option-desc {
+      font-size: 14px;
+      color: var(--text-muted);
+      margin-bottom: 24px;
+      min-height: 52px;
+    }
+    .icon-preview-box {
+      background: #0b0b10;
+      border: 1.5px solid #272738;
+      border-radius: 20px;
+      padding: 36px 20px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      margin-bottom: 24px;
+    }
+    .app-icon-img {
+      width: 160px;
+      height: 160px;
+      border-radius: 38px;
+      box-shadow: 0 20px 40px rgba(0, 0, 0, 0.75), 0 0 0 1px rgba(255,255,255,0.08);
+      margin-bottom: 24px;
+    }
+    .symbol-row {
+      display: flex;
+      align-items: center;
+      gap: 20px;
+      background: rgba(255,255,255,0.04);
+      padding: 14px 20px;
+      border-radius: 16px;
+      width: 100%;
+      justify-content: space-around;
+      border: 1px solid rgba(255,255,255,0.06);
+    }
+    .symbol-item {
+      text-align: center;
+    }
+    .symbol-item span {
+      display: block;
+      font-size: 11px;
+      color: #8e8ea6;
+      margin-top: 6px;
+      font-weight: 700;
+    }
+
+    /* Polish Checklist Box */
+    .polish-box {
+      background: rgba(255, 255, 255, 0.03);
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 14px;
+      padding: 16px;
+      font-size: 13px;
+      color: #d8d8e6;
+    }
+    .polish-box strong {
+      color: #ffc837;
+      display: block;
+      margin-bottom: 6px;
+    }
+    .polish-box ul {
+      list-style-type: none;
+      padding-left: 0;
+    }
+    .polish-box li {
+      margin-bottom: 4px;
+      position: relative;
+      padding-left: 18px;
+    }
+    .polish-box li::before {
+      content: "✓";
+      color: #ff5a3c;
+      font-weight: 900;
+      position: absolute;
+      left: 0;
+    }
+
+    /* Context Mockup Section */
+    .section-title {
+      font-size: 22px;
+      font-weight: 800;
+      margin-bottom: 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .section-title::before {
+      content: "";
+      width: 5px;
+      height: 22px;
+      background: #ff5a3c;
+      border-radius: 3px;
+    }
+    
+    /* Browser Tab Simulation */
+    .browser-sim {
+      background: #181822;
+      border: 1.5px solid #2c2c3c;
+      border-radius: 18px;
+      overflow: hidden;
+      margin-bottom: 48px;
+    }
+    .browser-chrome {
+      background: #0d0d12;
+      padding: 12px 18px 0;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      border-bottom: 1.5px solid #2c2c3c;
+    }
+    .window-dots {
+      display: flex;
+      gap: 6px;
+      margin-bottom: 10px;
+    }
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+    }
+    .dot.red { background: #ef4444; }
+    .dot.yellow { background: #f59e0b; }
+    .dot.green { background: #10b981; }
+    .tabs-strip {
+      display: flex;
+      gap: 8px;
+      flex: 1;
+    }
+    .tab {
+      background: #181822;
+      padding: 8px 18px;
+      border-radius: 10px 10px 0 0;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      color: #e4e4eb;
+      border: 1px solid #2c2c3c;
+      border-bottom: none;
+      min-width: 240px;
+    }
+    .tab img {
+      width: 16px;
+      height: 16px;
+    }
+    .browser-body {
+      padding: 24px;
+      display: flex;
+      justify-content: space-around;
+      align-items: center;
+      background: #09090d;
+    }
+    .favicon-inspect {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      background: #181822;
+      padding: 14px 22px;
+      border-radius: 14px;
+      border: 1.5px solid #2c2c3c;
+    }
+    .favicon-inspect img {
+      border: 1.5px solid #3f3f54;
+      border-radius: 6px;
+      padding: 4px;
+      background: #09090b;
+    }
+
+    /* Smartphone Screen Simulation */
+    .mobile-grid-sim {
+      background: #14141c;
+      border: 1.5px solid #2c2c3c;
+      border-radius: 24px;
+      padding: 36px;
+      margin-bottom: 48px;
+    }
+    .screen-mockup {
+      max-width: 440px;
+      margin: 0 auto;
+      background: #000;
+      border: 7px solid #262634;
+      border-radius: 46px;
+      padding: 44px 24px;
+      box-shadow: 0 25px 60px -10px rgba(0, 0, 0, 0.85);
+    }
+    .notch {
+      width: 124px;
+      height: 22px;
+      background: #181822;
+      margin: -26px auto 32px;
+      border-radius: 0 0 16px 16px;
+    }
+    .app-icon-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 20px;
+      text-align: center;
+      margin-bottom: 28px;
+    }
+    .app-item img {
+      width: 62px;
+      height: 62px;
+      border-radius: 15px;
+      box-shadow: 0 8px 18px rgba(0,0,0,0.65);
+    }
+    .app-item span {
+      display: block;
+      font-size: 11px;
+      color: #e4e4eb;
+      margin-top: 6px;
+      font-weight: 700;
+    }
+    .dummy-icon {
+      width: 62px;
+      height: 62px;
+      border-radius: 15px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 900;
+      font-size: 22px;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="badge">Penyempurnaan Total (Presisi & Rapi)</div>
+      <h1>Altverse "AU" Brand Polish</h1>
+      <p class="lead">Perbaikan presisi geometris, konsistensi ketebalan garis tinta, simetri optik, dan eliminasi seluruh artefak kasar pada 2 konsep pilihanmu.</p>
+    </header>
+
+    <div class="options-grid">
+      <!-- OPSI A: HASIL REFINE DARI au_master_1 -->
+      <div class="option-card featured">
+        <div class="option-tag">Konsep Pilihan 1 - Disempurnakan</div>
+        <h2 class="option-title">The Dual-Panel Multiverse</h2>
+        <p class="option-desc">Dua kartu semesta paralel fanned-out secara simetris (±5.5°). Kartu kiri memuat huruf 'A' (Kanon) dengan chat bubble, kartu kanan memuat huruf 'U' (AU).</p>
+        
+        <div class="icon-preview-box">
+          <img class="app-icon-img" src="clean_1_app_512.png" alt="Opsi 1 Refined">
+          <div class="symbol-row">
+            <div class="symbol-item">
+              <img src="clean_1_icon_48.png" width="48" height="48" alt="48px">
+              <span>48px</span>
+            </div>
+            <div class="symbol-item">
+              <img src="clean_1_icon_32.png" width="32" height="32" alt="32px">
+              <span>32px</span>
+            </div>
+            <div class="symbol-item">
+              <img src="clean_1_icon_16.png" width="16" height="16" alt="16px">
+              <span>16px</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="polish-box">
+          <strong>Perbaikan yang Telah Dilakukan:</strong>
+          <ul>
+            <li>Segitiga kuning kasar di sudut kiri atas dihilangkan sepenuhnya.</li>
+            <li>Kedua kartu dibuat identik ukuran (205x285) & sudut lengkung (36px).</li>
+            <li>Huruf 'A' dan 'U' memiliki ketebalan goresan dan tinggi cap-height yang sama persis.</li>
+            <li>Bintang AU diposisikan tepat di titik perpotongan kedua kartu.</li>
+          </ul>
+        </div>
+      </div>
+
+      <!-- OPSI B: HASIL REFINE DARI au_opt2 -->
+      <div class="option-card">
+        <div class="option-tag">Konsep Pilihan 2 - Disempurnakan</div>
+        <h2 class="option-title">The Precision Pop Badge</h2>
+        <p class="option-desc">Badge judul komik 3D pop panel di atas squircle Signature Coral (#FF5A3C). Memuat tipografi "AU" 3D isometrik dengan pill badge ALTVERSE.</p>
+        
+        <div class="icon-preview-box">
+          <img class="app-icon-img" src="clean_2_app_512.png" alt="Opsi 2 Refined">
+          <div class="symbol-row">
+            <div class="symbol-item">
+              <img src="clean_2_icon_48.png" width="48" height="48" alt="48px">
+              <span>48px</span>
+            </div>
+            <div class="symbol-item">
+              <img src="clean_2_icon_32.png" width="32" height="32" alt="32px">
+              <span>32px</span>
+            </div>
+            <div class="symbol-item">
+              <img src="clean_2_icon_16.png" width="16" height="16" alt="16px">
+              <span>16px</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="polish-box">
+          <strong>Perbaikan yang Telah Dilakukan:</strong>
+          <ul>
+            <li>Garis segitiga kasar di sudut latar belakang diganti concentric ring putih elegan.</li>
+            <li>Bayangan 3D balok dihitung dengan proyeksi isometrik 45 derajat presisi.</li>
+            <li>Kaki huruf 'A' dibuat simetris sempurna, kurva huruf 'U' kosentris mulus.</li>
+            <li>Pill badge ALTVERSE memiliki padding dan letter-spacing yang sangat tajam.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTEXT 1: BROWSER TAB SIMULATION -->
+    <div class="section-title">Konteks 1: Favicon di Browser Tab (Resolusi Nyata 16px)</div>
+    <div class="browser-sim">
+      <div class="browser-chrome">
+        <div class="window-dots">
+          <div class="dot red"></div>
+          <div class="dot yellow"></div>
+          <div class="dot green"></div>
+        </div>
+        <div class="tabs-strip">
+          <div class="tab">
+            <img src="clean_1_icon_16.png" alt="Opsi 1 Favicon">
+            <span>Altverse - Opsi 1 (Dual-Card AU)</span>
+          </div>
+          <div class="tab">
+            <img src="clean_2_icon_16.png" alt="Opsi 2 Favicon">
+            <span>Altverse - Opsi 2 (Pop Badge AU)</span>
+          </div>
+        </div>
+      </div>
+      <div class="browser-body">
+        <div class="favicon-inspect">
+          <img src="clean_1_icon_32.png" width="32" height="32" alt="Opt 1 32px">
+          <div>
+            <strong style="font-size: 13px; display:block;">Opsi 1 Refined (32px & 16px)</strong>
+            <span style="font-size: 11px; color:#9e9eb4;">Kartu ganda A & U sangat rapi, bersih, dan seimbang</span>
+          </div>
+        </div>
+        <div class="favicon-inspect">
+          <img src="clean_2_icon_32.png" width="32" height="32" alt="Opt 2 32px">
+          <div>
+            <strong style="font-size: 13px; display:block;">Opsi 2 Refined (32px & 16px)</strong>
+            <span style="font-size: 11px; color:#9e9eb4;">Huruf "AU" 3D tebal dan kontras tinggi</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- CONTEXT 2: SMARTPHONE HOME SCREEN SIMULATION -->
+    <div class="section-title">Konteks 2: Smartphone Home Screen (Grid Aplikasi Nyata)</div>
+    <div class="mobile-grid-sim">
+      <div class="screen-mockup">
+        <div class="notch"></div>
+        
+        <div style="font-size: 11px; color: #8e8e9e; text-align: center; margin-bottom: 12px; font-weight: 700; letter-spacing: 0.05em;">SIMULASI BERSANDINGAN DENGAN APP LAIN</div>
+        <div class="app-icon-row">
+          <div class="app-item">
+            <div class="dummy-icon" style="background: #000; border: 1.5px solid #333;">𝕏</div>
+            <span>X</span>
+          </div>
+          <div class="app-item">
+            <img src="clean_1_icon_180.png" alt="Altverse Opsi 1">
+            <span style="color: #ffc837;">Altverse (1)</span>
+          </div>
+          <div class="app-item">
+            <img src="clean_2_icon_180.png" alt="Altverse Opsi 2">
+            <span style="color: #ff5a3c;">Altverse (2)</span>
+          </div>
+          <div class="app-item">
+            <div class="dummy-icon" style="background: #00e676;">W</div>
+            <span>Webtoon</span>
+          </div>
+        </div>
+
+        <div class="app-icon-row">
+          <div class="app-item">
+            <div class="dummy-icon" style="background: linear-gradient(45deg, #f09433, #bc1888);">IG</div>
+            <span>Instagram</span>
+          </div>
+          <div class="app-item">
+            <div class="dummy-icon" style="background: #5865f2;">DC</div>
+            <span>Discord</span>
+          </div>
+          <div class="app-item">
+            <div class="dummy-icon" style="background: #25d366;">WA</div>
+            <span>WhatsApp</span>
+          </div>
+          <div class="app-item">
+            <div class="dummy-icon" style="background: #000; border: 1.5px solid #ff0050;">TT</div>
+            <span>TikTok</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</body>
+</html>

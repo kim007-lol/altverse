@@ -1,0 +1,66 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="app-card-shadow" x="-5%" y="-5%" width="120%" height="120%">
+      <feDropShadow dx="0" dy="16" stdDeviation="24" flood-color="#1D1611" flood-opacity="0.35"/>
+    </filter>
+    <filter id="pop-shadow-opt1" x="-10%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="12" dy="14" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Warm Cream Paper Linen #FFF5EB -->
+  <rect x="16" y="16" width="480" height="480" rx="112" ry="112" 
+        fill="#FFF5EB" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Subtle comic pop panel corner badge (tag) -->
+  <path d="M 40 40 L 140 40 L 40 140 Z" fill="#FFC837" opacity="0.35"/>
+
+  <!-- Group: The Pop Comic 'A' & Chat Bubble -->
+  <g transform="translate(16, 8)" filter="url(#pop-shadow-opt1)">
+    <!-- Base 'A' Silhouette -->
+    <path d="M 216 64 
+             C 234 64, 248 72, 260 90 
+             L 404 382 
+             C 414 402, 404 424, 384 428 
+             L 336 428 
+             C 324 428, 312 420, 306 408 
+             L 276 344 
+             L 190 344 
+             L 170 406 
+             C 164 420, 152 428, 138 428 
+             L 94 428 
+             C 74 428, 64 406, 74 388 
+             L 216 64 Z" 
+          fill="#FF5A3C" 
+          stroke="#1D1611" 
+          stroke-width="16" 
+          stroke-linejoin="round" 
+          stroke-linecap="round"/>
+
+    <!-- Left highlight gleam on the 'A' -->
+    <path d="M 224 96 L 112 366 C 108 376, 112 384, 122 384 L 132 384 L 238 126 Z" 
+          fill="#FF8066" opacity="0.55"/>
+
+    <!-- Speech/Chat Bubble Counter -->
+    <path d="M 204 188 
+             L 266 188 
+             C 278 188, 284 196, 280 208 
+             L 258 262 
+             C 254 270, 246 276, 236 276 
+             L 226 276 
+             L 216 294 
+             L 212 276 
+             L 204 276 
+             C 192 276, 186 268, 188 256 
+             L 198 206 
+             C 200 196, 204 188, 204 188 Z" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="12" 
+          stroke-linejoin="round"/>
+          
+    <circle cx="232" cy="232" r="8" fill="#1D1611" />
+  </g>
+</svg>

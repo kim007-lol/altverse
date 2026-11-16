@@ -23,6 +23,20 @@ function statusVariant(code: number): "default" | "secondary" | "destructive" | 
   return "default";
 }
 
+function extractOrderId(detail: string): string | null {
+  if (!detail) return null;
+  try {
+    const parsed = JSON.parse(detail);
+    if (parsed && typeof parsed.order_id === "string" && parsed.order_id.trim()) {
+      return parsed.order_id.trim();
+    }
+  } catch {
+    const m = detail.match(/order_id=([A-Za-z0-9_-]+)/);
+    if (m) return m[1];
+  }
+  return null;
+}
+
 export default function AuditPage() {
   const [actionFilter, setActionFilter] = useState("");
   const [page, setPage] = useState(1);
@@ -90,7 +104,9 @@ export default function AuditPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {logs.map((log) => (
+                  {logs.map((log) => {
+                    const orderId = extractOrderId(log.detail);
+                    return (
                     <tr key={log.id} className="border-b last:border-0 hover:bg-muted/30">
                       <td className="px-4 py-3">
                         <p className="font-medium">{log.admin_name}</p>
@@ -100,8 +116,15 @@ export default function AuditPage() {
                         <code className="rounded bg-muted px-1.5 py-0.5 text-xs">{log.action}</code>
                       </td>
                       <td className="px-4 py-3 text-muted-foreground">
-                        {log.target_type && <span className="capitalize">{log.target_type}</span>}
-                        {log.target_id && <span className="ml-1 font-mono text-xs">#{log.target_id}</span>}
+                        <div>
+                          {log.target_type && <span className="capitalize">{log.target_type}</span>}
+                          {log.target_id && <span className="ml-1 font-mono text-xs">#{log.target_id}</span>}
+                        </div>
+                        {orderId && (
+                          <Badge variant="outline" className="mt-1 font-mono text-[10px]">
+                            {orderId}
+                          </Badge>
+                        )}
                       </td>
                       <td className="max-w-[18rem] px-4 py-3">
                         {log.detail ? (
@@ -112,7 +135,7 @@ export default function AuditPage() {
                             {log.detail}
                           </code>
                         ) : (
-                          <span className="text-xs text-muted-foreground">—</span>
+                          <span className="text-xs text-muted-foreground">-</span>
                         )}
                       </td>
                       <td className="px-4 py-3">
@@ -123,7 +146,8 @@ export default function AuditPage() {
                         {new Date(log.created_at).toLocaleString()}
                       </td>
                     </tr>
-                  ))}
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

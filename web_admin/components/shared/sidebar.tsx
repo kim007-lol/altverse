@@ -41,19 +41,22 @@ export function Sidebar() {
   const qc = useQueryClient();
   const { user, clearAuth } = useAuthStore();
 
-  async function handleLogout() {
-    // Tanpa body refresh token, backend mencabut SEMUA sesi user. Ini sengaja:
-    // mengirim token dari localStorage bisa basi bila interceptor baru saja
-    // merotasi token saat access token kedaluwarsa.
-    try {
-      await api.post("/auth/logout");
-    } catch {
-      // Offline/expired: sesi lokal tetap dibersihkan.
-    }
+  function handleLogout() {
+    // Capture bearer header synchronously before clearing local storage so the
+    // backend still revokes active sessions without blocking navigation.
+    const token =
+      typeof window !== "undefined" ? localStorage.getItem("admin_token") : null;
+    void api
+      .post(
+        "/auth/logout",
+        undefined,
+        token ? { headers: { Authorization: `Bearer ${token}` } } : undefined
+      )
+      .catch(() => {});
     clearAuth();
     qc.clear();
     toast.success("Logged out");
-    router.push("/login");
+    router.replace("/login");
   }
 
   return (

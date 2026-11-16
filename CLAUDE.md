@@ -13,7 +13,7 @@
 
 ## 3. UI & CODE HYGIENE RULES
 - Zero Emoji Rule: Dilarang menggunakan emoji apa pun di seluruh file `frontend/lib/` dan `DOKUMEN.MD`.
-- No Em-Dash Rule: Dilarang menggunakan tanda baca em-dash pada teks antarmuka (UI). Gunakan tanda hubung strip biasa `-` atau titik dua `:`.
+- No Em-Dash Rule: Dilarang keras menggunakan tanda baca em-dash (U+2014) di mana pun (teks UI, string, komentar kode, tes, maupun dokumentasi). Gunakan tanda hubung strip biasa `-` atau titik dua `:`.
 - Keamanan Finansial: QRIS Dinamis merchant `himstore` (NMID `ID1026562324149`) dan nomor konfirmasi WhatsApp Admin `085755334065`.
 
 ## 4. COMMANDS

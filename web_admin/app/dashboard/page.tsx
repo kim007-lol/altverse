@@ -18,7 +18,26 @@ interface Overview {
   pending_withdrawals: number;
   pending_reports: number;
   user_growth: { day: string; count: number }[];
-  recent_topups: { order_id: string; amount_idr: number; coins: number; status: string; created_at: string }[];
+  recent_topups: {
+    id?: number;
+    order_id: string;
+    order_type?: string;
+    pro_days?: number;
+    amount_idr: number;
+    coins: number;
+    status: string;
+    created_at: string;
+  }[];
+}
+
+function formatTopupSummary(tx: Overview["recent_topups"][number]) {
+  const isPro = tx.order_type === "author_pro" || tx.order_id.startsWith("PRO-");
+  if (isPro) {
+    const days = tx.pro_days || tx.coins;
+    if (days >= 3650) return "Author Pro • Lifetime";
+    return `Author Pro • ${days} Hari`;
+  }
+  return `+${tx.coins.toLocaleString()} coins`;
 }
 
 function StatCard({
@@ -80,11 +99,11 @@ export default function DashboardPage() {
 
       {/* KPI cards */}
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Total Users" value={data?.total_users ?? 0} icon={Users} />
-        <StatCard title="Total Authors" value={data?.total_authors ?? 0} icon={Users} sub="Active creators" />
-        <StatCard title="Series" value={data?.total_series ?? 0} icon={BookOpen} />
-        <StatCard title="Episodes" value={data?.total_episodes ?? 0} icon={BookOpen} />
-        <StatCard title="Total Revenue" value={formatIDR(data?.total_revenue_idr ?? 0)} icon={Wallet} sub="All-time top-ups" />
+        <StatCard title="Total Users" value={data?.total_users ?? 0} icon={Users} sub="Readers + authors (excl. admin)" />
+        <StatCard title="Total Authors" value={data?.total_authors ?? 0} icon={Users} sub="Users with active creator role" />
+        <StatCard title="Series" value={data?.total_series ?? 0} icon={BookOpen} sub="All active series (excl. taken down)" />
+        <StatCard title="Episodes" value={data?.total_episodes ?? 0} icon={BookOpen} sub="All active episodes" />
+        <StatCard title="Total Revenue" value={formatIDR(data?.total_revenue_idr ?? 0)} icon={Wallet} sub="All-time approved QRIS top-ups" />
         <StatCard title="Pending Withdrawals" value={data?.pending_withdrawals ?? 0} icon={Clock} alert />
         <StatCard title="Pending Reports" value={data?.pending_reports ?? 0} icon={AlertCircle} alert />
       </div>
@@ -132,7 +151,7 @@ export default function DashboardPage() {
                   <div key={tx.order_id} className="flex items-center justify-between text-sm">
                     <div>
                       <p className="font-medium font-mono text-xs truncate max-w-[180px]">{tx.order_id}</p>
-                      <p className="text-xs text-muted-foreground">+{tx.coins.toLocaleString()} coins</p>
+                      <p className="text-xs text-muted-foreground">{formatTopupSummary(tx)}</p>
                     </div>
                     <div className="text-right">
                       <p className="font-medium">{formatIDR(tx.amount_idr)}</p>

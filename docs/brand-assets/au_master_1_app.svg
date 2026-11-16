@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="shadow-m1" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="12" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Warm Cream Linen Paper #FFF5EB -->
+  <rect x="18" y="18" width="476" height="476" rx="116" ry="116" 
+        fill="#FFF5EB" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Corner Comic Badge -->
+  <path d="M 44 44 L 130 44 C 130 44, 44 130, 44 130 Z" fill="#FFC837" opacity="0.45"/>
+
+  <!-- Group of 2 Panels -->
+  <g transform="translate(0, 14)">
+    <!-- RIGHT PANEL: 'U' (Alternate Universe - Sunny Amber #FFC837, tilted +6 deg) -->
+    <g transform="rotate(6 345 250)" filter="url(#shadow-m1)">
+      <rect x="230" y="86" width="216" height="294" rx="38" ry="38" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="13"/>
+      
+      <!-- Top decorative comic line -->
+      <line x1="268" y1="118" x2="408" y2="118" stroke="#1D1611" stroke-width="7" stroke-dasharray="8 10" stroke-linecap="round" opacity="0.3"/>
+
+      <!-- PERFECTLY CENTERED BOLD 'U' in Cream #FFF5EB -->
+      <path d="M 276 166 
+               L 314 166 
+               C 322 166, 328 172, 328 180 
+               L 328 252 
+               C 328 274, 340 288, 358 288 
+               C 376 288, 388 274, 388 252 
+               L 388 180 
+               C 388 172, 394 166, 402 166 
+               L 440 166 
+               C 448 166, 454 172, 454 180 
+               L 454 254 
+               C 454 308, 416 342, 358 342 
+               C 300 342, 262 308, 262 254 
+               L 262 180 
+               C 262 172, 268 166, 276 166 Z" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="11" 
+            stroke-linejoin="round"/>
+    </g>
+
+    <!-- LEFT PANEL: 'A' (Primary Universe - Vibrant Comic Coral #FF5A3C, tilted -5 deg) -->
+    <g transform="rotate(-6 165 250)" filter="url(#shadow-m1)">
+      <rect x="62" y="86" width="220" height="294" rx="38" ry="38" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="14"/>
+
+      <!-- PERFECTLY CENTERED BOLD 'A' in Cream #FFF5EB -->
+      <path d="M 162 124 
+               C 170 112, 186 112, 194 124 
+               L 256 292 
+               C 260 302, 252 312, 240 312 
+               L 214 312 
+               C 206 312, 200 306, 196 296 
+               L 184 264 
+               L 148 264 
+               L 138 296 
+               C 134 306, 128 312, 120 312 
+               L 92 312 
+               C 80 312, 72 302, 76 292 
+               L 138 124 Z" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="11" 
+            stroke-linejoin="round"/>
+
+      <!-- Chat Bubble Counter inside 'A' (Sunny Amber #FFC837) -->
+      <path d="M 150 176 
+               L 182 176 
+               C 186 176, 190 180, 190 184 
+               L 190 210 
+               C 190 214, 186 218, 182 218 
+               L 170 218 
+               L 162 230 
+               L 160 218 
+               L 150 218 
+               C 146 218, 142 214, 142 210 
+               L 142 184 
+               C 142 180, 146 176, 150 176 Z" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="7" 
+            stroke-linejoin="round"/>
+
+      <circle cx="160" cy="197" r="3.5" fill="#1D1611"/>
+      <circle cx="172" cy="197" r="3.5" fill="#1D1611"/>
+    </g>
+
+    <!-- AU DIMENSIONAL SHIFTER SPARK (Center connection) -->
+    <g transform="translate(262, 134)">
+      <path d="M 0 -22 L 6 -6 L 22 0 L 6 6 L 0 22 L -6 6 L -22 0 L -6 -6 Z" 
+            fill="#FF5A3C" stroke="#1D1611" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="0" cy="0" r="4" fill="#FFC837"/>
+    </g>
+  </g>
+</svg>

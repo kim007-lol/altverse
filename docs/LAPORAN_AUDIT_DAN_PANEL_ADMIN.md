@@ -95,7 +95,7 @@ Berikut adalah daftar bug dan ketidaksesuaian (*mismatch*) yang ditemukan selama
 
 ### 4.4 Paket Author Pro Custom + Paket Lifetime & Paket Koin Custom (Langsung Tampil di Sisi User)
 - **Di Backend (`platformsettings.Settings` & `SettingsController`) & Web Admin (`/dashboard/settings` & `/dashboard/users`)**:
-  - Ditambahkan **Paket Lifetime Author Pro (`pro_lifetime`)** (`duration_days: 36500`, default `Rp 499.000`, `is_lifetime: true` — Sekali Bayar Aktif Selamanya).
+  - Ditambahkan **Paket Lifetime Author Pro (`pro_lifetime`)** (`duration_days: 36500`, default `Rp 499.000`, `is_lifetime: true` - Sekali Bayar Aktif Selamanya).
   - Di halaman **`/dashboard/settings`**, Admin kini memiliki editor interaktif untuk:
     1. **Paket Langganan Author Pro (Bulanan, Musiman, Tahunan & Lifetime)**: Admin dapat mengubah nama paket, durasi hari, harga Rupiah, badge promo, menandai paket sebagai *Lifetime*, atau **menambah paket baru**.
     2. **Paket Top-Up Koin Pembaca (Custom Harga & Jumlah Koin)**: Admin dapat mengatur sendiri harga Rupiah (`price_idr`), jumlah koin utama (`coins`), bonus koin (`bonus`), atau **menambah paket koin baru**.

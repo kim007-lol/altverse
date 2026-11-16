@@ -10,7 +10,7 @@ CREATE TABLE gam_user_xp (
     updated_at  TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT NOW()
 );
 
--- Daily XP log — prevents farming (max 1 record per user per source per day)
+-- Daily XP log - prevents farming (max 1 record per user per source per day)
 CREATE TABLE gam_daily_xp_logs (
     id         BIGSERIAL    PRIMARY KEY,
     user_id    BIGINT       NOT NULL REFERENCES usr_users(id) ON DELETE CASCADE,

@@ -78,7 +78,7 @@
 - Create: `web_app/components/layout/app-shell.tsx`
 - Create: `web_app/app/globals.css`
 
-**Design System (DFII Score: 14/15 — High-Craft Editorial & Pop Comic System):**
+**Design System (DFII Score: 14/15 - High-Craft Editorial & Pop Comic System):**
 - **3 Presets matching Mobile App 100%**:
   1. `Ink & Paper` (Warm cream `#F4EDDF` / dark `#14110D`, burnt orange accent `#C2410C`, serif `Fraunces` display headers).
   2. `Midnight Ink` (Deep cinema black `#07070A` / light `#F6F6FB`, neon violet `#A78BFA` & cyan `#67E8F9`, `Space Grotesk` display headers).
@@ -138,9 +138,9 @@
 
 **Features (100% Parity with `reading_screen.dart` & `modern_phone_player.dart`):**
 1. **Paywall & Unlock Flow**: If episode is locked (`is_locked: true`), displays coin price, user wallet balance, and 1-click Unlock button (`POST /reader/episodes/:id/unlock`).
-2. **Mode A — Image Comic Reader**: Vertical webtoon scroll or Paged horizontal mode, automatic window prefetching of next 2 pages, local reader brightness toggle (Dark/Light), reading progress sync (`POST /reader/series/:id/episodes/:epId/progress` + `/track/read` debounced).
-3. **Mode B — Classic AU Script Renderer (`ClassicAuRenderer`)**: Renders `chat` (WhatsApp/iMessage left/right bubbles with character avatars & timestamps), `tweet` (X/Twitter post card with handle, verified badge, retweets/likes), `narasi` (editorial narrative block), and `image` blocks.
-4. **Mode C — Modern Interactive Phone Simulator (`ModernPhonePlayer` FSM)**:
+2. **Mode A - Image Comic Reader**: Vertical webtoon scroll or Paged horizontal mode, automatic window prefetching of next 2 pages, local reader brightness toggle (Dark/Light), reading progress sync (`POST /reader/series/:id/episodes/:epId/progress` + `/track/read` debounced).
+3. **Mode B - Classic AU Script Renderer (`ClassicAuRenderer`)**: Renders `chat` (WhatsApp/iMessage left/right bubbles with character avatars & timestamps), `tweet` (X/Twitter post card with handle, verified badge, retweets/likes), `narasi` (editorial narrative block), and `image` blocks.
+4. **Mode C - Modern Interactive Phone Simulator (`ModernPhonePlayer` FSM)**:
    - Interactive phone bezel with `Lockscreen` (story clock, story date, custom wallpaper) -> `Passcode` screen (PIN keypad, clue banner, server verification via `/verify-passcode`) -> `Homescreen` with app icons (`Messages`, `Instagram`, `Notes`, `Photos`, `Safari` Checkpoint switcher).
    - Interactive Checkpoint Scene Player (`chat` bubbles, `IncomingCall` overlay with Accept/Decline, `EndingBlackout` cinema screen, `narasi` overlay).
 5. **Background Music Player (`MusicPlayerBar`)**: Floating HTML5 audio player when episode has `music_url`, with play/pause, progress scrubber, and mute.

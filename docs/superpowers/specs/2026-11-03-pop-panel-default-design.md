@@ -17,7 +17,7 @@ hardcoded / konstanta tema lama (mis. `Colors.purple`, `Colors.grey`,
 ## Tujuan
 
 1. Instalasi baru langsung menampilkan Pop Panel terang dengan aksen coral
-   dari splash sampai beranda — tanpa ungu.
+   dari splash sampai beranda - tanpa ungu.
 2. Preferensi tema pengguna lama tidak berubah.
 3. Seluruh layar reader-facing memakai bahasa visual Pop Panel secara
    konsisten, tanpa warna hardcoded yang bertentangan.
@@ -152,7 +152,7 @@ dead code (tidak dipakai di navigasi mana pun) sehingga tidak disentuh;
 
 ### 7. Aturan ikon: Material Icons, tanpa emoji
 
-Aturan keras produk: tidak ada emoji di permukaan apa pun — UI Flutter,
+Aturan keras produk: tidak ada emoji di permukaan apa pun - UI Flutter,
 admin web, template broadcast/notifikasi, judul yang dibuat backend, bahkan
 debug log dan komentar kode. Ikon dirender dengan Material Icons (Flutter)
 atau lucide-react (admin web), berwarna sesuai makna.
@@ -168,7 +168,7 @@ Katalog visual baru `frontend/lib/core/theme/badge_visuals.dart`:
   comment, streak, support/tip, read/chapter, bookmark, author, star) agar
   tetap semantik.
 - Badge yang benar-benar tidak dikenal memilih satu dari lima varian
-  deterministik berbasis hash slug/nama — dua badge berbeda tidak pernah
+  deterministik berbasis hash slug/nama - dua badge berbeda tidak pernah
   tampil identik.
 - `xpSourceVisual(source)` memetakan `login`, `read_episode`, `comment`,
   `follow`, `bookmark`, `like_episode` ke ikon+warna; dipakai dashboard
@@ -206,7 +206,7 @@ menampilkan tombol kembali.
   `series_detail_screen.dart`, dan `reading_screen.dart`.
 - `SliverAppBar` yang berada di dalam `headerSliverBuilder` (bukan properti
   `appBar:` Scaffold) tetap memunculkan tombol kembali otomatis selama rute
-  bisa di-pop — sudah diverifikasi lewat widget test, jadi layar seperti
+  bisa di-pop - sudah diverifikasi lewat widget test, jadi layar seperti
   `AuthorProfileScreen` tidak perlu `appBar:` terpisah.
 - Penjaga regresi `frontend/test/back_button_test.dart`: berisi widget test
   untuk `LoadingScreen` plus pemindai statis yang menandai cabang loading polos

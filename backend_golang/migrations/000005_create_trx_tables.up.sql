@@ -1,7 +1,7 @@
 CREATE TYPE trx_transaction_type  AS ENUM ('topup', 'purchase', 'withdrawal', 'refund', 'reward');
 CREATE TYPE trx_status            AS ENUM ('pending', 'success', 'failed', 'cancelled');
 
--- Master ledger — every coin movement lands here
+-- Master ledger - every coin movement lands here
 CREATE TABLE trx_transactions (
     id          BIGSERIAL             PRIMARY KEY,
     user_id     BIGINT                NOT NULL REFERENCES usr_users(id) ON DELETE RESTRICT,

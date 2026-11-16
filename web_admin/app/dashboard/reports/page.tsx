@@ -9,9 +9,16 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { apiErrorMessage } from "@/lib/utils";
-import { Check, X, Trash2, ShieldOff, AlertTriangle } from "lucide-react";
+import { Check, X, Trash2, ShieldOff, AlertTriangle, Info } from "lucide-react";
+
+interface ReportDetail extends Report {
+  reporter_email?: string;
+  target_user_email?: string;
+  updated_at?: string;
+}
 
 interface Report {
   id: number;
@@ -45,6 +52,16 @@ export default function ReportsPage() {
   const [status, setStatus] = useState("pending");
   const [page, setPage] = useState(1);
   const [confirmAction, setConfirmAction] = useState<ModerationAction | null>(null);
+  const [detailReportId, setDetailReportId] = useState<number | null>(null);
+
+  const detailQ = useQuery<ReportDetail>({
+    queryKey: ["admin-report-detail", detailReportId],
+    enabled: detailReportId !== null,
+    queryFn: async () => {
+      const { data } = await api.get(`/admin/reports/${detailReportId}`);
+      return data.data.report;
+    },
+  });
 
   const { data, isLoading } = useQuery<{ data: Report[]; meta: PageMeta }>({
     queryKey: ["admin-reports", status, page],
@@ -184,7 +201,7 @@ export default function ReportsPage() {
                             </p>
                           </div>
                         ) : (
-                          <span className="text-muted-foreground">—</span>
+                          <span className="text-muted-foreground">-</span>
                         )}
                       </td>
                       <td className="px-4 py-3 max-w-xs">
@@ -211,72 +228,82 @@ export default function ReportsPage() {
                         {new Date(r.created_at).toLocaleDateString("id-ID")}
                       </td>
                       <td className="px-4 py-3">
-                        {r.status === "pending" && (
-                          <div className="flex flex-wrap gap-1.5">
-                            <Button
-                              size="sm"
-                              variant="destructive"
-                              className="h-7 px-2.5 gap-1 text-xs"
-                              disabled={resolveMut.isPending}
-                              onClick={() =>
-                                setConfirmAction({
-                                  report: r,
-                                  status: "resolved",
-                                  action: "delete_target",
-                                })
-                              }
-                            >
-                              <Trash2 size={12} /> {targetActionLabel(r.target_type)}
-                            </Button>
-                            {(r.target_user_id ?? 0) > 0 && r.target_type !== "user" && (
+                        <div className="flex flex-wrap gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="h-7 px-2 gap-1 text-xs"
+                            onClick={() => setDetailReportId(r.id)}
+                          >
+                            <Info size={12} /> Detail
+                          </Button>
+                          {r.status === "pending" && (
+                            <>
                               <Button
                                 size="sm"
-                                variant="outline"
-                                className="h-7 px-2.5 gap-1 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+                                variant="destructive"
+                                className="h-7 px-2.5 gap-1 text-xs"
                                 disabled={resolveMut.isPending}
                                 onClick={() =>
                                   setConfirmAction({
                                     report: r,
                                     status: "resolved",
-                                    action: "ban_user",
+                                    action: "delete_target",
                                   })
                                 }
                               >
-                                <ShieldOff size={12} /> Ban Pelaku & Hapus
+                                <Trash2 size={12} /> {targetActionLabel(r.target_type)}
                               </Button>
-                            )}
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="h-7 px-2.5 gap-1 text-xs"
-                              disabled={resolveMut.isPending}
-                              onClick={() =>
-                                setConfirmAction({
-                                  report: r,
-                                  status: "resolved",
-                                  action: "none",
-                                })
-                              }
-                            >
-                              <Check size={12} /> Resolve Saja
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              className="h-7 px-2 gap-1 text-xs text-muted-foreground"
-                              disabled={resolveMut.isPending}
-                              onClick={() =>
-                                setConfirmAction({
-                                  report: r,
-                                  status: "dismissed",
-                                  action: "none",
-                                })
-                              }
-                            >
-                              <X size={12} /> Dismiss
-                            </Button>
-                          </div>
-                        )}
+                              {(r.target_user_id ?? 0) > 0 && r.target_type !== "user" && (
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2.5 gap-1 text-xs text-destructive border-destructive/40 hover:bg-destructive/10"
+                                  disabled={resolveMut.isPending}
+                                  onClick={() =>
+                                    setConfirmAction({
+                                      report: r,
+                                      status: "resolved",
+                                      action: "ban_user",
+                                    })
+                                  }
+                                >
+                                  <ShieldOff size={12} /> Ban Pelaku & Hapus
+                                </Button>
+                              )}
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7 px-2.5 gap-1 text-xs"
+                                disabled={resolveMut.isPending}
+                                onClick={() =>
+                                  setConfirmAction({
+                                    report: r,
+                                    status: "resolved",
+                                    action: "none",
+                                  })
+                                }
+                              >
+                                <Check size={12} /> Resolve Saja
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 gap-1 text-xs text-muted-foreground"
+                                disabled={resolveMut.isPending}
+                                onClick={() =>
+                                  setConfirmAction({
+                                    report: r,
+                                    status: "dismissed",
+                                    action: "none",
+                                  })
+                                }
+                              >
+                                <X size={12} /> Dismiss
+                              </Button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}
@@ -307,6 +334,72 @@ export default function ReportsPage() {
           </div>
         </div>
       )}
+
+      <Dialog open={detailReportId !== null} onOpenChange={(o) => !o && setDetailReportId(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base">Detail Laporan #{detailReportId}</DialogTitle>
+          </DialogHeader>
+          {detailQ.isLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-20 w-full" />
+              <Skeleton className="h-28 w-full" />
+            </div>
+          ) : detailQ.isError || !detailQ.data ? (
+            <p className="text-sm text-destructive py-4">Gagal memuat detail laporan.</p>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-lg border bg-muted/40 p-3 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Pelapor</span>
+                  <span className="font-medium">
+                    {detailQ.data.reporter_name}
+                    {detailQ.data.reporter_email ? ` (${detailQ.data.reporter_email})` : ""}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Target</span>
+                  <span className="font-mono">
+                    {detailQ.data.target_type} #{detailQ.data.target_id}
+                  </span>
+                </div>
+                {(detailQ.data.target_user_name || (detailQ.data.target_user_id ?? 0) > 0) && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Pemilik / Pelaku</span>
+                    <span className="font-medium">
+                      {detailQ.data.target_user_name || `User #${detailQ.data.target_user_id}`}
+                      {detailQ.data.target_user_email ? ` (${detailQ.data.target_user_email})` : ""}
+                    </span>
+                  </div>
+                )}
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Status</span>
+                  <span className="capitalize font-semibold">{detailQ.data.status}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Dibuat</span>
+                  <span>{new Date(detailQ.data.created_at).toLocaleString("id-ID")}</span>
+                </div>
+              </div>
+              <div className="rounded-lg border p-3 space-y-1">
+                <p className="font-semibold">Isi Konten yang Dilaporkan</p>
+                <p className="text-muted-foreground whitespace-pre-wrap break-words">
+                  {detailQ.data.target_preview || "-"}
+                </p>
+              </div>
+              <div className="rounded-lg border p-3 space-y-1">
+                <p className="font-semibold">Alasan Pelapor</p>
+                <p className="text-muted-foreground whitespace-pre-wrap break-words">{detailQ.data.reason}</p>
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={() => setDetailReportId(null)}>
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
 
       <ConfirmDialog
         open={!!confirmAction}

@@ -10,10 +10,50 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { apiErrorMessage } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { Search, EyeOff, Eye, MessageSquare, BookOpen } from "lucide-react";
+import { Search, EyeOff, Eye, MessageSquare, BookOpen, Info } from "lucide-react";
+
+function SeriesCoverThumb({ url, title, large = false }: { url: string | null; title: string; large?: boolean }) {
+  const [failed, setFailed] = useState(false);
+  const cls = large
+    ? "h-24 w-16 rounded-md object-cover border shrink-0 bg-muted"
+    : "h-9 w-7 rounded object-cover border shrink-0 bg-muted";
+  if (!url || failed) {
+    return (
+      <div className={`${cls} flex items-center justify-center text-[10px] font-medium text-muted-foreground`}>
+        AU
+      </div>
+    );
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={url} alt={title} className={cls} onError={() => setFailed(true)} />
+  );
+}
+
+interface SeriesDetailResponse {
+  series: Series & {
+    slug: string;
+    synopsis: string | null;
+    author_email: string;
+    age_rating: string;
+    updated_at: string;
+  };
+  episodes: {
+    id: number;
+    episode_number: number;
+    title: string;
+    status: string;
+    coin_price: number;
+    total_views: number;
+    pages_count: number;
+    published_at: string | null;
+    deleted_at: string | null;
+  }[];
+}
 
 interface Series {
   id: number;
@@ -39,8 +79,19 @@ export default function ContentPage() {
   const [page, setPage] = useState(1);
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [confirmTakedown, setConfirmTakedown] = useState<Series | null>(null);
+  const [confirmRestore, setConfirmRestore] = useState<Series | null>(null);
+  const [detailSeriesId, setDetailSeriesId] = useState<number | null>(null);
 
   const debouncedSearch = useDebouncedValue(search);
+
+  const detailQ = useQuery<SeriesDetailResponse>({
+    queryKey: ["admin-series-detail", detailSeriesId],
+    enabled: detailSeriesId !== null,
+    queryFn: async () => {
+      const { data } = await api.get(`/admin/content/series/${detailSeriesId}`);
+      return data.data;
+    },
+  });
 
   const { data, isLoading } = useQuery<{
     data: Series[];
@@ -83,11 +134,14 @@ export default function ContentPage() {
     onSuccess: () => {
       toast.success("Series restored");
       qc.invalidateQueries({ queryKey: ["admin-content"] });
+      qc.invalidateQueries({ queryKey: ["admin-series-detail"] });
       setPendingId(null);
+      setConfirmRestore(null);
     },
     onError: (err) => {
       toast.error(apiErrorMessage(err, "Failed to restore series"));
       setPendingId(null);
+      setConfirmRestore(null);
     },
   });
 
@@ -189,18 +243,7 @@ export default function ContentPage() {
                       <tr key={s.id} className="border-b last:border-0 hover:bg-muted/30">
                         <td className="px-4 py-3 font-medium max-w-xs">
                           <div className="flex items-center gap-2.5">
-                            {s.cover_url ? (
-                              // eslint-disable-next-line @next/next/no-img-element
-                              <img
-                                src={s.cover_url}
-                                alt={s.title}
-                                className="h-9 w-7 rounded object-cover border shrink-0 bg-muted"
-                              />
-                            ) : (
-                              <div className="h-9 w-7 rounded border bg-muted flex items-center justify-center text-[10px] text-muted-foreground shrink-0">
-                                AU
-                              </div>
-                            )}
+                            <SeriesCoverThumb url={s.cover_url} title={s.title} />
                             <div className="min-w-0">
                               <p className="truncate">{s.title}</p>
                               <p className="text-[11px] text-muted-foreground capitalize">{s.type || "webtoon"}</p>
@@ -236,27 +279,37 @@ export default function ContentPage() {
                           )}
                         </td>
                         <td className="px-4 py-3">
-                          {takenDown ? (
+                          <div className="flex items-center gap-1.5">
                             <Button
                               size="sm"
-                              variant="outline"
-                              className="gap-1.5"
-                              onClick={() => restoreMut.mutate(s.id)}
-                              disabled={pendingId === s.id}
+                              variant="ghost"
+                              className="gap-1 px-2"
+                              onClick={() => setDetailSeriesId(s.id)}
                             >
-                              <Eye size={13} /> Restore
+                              <Info size={13} /> Detail
                             </Button>
-                          ) : (
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
-                              onClick={() => setConfirmTakedown(s)}
-                              disabled={pendingId === s.id}
-                            >
-                              <EyeOff size={13} /> Takedown
-                            </Button>
-                          )}
+                            {takenDown ? (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5"
+                                onClick={() => setConfirmRestore(s)}
+                                disabled={pendingId === s.id}
+                              >
+                                <Eye size={13} /> Restore
+                              </Button>
+                            ) : (
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="gap-1.5 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() => setConfirmTakedown(s)}
+                                disabled={pendingId === s.id}
+                              >
+                                <EyeOff size={13} /> Takedown
+                              </Button>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -303,6 +356,117 @@ export default function ContentPage() {
           if (confirmTakedown) takedownMut.mutate(confirmTakedown.id);
         }}
       />
+
+      <ConfirmDialog
+        open={!!confirmRestore}
+        onOpenChange={(o) => {
+          if (!o && !restoreMut.isPending) setConfirmRestore(null);
+        }}
+        title="Restore this series?"
+        description={`"${confirmRestore?.title}" by ${confirmRestore?.author_name} will become visible to readers again according to its publication status.`}
+        confirmLabel="Yes, restore"
+        isPending={restoreMut.isPending}
+        onConfirm={() => {
+          if (confirmRestore) restoreMut.mutate(confirmRestore.id);
+        }}
+      />
+
+      <Dialog open={detailSeriesId !== null} onOpenChange={(o) => !o && setDetailSeriesId(null)}>
+        <DialogContent className="max-w-2xl max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base">Detail Series #{detailSeriesId}</DialogTitle>
+          </DialogHeader>
+          {detailQ.isLoading ? (
+            <div className="space-y-3">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-32 w-full" />
+            </div>
+          ) : detailQ.isError || !detailQ.data ? (
+            <p className="text-sm text-destructive py-4">Gagal memuat detail series.</p>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex gap-4">
+                <SeriesCoverThumb url={detailQ.data.series.cover_url} title={detailQ.data.series.title} large />
+                <div className="space-y-1 text-xs flex-1 min-w-0">
+                  <p className="text-base font-semibold">{detailQ.data.series.title}</p>
+                  <p className="text-muted-foreground font-mono">slug: {detailQ.data.series.slug}</p>
+                  <p>
+                    Author: <strong>{detailQ.data.series.author_name}</strong> ({detailQ.data.series.author_email || `#${detailQ.data.series.author_id}`})
+                  </p>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <Badge variant="outline" className="uppercase text-[10px]">
+                      {detailQ.data.series.au_type}
+                    </Badge>
+                    <Badge variant="secondary" className="capitalize text-[10px]">
+                      {detailQ.data.series.status}
+                    </Badge>
+                    <Badge variant="outline" className="uppercase text-[10px]">
+                      Rating: {detailQ.data.series.age_rating || "all"}
+                    </Badge>
+                    {detailQ.data.series.deleted_at && (
+                      <Badge variant="destructive" className="text-[10px]">Taken Down</Badge>
+                    )}
+                  </div>
+                </div>
+              </div>
+              {detailQ.data.series.synopsis && (
+                <div className="rounded-lg border bg-muted/40 p-3 text-xs">
+                  <p className="font-semibold mb-1">Sinopsis</p>
+                  <p className="text-muted-foreground whitespace-pre-wrap">{detailQ.data.series.synopsis}</p>
+                </div>
+              )}
+              <div>
+                <p className="text-xs font-semibold mb-2">
+                  Daftar Episode ({detailQ.data.episodes.length})
+                </p>
+                {detailQ.data.episodes.length === 0 ? (
+                  <p className="text-xs text-muted-foreground">Belum ada episode.</p>
+                ) : (
+                  <div className="rounded-lg border overflow-hidden">
+                    <table className="w-full text-xs">
+                      <thead>
+                        <tr className="border-b bg-muted/50 text-left text-muted-foreground">
+                          <th className="px-3 py-2">#</th>
+                          <th className="px-3 py-2">Judul</th>
+                          <th className="px-3 py-2">Status</th>
+                          <th className="px-3 py-2">Harga</th>
+                          <th className="px-3 py-2">Halaman</th>
+                          <th className="px-3 py-2">Views</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {detailQ.data.episodes.map((ep) => (
+                          <tr key={ep.id} className="border-b last:border-0">
+                            <td className="px-3 py-2 font-mono">{ep.episode_number}</td>
+                            <td className="px-3 py-2 font-medium">{ep.title}</td>
+                            <td className="px-3 py-2 capitalize">
+                              {ep.deleted_at ? (
+                                <Badge variant="destructive" className="text-[10px]">Deleted</Badge>
+                              ) : (
+                                ep.status
+                              )}
+                            </td>
+                            <td className="px-3 py-2 font-mono">
+                              {ep.coin_price > 0 ? `${ep.coin_price} koin` : "Gratis"}
+                            </td>
+                            <td className="px-3 py-2 font-mono">{ep.pages_count}</td>
+                            <td className="px-3 py-2 font-mono">{ep.total_views.toLocaleString()}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={() => setDetailSeriesId(null)}>
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

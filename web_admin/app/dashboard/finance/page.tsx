@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
@@ -26,7 +26,76 @@ import {
   Image as ImageIcon,
   Sparkles,
   ExternalLink,
+  Copy,
+  Check,
+  Info,
 } from "lucide-react";
+
+interface TopUpDetailResponse {
+  order: TopUpRow & {
+    transaction_id?: string | null;
+    updated_at?: string;
+  };
+  has_proof: boolean;
+  proof_api: string;
+}
+
+function AuthenticatedProofImage({
+  topupId,
+  fallbackUrl,
+  alt,
+}: {
+  topupId: number;
+  fallbackUrl?: string | null;
+  alt: string;
+}) {
+  const [src, setSrc] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl: string | null = null;
+    setSrc(null);
+    setFailed(false);
+
+    api
+      .get(`/admin/topups/${topupId}/proof`, { responseType: "blob" })
+      .then((res) => {
+        if (!active) return;
+        objectUrl = URL.createObjectURL(res.data);
+        setSrc(objectUrl);
+      })
+      .catch(() => {
+        if (!active) return;
+        const resolved = resolveProofUrl(fallbackUrl);
+        if (resolved) {
+          setSrc(resolved);
+        } else {
+          setFailed(true);
+        }
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [topupId, fallbackUrl]);
+
+  if (failed) {
+    return (
+      <div className="p-6 text-center text-xs text-muted-foreground">
+        Foto bukti transfer tidak tersedia atau gagal dimuat.
+      </div>
+    );
+  }
+  if (!src) {
+    return <Skeleton className="h-64 w-full" />;
+  }
+  return (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={src} alt={alt} className="max-h-[420px] w-auto object-contain" onError={() => setFailed(true)} />
+  );
+}
 
 interface Overview {
   period: string;
@@ -83,6 +152,24 @@ interface PageMeta {
   last_page: number;
 }
 
+function resolveProofUrl(raw?: string | null): string | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (trimmed.startsWith("/")) {
+    try {
+      const base = api.defaults.baseURL || "";
+      if (base) {
+        return new URL(trimmed, base).toString();
+      }
+    } catch {
+      return trimmed;
+    }
+  }
+  return trimmed;
+}
+
 function formatIDR(n: number) {
   return new Intl.NumberFormat("id-ID", {
     style: "currency",
@@ -133,8 +220,19 @@ export default function FinancePage() {
   const [topupPage, setTopupPage] = useState(1);
   const [confirmTopup, setConfirmTopup] = useState<{ item: TopUpRow; approved: boolean } | null>(null);
   const [previewProof, setPreviewProof] = useState<TopUpRow | null>(null);
+  const [detailTopupId, setDetailTopupId] = useState<number | null>(null);
+  const [copiedOrderId, setCopiedOrderId] = useState<string | null>(null);
 
   const debouncedTopupSearch = useDebouncedValue(topupSearch);
+
+  const detailQ = useQuery<TopUpDetailResponse>({
+    queryKey: ["admin-topup-detail", detailTopupId],
+    enabled: detailTopupId !== null,
+    queryFn: async () => {
+      const { data } = await api.get(`/admin/topups/${detailTopupId}`);
+      return data.data;
+    },
+  });
 
   const overviewQ = useQuery<Overview>({
     queryKey: ["finance-overview", period],
@@ -168,6 +266,7 @@ export default function FinancePage() {
           : "Pesanan pembayaran QRIS ditolak"
       );
       qc.invalidateQueries({ queryKey: ["admin-topups"] });
+      qc.invalidateQueries({ queryKey: ["admin-topup-detail"] });
       qc.invalidateQueries({ queryKey: ["finance-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-users"] });
@@ -281,14 +380,14 @@ export default function FinancePage() {
                 Antrean Verifikasi QRIS (Top-Up Koin & Author Pro)
               </CardTitle>
               <p className="text-xs text-muted-foreground mt-0.5">
-                Cek foto bukti transfer yang diunggah user (R2) atau konfirmasi WA 085755334065, lalu klik Approve untuk mengaktifkan koin / Author Pro.
+                Cek foto bukti transfer yang diunggah user (R2), lalu klik Approve untuk mengaktifkan koin / Author Pro.
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
               <div className="relative w-56">
                 <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
                 <Input
-                  placeholder="Order ID / nama / email..."
+                  placeholder="Nomor Pemesanan / nama / email..."
                   className="pl-8 h-8 text-xs"
                   value={topupSearch}
                   onChange={(e) => {
@@ -351,7 +450,28 @@ export default function FinancePage() {
                     const hasProof = !!t.proof_url && t.proof_url.trim().length > 0;
                     return (
                       <tr key={t.id} className="border-b last:border-0 hover:bg-muted/30">
-                        <td className="px-4 py-2.5 font-mono text-xs">{t.order_id}</td>
+                        <td className="px-4 py-2.5 font-mono text-xs">
+                          <div className="flex items-center gap-1.5">
+                            <span>{t.order_id}</span>
+                            <button
+                              type="button"
+                              title="Salin Nomor Pemesanan"
+                              onClick={() => {
+                                navigator.clipboard.writeText(t.order_id);
+                                setCopiedOrderId(t.order_id);
+                                toast.success(`Nomor pemesanan ${t.order_id} disalin`);
+                                setTimeout(() => setCopiedOrderId((prev) => (prev === t.order_id ? null : prev)), 2000);
+                              }}
+                              className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                            >
+                              {copiedOrderId === t.order_id ? (
+                                <Check size={12} className="text-emerald-600" />
+                              ) : (
+                                <Copy size={12} />
+                              )}
+                            </button>
+                          </div>
+                        </td>
                         <td className="px-4 py-2.5">
                           <p className="font-medium text-xs">{t.user_name || `User #${t.user_id}`}</p>
                           <p className="text-[11px] text-muted-foreground">{t.user_email}</p>
@@ -380,7 +500,7 @@ export default function FinancePage() {
                               <ImageIcon size={12} /> Lihat Foto TF
                             </Button>
                           ) : (
-                            <span className="text-[11px] text-muted-foreground">Belum unggah / via WA</span>
+                            <span className="text-[11px] text-muted-foreground">Belum unggah bukti</span>
                           )}
                         </td>
                         <td className="px-4 py-2.5">
@@ -401,31 +521,41 @@ export default function FinancePage() {
                           {new Date(t.created_at).toLocaleString("id-ID")}
                         </td>
                         <td className="px-4 py-2.5">
-                          {t.status === "pending" ? (
-                            <div className="flex items-center gap-1.5">
-                              <Button
-                                size="sm"
-                                className="h-7 px-2.5 gap-1 text-xs"
-                                disabled={processTopupMut.isPending}
-                                onClick={() => setConfirmTopup({ item: t, approved: true })}
-                              >
-                                <CheckCircle2 size={12} /> Approve
-                              </Button>
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                className="h-7 px-2.5 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
-                                disabled={processTopupMut.isPending}
-                                onClick={() => setConfirmTopup({ item: t, approved: false })}
-                              >
-                                <XCircle size={12} /> Reject
-                              </Button>
-                            </div>
-                          ) : (
-                            <span className="text-xs text-muted-foreground">
-                              {t.paid_at ? `Paid ${new Date(t.paid_at).toLocaleDateString("id-ID")}` : "Selesai"}
-                            </span>
-                          )}
+                          <div className="flex items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="h-7 px-2 gap-1 text-xs"
+                              onClick={() => setDetailTopupId(t.id)}
+                            >
+                              <Info size={12} /> Detail
+                            </Button>
+                            {t.status === "pending" ? (
+                              <>
+                                <Button
+                                  size="sm"
+                                  className="h-7 px-2.5 gap-1 text-xs"
+                                  disabled={processTopupMut.isPending}
+                                  onClick={() => setConfirmTopup({ item: t, approved: true })}
+                                >
+                                  <CheckCircle2 size={12} /> Approve
+                                </Button>
+                                <Button
+                                  size="sm"
+                                  variant="outline"
+                                  className="h-7 px-2.5 gap-1 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                  disabled={processTopupMut.isPending}
+                                  onClick={() => setConfirmTopup({ item: t, approved: false })}
+                                >
+                                  <XCircle size={12} /> Reject
+                                </Button>
+                              </>
+                            ) : (
+                              <span className="text-xs text-muted-foreground">
+                                {t.paid_at ? `Paid ${new Date(t.paid_at).toLocaleDateString("id-ID")}` : "Selesai"}
+                              </span>
+                            )}
+                          </div>
                         </td>
                       </tr>
                     );
@@ -591,7 +721,7 @@ export default function FinancePage() {
         <DialogContent className="max-w-lg">
           <DialogHeader>
             <DialogTitle className="text-base">
-              Bukti Transfer QRIS — {previewProof?.order_id}
+              Bukti Transfer QRIS - {previewProof?.order_id}
             </DialogTitle>
           </DialogHeader>
           {previewProof && (
@@ -617,28 +747,29 @@ export default function FinancePage() {
                 </div>
               </div>
 
-              {previewProof.proof_url && (
-                <div className="rounded-xl border overflow-hidden bg-black/5 flex items-center justify-center max-h-[420px]">
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img
-                    src={previewProof.proof_url}
-                    alt={`Bukti TF ${previewProof.order_id}`}
-                    className="max-h-[420px] w-auto object-contain"
-                  />
-                </div>
-              )}
+              <div className="rounded-xl border overflow-hidden bg-black/5 flex items-center justify-center max-h-[420px]">
+                <AuthenticatedProofImage
+                  topupId={previewProof.id}
+                  fallbackUrl={previewProof.proof_url}
+                  alt={`Bukti TF ${previewProof.order_id}`}
+                />
+              </div>
 
               <div className="flex items-center justify-between pt-1">
-                {previewProof.proof_url && (
-                  <a
-                    href={previewProof.proof_url}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
-                  >
-                    <ExternalLink size={12} /> Buka ukuran penuh di tab baru
-                  </a>
-                )}
+                {(() => {
+                  const imgUrl = resolveProofUrl(previewProof.proof_url);
+                  if (!imgUrl) return <span />;
+                  return (
+                    <a
+                      href={imgUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-xs text-primary hover:underline"
+                    >
+                      <ExternalLink size={12} /> Buka ukuran penuh di tab baru
+                    </a>
+                  );
+                })()}
                 {previewProof.status === "pending" && (
                   <div className="flex gap-2">
                     <Button
@@ -670,6 +801,111 @@ export default function FinancePage() {
           )}
           <DialogFooter>
             <Button variant="ghost" size="sm" onClick={() => setPreviewProof(null)}>
+              Tutup
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={detailTopupId !== null} onOpenChange={(o) => !o && setDetailTopupId(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="text-base">Detail Pesanan #{detailTopupId}</DialogTitle>
+          </DialogHeader>
+          {detailQ.isLoading ? (
+            <div className="space-y-2">
+              <Skeleton className="h-24 w-full" />
+              <Skeleton className="h-40 w-full" />
+            </div>
+          ) : detailQ.isError || !detailQ.data ? (
+            <p className="text-sm text-destructive py-4">Gagal memuat detail pesanan.</p>
+          ) : (
+            <div className="space-y-3 text-xs">
+              <div className="rounded-lg border bg-muted/40 p-3 space-y-1.5">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Order ID</span>
+                  <span className="font-mono font-semibold">{detailQ.data.order.order_id}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">User</span>
+                  <span className="font-medium">
+                    {detailQ.data.order.user_name} ({detailQ.data.order.user_email})
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Item</span>
+                  <span className="font-medium">
+                    {isProOrder(detailQ.data.order)
+                      ? `Author Pro (${formatProDuration(
+                          detailQ.data.order.pro_days || detailQ.data.order.coins_requested
+                        )})`
+                      : `+${detailQ.data.order.coins_requested.toLocaleString()} Koin`}
+                  </span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Nominal</span>
+                  <span className="font-mono font-bold">{formatIDR(detailQ.data.order.amount_idr)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Status</span>
+                  <span className="capitalize font-semibold">{detailQ.data.order.status}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Waktu Order</span>
+                  <span>{new Date(detailQ.data.order.created_at).toLocaleString("id-ID")}</span>
+                </div>
+                {detailQ.data.order.paid_at && (
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Diproses / Dibayar</span>
+                    <span>{new Date(detailQ.data.order.paid_at).toLocaleString("id-ID")}</span>
+                  </div>
+                )}
+              </div>
+
+              {detailQ.data.has_proof ? (
+                <div className="rounded-xl border overflow-hidden bg-black/5 flex items-center justify-center max-h-[360px]">
+                  <AuthenticatedProofImage
+                    topupId={detailQ.data.order.id}
+                    fallbackUrl={detailQ.data.order.proof_url}
+                    alt={`Bukti TF ${detailQ.data.order.order_id}`}
+                  />
+                </div>
+              ) : (
+                <p className="text-muted-foreground text-center py-3 border rounded-lg">
+                  User belum mengunggah foto bukti transfer.
+                </p>
+              )}
+
+              {detailQ.data.order.status === "pending" && (
+                <div className="flex justify-end gap-2 pt-1">
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="text-destructive"
+                    onClick={() => {
+                      const item = detailQ.data!.order;
+                      setDetailTopupId(null);
+                      setConfirmTopup({ item, approved: false });
+                    }}
+                  >
+                    Tolak
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => {
+                      const item = detailQ.data!.order;
+                      setDetailTopupId(null);
+                      setConfirmTopup({ item, approved: true });
+                    }}
+                  >
+                    Setujui Sekarang
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter>
+            <Button variant="ghost" size="sm" onClick={() => setDetailTopupId(null)}>
               Tutup
             </Button>
           </DialogFooter>

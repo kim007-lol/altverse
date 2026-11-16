@@ -6,7 +6,7 @@ import { Providers } from "@/lib/providers";
 const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "AU Reader — Admin",
+  title: "AU Reader - Admin",
   description: "Admin panel for AU Reader V2",
 };
 

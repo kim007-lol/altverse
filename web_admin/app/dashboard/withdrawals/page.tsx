@@ -139,7 +139,7 @@ export default function WithdrawalsPage() {
                         </Badge>
                       </td>
                       <td className="px-4 py-3 text-xs text-muted-foreground max-w-[140px] truncate">
-                        {w.notes ?? "—"}
+                        {w.notes ?? "-"}
                       </td>
                       <td className="px-4 py-3 text-muted-foreground text-xs whitespace-nowrap">
                         {new Date(w.created_at).toLocaleDateString()}
@@ -182,7 +182,7 @@ export default function WithdrawalsPage() {
           <div className="space-y-3 py-2">
             <p className="text-sm"><span className="text-muted-foreground">Author:</span> {processing?.author_name}</p>
             <p className="text-sm"><span className="text-muted-foreground">Amount:</span> {formatIDR(processing?.amount_idr ?? 0)}</p>
-            <p className="text-sm"><span className="text-muted-foreground">Bank:</span> {processing?.bank_name} — {processing?.account_number}</p>
+            <p className="text-sm"><span className="text-muted-foreground">Bank:</span> {processing?.bank_name} - {processing?.account_number}</p>
             <p className="text-sm"><span className="text-muted-foreground">Account Name:</span> {processing?.account_name}</p>
             <div className="space-y-1">
               <Label>Admin Note (optional)</Label>

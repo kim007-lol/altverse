@@ -31,22 +31,22 @@ func Connect(cfg *config.Config) *redis.Client {
 		Addr:         addr,
 		Password:     cfg.RedisPassword,
 		DB:           cfg.RedisDB,
-		DialTimeout:  5 * time.Second,
-		ReadTimeout:  3 * time.Second,
-		WriteTimeout: 3 * time.Second,
-		PoolTimeout:  4 * time.Second,
+		DialTimeout:  2 * time.Second,
+		ReadTimeout:  1500 * time.Millisecond,
+		WriteTimeout: 1500 * time.Millisecond,
+		PoolTimeout:  2 * time.Second,
 		PoolSize:     poolSize,
 		MinIdleConns: 8,
-		MaxRetries:   2,
+		MaxRetries:   1,
 	})
 
-	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
 	if err := client.Ping(ctx).Err(); err != nil {
-		log.Printf("[REDIS] Warning — Redis belum merespons di %s (%v); berjalan dengan L1 memory fallback anti-downtime", addr, err)
+		log.Printf("[REDIS] Warning - Redis belum merespons di %s (%v); berjalan dengan L1 memory fallback anti-downtime", addr, err)
 	} else {
-		log.Printf("[REDIS] Connected — %s db=%d poolSize=%d", addr, cfg.RedisDB, poolSize)
+		log.Printf("[REDIS] Connected - %s db=%d poolSize=%d", addr, cfg.RedisDB, poolSize)
 	}
 
 	Client = client

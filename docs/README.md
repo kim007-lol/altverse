@@ -8,6 +8,7 @@ root repo.
 | Dokumen | Isi |
 | --- | --- |
 | [CODEBASE_DEEPDIVE.md](CODEBASE_DEEPDIVE.md) | Audit arsitektur menyeluruh: peta repo, lapisan backend, model data, alur uang, gamifikasi, media, kontrak API, dan catatan perbaikan Fase 1-9. |
+| [ARSITEKTUR_DAN_ALUR_AU_MODERN.md](ARSITEKTUR_DAN_ALUR_AU_MODERN.md) | Dokumentasi arsitektur lengkap sistem AU Modern (Kontrak Skema v2, Backend Go + Cloudflare R2, Author Studio & Reader Player pada Flutter serta Web Next.js). |
 | [LAPORAN_AUDIT_DAN_PANEL_ADMIN.md](LAPORAN_AUDIT_DAN_PANEL_ADMIN.md) | Laporan audit keamanan dan status panel admin. |
 
 > Kode di `backend_golang/`, `frontend/`, dan `web_admin/` tetap sumber

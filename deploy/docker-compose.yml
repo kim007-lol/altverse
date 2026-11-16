@@ -1,0 +1,105 @@
+name: altverse
+
+services:
+  api:
+    image: altverse-api:${IMAGE_TAG}
+    container_name: altverse-api
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      APP_PORT: "8080"
+      DATABASE_URL: ${DATABASE_URL}
+      REDIS_ADDR: redis:6379
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
+    depends_on:
+      redis:
+        condition: service_healthy
+    networks: [altverse-net]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  admin:
+    image: altverse-admin:${IMAGE_TAG}
+    container_name: altverse-admin
+    restart: unless-stopped
+    networks: [altverse-net]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  web:
+    image: altverse-web:${IMAGE_TAG}
+    container_name: altverse-web
+    restart: unless-stopped
+    environment:
+      PORT: "3001"
+      BACKEND_INTERNAL_URL: "http://api:8080"
+      NEXT_PUBLIC_R2_PUBLIC_URL: "${R2_PUBLIC_URL:-https://img.altverse.web.id}"
+    networks: [altverse-net]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  tunnel:
+    image: cloudflare/cloudflared:latest
+    container_name: altverse-tunnel
+    restart: unless-stopped
+    command: tunnel --no-autoupdate run --token ${TUNNEL_TOKEN}
+    networks: [altverse-net]
+    depends_on: [api, admin, web]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  redis:
+    image: redis:7-alpine
+    container_name: altverse-redis
+    restart: unless-stopped
+    command: redis-server --appendonly yes
+    volumes:
+      - altverse-redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    networks: [altverse-net]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+  # Database lokal. TIDAK jalan selama DATABASE_URL menunjuk Supabase.
+  # Aktifkan hanya saat migrasi ke lokal (Bab 9) dengan:
+  #   docker compose --profile local-db up -d db
+  db:
+    image: postgres:17-alpine
+    container_name: altverse-db
+    restart: unless-stopped
+    profiles: ["local-db"]
+    environment:
+      POSTGRES_DB: au_reader_go
+      POSTGRES_USER: altverse_app
+      POSTGRES_PASSWORD: ${LOCAL_DB_PASSWORD}
+    volumes:
+      - altverse-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U altverse_app -d au_reader_go"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks: [altverse-net]
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }
+
+networks:
+  altverse-net:
+    name: altverse-net
+
+volumes:
+  altverse-pgdata:
+    name: altverse-pgdata
+  altverse-redisdata:
+    name: altverse-redisdata
