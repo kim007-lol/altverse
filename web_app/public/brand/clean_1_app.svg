@@ -1,0 +1,115 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Uniform hard drop shadow -->
+    <filter id="clean-shadow-1" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="10" dy="14" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Warm Cream Linen #FFF5EB -->
+  <rect x="20" y="20" width="472" height="472" rx="112" ry="112" 
+        fill="#FFF5EB" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Centered Dual-Card Composition -->
+  <g transform="translate(0, 10)">
+    <!-- CARD 2: 'U' (Alternate Universe - Sunny Amber #FFC837, tilted +5.5 deg) -->
+    <!-- Positioned precisely so it fans out symmetrically -->
+    <g transform="rotate(5.5 350 250)" filter="url(#clean-shadow-1)">
+      <!-- Card Body -->
+      <rect x="235" y="105" width="205" height="285" rx="36" ry="36" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="12"/>
+
+      <!-- Inner Card White Glow Header Accent -->
+      <rect x="247" y="117" width="181" height="8" rx="4" ry="4" 
+            fill="#FFFFFF" opacity="0.4"/>
+
+      <!-- Letter 'U' - Geometric, symmetrical, perfectly rounded base -->
+      <path d="M 275 160 
+               L 315 160 
+               C 321 160, 325 164, 325 170 
+               L 325 248 
+               C 325 272, 337 284, 355 284 
+               C 373 284, 385 272, 385 248 
+               L 385 170 
+               C 385 164, 389 160, 395 160 
+               L 435 160 
+               C 441 160, 445 164, 445 170 
+               L 445 250 
+               C 445 304, 409 336, 355 336 
+               C 301 336, 265 304, 265 250 
+               L 265 170 
+               C 265 164, 269 160, 275 160 Z" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="10" 
+            stroke-linejoin="round"/>
+    </g>
+
+    <!-- CARD 1: 'A' (Canon Reality - Vibrant Comic Coral #FF5A3C, tilted -5.5 deg) -->
+    <g transform="rotate(-5.5 162 250)" filter="url(#clean-shadow-1)">
+      <!-- Card Body -->
+      <rect x="72" y="105" width="205" height="285" rx="36" ry="36" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="12"/>
+
+      <!-- Inner Card White Glow Header Accent -->
+      <rect x="84" y="117" width="181" height="8" rx="4" ry="4" 
+            fill="#FFFFFF" opacity="0.35"/>
+
+      <!-- Letter 'A' - Perfectly symmetrical, matches 'U' height & stroke weight -->
+      <path d="M 164 150 
+               C 170 140, 179 140, 185 150 
+               L 245 316 
+               C 248 326, 242 334, 230 334 
+               L 204 334 
+               C 198 334, 192 328, 190 320 
+               L 180 290 
+               L 144 290 
+               L 134 320 
+               C 132 328, 126 334, 120 334 
+               L 94 334 
+               C 82 334, 76 326, 79 316 
+               L 139 150 Z" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="10" 
+            stroke-linejoin="round"/>
+
+      <!-- Chat Bubble Counter inside 'A' (Sunny Amber #FFC837) -->
+      <!-- Clean, perfectly centered chat bubble -->
+      <g transform="translate(174.5, 224)">
+        <path d="M -26 -20 
+                 L 26 -20 
+                 C 30 -20, 34 -16, 34 -12 
+                 L 34 10 
+                 C 34 14, 30 18, 26 18 
+                 L 8 18 
+                 L 0 28 
+                 L -2 18 
+                 L -26 18 
+                 C -30 18, -34 14, -34 10 
+                 L -34 -12 
+                 C -34 -16, -30 -20, -26 -20 Z" 
+              fill="#FFC837" 
+              stroke="#1D1611" 
+              stroke-width="6" 
+              stroke-linejoin="round"/>
+        <!-- 2 clean chat dots -->
+        <circle cx="-10" cy="-1" r="3.5" fill="#1D1611"/>
+        <circle cx="10" cy="-1" r="3.5" fill="#1D1611"/>
+      </g>
+    </g>
+
+    <!-- Clean Comic Star Spark between cards -->
+    <g transform="translate(256, 124)">
+      <path d="M 0 -22 L 6 -6 L 22 0 L 6 6 L 0 22 L -6 6 L -22 0 L -6 -6 Z" 
+            fill="#FF5A3C" stroke="#1D1611" stroke-width="4.5" stroke-linejoin="round"/>
+      <circle cx="0" cy="0" r="4" fill="#FFC837"/>
+    </g>
+  </g>
+</svg>

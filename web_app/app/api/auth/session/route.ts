@@ -1,4 +1,4 @@
-import { NextRequest, NextResponse } from "next/server";
+import { NextRequest, NextResponse } from 'next/server';
 import {
   ACCESS_COOKIE,
   REFRESH_COOKIE,
@@ -6,7 +6,7 @@ import {
   getBackendBaseUrl,
   refreshTokensFromBackend,
   setAuthCookies,
-} from "@/lib/bff-cookies";
+} from '@/lib/bff-cookies';
 
 export async function GET(req: NextRequest) {
   let accessToken = req.cookies.get(ACCESS_COOKIE)?.value;
@@ -28,9 +28,9 @@ export async function GET(req: NextRequest) {
   try {
     const backendUrl = getBackendBaseUrl();
     let resp = await fetch(`${backendUrl}/api/v1/auth/me`, {
-      method: "GET",
+      method: 'GET',
       headers: { Authorization: `Bearer ${accessToken}` },
-      cache: "no-store",
+      cache: 'no-store',
     });
 
     if (resp.status === 401 && refreshToken && !rotated) {
@@ -38,9 +38,9 @@ export async function GET(req: NextRequest) {
       if (rotated?.accessToken) {
         accessToken = rotated.accessToken;
         resp = await fetch(`${backendUrl}/api/v1/auth/me`, {
-          method: "GET",
+          method: 'GET',
           headers: { Authorization: `Bearer ${accessToken}` },
-          cache: "no-store",
+          cache: 'no-store',
         });
       }
     }
@@ -59,6 +59,15 @@ export async function GET(req: NextRequest) {
     const json = await resp.json();
     const user = json?.data?.user ?? json?.data ?? null;
 
+    if (user?.role === "admin") {
+      const unauthRes = NextResponse.json({
+        success: true,
+        data: { authenticated: false, user: null },
+      });
+      clearAuthCookies(unauthRes);
+      return unauthRes;
+    }
+
     const okRes = NextResponse.json({
       success: true,
       data: { authenticated: Boolean(user), user },
@@ -75,4 +84,3 @@ export async function GET(req: NextRequest) {
     });
   }
 }
-

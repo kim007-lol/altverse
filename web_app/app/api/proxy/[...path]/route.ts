@@ -2,10 +2,12 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   ACCESS_COOKIE,
   REFRESH_COOKIE,
+  forwardClientIpHeaders,
   getBackendBaseUrl,
   refreshTokensFromBackend,
   setAuthCookies,
 } from "@/lib/bff-cookies";
+import { isSafeApiProxyPath } from "@/lib/proxy-security";
 
 async function handleProxy(
   req: NextRequest,
@@ -14,8 +16,8 @@ async function handleProxy(
   const { path } = await context.params;
   const joinedPath = (path ?? []).join("/");
 
-  // Prevent SSRF or path traversal
-  if (joinedPath.includes("..") || joinedPath.startsWith("/")) {
+  // Prevent SSRF, CRLF, host override, or path traversal
+  if (!isSafeApiProxyPath(joinedPath)) {
     return NextResponse.json(
       { success: false, message: "Path tidak valid" },
       { status: 400 }
@@ -51,8 +53,7 @@ async function handleProxy(
     if (contentType) h.set("Content-Type", contentType);
     const accept = req.headers.get("accept");
     if (accept) h.set("Accept", accept);
-    const xff = req.headers.get("x-forwarded-for");
-    if (xff) h.set("X-Forwarded-For", xff);
+    forwardClientIpHeaders(req, h);
     if (token) h.set("Authorization", `Bearer ${token}`);
     return h;
   };

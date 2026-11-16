@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="pop-shadow-opt2" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="14" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+    <filter id="panel-shadow" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="10" dy="10" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <g transform="translate(10, 0)">
+    <!-- Back Panel: Canon Universe (Tilted -7 deg, Warm Pop Amber #FFC837) -->
+    <g transform="rotate(-9 240 256)" filter="url(#pop-shadow-opt2)">
+      <rect x="76" y="86" width="290" height="320" rx="44" ry="44" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="14"/>
+      <!-- Comic panel inner grid/dots -->
+      <line x1="120" y1="130" x2="320" y2="130" stroke="#1D1611" stroke-width="8" stroke-dasharray="8 12" stroke-linecap="round" opacity="0.4"/>
+      <circle cx="130" cy="180" r="14" fill="#1D1611" opacity="0.25"/>
+      <circle cx="180" cy="180" r="14" fill="#1D1611" opacity="0.25"/>
+    </g>
+
+    <!-- Front Panel: Alternate Universe (Tilted +5 deg, Vibrant Coral #FF5A3C) -->
+    <g transform="rotate(5 270 266)" filter="url(#pop-shadow-opt2)">
+      <rect x="136" y="106" width="300" height="330" rx="48" ry="48" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="16"/>
+
+      <!-- Screen/Window cutout: Cream Paper #FFF5EB -->
+      <rect x="166" y="136" width="240" height="270" rx="34" ry="34" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="10"/>
+
+      <!-- Bold Pop 'A' inside the AU window -->
+      <!-- 'A' Monogram in Coral #FF5A3C with black outline -->
+      <path d="M 276 172 
+               C 288 172, 296 178, 304 192 
+               L 372 322 
+               C 378 334, 372 344, 358 344 
+               L 332 344 
+               C 324 344, 318 338, 314 330 
+               L 300 298 
+               L 254 298 
+               L 242 330 
+               C 238 338, 230 344, 222 344 
+               L 196 344 
+               C 184 344, 178 334, 184 322 
+               L 250 192 
+               C 256 178, 266 172, 276 172 Z" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="10" 
+            stroke-linejoin="round"/>
+
+      <!-- Triangle counter of 'A' -->
+      <polygon points="277,218 292,266 262,266" fill="#FFC837" stroke="#1D1611" stroke-width="7" stroke-linejoin="round"/>
+
+      <!-- Sparkle/AU Spark in top right of window -->
+      <path d="M 370 156 L 374 168 L 386 172 L 374 176 L 370 188 L 366 176 L 354 172 L 366 168 Z" fill="#FF5A3C"/>
+    </g>
+  </g>
+</svg>

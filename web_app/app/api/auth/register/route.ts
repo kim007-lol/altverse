@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getBackendBaseUrl, setAuthCookies } from '@/lib/bff-cookies';
+import {
+  forwardClientIpHeaders,
+  getBackendBaseUrl,
+  setAuthCookies,
+} from '@/lib/bff-cookies';
 
 export async function POST(req: NextRequest) {
   try {
@@ -22,12 +26,14 @@ export async function POST(req: NextRequest) {
     };
 
     const backendUrl = getBackendBaseUrl();
+    const forwardHeaders: Record<string, string> = {
+      'Content-Type': 'application/json',
+    };
+    forwardClientIpHeaders(req, forwardHeaders);
+
     const resp = await fetch(`${backendUrl}/api/v1/auth/register`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Forwarded-For': req.headers.get('x-forwarded-for') ?? '127.0.0.1',
-      },
+      headers: forwardHeaders,
       body: JSON.stringify(payload),
       cache: 'no-store',
     });

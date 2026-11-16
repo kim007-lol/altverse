@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <!-- Hard drop shadow filter -->
+    <filter id="pop-shadow-opt1" x="-10%" y="-10%" width="130%" height="130%">
+      <feDropShadow dx="14" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Group with shadow -->
+  <g filter="url(#pop-shadow-opt1)">
+    <!-- Base 'A' Outer Silhouette with Pop Comic Outline -->
+    <!-- Sturdy, chunky Bricolage-style 'A' with angled legs and rounded apex -->
+    <path d="M 216 48 
+             C 236 48, 252 56, 266 76 
+             L 424 394 
+             C 434 414, 426 438, 404 444 
+             L 348 444 
+             C 334 444, 322 436, 314 422 
+             L 282 352 
+             L 186 352 
+             L 164 420 
+             C 158 436, 144 444, 128 444 
+             L 80 444 
+             C 58 444, 48 420, 58 400 
+             L 216 48 Z" 
+          fill="#FF5A3C" 
+          stroke="#1D1611" 
+          stroke-width="16" 
+          stroke-linejoin="round" 
+          stroke-linecap="round"/>
+
+    <!-- Left highlight gleam on the 'A' (Pop-art reflection) -->
+    <path d="M 226 84 L 102 376 C 98 386, 102 396, 114 396 L 126 396 L 244 116 Z" 
+          fill="#FF8066" opacity="0.6"/>
+
+    <!-- Speech/Chat Bubble Counter (Negative Space transformed into Dialogue AU) -->
+    <!-- Represents the chat AU & story dialogue in Altverse -->
+    <path d="M 204 184 
+             L 272 184 
+             C 284 184, 292 194, 288 206 
+             L 264 266 
+             C 260 274, 252 280, 242 280 
+             L 230 280 
+             L 220 300 
+             L 214 280 
+             L 204 280 
+             C 192 280, 184 270, 188 258 
+             L 198 204 
+             C 200 192, 204 184, 204 184 Z" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="12" 
+          stroke-linejoin="round"/>
+          
+    <!-- Little spark in speech bubble -->
+    <circle cx="236" cy="232" r="8" fill="#1D1611" />
+  </g>
+</svg>

@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="pop-shadow-opt2-app" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="12" dy="14" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Soft Warm Cream Linen #FFF5EB -->
+  <rect x="16" y="16" width="480" height="480" rx="112" ry="112" 
+        fill="#FFF5EB" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Tilted Parallel Panels Group -->
+  <g transform="translate(18, 12)">
+    <!-- Back Panel: Canon Universe (Tilted -8 deg, Pop Amber #FFC837) -->
+    <g transform="rotate(-8 230 240)" filter="url(#pop-shadow-opt2-app)">
+      <rect x="80" y="86" width="270" height="290" rx="40" ry="40" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="12"/>
+      <circle cx="130" cy="140" r="10" fill="#1D1611" opacity="0.3"/>
+      <circle cx="166" cy="140" r="10" fill="#1D1611" opacity="0.3"/>
+    </g>
+
+    <!-- Front Panel: Alternate Universe (Tilted +6 deg, Vibrant Coral #FF5A3C) -->
+    <g transform="rotate(6 250 250)" filter="url(#pop-shadow-opt2-app)">
+      <rect x="126" y="96" width="270" height="295" rx="42" ry="42" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="14"/>
+
+      <!-- Window Cutout: Cream #FFF5EB -->
+      <rect x="152" y="122" width="218" height="242" rx="30" ry="30" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="9"/>
+
+      <!-- Bold Pop 'A' -->
+      <path d="M 252 152 
+               C 262 152, 270 158, 276 170 
+               L 336 288 
+               C 342 298, 336 308, 324 308 
+               L 300 308 
+               C 294 308, 288 302, 284 294 
+               L 272 266 
+               L 230 266 
+               L 220 294 
+               C 216 302, 210 308, 202 308 
+               L 180 308 
+               C 168 308, 162 298, 168 288 
+               L 228 170 
+               C 234 158, 242 152, 252 152 Z" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="9" 
+            stroke-linejoin="round"/>
+
+      <polygon points="252,192 266,236 238,236" fill="#FFC837" stroke="#1D1611" stroke-width="7" stroke-linejoin="round"/>
+      
+      <!-- Spark icon -->
+      <path d="M 334 140 L 338 150 L 348 154 L 338 158 L 334 168 L 330 158 L 320 154 L 330 150 Z" fill="#FF5A3C"/>
+    </g>
+  </g>
+</svg>

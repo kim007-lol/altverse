@@ -1,0 +1,70 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="shadow-c1" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="12" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Warm Cream Linen Paper #FFF5EB -->
+  <rect x="18" y="18" width="476" height="476" rx="116" ry="116" 
+        fill="#FFF5EB" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Top-left subtle comic decorative badge -->
+  <path d="M 44 44 L 140 44 C 140 44, 44 140, 44 140 Z" fill="#FFC837" opacity="0.4"/>
+
+  <!-- Centered Pop Monogram Group -->
+  <g transform="translate(0, 10)" filter="url(#shadow-c1)">
+    <!-- Base 'A' Silhouette: Symmetrical, bold, chunky comic style -->
+    <path d="M 234 68 
+             C 244 54, 268 54, 278 68 
+             L 426 376 
+             C 436 396, 424 418, 402 418 
+             L 348 418 
+             C 334 418, 322 410, 316 396 
+             L 288 334 
+             L 224 334 
+             L 196 396 
+             C 190 410, 178 418, 164 418 
+             L 110 418 
+             C 88 418, 76 396, 86 376 
+             L 234 68 Z" 
+          fill="#FF5A3C" 
+          stroke="#1D1611" 
+          stroke-width="15" 
+          stroke-linejoin="round" 
+          stroke-linecap="round"/>
+
+    <!-- Pop Highlight Edge (Light Coral) -->
+    <path d="M 246 80 L 126 350 C 122 360, 126 368, 136 368 L 144 368 L 256 112 Z" 
+          fill="#FF8A73" opacity="0.8"/>
+
+    <!-- Speech/Chat Bubble Counter (Representing AU Chat Dialogue) -->
+    <!-- Perfectly centered chat bubble with small tail pointing down-left -->
+    <g transform="translate(256, 226)">
+      <!-- Bubble background -->
+      <path d="M -48 -44 
+               L 48 -44 
+               C 58 -44, 66 -36, 66 -26 
+               L 66 18 
+               C 66 28, 58 36, 48 36 
+               L 8 36 
+               L -8 56 
+               L -10 36 
+               L -48 36 
+               C -58 36, -66 28, -66 18 
+               L -66 -26 
+               C -66 -36, -58 -44, -48 -44 Z" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="11" 
+            stroke-linejoin="round"/>
+
+      <!-- 3 Comic Chat Dots (...) -->
+      <circle cx="-26" cy="-4" r="7" fill="#1D1611"/>
+      <circle cx="0" cy="-4" r="7" fill="#1D1611"/>
+      <circle cx="26" cy="-4" r="7" fill="#1D1611"/>
+    </g>
+  </g>
+</svg>

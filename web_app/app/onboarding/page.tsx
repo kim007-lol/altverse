@@ -1,7 +1,7 @@
-"use client";
+'use client';
 
-import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import React, { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import {
   BookOpen,
   Wand2,
@@ -9,28 +9,27 @@ import {
   Check,
   ArrowRight,
   Palette,
-} from "lucide-react";
-import { toast } from "sonner";
-import { useAuthStore } from "@/lib/auth-store";
-import { useThemeStore, THEME_PRESETS } from "@/lib/theme-store";
-import { apiGet } from "@/lib/api-client";
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { useAuthStore } from '@/lib/auth-store';
+import { useThemeStore, THEME_PRESETS } from '@/lib/theme-store';
+import { apiGet } from '@/lib/api-client';
 
 export default function OnboardingPage() {
   const router = useRouter();
   const { user, activeMode, switchRole, setActiveMode } = useAuthStore();
-  const { preset, setPreset, getTokens } = useThemeStore();
-  const tokens = getTokens();
+  const { preset, setPreset, tokens } = useThemeStore();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
-  const [selectedRole, setSelectedRole] = useState<"reader" | "author">(
-    activeMode
+  const [selectedRole, setSelectedRole] = useState<'reader' | 'author'>(
+    activeMode,
   );
   const [genres, setGenres] = useState<any[]>([]);
   const [selectedGenres, setSelectedGenres] = useState<number[]>([]);
   const [isSaving, setIsSaving] = useState(false);
 
   useEffect(() => {
-    apiGet("public/genres").then((res) => {
+    apiGet('public/genres').then((res) => {
       if (res.success && Array.isArray(res.data)) {
         setGenres(res.data);
       }
@@ -39,7 +38,7 @@ export default function OnboardingPage() {
 
   const toggleGenre = (id: number) => {
     setSelectedGenres((prev) =>
-      prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id]
+      prev.includes(id) ? prev.filter((g) => g !== id) : [...prev, id],
     );
   };
 
@@ -51,14 +50,14 @@ export default function OnboardingPage() {
       } else {
         setActiveMode(selectedRole);
       }
-      if (typeof window !== "undefined") {
+      if (typeof window !== 'undefined') {
         localStorage.setItem(
-          "altverse_preferred_genres",
-          JSON.stringify(selectedGenres)
+          'altverse_preferred_genres',
+          JSON.stringify(selectedGenres),
         );
       }
-      toast.success("Preferensi berhasil disimpan!");
-      router.push(selectedRole === "author" ? "/author/dashboard" : "/");
+      toast.success('Preferensi berhasil disimpan!');
+      router.push(selectedRole === 'author' ? '/author/dashboard' : '/');
     } finally {
       setIsSaving(false);
     }
@@ -69,9 +68,7 @@ export default function OnboardingPage() {
       <div className="w-full max-w-2xl pop-card p-6 sm:p-8 space-y-6 shadow-xl">
         {/* Progress Indicator */}
         <div className="flex items-center justify-between text-xs font-bold">
-          <span style={{ color: tokens.accent }}>
-            Langkah {step} dari 3
-          </span>
+          <span style={{ color: tokens.accent }}>Langkah {step} dari 3</span>
           <div className="flex gap-1.5">
             {[1, 2, 3].map((s) => (
               <div
@@ -92,20 +89,24 @@ export default function OnboardingPage() {
               <h1 className="font-display text-2xl font-extrabold">
                 Pilih Pengalaman Utamamu
               </h1>
-              <p style={{ color: tokens.textSecondary }} className="text-xs mt-1">
-                Kamu bisa berpindah antara Mode Reader dan Mode Author Studio kapan saja dengan 1 klik di navigasi.
+              <p
+                style={{ color: tokens.textSecondary }}
+                className="text-xs mt-1"
+              >
+                Kamu bisa berpindah antara Mode Reader dan Mode Author Studio
+                kapan saja dengan 1 klik di navigasi.
               </p>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <button
                 type="button"
-                onClick={() => setSelectedRole("reader")}
+                onClick={() => setSelectedRole('reader')}
                 style={{
                   borderColor:
-                    selectedRole === "reader" ? tokens.accent : tokens.border,
+                    selectedRole === 'reader' ? tokens.accent : tokens.border,
                   backgroundColor:
-                    selectedRole === "reader"
+                    selectedRole === 'reader'
                       ? tokens.surfaceAlt
                       : tokens.surface,
                 }}
@@ -121,18 +122,20 @@ export default function OnboardingPage() {
                   Mode Reader
                 </div>
                 <p style={{ color: tokens.textSecondary }} className="text-xs">
-                  Jelajahi FYP, baca komik & cerita AU interaktif (chat WA, X, dan simulasi HP Modern), kumpulkan XP, badge, dan koleksi favoritmu.
+                  Jelajahi FYP, baca cerita AU Classic & interaktif (chat WA, X,
+                  dan simulasi HP Modern), kumpulkan XP, badge, dan koleksi
+                  favoritmu.
                 </p>
               </button>
 
               <button
                 type="button"
-                onClick={() => setSelectedRole("author")}
+                onClick={() => setSelectedRole('author')}
                 style={{
                   borderColor:
-                    selectedRole === "author" ? tokens.accent : tokens.border,
+                    selectedRole === 'author' ? tokens.accent : tokens.border,
                   backgroundColor:
-                    selectedRole === "author"
+                    selectedRole === 'author'
                       ? tokens.surfaceAlt
                       : tokens.surface,
                 }}
@@ -148,7 +151,9 @@ export default function OnboardingPage() {
                   Mode Author Studio
                 </div>
                 <p style={{ color: tokens.textSecondary }} className="text-xs">
-                  Bangun karya di Classic AU Studio, Modern Phone Studio (4-tab), atau Comic Page Editor, pantau analitik, dan tarik pendapatan koin.
+                  Bangun karya di Classic AU Studio, Modern Phone Studio
+                  (4-tab), atau Visual Page Editor, pantau analitik, dan tarik
+                  pendapatan koin.
                 </p>
               </button>
             </div>
@@ -171,7 +176,10 @@ export default function OnboardingPage() {
               <h1 className="font-display text-2xl font-extrabold">
                 Pilih Genre Favoritmu
               </h1>
-              <p style={{ color: tokens.textSecondary }} className="text-xs mt-1">
+              <p
+                style={{ color: tokens.textSecondary }}
+                className="text-xs mt-1"
+              >
                 Rekomendasi FYP akan disesuaikan dengan genre pilihanmu.
               </p>
             </div>
@@ -188,7 +196,7 @@ export default function OnboardingPage() {
                       backgroundColor: active
                         ? tokens.accent
                         : tokens.surfaceAlt,
-                      color: active ? "#fff" : tokens.textPrimary,
+                      color: active ? '#fff' : tokens.textPrimary,
                       borderColor: active ? tokens.accent : tokens.border,
                     }}
                     className="px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 cursor-pointer transition"
@@ -296,7 +304,7 @@ export default function OnboardingPage() {
               >
                 <Sparkles className="w-4 h-4" />
                 <span>
-                  {isSaving ? "Menyimpan..." : "Mulai Jelajahi Altverse"}
+                  {isSaving ? 'Menyimpan...' : 'Mulai Jelajahi Altverse'}
                 </span>
               </button>
             </div>
@@ -306,4 +314,3 @@ export default function OnboardingPage() {
     </div>
   );
 }
-

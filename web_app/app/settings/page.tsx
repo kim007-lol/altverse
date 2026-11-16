@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Palette,
   Sun,
@@ -9,6 +10,8 @@ import {
   Bell,
   HelpCircle,
   RotateCcw,
+  Shield,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
@@ -29,9 +32,8 @@ export default function SettingsPage() {
     setPreset,
     setBrightness,
     setCustomAccent,
-    getTokens,
+    tokens,
   } = useThemeStore();
-  const tokens = getTokens();
 
   const [notifPrefs, setNotifPrefs] = useState<Record<string, boolean>>({
     new_episode: true,
@@ -234,7 +236,8 @@ export default function SettingsPage() {
                     type="checkbox"
                     checked={Boolean(notifPrefs[item.key])}
                     onChange={() => togglePref(item.key)}
-                    className="w-4 h-4 accent-purple-500 cursor-pointer"
+                    style={{ accentColor: tokens.accent }}
+                    className="w-4 h-4 cursor-pointer"
                   />
                 </label>
               ))}
@@ -259,6 +262,30 @@ export default function SettingsPage() {
               <strong>Apakah data tersinkronisasi dengan aplikasi Android?</strong> Ya, 100% koin, XP, koleksi, karya, dan episode menggunakan database yang sama secara real-time.
             </p>
           </div>
+        </section>
+
+        {/* 5. Legal & Privacy Policy */}
+        <section className="pop-card p-6 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display font-extrabold text-base flex items-center gap-2">
+              <Shield style={{ color: tokens.accent }} className="w-5 h-5" />
+              <span>Privasi & Ketentuan Layanan</span>
+            </h2>
+            <Link
+              href="/privacy"
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold text-white transition-opacity hover:opacity-90"
+              style={{ backgroundColor: tokens.accent }}
+            >
+              <span>Buka Kebijakan Privasi</span>
+              <ExternalLink className="w-3.5 h-3.5" />
+            </Link>
+          </div>
+          <p
+            style={{ color: tokens.textSecondary }}
+            className="text-xs leading-relaxed"
+          >
+            AltVerse berkomitmen melindungi privasi data pembaca dan kreator sesuai standar regulasi dan ketentuan Google Play Store. Baca informasi lengkap mengenai pengumpulan data, keamanan, serta hak penghapusan akun di halaman Kebijakan Privasi resmi kami.
+          </p>
         </section>
       </div>
     </AppShell>

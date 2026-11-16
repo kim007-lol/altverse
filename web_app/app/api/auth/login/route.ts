@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getBackendBaseUrl, setAuthCookies } from "@/lib/bff-cookies";
+import {
+  forwardClientIpHeaders,
+  getBackendBaseUrl,
+  setAuthCookies,
+} from "@/lib/bff-cookies";
 
 export async function POST(req: NextRequest) {
   try {
@@ -26,12 +30,14 @@ export async function POST(req: NextRequest) {
       ? { id_token: googleIdToken }
       : { email, password };
 
+    const forwardHeaders: Record<string, string> = {
+      "Content-Type": "application/json",
+    };
+    forwardClientIpHeaders(req, forwardHeaders);
+
     const resp = await fetch(targetEndpoint, {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "X-Forwarded-For": req.headers.get("x-forwarded-for") ?? "127.0.0.1",
-      },
+      headers: forwardHeaders,
       body: JSON.stringify(payload),
       cache: "no-store",
     });
@@ -42,13 +48,30 @@ export async function POST(req: NextRequest) {
     }));
 
     if (!resp.ok || data?.success === false) {
-      return NextResponse.json(data, { status: resp.status || 401 });
+      const errHeaders: Record<string, string> = {};
+      const retryAfter = resp.headers.get("retry-after");
+      if (retryAfter) errHeaders["Retry-After"] = retryAfter;
+      return NextResponse.json(data, {
+        status: resp.status || 401,
+        headers: errHeaders,
+      });
     }
 
     const inner = data?.data ?? data;
     const accessToken = inner?.access_token ?? inner?.token;
     const refreshToken = inner?.refresh_token;
     const user = inner?.user ?? inner;
+
+    // Boundary: Akun admin DILARANG masuk ke web reader/author (khusus web admin)
+    if (user?.role === "admin") {
+      return NextResponse.json(
+        {
+          success: false,
+          message: "Akun administrator hanya dapat masuk melalui portal Web Admin.",
+        },
+        { status: 403 }
+      );
+    }
 
     if (!accessToken) {
       return NextResponse.json(
@@ -61,7 +84,10 @@ export async function POST(req: NextRequest) {
     const safeResponse = NextResponse.json({
       success: true,
       message: data?.message ?? "Login berhasil",
-      data: { user },
+      data: {
+        user,
+        new_account: Boolean(inner?.new_account),
+      },
     });
 
     setAuthCookies(safeResponse, accessToken, refreshToken);

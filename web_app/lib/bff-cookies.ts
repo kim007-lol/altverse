@@ -8,6 +8,23 @@ export function getBackendBaseUrl(): string {
   return raw.replace(/\/+$/, "");
 }
 
+export function forwardClientIpHeaders(
+  req: { headers: { get: (name: string) => string | null } },
+  headers: Record<string, string> | Headers
+) {
+  const cfIp = req.headers.get("cf-connecting-ip")?.trim();
+  const xff = req.headers.get("x-forwarded-for")?.trim();
+  const realIp = req.headers.get("x-real-ip")?.trim();
+  const firstIp =
+    cfIp || (xff ? xff.split(",")[0].trim() : "") || realIp || "127.0.0.1";
+  const setHeader = (k: string, v: string) => {
+    if (headers instanceof Headers) headers.set(k, v);
+    else headers[k] = v;
+  };
+  if (cfIp) setHeader("CF-Connecting-IP", cfIp);
+  setHeader("X-Forwarded-For", xff || firstIp);
+}
+
 export function setAuthCookies(
   res: NextResponse,
   accessToken: string,

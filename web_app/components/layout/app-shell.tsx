@@ -37,8 +37,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { user, activeMode, setActiveMode, switchRole, logout, isInitialized } =
     useAuthStore();
-  const { brightness, toggleBrightness, getTokens } = useThemeStore();
-  const tokens = getTokens();
+  const { brightness, toggleBrightness, tokens } = useThemeStore();
 
   const [unreadCount, setUnreadCount] = useState<number>(() => {
     const cached = getCached("notifications/unread-count");
@@ -46,7 +45,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   });
   const [isSwitchingRole, setIsSwitchingRole] = useState(false);
 
-  const isAuthorRoute = pathname.startsWith("/author");
+  const isAuthorRoute = pathname.startsWith("/author/") || pathname === "/author";
   const effectiveMode = isAuthorRoute ? "author" : activeMode;
 
   useEffect(() => {
@@ -147,6 +146,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       icon: BarChart3,
       match: (p: string) => p.startsWith("/author/analytics"),
     },
+    {
+      href: "/profile",
+      label: "Profil",
+      icon: User,
+      match: (p: string) => p.startsWith("/profile"),
+    },
   ];
 
   const mainNav = effectiveMode === "author" ? authorTabs : readerTabs;
@@ -180,7 +185,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         ];
 
   const coins = user?.coins ?? user?.coin_balance ?? 0;
-  const xp = user?.xp ?? user?.lifetime_xp ?? 0;
+  const xp = user?.exp_points ?? user?.xp ?? user?.lifetime_xp ?? 0;
 
   return (
     <div className="min-h-dvh flex flex-col lg:flex-row">
@@ -199,8 +204,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         >
           <Link href={effectiveMode === "author" ? "/author/dashboard" : "/"} className="flex items-center gap-3">
             <div
-              style={{ backgroundColor: tokens.accent }}
-              className="w-9 h-9 rounded-xl flex items-center justify-center text-white font-black text-lg shadow-sm"
+              style={{
+                backgroundColor: tokens.accent,
+                borderColor: "rgba(29, 22, 17, 0.25)",
+              }}
+              className="w-9 h-9 rounded-lg border flex items-center justify-center text-white font-black text-lg shadow-[2px_2px_0px_rgba(29,22,17,0.28)]"
             >
               A
             </div>
@@ -224,12 +232,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
             }}
-            className="p-2 rounded-xl border hover:opacity-80 transition cursor-pointer"
+            className="p-2 rounded-lg border hover:opacity-80 transition cursor-pointer"
           >
             {brightness === "dark" ? (
               <Sun className="w-4 h-4 text-amber-400" />
             ) : (
-              <Moon className="w-4 h-4 text-indigo-600" />
+              <Moon style={{ color: tokens.accent }} className="w-4 h-4" />
             )}
           </button>
         </div>
@@ -243,7 +251,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
             }}
-            className="w-full px-3.5 py-2.5 rounded-xl border flex items-center justify-between text-xs font-bold hover:opacity-90 transition cursor-pointer"
+            className="w-full px-3.5 py-2.5 rounded-lg border-[1.5px] flex items-center justify-between text-xs font-bold hover:opacity-90 transition cursor-pointer"
           >
             <span className="flex items-center gap-2">
               <ArrowLeftRight
@@ -288,8 +296,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   backgroundColor: active ? tokens.accent : "transparent",
                   color: active ? "#ffffff" : tokens.textPrimary,
                 }}
-                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-sm font-bold transition ${
-                  active ? "shadow-sm" : "hover:opacity-80"
+                className={`flex items-center gap-3 px-3.5 py-2.5 rounded-lg text-sm font-bold transition ${
+                  active
+                    ? "border border-black/20 shadow-[2px_2px_0px_rgba(29,22,17,0.25)]"
+                    : "hover:opacity-80"
                 }`}
               >
                 <Icon className="w-4 h-4 shrink-0" />
@@ -315,7 +325,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   backgroundColor: active ? tokens.surfaceAlt : "transparent",
                   color: active ? tokens.accent : tokens.textSecondary,
                 }}
-                className="flex items-center justify-between px-3.5 py-2 rounded-xl text-xs font-semibold hover:opacity-90 transition"
+                className="flex items-center justify-between px-3.5 py-2 rounded-lg text-xs font-semibold hover:opacity-90 transition"
               >
                 <span className="flex items-center gap-3">
                   <Icon className="w-4 h-4 shrink-0" />
@@ -324,7 +334,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 {item.badge && item.badge > 0 ? (
                   <span
                     style={{ backgroundColor: tokens.danger }}
-                    className="px-1.5 py-0.5 text-[10px] font-extrabold text-white rounded-full"
+                    className="px-1.5 py-0.5 text-[10px] font-extrabold text-white rounded-md"
                   >
                     {item.badge > 99 ? "99+" : item.badge}
                   </span>
@@ -512,7 +522,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {brightness === "dark" ? (
               <Sun className="w-4 h-4 text-amber-400" />
             ) : (
-              <Moon className="w-4 h-4 text-indigo-600" />
+              <Moon style={{ color: tokens.accent }} className="w-4 h-4" />
             )}
           </button>
 
@@ -536,32 +546,43 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </main>
 
-      {/* ─── Mobile Bottom Navigation Bar ─── */}
-      <nav
-        style={{
-          backgroundColor: tokens.surface,
-          borderColor: tokens.border,
-        }}
-        className="lg:hidden fixed bottom-0 inset-x-0 z-30 border-t px-2 py-1.5 flex items-center justify-around"
-      >
-        {mainNav.map((item) => {
-          const Icon = item.icon;
-          const active = item.match(pathname);
-          return (
-            <Link
-              key={item.href}
-              href={item.href}
-              style={{
-                color: active ? tokens.accent : tokens.textSecondary,
-              }}
-              className="flex flex-col items-center justify-center py-1 px-2.5 rounded-xl text-[11px] font-bold transition"
-            >
-              <Icon className="w-5 h-5 mb-0.5" />
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
+      {/* ─── Mobile Bottom Navigation Dock ─── */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 p-2.5 sm:p-3 pointer-events-none">
+        <nav
+          style={{
+            backgroundColor: tokens.surface,
+            borderColor: tokens.border,
+          }}
+          className="pointer-events-auto max-w-lg mx-auto rounded-2xl border-[1.5px] shadow-[0px_4px_16px_rgba(29,22,17,0.25)] px-2 py-1.5 flex items-center justify-around select-none"
+        >
+          {mainNav.map((item) => {
+            const Icon = item.icon;
+            const active = item.match(pathname);
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                style={{
+                  backgroundColor: active ? tokens.accent : "transparent",
+                  color: active ? "#ffffff" : tokens.textSecondary,
+                }}
+                className={`flex items-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-bold transition ${
+                  active
+                    ? "shadow-[2px_2px_0px_rgba(29,22,17,0.25)]"
+                    : "hover:opacity-80"
+                }`}
+              >
+                <Icon className="w-4 h-4 shrink-0" />
+                {active && (
+                  <span className="font-display font-extrabold text-[11px] whitespace-nowrap">
+                    {item.label}
+                  </span>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+      </div>
     </div>
   );
 }

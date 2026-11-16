@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="pop-shadow-opt3" x="-15%" y="-15%" width="135%" height="135%">
+      <feDropShadow dx="14" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <g filter="url(#pop-shadow-opt3)">
+    <!-- Open Comic Book / Screen Silhouette forming 'A' Portal -->
+    <!-- Left Wing (Comic Page) -->
+    <path d="M 236 100 
+             C 170 94, 100 120, 68 144 
+             C 56 154, 52 168, 52 184 
+             L 52 384 
+             C 52 400, 66 414, 82 410 
+             C 114 400, 180 376, 236 384 Z" 
+          fill="#FFF5EB" 
+          stroke="#1D1611" 
+          stroke-width="14" 
+          stroke-linejoin="round"/>
+
+    <!-- Right Wing (Comic Page / Screen) -->
+    <path d="M 276 100 
+             C 342 94, 412 120, 444 144 
+             C 456 154, 460 168, 460 184 
+             L 460 384 
+             C 460 400, 446 414, 430 410 
+             C 398 400, 332 376, 276 384 Z" 
+          fill="#FFF5EB" 
+          stroke="#1D1611" 
+          stroke-width="14" 
+          stroke-linejoin="round"/>
+
+    <!-- Spine / Portal Center (Vibrant Coral #FF5A3C) -->
+    <polygon points="256,64 294,396 218,396" 
+             fill="#FF5A3C" 
+             stroke="#1D1611" 
+             stroke-width="14" 
+             stroke-linejoin="round"/>
+
+    <!-- Crossbar of 'A' (Pop Amber #FFC837) -->
+    <rect x="156" y="270" width="200" height="42" rx="12" ry="12" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="12"/>
+
+    <!-- AU Comic Spark / Shifter Star in Center -->
+    <path d="M 256 150 L 264 176 L 290 184 L 264 192 L 256 218 L 248 192 L 222 184 L 248 176 Z" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="8" 
+          stroke-linejoin="round"/>
+  </g>
+</svg>

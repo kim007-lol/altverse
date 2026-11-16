@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Bell, CheckCheck, Trash2 } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { ArrowRight, Bell, CheckCheck, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import {
@@ -11,15 +12,18 @@ import {
   getCached,
 } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
+import { resolveWebNotificationTarget } from "@/lib/notification-target";
 import { useThemeStore } from "@/lib/theme-store";
 
 export default function NotificationsPage() {
+  const router = useRouter();
   const { user } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
     if (Array.isArray(d)) return d;
+    if (Array.isArray(d.data)) return d.data;
     if (Array.isArray(d.notifications)) return d.notifications;
     if (Array.isArray(d.items)) return d.items;
     return [];
@@ -128,16 +132,36 @@ export default function NotificationsPage() {
           ) : (
             notifications.map((n: any, idx: number) => {
               const unread = !n.is_read && !n.read_at;
+              const target = resolveWebNotificationTarget(
+                n,
+                user?.role || "reader"
+              );
+              const handleOpen = () => {
+                if (unread && n.id) {
+                  void handleMarkRead(n.id);
+                }
+                if (target) {
+                  router.push(target.href);
+                }
+              };
               return (
                 <div
                   key={n.id ?? idx}
-                  onClick={() => unread && n.id && handleMarkRead(n.id)}
+                  onClick={handleOpen}
+                  role={target ? "button" : undefined}
+                  tabIndex={target ? 0 : undefined}
+                  onKeyDown={(e) => {
+                    if (target && (e.key === "Enter" || e.key === " ")) {
+                      e.preventDefault();
+                      handleOpen();
+                    }
+                  }}
                   style={{
                     backgroundColor: unread ? tokens.surfaceAlt : "transparent",
                   }}
                   className="p-4 flex items-start justify-between gap-4 cursor-pointer hover:opacity-90 transition"
                 >
-                  <div className="space-y-1">
+                  <div className="space-y-1 flex-1 min-w-0">
                     <div className="text-xs sm:text-sm font-extrabold flex items-center gap-2">
                       {unread && (
                         <span
@@ -153,6 +177,21 @@ export default function NotificationsPage() {
                     >
                       {n.message || n.body}
                     </p>
+                    {target && (
+                      <div className="pt-1">
+                        <span
+                          style={{
+                            color: tokens.accent,
+                            backgroundColor: tokens.surface,
+                            borderColor: tokens.border,
+                          }}
+                          className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border text-[11px] font-bold"
+                        >
+                          <span>{target.label}</span>
+                          <ArrowRight className="w-3 h-3" />
+                        </span>
+                      </div>
+                    )}
                   </div>
                   <span
                     style={{ color: tokens.textSecondary }}

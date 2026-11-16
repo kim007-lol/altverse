@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="shadow-au2" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="14" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <!-- Container Squircle: Signature Vibrant Comic Coral #FF5A3C -->
+  <rect x="18" y="18" width="476" height="476" rx="116" ry="116" 
+        fill="#FF5A3C" 
+        stroke="#1D1611" 
+        stroke-width="14"/>
+
+  <!-- Comic burst rays in background -->
+  <path d="M 40 40 L 150 150 L 40 180 Z" fill="#FF7B61" opacity="0.6"/>
+  <path d="M 470 40 L 360 150 L 470 180 Z" fill="#FF7B61" opacity="0.6"/>
+  <path d="M 256 470 L 220 370 L 292 370 Z" fill="#FF7B61" opacity="0.6"/>
+
+  <!-- Main Comic Pop Panel: Warm Cream Linen #FFF5EB, tilted -4 deg -->
+  <g transform="rotate(-4 256 256)" filter="url(#shadow-au2)">
+    <rect x="60" y="90" width="392" height="320" rx="44" ry="44" 
+          fill="#FFF5EB" 
+          stroke="#1D1611" 
+          stroke-width="14"/>
+
+    <!-- Top mini label pill: "ALTVERSE" -->
+    <rect x="94" y="116" width="130" height="32" rx="8" ry="8" 
+          fill="#FFC837" stroke="#1D1611" stroke-width="6"/>
+    <text x="159" y="138" font-family="-apple-system, sans-serif" font-weight="900" font-size="16" fill="#1D1611" text-anchor="middle" letter-spacing="1">ALTVERSE</text>
+
+    <!-- Star Spark in top-right of panel -->
+    <path d="M 390 120 L 396 134 L 410 138 L 396 142 L 390 156 L 384 142 L 370 138 L 384 134 Z" 
+          fill="#FF5A3C" stroke="#1D1611" stroke-width="5" stroke-linejoin="round"/>
+
+    <!-- GIANT BOLD "AU" POP LETTERING -->
+    <g transform="translate(86, 156)">
+      <!-- 3D Black Extrude Shadow for 'AU' -->
+      <!-- 'A' Shadow -->
+      <path d="M 48 10 L 100 130 L 140 130 L 126 94 L 72 94 L 56 130 L 20 130 Z" 
+            transform="translate(10, 12)" fill="#1D1611"/>
+      
+      <!-- 'A' Main Body (Vibrant Comic Coral #FF5A3C) -->
+      <path d="M 64 8 
+               C 70 0, 80 0, 86 8 
+               L 146 134 
+               C 150 144, 144 154, 134 154 
+               L 106 154 
+               C 98 154, 92 148, 88 138 
+               L 78 114 
+               L 42 114 
+               L 32 138 
+               C 28 148, 22 154, 14 154 
+               L -10 154 
+               C -22 154, -28 144, -22 134 
+               L 64 8 Z" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="12" 
+            stroke-linejoin="round"/>
+
+      <!-- Inner triangle counter in 'A' -->
+      <polygon points="65,42 78,82 52,82" fill="#FFC837" stroke="#1D1611" stroke-width="7" stroke-linejoin="round"/>
+
+      <!-- 'U' Main Body (Sunny Pop Amber #FFC837) -->
+      <g transform="translate(160, 0)">
+        <!-- 'U' Shadow -->
+        <path d="M 0 16 L 36 16 L 36 94 C 36 112, 54 122, 74 122 C 94 122, 112 112, 112 94 L 112 16 L 148 16 L 148 94 C 148 136, 116 160, 74 160 C 32 160, 0 136, 0 94 Z" 
+              transform="translate(10, 12)" fill="#1D1611"/>
+
+        <!-- 'U' Face -->
+        <path d="M 0 16 
+                 L 36 16 
+                 C 42 16, 46 20, 46 26 
+                 L 46 94 
+                 C 46 106, 58 116, 74 116 
+                 C 90 116, 102 106, 102 94 
+                 L 102 26 
+                 C 102 20, 106 16, 112 16 
+                 L 148 16 
+                 C 154 16, 158 20, 158 26 
+                 L 158 94 
+                 C 158 140, 122 166, 74 166 
+                 C 26 166, -10 140, -10 94 
+                 L -10 26 
+                 C -10 20, -6 16, 0 16 Z" 
+              fill="#FFC837" 
+              stroke="#1D1611" 
+              stroke-width="12" 
+              stroke-linejoin="round"/>
+        
+        <!-- Speech dot inside U -->
+        <circle cx="74" cy="62" r="12" fill="#FF5A3C" stroke="#1D1611" stroke-width="6"/>
+      </g>
+    </g>
+  </g>
+</svg>

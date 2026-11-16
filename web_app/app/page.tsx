@@ -1,375 +1,489 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Flame,
   Sparkles,
   Clock,
-  Gift,
   BookOpen,
   ChevronRight,
+  ChevronLeft,
   Compass,
-  Wand2,
+  Smartphone,
+  MessageSquare,
+  LayoutGrid,
+  Bell,
+  Star,
+  UserCheck,
+  UserPlus,
+  PenTool,
+  Rocket,
+  Zap,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { SeriesCard } from "@/components/shared/series-card";
+import { extractContinueReadingTarget } from "@/lib/reader-logic";
 import {
   apiGet,
   apiPost,
+  applyMediaFallbackOnError,
   getCached,
   resolveMediaUrl,
 } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
 
-export default function HomePage() {
-  const { user, refreshProfile } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+type AuFormat = "all" | "modern" | "classic";
 
-  // Instant 0ms seed from cache if already visited
+export default function HomePage() {
+  const router = useRouter();
+  const { user, refreshProfile } = useAuthStore();
+  const tokens = useThemeStore((s) => s.tokens);
+
   const cachedFyp = getCached("reader/fyp");
   const cachedPublicSeries = getCached("series");
-  const cachedGenres = getCached("public/genres");
 
   const extractList = (payload: any): any[] => {
     if (!payload) return [];
     if (Array.isArray(payload)) return payload;
     if (Array.isArray(payload.series)) return payload.series;
-    if (Array.isArray(payload.recommended)) return payload.recommended;
     if (Array.isArray(payload.trending)) return payload.trending;
+    if (Array.isArray(payload.recommended)) return payload.recommended;
+    if (Array.isArray(payload.featured)) return payload.featured;
+    if (Array.isArray(payload.latest)) return payload.latest;
+    if (Array.isArray(payload.new_releases)) return payload.new_releases;
     if (Array.isArray(payload.items)) return payload.items;
     if (Array.isArray(payload.data)) return payload.data;
     return [];
   };
 
-  const initialList =
-    extractList(cachedFyp?.data).length > 0
-      ? extractList(cachedFyp?.data)
-      : extractList(cachedPublicSeries?.data);
-
-  const [seriesList, setSeriesList] = useState<any[]>(initialList);
-  const [featuredList, setFeaturedList] = useState<any[]>(() => {
-    const fypData = cachedFyp?.data;
-    if (fypData && Array.isArray(fypData.trending) && fypData.trending.length > 0) {
-      return fypData.trending;
-    }
-    return initialList.slice(0, 5);
-  });
-  const [genres, setGenres] = useState<any[]>(() =>
-    Array.isArray(cachedGenres?.data) ? cachedGenres.data : []
-  );
-  const [selectedGenre, setSelectedGenre] = useState<string>("all");
-  const [continueReading, setContinueReading] = useState<any[]>(() => {
-    const hist = getCached("reader/history");
-    return extractList(hist?.data);
-  });
-  const [dailyStatus, setDailyStatus] = useState<any>(() => {
-    return getCached("wallet/daily-status")?.data ?? null;
-  });
-  const [isClaimingDaily, setIsClaimingDaily] = useState(false);
-  const [isLoading, setIsLoading] = useState<boolean>(initialList.length === 0);
+  const fypData = cachedFyp?.data ?? {};
+  const [fyp, setFyp] = useState<any>(fypData);
+  const [selectedFormat, setSelectedFormat] = useState<AuFormat>("all");
+  const [carouselIndex, setCarouselIndex] = useState(0);
+  const [followingAuthors, setFollowingAuthors] = useState<Set<number>>(new Set());
+  const [togglingAuthors, setTogglingAuthors] = useState<Set<number>>(new Set());
+  const [isLoading, setIsLoading] = useState(!cachedFyp?.data);
 
   useEffect(() => {
     let mounted = true;
+    async function loadFyp() {
+      setIsLoading(true);
+      try {
+        // reader/fyp is public/optional-auth and returns full structured discovery sections
+        const res = await apiGet("reader/fyp");
+        if (!mounted) return;
 
-    async function loadHome() {
-      const requests: Promise<any>[] = [
-        apiGet("public/genres"),
-        apiGet("series", { per_page: 24 }),
-      ];
-      if (user) {
-        requests.push(apiGet("reader/fyp"));
-        requests.push(apiGet("reader/history", { per_page: 4 }));
-        requests.push(apiGet("wallet/daily-status"));
+        if (res.success && res.data) {
+          const d = res.data;
+          if (Array.isArray(d.popular_authors)) {
+            const initialFollowed = new Set<number>();
+            d.popular_authors.forEach((a: any) => {
+              if (a.is_following) initialFollowed.add(a.id);
+            });
+            setFollowingAuthors(initialFollowed);
+          }
+          const allItems = [
+            ...(Array.isArray(d.trending) ? d.trending : []),
+            ...(Array.isArray(d.recommended) ? d.recommended : []),
+            ...(Array.isArray(d.latest) ? d.latest : []),
+            ...(Array.isArray(d.featured) ? d.featured : []),
+            ...(Array.isArray(d.new_releases) ? d.new_releases : []),
+          ];
+          const unique = Array.from(
+            new Map(allItems.map((item: any) => [item.id, item])).values()
+          );
+
+          setFyp({
+            ...d,
+            trending:
+              Array.isArray(d.trending) && d.trending.length > 0
+                ? d.trending
+                : unique,
+            recommended:
+              Array.isArray(d.recommended) && d.recommended.length > 0
+                ? d.recommended
+                : unique,
+            latest:
+              Array.isArray(d.latest) && d.latest.length > 0
+                ? d.latest
+                : unique,
+            featured:
+              Array.isArray(d.featured) && d.featured.length > 0
+                ? d.featured
+                : unique.slice(0, 5),
+          });
+        } else {
+          // Fallback to general series list
+          const fallback = await apiGet("series?per_page=24");
+          if (mounted && fallback.success && fallback.data) {
+            const items = Array.isArray(fallback.data)
+              ? fallback.data
+              : fallback.data.data || [];
+            setFyp({
+              featured: items.slice(0, 5),
+              trending: items,
+              recommended: items,
+              latest: items,
+            });
+          }
+        }
+      } finally {
+        if (mounted) setIsLoading(false);
       }
-
-      const results = await Promise.all(requests);
-      if (!mounted) return;
-
-      const [genresRes, pubSeriesRes, fypRes, histRes, dailyRes] = results;
-
-      if (genresRes?.success && Array.isArray(genresRes.data)) {
-        setGenres(genresRes.data);
-      }
-
-      const pubList = extractList(pubSeriesRes?.data);
-      const fypPayload = fypRes?.data;
-      const fypRec = extractList(fypPayload);
-      const fypTrending = Array.isArray(fypPayload?.trending)
-        ? fypPayload.trending
-        : [];
-
-      const merged = fypRec.length > 0 ? fypRec : pubList;
-      setSeriesList(merged);
-      setFeaturedList(
-        fypTrending.length > 0 ? fypTrending : merged.slice(0, 5)
-      );
-
-      if (histRes?.success) {
-        setContinueReading(extractList(histRes.data).slice(0, 4));
-      }
-      if (dailyRes?.success && dailyRes.data) {
-        setDailyStatus(dailyRes.data);
-      }
-      setIsLoading(false);
     }
-
-    loadHome();
+    loadFyp();
     return () => {
       mounted = false;
     };
   }, [user]);
 
-  const handleClaimDaily = async () => {
+  // Featured Carousel auto-tick (5s)
+  const featured = Array.isArray(fyp?.featured)
+    ? fyp.featured
+    : Array.isArray(fyp?.trending)
+    ? fyp.trending
+    : extractList(fyp).slice(0, 5);
+
+  useEffect(() => {
+    if (featured.length <= 1) return;
+    const interval = setInterval(() => {
+      setCarouselIndex((prev) => (prev + 1) % featured.length);
+    }, 5000);
+    return () => clearInterval(interval);
+  }, [featured.length]);
+
+  const filterByFormat = (list: any[]) => {
+    if (!Array.isArray(list)) return [];
+    const active = list.filter(
+      (item) => item && !item.deleted_at && !item.series?.deleted_at
+    );
+    if (selectedFormat === "all") return active;
+    return active.filter((item) => {
+      const type = String(item?.au_type || item?.series?.au_type || "classic").toLowerCase();
+      return type === selectedFormat;
+    });
+  };
+
+  const handleToggleFollow = async (e: React.MouseEvent, authorId: number) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (!user) {
-      toast.info("Silakan masuk untuk klaim hadiah harian");
+      toast.info("Silakan masuk untuk mengikuti kreator ini");
+      router.push("/login");
       return;
     }
-    setIsClaimingDaily(true);
+    if (user.role === "author") {
+      toast.error("Beralih ke mode Reader untuk mengikuti kreator.");
+      return;
+    }
+    if (togglingAuthors.has(authorId)) return;
+
+    setTogglingAuthors((prev) => new Set(prev).add(authorId));
     try {
-      const [coinRes] = await Promise.all([
-        apiPost("wallet/daily-reward", {}),
-        apiPost("daily-login", {}).catch(() => null),
-      ]);
-      if (coinRes.success) {
-        toast.success(coinRes.message || "Hadiah harian berhasil diklaim!");
-        setDailyStatus({ ...dailyStatus, claimed_today: true, can_claim: false });
-        await refreshProfile();
+      const isCurrentlyFollowing = followingAuthors.has(authorId);
+      const res = await apiPost(`reader/follow/${authorId}/toggle`, {});
+      if (res.success) {
+        const nextState =
+          res.data?.following !== undefined
+            ? Boolean(res.data.following)
+            : !isCurrentlyFollowing;
+
+        setFollowingAuthors((prev) => {
+          const next = new Set(prev);
+          if (nextState) {
+            next.add(authorId);
+            toast.success("Berhasil mengikuti kreator!");
+          } else {
+            next.delete(authorId);
+            toast.success("Berhenti mengikuti kreator");
+          }
+          return next;
+        });
       } else {
-        toast.info(coinRes.message || "Hadiah harian sudah diklaim hari ini");
-        setDailyStatus({ ...dailyStatus, claimed_today: true, can_claim: false });
+        toast.error(res.message || "Gagal mengubah status ikuti");
       }
     } finally {
-      setIsClaimingDaily(false);
+      setTogglingAuthors((prev) => {
+        const next = new Set(prev);
+        next.delete(authorId);
+        return next;
+      });
     }
   };
 
-  const filteredSeries =
-    selectedGenre === "all"
-      ? seriesList
-      : seriesList.filter((s) => {
-          const gs = Array.isArray(s?.genres) ? s.genres : [];
-          return gs.some(
-            (g: any) =>
-              String(g?.slug || g?.name || g?.id).toLowerCase() ===
-              selectedGenre.toLowerCase()
-          );
-        });
+  const fallbackList = extractList(fyp);
+  const continueReading = filterByFormat(fyp?.continue_reading || []);
+  const trending = filterByFormat(
+    Array.isArray(fyp?.trending) && fyp.trending.length > 0
+      ? fyp.trending
+      : fallbackList
+  );
+  const popularAuthors = Array.isArray(fyp?.popular_authors) ? fyp.popular_authors : [];
+  const recommended = filterByFormat(
+    Array.isArray(fyp?.recommended) && fyp.recommended.length > 0
+      ? fyp.recommended
+      : fallbackList.slice(0, 6)
+  );
+  const newReleases = filterByFormat(fyp?.new_releases || []);
+  const latest = filterByFormat(
+    Array.isArray(fyp?.latest) && fyp.latest.length > 0
+      ? fyp.latest
+      : fallbackList
+  );
 
-  const heroSeries = featuredList[0] ?? seriesList[0];
+  const activeFeatured = featured[carouselIndex] || featured[0];
 
   return (
     <AppShell>
-      <div className="space-y-8">
-        {/* ─── Top Hero Spotlight & Daily Claim Bar ─── */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-          {/* Hero Banner */}
-          <div className="lg:col-span-2 pop-card relative overflow-hidden p-6 sm:p-8 flex flex-col justify-between min-h-[240px]">
-            {heroSeries ? (
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 z-10">
-                <div className="space-y-3 max-w-xl">
-                  <span
-                    style={{
-                      backgroundColor: tokens.accent,
-                      color: "#fff",
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold uppercase tracking-wider"
-                  >
-                    <Flame className="w-3.5 h-3.5" />
-                    <span>Sorotan Pilihan Hari Ini</span>
-                  </span>
-                  <h1 className="font-display text-2xl sm:text-3xl font-extrabold leading-tight">
-                    {heroSeries.title}
-                  </h1>
-                  <p
-                    style={{ color: tokens.textSecondary }}
-                    className="text-xs sm:text-sm line-clamp-3 leading-relaxed"
-                  >
-                    {heroSeries.synopsis ||
-                      heroSeries.description ||
-                      "Selami dunia cerita Alternative Universe & komik pilihan terbaik di Altverse."}
-                  </p>
-                  <div className="pt-2 flex flex-wrap items-center gap-3">
-                    <Link
-                      href={`/series/${heroSeries.id}`}
-                      className="pop-btn-primary px-5 py-2.5 text-xs inline-flex items-center gap-2"
-                    >
-                      <BookOpen className="w-4 h-4" />
-                      <span>Baca Sekarang</span>
-                    </Link>
-                    <Link
-                      href="/search"
-                      style={{
-                        backgroundColor: tokens.surfaceAlt,
-                        borderColor: tokens.border,
-                      }}
-                      className="px-4 py-2.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-80"
-                    >
-                      <Compass className="w-4 h-4" />
-                      <span>Eksplor Semua</span>
-                    </Link>
-                  </div>
-                </div>
-
-                {(heroSeries.cover_url || heroSeries.cover_image) && (
-                  <Link
-                    href={`/series/${heroSeries.id}`}
-                    className="w-28 sm:w-36 aspect-[3/4] rounded-2xl overflow-hidden border-2 shrink-0 shadow-lg hover:scale-105 transition"
-                    style={{ borderColor: tokens.border }}
-                  >
-                    <img
-                      src={resolveMediaUrl(
-                        heroSeries.cover_url || heroSeries.cover_image
-                      )}
-                      alt={heroSeries.title}
-                      className="w-full h-full object-cover"
-                    />
-                  </Link>
-                )}
-              </div>
-            ) : (
-              <div className="space-y-3">
-                <h1 className="font-display text-2xl font-extrabold">
-                  Selamat Datang di Altverse Web
-                </h1>
-                <p style={{ color: tokens.textSecondary }} className="text-sm">
-                  Platform baca komik, AU Klasik, dan AU Modern Phone interaktif.
-                </p>
-              </div>
-            )}
+      <div className="space-y-6">
+        {/* ─── Header: Home [AU] + Actions ─── */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2.5">
+              <h1 className="font-display text-2xl font-extrabold tracking-tight">
+                Home
+              </h1>
+              <span
+                style={{
+                  backgroundColor: tokens.accent,
+                  color: "#ffffff",
+                }}
+                className="px-2 py-0.5 rounded-md text-[11px] font-black tracking-wider uppercase shadow-[2px_2px_0px_rgba(29,22,17,0.25)]"
+              >
+                AU
+              </span>
+            </div>
+            <p style={{ color: tokens.textSecondary }} className="text-xs mt-0.5">
+              Find your next favorite AU story
+            </p>
           </div>
 
-          {/* Daily Reward & Studio Quick Card */}
-          <div className="pop-card p-5 flex flex-col justify-between space-y-4">
-            <div className="space-y-2">
-              <div className="flex items-center justify-between">
-                <span
-                  style={{ color: tokens.accent }}
-                  className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5"
-                >
-                  <Gift className="w-4 h-4" />
-                  <span>Check-In & Bonus Harian</span>
-                </span>
-                {dailyStatus?.streak ? (
-                  <span className="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/20 text-amber-400">
-                    Streak {dailyStatus.streak} Hari
-                  </span>
-                ) : null}
-              </div>
-              <h2 className="font-display text-lg font-extrabold">
-                Klaim Koin & XP Harianmu
-              </h2>
-              <p
-                style={{ color: tokens.textSecondary }}
-                className="text-xs leading-relaxed"
-              >
-                Login setiap hari untuk mengumpulkan koin buka episode terkunci dan naikkan Tier Reader-mu di Leaderboard.
-              </p>
-            </div>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/missions"
+              style={{
+                backgroundColor: tokens.surfaceAlt,
+                borderColor: tokens.border,
+              }}
+              className="p-2 rounded-xl border-[1.5px] text-amber-500 hover:opacity-80 transition flex items-center gap-1.5 text-xs font-bold"
+              title="Misi & Hadiah XP"
+            >
+              <Star className="w-4 h-4 fill-amber-400 text-amber-400" />
+              <span className="hidden sm:inline">Misi & XP</span>
+            </Link>
 
-            <div className="space-y-2.5">
-              <button
-                onClick={handleClaimDaily}
-                disabled={
-                  isClaimingDaily || dailyStatus?.claimed_today === true
-                }
-                className="pop-btn-primary w-full py-2.5 text-xs flex items-center justify-center gap-2 cursor-pointer"
-              >
-                <Sparkles className="w-4 h-4" />
-                <span>
-                  {dailyStatus?.claimed_today
-                    ? "Hadiah Hari Ini Sudah Diklaim"
-                    : isClaimingDaily
-                    ? "Mengklaim..."
-                    : "Klaim Hadiah Harian"}
-                </span>
-              </button>
-
-              <Link
-                href="/author/dashboard"
-                style={{
-                  backgroundColor: tokens.surfaceAlt,
-                  borderColor: tokens.border,
-                }}
-                className="w-full py-2 px-3 rounded-xl border text-xs font-bold flex items-center justify-between hover:opacity-90 transition"
-              >
-                <span className="flex items-center gap-2">
-                  <Wand2
-                    style={{ color: tokens.accent }}
-                    className="w-4 h-4"
-                  />
-                  <span>Buka AU Builder Studio</span>
-                </span>
-                <ChevronRight className="w-4 h-4" />
-              </Link>
-            </div>
+            <Link
+              href="/notifications"
+              style={{
+                backgroundColor: tokens.surfaceAlt,
+                borderColor: tokens.border,
+              }}
+              className="p-2 rounded-xl border-[1.5px] hover:opacity-80 transition relative"
+              title="Notifikasi"
+            >
+              <Bell className="w-4 h-4" />
+            </Link>
           </div>
         </div>
 
-        {/* ─── Continue Reading Row (if user has history) ─── */}
+        {/* ─── AU Format Filter Pills ─── */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 no-scrollbar select-none">
+          <button
+            onClick={() => setSelectedFormat("all")}
+            style={{
+              backgroundColor:
+                selectedFormat === "all" ? tokens.accent : tokens.surfaceAlt,
+              color: selectedFormat === "all" ? "#ffffff" : tokens.textPrimary,
+              borderColor: tokens.border,
+            }}
+            className="px-3.5 py-1.5 rounded-lg border-[1.5px] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+          >
+            <LayoutGrid className="w-3.5 h-3.5" />
+            <span>SEMUA FORMAT</span>
+          </button>
+
+          <button
+            onClick={() => setSelectedFormat("modern")}
+            style={{
+              backgroundColor:
+                selectedFormat === "modern" ? tokens.accent : tokens.surfaceAlt,
+              color:
+                selectedFormat === "modern" ? "#ffffff" : tokens.textPrimary,
+              borderColor: tokens.border,
+            }}
+            className="px-3.5 py-1.5 rounded-lg border-[1.5px] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            <span>AU MODERN (SIMULASI HP)</span>
+          </button>
+
+          <button
+            onClick={() => setSelectedFormat("classic")}
+            style={{
+              backgroundColor:
+                selectedFormat === "classic" ? tokens.accent : tokens.surfaceAlt,
+              color:
+                selectedFormat === "classic" ? "#ffffff" : tokens.textPrimary,
+              borderColor: tokens.border,
+            }}
+            className="px-3.5 py-1.5 rounded-lg border-[1.5px] text-xs font-extrabold flex items-center gap-1.5 shrink-0 transition cursor-pointer"
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            <span>AU KLASIK (THREAD & CHAT)</span>
+          </button>
+        </div>
+
+        {/* ─── Featured Carousel ─── */}
+        {featured.length > 0 && activeFeatured && (
+          <div className="pop-card relative overflow-hidden p-6 sm:p-8 flex flex-col justify-between min-h-[250px] shadow-[4px_4px_0px_rgba(29,22,17,0.25)]">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 z-10">
+              <div className="space-y-3 max-w-xl">
+                <span
+                  style={{
+                    backgroundColor: tokens.accent,
+                    color: "#ffffff",
+                  }}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[10.5px] font-black uppercase tracking-wider"
+                >
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>★ FEATURED</span>
+                </span>
+
+                <h2 className="font-display text-2xl sm:text-3xl font-black leading-tight">
+                  {activeFeatured.title}
+                </h2>
+
+                <p
+                  style={{ color: tokens.textSecondary }}
+                  className="text-xs sm:text-sm line-clamp-3 leading-relaxed"
+                >
+                  {activeFeatured.synopsis ||
+                    activeFeatured.description ||
+                    "Selami kisah seru Alternate Universe dengan pengalaman membaca interaktif di Altverse."}
+                </p>
+
+                <div className="pt-2 flex items-center gap-3">
+                  <Link
+                    href={`/series/${activeFeatured.id}`}
+                    className="pop-btn-primary px-5 py-2.5 text-xs inline-flex items-center gap-2"
+                  >
+                    <BookOpen className="w-4 h-4" />
+                    <span>Baca Sekarang</span>
+                  </Link>
+
+                  <span
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                    className="px-3 py-1.5 rounded-lg border text-xs font-bold"
+                  >
+                    oleh {activeFeatured.author?.pen_name || activeFeatured.author?.name || "Kreator Altverse"}
+                  </span>
+                </div>
+              </div>
+
+              {(activeFeatured.cover_url || activeFeatured.cover_image) && (
+                <Link
+                  href={`/series/${activeFeatured.id}`}
+                  className="w-28 sm:w-36 aspect-[3/4] rounded-xl overflow-hidden border-[1.5px] shrink-0 shadow-[3px_3px_0px_rgba(29,22,17,0.3)] hover:scale-105 transition"
+                  style={{ borderColor: tokens.border }}
+                >
+                  <img
+                    src={resolveMediaUrl(
+                      activeFeatured.cover_url || activeFeatured.cover_image
+                    )}
+                    alt={activeFeatured.title}
+                    className="w-full h-full object-cover"
+                  />
+                </Link>
+              )}
+            </div>
+
+            {/* Dots indicator */}
+            {featured.length > 1 && (
+              <div className="flex items-center justify-center gap-2 pt-5 z-10">
+                {featured.map((_: any, idx: number) => (
+                  <button
+                    key={idx}
+                    onClick={() => setCarouselIndex(idx)}
+                    style={{
+                      backgroundColor:
+                        carouselIndex === idx ? tokens.accent : tokens.border,
+                    }}
+                    className={`h-2 rounded-full transition-all cursor-pointer ${
+                      carouselIndex === idx ? "w-6" : "w-2 opacity-50"
+                    }`}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ─── Continue Reading ─── */}
         {continueReading.length > 0 && (
           <section className="space-y-3">
             <div className="flex items-center justify-between">
-              <h2 className="font-display text-lg font-extrabold flex items-center gap-2">
+              <h2 className="font-display text-lg font-black flex items-center gap-2">
                 <Clock style={{ color: tokens.accent }} className="w-5 h-5" />
-                <span>Lanjutkan Membaca</span>
+                <span>Continue Reading</span>
               </h2>
               <Link
                 href="/library"
                 style={{ color: tokens.accent }}
                 className="text-xs font-bold hover:underline flex items-center gap-1"
               >
-                <span>Lihat Riwayat</span>
+                <span>Lihat Pustaka</span>
                 <ChevronRight className="w-3.5 h-3.5" />
               </Link>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
               {continueReading.map((item: any, idx: number) => {
-                const s = item?.series ?? item;
-                const ep = item?.episode;
-                const seriesId = s?.id ?? item?.series_id;
-                const episodeId = ep?.id ?? item?.episode_id;
-                const href =
-                  seriesId && episodeId
-                    ? `/read/${seriesId}/${episodeId}`
-                    : `/series/${seriesId}`;
+                const { href, label, progress } = extractContinueReadingTarget(item);
                 return (
                   <Link
-                    key={item?.id ?? idx}
+                    key={item.series_id ?? item.id ?? idx}
                     href={href}
-                    className="pop-card p-3 flex items-center gap-3 hover:opacity-90 transition"
+                    className="pop-card p-3.5 flex items-center gap-3.5 hover:scale-[1.01] transition"
                   >
                     <div
-                      style={{ backgroundColor: tokens.surfaceAlt }}
-                      className="w-12 h-16 rounded-lg overflow-hidden shrink-0"
+                      style={{ borderColor: tokens.border }}
+                      className="w-14 h-18 rounded-lg overflow-hidden border-[1.5px] shrink-0 bg-zinc-200"
                     >
-                      {(s?.cover_url || s?.cover_image) && (
-                        <img
-                          src={resolveMediaUrl(s.cover_url || s.cover_image)}
-                          alt={s?.title || "Series"}
-                          className="w-full h-full object-cover"
-                        />
-                      )}
+                      <img
+                        src={resolveMediaUrl(item.cover_url || item.cover_image)}
+                        alt={item.title}
+                        onError={(e) => {
+                          applyMediaFallbackOnError(e.currentTarget);
+                        }}
+                        className="w-full h-full object-cover"
+                      />
                     </div>
-                    <div className="min-w-0 flex-1">
-                      <div className="text-xs font-extrabold truncate">
-                        {s?.title || item?.series_title || "Karya"}
-                      </div>
-                      <div
-                        style={{ color: tokens.accent }}
-                        className="text-[11px] font-bold truncate mt-0.5"
-                      >
-                        {ep?.title ||
-                          `Episode ${ep?.episode_number ?? item?.episode_number ?? 1}`}
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="font-display font-extrabold text-xs truncate">
+                        {item.title}
                       </div>
                       <div
                         style={{ color: tokens.textSecondary }}
-                        className="text-[10px] mt-1"
+                        className="text-[11px] truncate"
                       >
-                        Halaman {(item?.last_page ?? 0) + 1}
+                        {label}
+                      </div>
+                      {/* Reading progress bar */}
+                      <div className="w-full h-1.5 bg-zinc-300 rounded-full overflow-hidden mt-1.5">
+                        <div
+                          className="h-full rounded-full"
+                          style={{
+                            width: `${progress}%`,
+                            backgroundColor: tokens.accent,
+                          }}
+                        />
                       </div>
                     </div>
                   </Link>
@@ -379,87 +493,262 @@ export default function HomePage() {
           </section>
         )}
 
-        {/* ─── Genre Filter Bar ─── */}
-        <section className="space-y-4">
-          <div className="flex items-center justify-between gap-4 flex-wrap">
-            <div>
-              <h2 className="font-display text-xl font-extrabold">
-                For You Page (FYP) & Katalog Karya
-              </h2>
-              <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Pilih genre untuk menyaring komik, AU Klasik, dan AU Modern secara instan
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2 overflow-x-auto pb-1">
-            <button
-              onClick={() => setSelectedGenre("all")}
-              style={{
-                backgroundColor:
-                  selectedGenre === "all" ? tokens.accent : tokens.surface,
-                color: selectedGenre === "all" ? "#fff" : tokens.textPrimary,
-                borderColor:
-                  selectedGenre === "all" ? tokens.accent : tokens.border,
-              }}
-              className="px-3.5 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer transition"
+        {/* ─── Trending Now ─── */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="font-display text-lg font-black flex items-center gap-2">
+              <Flame className="w-5 h-5 text-amber-500" />
+              <span>Trending Now</span>
+            </h2>
+            <Link
+              href="/search?sort=trending"
+              style={{ color: tokens.accent }}
+              className="text-xs font-bold hover:underline flex items-center gap-1"
             >
-              Semua Genre
-            </button>
-            {genres.map((g: any) => {
-              const slug = String(g.slug || g.name);
-              const active = selectedGenre === slug;
-              return (
-                <button
-                  key={g.id ?? slug}
-                  onClick={() => setSelectedGenre(slug)}
-                  style={{
-                    backgroundColor: active ? tokens.accent : tokens.surface,
-                    color: active ? "#fff" : tokens.textPrimary,
-                    borderColor: active ? tokens.accent : tokens.border,
-                  }}
-                  className="px-3.5 py-1.5 rounded-full border text-xs font-bold shrink-0 cursor-pointer transition"
-                >
-                  {g.name}
-                </button>
-              );
-            })}
+              <span>Lihat Semua</span>
+              <ChevronRight className="w-3.5 h-3.5" />
+            </Link>
           </div>
 
-          {/* Series Grid */}
-          {isLoading ? (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {Array.from({ length: 10 }).map((_, i) => (
+          {isLoading && trending.length === 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+              {Array.from({ length: 6 }).map((_, i) => (
                 <div
                   key={i}
-                  style={{ backgroundColor: tokens.surface }}
-                  className="aspect-[3/4] rounded-2xl animate-pulse"
+                  style={{
+                    backgroundColor: tokens.surfaceAlt,
+                    borderColor: tokens.border,
+                  }}
+                  className="rounded-2xl border-[1.5px] aspect-[3/4] animate-pulse"
                 />
               ))}
             </div>
-          ) : filteredSeries.length === 0 ? (
-            <div className="pop-card p-10 text-center space-y-2">
-              <BookOpen
-                style={{ color: tokens.textSecondary }}
-                className="w-8 h-8 mx-auto opacity-50"
-              />
-              <div className="font-display font-bold text-sm">
-                Belum ada karya pada kategori ini
-              </div>
-              <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Coba pilih genre lain atau buat karya pertamamu di Author Studio!
-              </p>
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4">
-              {filteredSeries.map((s: any) => (
+          ) : trending.length > 0 ? (
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+              {trending.slice(0, 6).map((s: any) => (
                 <SeriesCard key={s.id} series={s} />
               ))}
             </div>
+          ) : (
+            <div
+              style={{
+                backgroundColor: tokens.surface,
+                borderColor: tokens.border,
+                color: tokens.textSecondary,
+              }}
+              className="p-8 rounded-2xl border-[1.5px] text-center text-xs"
+            >
+              Belum ada cerita trending untuk format ini. Coba pilih format lain di atas.
+            </div>
           )}
         </section>
+
+        {/* ─── Popular Authors ─── */}
+        {(popularAuthors.length > 0 || isLoading) && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-black flex items-center gap-2">
+                <PenTool style={{ color: tokens.accent }} className="w-5 h-5" />
+                <span>Popular Authors</span>
+              </h2>
+              <Link
+                href="/leaderboard?tab=authors"
+                style={{ color: tokens.accent }}
+                className="text-xs font-bold hover:underline flex items-center gap-1"
+              >
+                <span>Peringkat Author</span>
+                <ChevronRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+
+            {isLoading && popularAuthors.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {Array.from({ length: 4 }).map((_, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                    className="rounded-2xl border-[1.5px] h-36 animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {popularAuthors.map((author: any) => {
+                  const penName =
+                    author.pen_name || author.name || author.username || "Creator";
+                  const isFollowing = followingAuthors.has(author.id);
+                  const isBusy = togglingAuthors.has(author.id);
+
+                  return (
+                    <Link
+                      key={author.id}
+                      href={`/author-profile/${author.id}`}
+                      className="pop-card p-4 flex flex-col items-center text-center space-y-2.5 hover:scale-[1.02] transition"
+                    >
+                      <div
+                        style={{ borderColor: tokens.border }}
+                        className="w-16 h-16 rounded-full border-[1.5px] overflow-hidden bg-zinc-200 shadow-[2px_2px_0px_rgba(29,22,17,0.2)]"
+                      >
+                        {author.avatar_url ? (
+                          <img
+                            src={resolveMediaUrl(author.avatar_url)}
+                            alt={penName}
+                            className="w-full h-full object-cover"
+                          />
+                        ) : (
+                          <div
+                            style={{
+                              backgroundColor: tokens.accent,
+                              color: "#ffffff",
+                            }}
+                            className="w-full h-full flex items-center justify-center font-black text-lg"
+                          >
+                            {penName.charAt(0).toUpperCase()}
+                          </div>
+                        )}
+                      </div>
+
+                      <div className="space-y-0.5 min-w-0 w-full">
+                        <div className="font-display font-extrabold text-xs truncate">
+                          {penName}
+                        </div>
+                        <div
+                          style={{ color: tokens.textSecondary }}
+                          className="text-[10px] font-semibold uppercase tracking-wider"
+                        >
+                          {author.author_tier || "Author"}
+                        </div>
+                      </div>
+
+                      {user?.role !== "author" && user?.id !== author.id ? (
+                        <button
+                          onClick={(e) => handleToggleFollow(e, author.id)}
+                          disabled={isBusy}
+                          style={{
+                            backgroundColor: isFollowing
+                              ? tokens.surfaceAlt
+                              : tokens.accent,
+                            color: isFollowing ? tokens.textPrimary : "#ffffff",
+                            borderColor: tokens.border,
+                          }}
+                          className="w-full py-1.5 px-2 rounded-lg border text-[11px] font-bold flex items-center justify-center gap-1 cursor-pointer transition"
+                        >
+                          {isFollowing ? (
+                            <>
+                              <UserCheck className="w-3 h-3 text-emerald-500" />
+                              <span>Mengikuti</span>
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="w-3 h-3" />
+                              <span>Follow</span>
+                            </>
+                          )}
+                        </button>
+                      ) : (
+                        <div
+                          style={{
+                            backgroundColor: tokens.surfaceAlt,
+                            color: tokens.textSecondary,
+                            borderColor: tokens.border,
+                          }}
+                          className="w-full py-1.5 px-2 rounded-lg border text-[11px] font-bold text-center"
+                        >
+                          {user?.id === author.id ? "Profilmu" : "Lihat Karya →"}
+                        </div>
+                      )}
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ─── For You (Recommended) ─── */}
+        {(recommended.length > 0 || (isLoading && trending.length === 0)) && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-black flex items-center gap-2">
+                <Rocket style={{ color: tokens.accent }} className="w-5 h-5" />
+                <span>For You</span>
+              </h2>
+            </div>
+            {isLoading && recommended.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                    className="rounded-2xl border-[1.5px] aspect-[3/4] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {recommended.slice(0, 6).map((s: any) => (
+                  <SeriesCard key={s.id} series={s} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
+
+        {/* ─── New Releases ─── */}
+        {newReleases.length > 0 && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-black flex items-center gap-2">
+                <Sparkles className="w-5 h-5 text-amber-500" />
+                <span>New Releases</span>
+              </h2>
+            </div>
+            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+              {newReleases.slice(0, 6).map((s: any) => (
+                <SeriesCard key={s.id} series={s} />
+              ))}
+            </div>
+          </section>
+        )}
+
+        {/* ─── Latest Updates ─── */}
+        {(latest.length > 0 || (isLoading && trending.length === 0)) && (
+          <section className="space-y-3">
+            <div className="flex items-center justify-between">
+              <h2 className="font-display text-lg font-black flex items-center gap-2">
+                <Zap style={{ color: tokens.accent }} className="w-5 h-5" />
+                <span>Latest Updates</span>
+              </h2>
+            </div>
+            {isLoading && latest.length === 0 ? (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {Array.from({ length: 6 }).map((_, i) => (
+                  <div
+                    key={i}
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                    className="rounded-2xl border-[1.5px] aspect-[3/4] animate-pulse"
+                  />
+                ))}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 gap-3.5">
+                {latest.slice(0, 6).map((s: any) => (
+                  <SeriesCard key={s.id} series={s} />
+                ))}
+              </div>
+            )}
+          </section>
+        )}
       </div>
     </AppShell>
   );
 }
-

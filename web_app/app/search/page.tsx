@@ -23,7 +23,7 @@ import { useThemeStore } from "@/lib/theme-store";
 
 export default function SearchPage() {
   const { user } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
 
   const cachedSeries = getCached("series", { per_page: 24 });
   const cachedGenres = getCached("public/genres");
@@ -39,7 +39,8 @@ export default function SearchPage() {
 
   const [query, setQuery] = useState("");
   const [selectedGenre, setSelectedGenre] = useState("");
-  const [sortBy, setSortBy] = useState("popular");
+  const [selectedAuType, setSelectedAuType] = useState<string>("all");
+  const [sortBy, setSortBy] = useState("trending");
   const [seriesResults, setSeriesResults] = useState<any[]>(() =>
     extractSeries(cachedSeries?.data)
   );
@@ -74,7 +75,11 @@ export default function SearchPage() {
     const timer = setTimeout(async () => {
       const trimmed = query.trim();
       if (!trimmed && !selectedGenre) {
-        const res = await apiGet("series", { per_page: 24, sort: sortBy });
+        const res = await apiGet("series", {
+          per_page: 24,
+          sort: sortBy,
+          ...(selectedAuType !== "all" ? { au_type: selectedAuType } : {}),
+        });
         if (res.success) {
           setSeriesResults(extractSeries(res.data));
           setAuthorResults([]);
@@ -85,20 +90,25 @@ export default function SearchPage() {
 
       setIsLoading(true);
       const endpoint = user ? "reader/search" : "series";
-      const res = await apiGet(endpoint, {
+      const params: any = {
         q: trimmed,
         search: trimmed,
         genre: selectedGenre,
         sort: sortBy,
         per_page: 24,
-      });
+      };
+      if (selectedAuType !== "all") {
+        params.au_type = selectedAuType;
+      }
+      const res = await apiGet(endpoint, params);
       if (res.success) {
         setSeriesResults(extractSeries(res.data));
-        if (Array.isArray(res.data?.authors)) {
-          setAuthorResults(res.data.authors);
-        } else {
-          setAuthorResults([]);
-        }
+        const authorsList = Array.isArray(res.data?.authors)
+          ? res.data.authors
+          : Array.isArray(res.data?.users)
+          ? res.data.users
+          : [];
+        setAuthorResults(authorsList);
       }
       setIsLoading(false);
 
@@ -119,7 +129,7 @@ export default function SearchPage() {
     }, 300);
 
     return () => clearTimeout(timer);
-  }, [query, selectedGenre, sortBy, user]);
+  }, [query, selectedGenre, selectedAuType, sortBy, user]);
 
   const handleClearHistory = async () => {
     await apiDelete("reader/search/history");
@@ -129,12 +139,12 @@ export default function SearchPage() {
   return (
     <AppShell>
       <div className="space-y-6">
-        <div className="space-y-2">
-          <h1 className="font-display text-2xl font-extrabold">
-            Eksplor & Cari Karya
+        <div className="space-y-0.5">
+          <h1 className="font-display text-2xl font-extrabold tracking-tight">
+            Discover
           </h1>
-          <p style={{ color: tokens.textSecondary }} className="text-xs">
-            Temukan komik, AU Klasik, simulasi HP Modern, atau kreator favoritmu
+          <p style={{ color: tokens.textSecondary }} className="text-xs mt-0.5">
+            Cari cerita AU, kreator, dan genre favoritmu
           </p>
         </div>
 
@@ -149,7 +159,7 @@ export default function SearchPage() {
               type="text"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari judul AU, komik, karakter, atau nama author..."
+              placeholder="Cari judul AU Classic, HP Modern, karakter, atau nama author..."
               className="pop-input w-full pl-10 text-sm"
             />
           </div>
@@ -164,11 +174,52 @@ export default function SearchPage() {
               onChange={(e) => setSortBy(e.target.value)}
               className="pop-input text-xs font-bold cursor-pointer"
             >
+              <option value="trending">Trending Now</option>
               <option value="popular">Paling Populer</option>
               <option value="latest">Terbaru Diupdate</option>
-              <option value="views">Views Tertinggi</option>
+              <option value="liked">Paling Disukai (Likes)</option>
             </select>
           </div>
+        </div>
+
+        {/* AU Format Filter Buttons */}
+        <div className="flex items-center gap-2 overflow-x-auto pb-1 select-none">
+          <button
+            onClick={() => setSelectedAuType("all")}
+            style={{
+              backgroundColor:
+                selectedAuType === "all" ? tokens.accent : tokens.surfaceAlt,
+              color: selectedAuType === "all" ? "#ffffff" : tokens.textPrimary,
+              borderColor: tokens.border,
+            }}
+            className="px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 transition cursor-pointer"
+          >
+            Semua Format
+          </button>
+          <button
+            onClick={() => setSelectedAuType("modern")}
+            style={{
+              backgroundColor:
+                selectedAuType === "modern" ? tokens.accent : tokens.surfaceAlt,
+              color: selectedAuType === "modern" ? "#ffffff" : tokens.textPrimary,
+              borderColor: tokens.border,
+            }}
+            className="px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 transition cursor-pointer"
+          >
+            AU Modern (HP)
+          </button>
+          <button
+            onClick={() => setSelectedAuType("classic")}
+            style={{
+              backgroundColor:
+                selectedAuType === "classic" ? tokens.accent : tokens.surfaceAlt,
+              color: selectedAuType === "classic" ? "#ffffff" : tokens.textPrimary,
+              borderColor: tokens.border,
+            }}
+            className="px-3 py-1.5 rounded-lg border text-xs font-bold shrink-0 transition cursor-pointer"
+          >
+            AU Classic (Thread)
+          </button>
         </div>
 
         {/* Live Suggestions & Search History */}

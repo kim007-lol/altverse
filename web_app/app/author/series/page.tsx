@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   Layers,
   Plus,
@@ -12,6 +13,8 @@ import {
   MessageSquare,
   X,
   Upload,
+  BookOpen,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
@@ -28,7 +31,8 @@ import {
 import { useThemeStore } from "@/lib/theme-store";
 
 export default function AuthorSeriesManagementPage() {
-  const tokens = useThemeStore((s) => s.getTokens());
+  const router = useRouter();
+  const tokens = useThemeStore((s) => s.tokens);
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
@@ -61,6 +65,7 @@ export default function AuthorSeriesManagementPage() {
   const [ageRating, setAgeRating] = useState("13+");
   const [selectedGenreIds, setSelectedGenreIds] = useState<number[]>([]);
   const [coverUrl, setCoverUrl] = useState("");
+  const [sourceUrl, setSourceUrl] = useState("");
   const [charactersJson, setCharactersJson] = useState(
     JSON.stringify(
       [
@@ -96,6 +101,7 @@ export default function AuthorSeriesManagementPage() {
     setAgeRating("13+");
     setSelectedGenreIds([]);
     setCoverUrl("");
+    setSourceUrl("");
     setShowModal(true);
   };
 
@@ -110,6 +116,7 @@ export default function AuthorSeriesManagementPage() {
     );
     setAgeRating(s.age_rating || "13+");
     setCoverUrl(s.cover_url || s.cover_image || "");
+    setSourceUrl(s.source_url || "");
     const gIds = Array.isArray(s.genres)
       ? s.genres.map((g: any) => Number(g.id)).filter(Boolean)
       : [];
@@ -127,8 +134,13 @@ export default function AuthorSeriesManagementPage() {
     setIsUploadingCover(true);
     try {
       const res = await apiUploadMedia(file, "cover");
-      if (res.success && res.data?.url) {
-        setCoverUrl(res.data.url);
+      const url =
+        res.data?.path ||
+        res.data?.public_url ||
+        res.data?.url ||
+        "";
+      if (res.success && url) {
+        setCoverUrl(url);
         toast.success("Cover berhasil diunggah!");
       } else {
         toast.error(res.message || "Gagal mengunggah cover");
@@ -154,6 +166,7 @@ export default function AuthorSeriesManagementPage() {
         age_rating: ageRating,
         genre_ids: selectedGenreIds,
         cover_url: coverUrl.trim(),
+        source_url: sourceUrl.trim(),
         characters: charactersJson,
       };
 
@@ -168,6 +181,12 @@ export default function AuthorSeriesManagementPage() {
             : "Karya baru berhasil dibuat!"
         );
         setShowModal(false);
+        const createdSeries = res.data?.series ?? res.data;
+        const createdSeriesId = Number(createdSeries?.id ?? 0);
+        if (!editingSeries && createdSeriesId > 0) {
+          router.push(`/author/series/${createdSeriesId}/episodes`);
+          return;
+        }
         await loadSeries(true);
       } else {
         toast.error(res.message || "Gagal menyimpan karya");
@@ -181,7 +200,7 @@ export default function AuthorSeriesManagementPage() {
     const res = await apiPost(`author/series/${id}/publish`, {});
     if (res.success) {
       toast.success("Karya berhasil dipublikasikan!");
-      loadSeries(true);
+      await loadSeries(true);
     } else {
       toast.error(res.message || "Gagal mempublikasikan karya");
     }
@@ -200,8 +219,15 @@ export default function AuthorSeriesManagementPage() {
     }
   };
 
+  const isSeriesPublished = (status?: string | null) => {
+    const s = String(status || "draft").toLowerCase();
+    return s !== "draft";
+  };
+
   const filtered = seriesList.filter((s) => {
     if (statusFilter === "all") return true;
+    if (statusFilter === "published") return isSeriesPublished(s.status);
+    if (statusFilter === "draft") return !isSeriesPublished(s.status);
     return String(s.status || "draft").toLowerCase() === statusFilter;
   });
 
@@ -307,12 +333,12 @@ export default function AuthorSeriesManagementPage() {
                       <div className="flex items-center gap-2 flex-wrap">
                         <span
                           className={`px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase ${
-                            status === "published"
+                            isSeriesPublished(s.status)
                               ? "bg-emerald-500/20 text-emerald-400"
                               : "bg-amber-500/20 text-amber-400"
                           }`}
                         >
-                          {status}
+                          {isSeriesPublished(s.status) ? "PUBLISHED" : "DRAFT"}
                         </span>
                         <span
                           style={{
@@ -324,15 +350,42 @@ export default function AuthorSeriesManagementPage() {
                           {isModern ? (
                             <>
                               <Smartphone className="w-3 h-3" />
-                              <span>Modern HP</span>
+                              <span>AU Modern</span>
                             </>
                           ) : (
                             <>
                               <MessageSquare className="w-3 h-3" />
-                              <span>Classic / Komik</span>
+                              <span>AU Classic</span>
                             </>
                           )}
                         </span>
+                        {Boolean(String(s.source_url || "").trim()) && (
+                          <a
+                            href={
+                              String(s.source_url).startsWith("http")
+                                ? String(s.source_url)
+                                : `https://${String(s.source_url)}`
+                            }
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              backgroundColor: "#FF6122",
+                              color: "#ffffff",
+                            }}
+                            className="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase inline-flex items-center gap-1 hover:opacity-90"
+                            title="Buka Link Wattpad / Referensi"
+                          >
+                            <BookOpen className="w-3 h-3" />
+                            <span>
+                              {String(s.source_url)
+                                .toLowerCase()
+                                .includes("wattpad")
+                                ? "Wattpad"
+                                : "Referensi"}
+                            </span>
+                            <ExternalLink className="w-2.5 h-2.5" />
+                          </a>
+                        )}
                       </div>
 
                       <h3 className="font-display font-extrabold text-base truncate mt-1">
@@ -364,7 +417,7 @@ export default function AuthorSeriesManagementPage() {
                         <Edit3 className="w-3.5 h-3.5" />
                         <span>Edit</span>
                       </button>
-                      {status !== "published" && (
+                      {!isSeriesPublished(s.status) && (
                         <button
                           onClick={() => handlePublishSeries(s.id)}
                           className="px-3 py-1.5 rounded-xl bg-emerald-600 text-white text-xs font-bold inline-flex items-center gap-1 cursor-pointer"
@@ -433,7 +486,7 @@ export default function AuthorSeriesManagementPage() {
                     }
                     className="pop-input w-full text-xs font-bold"
                   >
-                    <option value="classic">AU Klasik / Komik Gambar</option>
+                    <option value="classic">AU Classic (Visual & Narasi)</option>
                     <option value="modern">AU Modern (Simulasi HP)</option>
                   </select>
                 </div>
@@ -487,6 +540,37 @@ export default function AuthorSeriesManagementPage() {
                     />
                   </label>
                 </div>
+              </div>
+
+              {/* Wattpad / Source Reference URL */}
+              <div
+                style={{
+                  backgroundColor: tokens.surfaceAlt,
+                  borderColor: "rgba(255, 97, 34, 0.35)",
+                }}
+                className="p-3 rounded-xl border space-y-1.5"
+              >
+                <label className="flex items-center gap-1.5 text-xs font-extrabold">
+                  <BookOpen
+                    className="w-3.5 h-3.5"
+                    style={{ color: "#FF6122" }}
+                  />
+                  <span>Link Wattpad / Referensi Cerita (Opsional)</span>
+                </label>
+                <p
+                  style={{ color: tokens.textSecondary }}
+                  className="text-[11px] leading-relaxed"
+                >
+                  Jika diisi, pembaca akan melihat penanda & tombol khusus di
+                  halaman series untuk membuka karya Wattpad / referensimu.
+                </p>
+                <input
+                  type="url"
+                  value={sourceUrl}
+                  onChange={(e) => setSourceUrl(e.target.value)}
+                  placeholder="https://www.wattpad.com/story/..."
+                  className="pop-input w-full text-xs"
+                />
               </div>
 
               {/* Genres Multi-select */}

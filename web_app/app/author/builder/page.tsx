@@ -16,7 +16,7 @@ import { apiGet, getCached, resolveMediaUrl } from "@/lib/api-client";
 import { useThemeStore } from "@/lib/theme-store";
 
 export default function AuBuilderHubPage() {
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
@@ -69,7 +69,7 @@ export default function AuBuilderHubPage() {
               <span>AU Builder Studio Hub</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Pilih karya dan episode untuk langsung membuka Classic AU Studio, Modern Phone Studio, atau Comic Page Editor
+              Pilih karya dan episode untuk langsung membuka Classic AU Studio, Modern Phone Studio, atau Visual Page Editor
             </p>
           </div>
 
@@ -98,10 +98,10 @@ export default function AuBuilderHubPage() {
           </div>
 
           <div className="pop-card p-5 space-y-2">
-            <Smartphone className="w-6 h-6 text-purple-400" />
+            <Smartphone style={{ color: tokens.accent }} className="w-6 h-6" />
             <div className="font-display font-extrabold text-sm flex items-center gap-2">
               <span>2. Modern Phone Studio</span>
-              <span className="px-2 py-0.5 rounded-full text-[10px] bg-amber-400 text-zinc-950 font-black">
+              <span className="px-2 py-0.5 rounded-md text-[10px] bg-amber-400 text-zinc-950 font-black">
                 INTERAKTIF
               </span>
             </div>
@@ -113,10 +113,10 @@ export default function AuBuilderHubPage() {
           <div className="pop-card p-5 space-y-2">
             <ImageIcon className="w-6 h-6 text-sky-400" />
             <div className="font-display font-extrabold text-sm">
-              3. Comic Page & BGM Editor
+              3. Visual Page & BGM Editor
             </div>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Unggah halaman komik/webtoon resolusi tinggi, atur urutan halaman, dan tambahkan musik latar (BGM) episode.
+              Unggah halaman visual resolusi tinggi, atur urutan halaman, dan tambahkan musik latar (BGM) episode.
             </p>
           </div>
         </div>
@@ -195,7 +195,7 @@ export default function AuBuilderHubPage() {
                       className="p-4 rounded-2xl border flex flex-col justify-between space-y-3"
                     >
                       <div className="font-display font-extrabold text-sm">
-                        #{ep.episode_number ?? idx + 1} — {ep.title}
+                        #{ep.episode_number ?? idx + 1} - {ep.title}
                       </div>
                       <div className="flex flex-wrap gap-2">
                         <Link
@@ -211,10 +211,13 @@ export default function AuBuilderHubPage() {
                             backgroundColor: tokens.surface,
                             borderColor: tokens.border,
                           }}
-                          className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1"
+                          className="px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1"
                         >
-                          <Sparkles className="w-3.5 h-3.5 text-purple-400" />
-                          <span>Modern HP</span>
+                          <Sparkles
+                            style={{ color: tokens.accent }}
+                            className="w-3.5 h-3.5"
+                          />
+                          <span>AU Modern</span>
                         </Link>
                         <Link
                           href={`/author/episodes/${ep.id}/pages?seriesId=${selectedSeriesId}`}

@@ -19,12 +19,17 @@ import {
   User,
   Share2,
   X,
+  Users,
+  Layers,
+  BookOpen,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import {
   apiGet,
   apiPost,
+  applyMediaFallbackOnError,
   getCached,
   resolveMediaUrl,
 } from "@/lib/api-client";
@@ -34,15 +39,15 @@ import { useThemeStore } from "@/lib/theme-store";
 export default function SeriesDetailPage() {
   const params = useParams();
   const router = useRouter();
-  const seriesId = Number(params?.id);
+  const rawId = String(params?.id || "");
   const { user, refreshProfile } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
 
   const cachedSeries =
-    getCached(`reader/series/${seriesId}`) ?? getCached(`series/${seriesId}`);
+    getCached(`reader/series/${rawId}`) ?? getCached(`series/${rawId}`);
   const cachedEps =
-    getCached(`reader/series/${seriesId}/episodes`) ??
-    getCached(`series/${seriesId}/episodes`);
+    getCached(`reader/series/${rawId}/episodes`) ??
+    getCached(`series/${rawId}/episodes`);
 
   const extractSeriesObj = (d: any) => d?.series ?? d;
   const extractEpisodes = (d: any): any[] => {
@@ -57,9 +62,14 @@ export default function SeriesDetailPage() {
   const [series, setSeries] = useState<any>(() =>
     extractSeriesObj(cachedSeries?.data)
   );
+  const seriesId = Number(series?.id || (Number(rawId) ? Number(rawId) : 0));
+  const seriesSlug = series?.slug || rawId;
+
   const [episodes, setEpisodes] = useState<any[]>(() =>
     extractEpisodes(cachedEps?.data)
   );
+  const [episodeSectionTab, setEpisodeSectionTab] = useState<"episodes" | "masterlist">("episodes");
+  const [masterlistData, setMasterlistData] = useState<any>(null);
   const [isBookmarked, setIsBookmarked] = useState<boolean>(false);
   const [isLiked, setIsLiked] = useState<boolean>(false);
   const [likesCount, setLikesCount] = useState<number>(0);
@@ -78,19 +88,23 @@ export default function SeriesDetailPage() {
   const [showReportModal, setShowReportModal] = useState(false);
   const [reportReason, setReportReason] = useState("Konten tidak pantas / spam");
   const [reportDesc, setReportDesc] = useState("");
+  const [isReporting, setIsReporting] = useState(false);
 
   useEffect(() => {
-    if (!seriesId) return;
+    if (!rawId) return;
     let mounted = true;
 
     async function loadDetail() {
-      const sEndpoint = user ? `reader/series/${seriesId}` : `series/${seriesId}`;
+      const sEndpoint = user ? `reader/series/${rawId}` : `series/${rawId}`;
       const epEndpoint = user
-        ? `reader/series/${seriesId}/episodes`
-        : `series/${seriesId}/episodes`;
+        ? `reader/series/${rawId}/episodes`
+        : `series/${rawId}/episodes`;
 
-      const reqs: Promise<any>[] = [apiGet(sEndpoint), apiGet(epEndpoint)];
-      if (user) {
+      const reqs: Promise<any>[] = [
+        apiGet(sEndpoint, undefined, { forceRefresh: true }),
+        apiGet(epEndpoint, { per_page: 100 }, { forceRefresh: true }),
+      ];
+      if (user && seriesId) {
         reqs.push(apiGet(`reader/bookmarks/${seriesId}/check`));
       }
 
@@ -100,18 +114,21 @@ export default function SeriesDetailPage() {
       if (sRes?.success && sRes.data) {
         const sObj = extractSeriesObj(sRes.data);
         setSeries(sObj);
-        setIsLiked(Boolean(sObj?.is_liked ?? sRes.data?.is_liked));
-        setLikesCount(
-          Number(sObj?.total_likes ?? sObj?.likes_count ?? 0)
-        );
+        setLikesCount(Number(sObj?.total_likes || sObj?.likes_count || 0));
+        setIsLiked(Boolean(sObj?.is_liked));
+        apiGet(`reader/series/${encodeURIComponent(rawId)}/masterlist`)
+          .then((mlRes) => {
+            if (mounted && mlRes?.success && mlRes.data) {
+              setMasterlistData(mlRes.data);
+            }
+          })
+          .catch(() => null);
       }
-      if (epRes?.success) {
+      if (epRes?.success && epRes.data) {
         setEpisodes(extractEpisodes(epRes.data));
       }
-      if (bmRes?.success && bmRes.data) {
-        setIsBookmarked(
-          Boolean(bmRes.data?.bookmarked ?? bmRes.data?.is_bookmarked)
-        );
+      if (bmRes?.success) {
+        setIsBookmarked(Boolean(bmRes.data?.bookmarked ?? bmRes.data?.is_bookmarked));
       }
       setIsLoading(false);
     }
@@ -120,7 +137,7 @@ export default function SeriesDetailPage() {
     return () => {
       mounted = false;
     };
-  }, [seriesId, user]);
+  }, [rawId, seriesId, user]);
 
   const handleToggleLike = async () => {
     if (!user) {
@@ -206,6 +223,13 @@ export default function SeriesDetailPage() {
     e.preventDefault();
     const authorId = series?.author_id ?? series?.author?.id;
     if (!authorId) return;
+    const currentCoins = Number(user?.coins ?? user?.coin_balance ?? 0);
+    if (tipAmount > currentCoins) {
+      toast.error(
+        `Saldo koinmu (${currentCoins}) tidak mencukupi untuk kirim tip ${tipAmount} Koin.`
+      );
+      return;
+    }
     setIsSendingTip(true);
     try {
       const res = await apiPost("wallet/tip", {
@@ -229,18 +253,28 @@ export default function SeriesDetailPage() {
 
   const handleReportSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const res = await apiPost("reports", {
-      target_type: "series",
-      target_id: seriesId,
-      reason: reportReason,
-      description: reportDesc.trim(),
-    });
-    if (res.success) {
-      toast.success("Laporan berhasil dikirim ke tim moderasi");
-      setShowReportModal(false);
-      setReportDesc("");
-    } else {
-      toast.error(res.message || "Gagal mengirim laporan");
+    if (isReporting) return;
+    if (!user) {
+      toast.info("Silakan login untuk mengirim laporan");
+      return;
+    }
+    setIsReporting(true);
+    try {
+      const res = await apiPost("reports", {
+        target_type: "series",
+        target_id: seriesId,
+        reason: reportReason,
+        description: reportDesc.trim(),
+      });
+      if (res.success) {
+        toast.success("Laporan berhasil dikirim ke tim moderasi");
+        setShowReportModal(false);
+        setReportDesc("");
+      } else {
+        toast.error(res.message || "Gagal mengirim laporan");
+      }
+    } finally {
+      setIsReporting(false);
     }
   };
 
@@ -280,10 +314,27 @@ export default function SeriesDetailPage() {
   const author = series.author ?? {};
   const authorId = series.author_id ?? author.id;
   const authorName =
-    author.display_name || author.name || author.username || "Kreator Altverse";
+    author.pen_name || author.display_name || author.name || author.username || "Kreator Altverse";
   const auType = String(series.au_type || "classic").toLowerCase();
   const genres = Array.isArray(series.genres) ? series.genres : [];
   const firstEpisode = episodes[0];
+  const rawSourceUrl = String(series.source_url || "").trim();
+  const normalizedSourceUrl = rawSourceUrl
+    ? rawSourceUrl.startsWith("http://") || rawSourceUrl.startsWith("https://")
+      ? rawSourceUrl
+      : `https://${rawSourceUrl}`
+    : "";
+  const isWattpadSource = rawSourceUrl.toLowerCase().includes("wattpad");
+  const sourceBadgeLabel = isWattpadSource
+    ? "TERSEDIA DI WATTPAD"
+    : "LINK REFERENSI CERITA";
+  const sourceCardTitle = isWattpadSource
+    ? "Baca Karya Referensi di Wattpad"
+    : "Buka Tautan Karya / Referensi";
+  const sourceCardSubtitle = isWattpadSource
+    ? "Series ini memiliki tautan resmi ke karya Wattpad kreator"
+    : "Kreator mencantumkan link referensi eksternal untuk series ini";
+  const sourceCtaLabel = isWattpadSource ? "Buka Wattpad" : "Buka Link";
 
   return (
     <AppShell>
@@ -307,6 +358,9 @@ export default function SeriesDetailPage() {
               <img
                 src={cover}
                 alt={series.title}
+                onError={(e) => {
+                  applyMediaFallbackOnError(e.currentTarget);
+                }}
                 className="w-full h-full object-cover"
               />
             ) : null}
@@ -317,11 +371,10 @@ export default function SeriesDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <span
                   style={{
-                    backgroundColor:
-                      auType === "modern" ? "#7C3AED" : tokens.accent,
+                    backgroundColor: tokens.accent,
                     color: "#fff",
                   }}
-                  className="px-2.5 py-1 rounded-lg text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1"
+                  className="px-2.5 py-1 rounded-md border border-black/15 text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1"
                 >
                   {auType === "modern" ? (
                     <>
@@ -331,7 +384,7 @@ export default function SeriesDetailPage() {
                   ) : (
                     <>
                       <MessageSquare className="w-3.5 h-3.5" />
-                      <span>AU Klasik / Komik</span>
+                      <span>AU Classic</span>
                     </>
                   )}
                 </span>
@@ -348,6 +401,23 @@ export default function SeriesDetailPage() {
                     {g?.name || g}
                   </span>
                 ))}
+
+                {normalizedSourceUrl && (
+                  <a
+                    href={normalizedSourceUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    style={{
+                      backgroundColor: "#FF6122",
+                      color: "#ffffff",
+                    }}
+                    className="px-2.5 py-1 rounded-md text-[11px] font-extrabold uppercase tracking-wider inline-flex items-center gap-1.5 hover:opacity-90 transition-opacity"
+                  >
+                    <BookOpen className="w-3.5 h-3.5" />
+                    <span>{sourceBadgeLabel}</span>
+                    <ExternalLink className="w-3 h-3" />
+                  </a>
+                )}
               </div>
 
               <h1 className="font-display text-2xl sm:text-3xl font-extrabold leading-tight">
@@ -375,6 +445,67 @@ export default function SeriesDetailPage() {
                   series.description ||
                   "Belum ada sinopsis untuk karya ini."}
               </p>
+
+              {normalizedSourceUrl && (
+                <a
+                  href={normalizedSourceUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  style={{
+                    backgroundColor: tokens.surfaceAlt,
+                    borderColor: "rgba(255, 97, 34, 0.55)",
+                  }}
+                  className="mt-2 p-3.5 rounded-2xl border flex items-center justify-between gap-3 hover:opacity-95 transition-all group"
+                >
+                  <div className="flex items-center gap-3 min-w-0">
+                    <div
+                      style={{
+                        backgroundColor: "rgba(255, 97, 34, 0.14)",
+                        borderColor: "rgba(255, 97, 34, 0.35)",
+                      }}
+                      className="w-10 h-10 rounded-xl border flex items-center justify-center shrink-0"
+                    >
+                      <BookOpen
+                        className="w-5 h-5"
+                        style={{ color: "#FF6122" }}
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span
+                          style={{
+                            backgroundColor: "#FF6122",
+                            color: "#ffffff",
+                          }}
+                          className="px-1.5 py-0.5 rounded text-[9px] font-extrabold uppercase tracking-wider"
+                        >
+                          {sourceBadgeLabel}
+                        </span>
+                      </div>
+                      <div className="font-display font-extrabold text-xs sm:text-sm truncate mt-1">
+                        {sourceCardTitle}
+                      </div>
+                      <div
+                        style={{ color: tokens.textSecondary }}
+                        className="text-[11px] truncate"
+                      >
+                        {sourceCardSubtitle}
+                      </div>
+                    </div>
+                  </div>
+
+                  <span
+                    style={{
+                      backgroundColor: "#FF6122",
+                      color: "#ffffff",
+                    }}
+                    className="px-3 py-2 rounded-xl text-xs font-extrabold inline-flex items-center gap-1.5 shrink-0"
+                  >
+                    <span>{sourceCtaLabel}</span>
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </span>
+                </a>
+              )}
             </div>
 
             {/* Stats & Action Buttons */}
@@ -402,7 +533,7 @@ export default function SeriesDetailPage() {
               <div className="flex flex-wrap items-center gap-2.5">
                 {firstEpisode && (
                   <Link
-                    href={`/read/${seriesId}/${firstEpisode.id}`}
+                    href={`/series/${seriesSlug}/${firstEpisode.episode_number || firstEpisode.id}`}
                     className="pop-btn-primary px-5 py-2.5 text-xs inline-flex items-center gap-2"
                   >
                     <Play className="w-4 h-4 fill-current" />
@@ -508,13 +639,168 @@ export default function SeriesDetailPage() {
 
         {/* ─── Episode List ─── */}
         <section className="pop-card p-5 sm:p-6 space-y-4">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h2 className="font-display text-lg font-extrabold">
               Daftar Episode ({episodes.length})
             </h2>
+            <div
+              className="inline-flex rounded-xl border p-1 gap-1"
+              style={{ backgroundColor: tokens.surfaceAlt, borderColor: tokens.border }}
+            >
+              <button
+                type="button"
+                onClick={() => setEpisodeSectionTab("episodes")}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                style={{
+                  backgroundColor:
+                    episodeSectionTab === "episodes" ? tokens.accent : "transparent",
+                  color:
+                    episodeSectionTab === "episodes" ? "#fff" : tokens.textSecondary,
+                }}
+              >
+                <BookOpen className="w-3.5 h-3.5" />
+                <span>Episode</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setEpisodeSectionTab("masterlist")}
+                className="px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition"
+                style={{
+                  backgroundColor:
+                    episodeSectionTab === "masterlist" ? tokens.accent : "transparent",
+                  color:
+                    episodeSectionTab === "masterlist" ? "#fff" : tokens.textSecondary,
+                }}
+              >
+                <Layers className="w-3.5 h-3.5" />
+                <span>Masterlist &amp; Cast</span>
+              </button>
+            </div>
           </div>
 
-          {episodes.length === 0 ? (
+          {episodeSectionTab === "masterlist" ? (
+            <div className="space-y-6">
+              {Array.isArray(masterlistData?.cast) && masterlistData.cast.length > 0 ? (
+                <div className="space-y-2.5">
+                  <h3 className="text-xs font-extrabold uppercase tracking-wider flex items-center gap-1.5 opacity-75">
+                    <Users className="w-3.5 h-3.5" />
+                    <span>Cast ({masterlistData.cast.length})</span>
+                  </h3>
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                    {masterlistData.cast.map((c: any) => (
+                      <div
+                        key={c.id}
+                        className="rounded-xl border p-3 flex items-center gap-2.5"
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                        }}
+                      >
+                        {c.avatar_path ? (
+                          <img
+                            src={resolveMediaUrl(c.avatar_path)}
+                            alt={c.name}
+                            onError={(e) => {
+                              applyMediaFallbackOnError(e.currentTarget);
+                            }}
+                            className="w-10 h-10 rounded-full object-cover shrink-0 border"
+                            style={{ borderColor: tokens.border }}
+                          />
+                        ) : (
+                          <div className="w-10 h-10 rounded-full bg-indigo-500/20 text-indigo-300 flex items-center justify-center text-xs font-extrabold shrink-0">
+                            {String(c.name || "?").slice(0, 2).toUpperCase()}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="text-xs font-extrabold truncate">{c.name}</div>
+                          {c.handle ? (
+                            <div
+                              className="text-[11px] truncate"
+                              style={{ color: tokens.textSecondary }}
+                            >
+                              {c.handle.startsWith("@") ? c.handle : `@${c.handle}`}
+                            </div>
+                          ) : null}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ) : null}
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {(Array.isArray(masterlistData?.parts) && masterlistData.parts.length > 0
+                  ? masterlistData.parts
+                  : episodes.map((ep: any, idx: number) => ({
+                      episode_id: ep.id,
+                      episode_number: ep.episode_number ?? idx + 1,
+                      title: ep.title,
+                      coin_price: Number(ep.coin_price ?? ep.price ?? 0),
+                      slide_count: Number(ep.pages_count ?? 0),
+                      teaser_image: "",
+                      first_panel_uid: "",
+                    }))
+                ).map((part: any, idx: number) => {
+                  const epTarget = `/series/${seriesSlug}/${part.episode_number ?? part.episode_id}${
+                    part.first_panel_uid
+                      ? `?panel=${encodeURIComponent(part.first_panel_uid)}`
+                      : ""
+                  }`;
+                  const thumb = part.teaser_image ? resolveMediaUrl(part.teaser_image) : "";
+                  return (
+                    <Link
+                      key={part.episode_id || idx}
+                      href={epTarget}
+                      className="rounded-xl border p-3 flex items-center gap-3 hover:opacity-90 transition"
+                      style={{
+                        backgroundColor: tokens.surfaceAlt,
+                        borderColor: tokens.border,
+                      }}
+                    >
+                      {thumb ? (
+                        <img
+                          src={thumb}
+                          alt={part.title}
+                          onError={(e) => {
+                            applyMediaFallbackOnError(e.currentTarget);
+                          }}
+                          className="w-14 h-16 rounded-lg object-cover shrink-0 border"
+                          style={{ borderColor: tokens.border }}
+                        />
+                      ) : (
+                        <div className="w-14 h-16 rounded-lg bg-black/15 flex items-center justify-center text-xs font-extrabold shrink-0">
+                          #{part.episode_number ?? idx + 1}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1 space-y-1">
+                        <div className="text-[11px] font-bold uppercase tracking-wider opacity-70">
+                          Part {part.episode_number ?? idx + 1} · {part.slide_count || 0} Slide
+                        </div>
+                        <div className="text-xs font-extrabold truncate">{part.title}</div>
+                        <div
+                          className="inline-flex items-center gap-1 text-[11px] font-bold"
+                          style={{ color: tokens.accent }}
+                        >
+                          {Number(part.coin_price || 0) > 0 ? (
+                            <>
+                              {part.unlocked === true ? (
+                                <Unlock className="w-3 h-3 shrink-0" />
+                              ) : (
+                                <Lock className="w-3 h-3 shrink-0" />
+                              )}
+                              <span>{part.coin_price} Koin</span>
+                            </>
+                          ) : (
+                            <span>Gratis</span>
+                          )}
+                        </div>
+                      </div>
+                    </Link>
+                  );
+                })}
+              </div>
+            </div>
+          ) : episodes.length === 0 ? (
             <div
               style={{ color: tokens.textSecondary }}
               className="py-8 text-center text-xs"
@@ -530,7 +816,7 @@ export default function SeriesDetailPage() {
                 return (
                   <Link
                     key={ep.id}
-                    href={`/read/${seriesId}/${ep.id}`}
+                    href={`/series/${seriesSlug}/${ep.episode_number || ep.id}`}
                     className="py-3.5 px-2 flex items-center justify-between gap-4 hover:opacity-85 transition"
                   >
                     <div className="flex items-center gap-3.5 min-w-0">
@@ -688,6 +974,19 @@ export default function SeriesDetailPage() {
                 </button>
               </div>
 
+              <div
+                style={{
+                  backgroundColor: tokens.surfaceAlt,
+                  borderColor: tokens.border,
+                }}
+                className="px-3 py-2 rounded-xl border flex items-center justify-between text-xs"
+              >
+                <span style={{ color: tokens.textSecondary }}>Saldo Koinmu</span>
+                <strong className="text-amber-400">
+                  {Number(user?.coins ?? user?.coin_balance ?? 0).toLocaleString("id-ID")} Koin
+                </strong>
+              </div>
+
               <div className="grid grid-cols-4 gap-2">
                 {[10, 25, 50, 100].map((amt) => (
                   <button
@@ -719,10 +1018,24 @@ export default function SeriesDetailPage() {
                 />
               </div>
 
+              {Number(user?.coins ?? user?.coin_balance ?? 0) < tipAmount && (
+                <div className="p-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-[11px] space-y-1">
+                  <p className="font-bold text-rose-400">
+                    Saldo koinmu kurang untuk mengirim {tipAmount} Koin.
+                  </p>
+                  <Link
+                    href="/wallet"
+                    className="inline-block font-extrabold underline text-amber-400"
+                  >
+                    Top-Up Koin Sekarang →
+                  </Link>
+                </div>
+              )}
+
               <button
                 type="submit"
-                disabled={isSendingTip}
-                className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer"
+                disabled={isSendingTip || Number(user?.coins ?? user?.coin_balance ?? 0) < tipAmount}
+                className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer disabled:opacity-50"
               >
                 {isSendingTip
                   ? "Mengirim Tip..."
@@ -784,9 +1097,10 @@ export default function SeriesDetailPage() {
 
               <button
                 type="submit"
-                className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer"
+                disabled={isReporting}
+                className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer disabled:opacity-50"
               >
-                Kirim Laporan
+                {isReporting ? "Mengirim..." : "Kirim Laporan"}
               </button>
             </form>
           </div>

@@ -32,7 +32,7 @@ import { useThemeStore } from "@/lib/theme-store";
 
 export default function AuthorDashboardPage() {
   const { user, switchRole, refreshProfile } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
 
   const cachedDash = getCached("author/dashboard");
   const cachedSeries = getCached("author/series");
@@ -149,7 +149,7 @@ export default function AuthorDashboardPage() {
               <span>Author Studio Dashboard</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Kelola karya, bangun skrip AU Klasik & Modern HP, dan pantau performa pembaca
+              Kelola karya, bangun skrip AU Classic & AU Modern, dan pantau performa pembaca
             </p>
           </div>
 

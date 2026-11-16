@@ -15,42 +15,42 @@ export interface ThemePresetMeta {
 
 export const THEME_PRESETS: ThemePresetMeta[] = [
   {
+    id: "popPanel",
+    label: "Beige Pop Editorial",
+    tagline: "Hangat, tegas & Gen-Z friendly",
+    description:
+      "Palet Linen Cream (#FAF0E6), Warm Bisque (#FFF0DB), dan Latte (#D9B99B) dengan garis Neo-Brutalist proporsional.",
+    defaultBrightness: "light",
+  },
+  {
     id: "inkPaper",
     label: "Ink & Paper",
-    tagline: "Hangat & editorial",
+    tagline: "Klasik & sastra",
     description:
-      "Kertas krem, aksen burnt orange, judul serif. Terasa seperti membaca tankobon.",
+      "Kertas buku krem tua, aksen terakota, dan tipografi serif editorial seperti membaca novel cetak.",
     defaultBrightness: "light",
   },
   {
     id: "midnightInk",
-    label: "Midnight Ink",
-    tagline: "Gelap & sinematik",
+    label: "Obsidian Espresso",
+    tagline: "Gelap hangat & sinematik",
     description:
-      "Hitam pekat, glass panel, neon ungu-cyan. Fokus penuh ke artwork.",
+      "Hitam arang kopi pekat tanpa bias warna ungu, nyaman untuk maraton baca AU di malam hari.",
     defaultBrightness: "dark",
-  },
-  {
-    id: "popPanel",
-    label: "Pop Panel",
-    tagline: "Pop & berani",
-    description:
-      "Kuning komik, outline tebal, judul super bold. Energi seperti cover manga.",
-    defaultBrightness: "light",
   },
 ];
 
 export const PRESET_ACCENT_COLORS = [
-  { name: "Purple", hex: "#C084FC" },
-  { name: "Blue", hex: "#3B82F6" },
-  { name: "Pink", hex: "#EC4899" },
-  { name: "Orange", hex: "#F97316" },
-  { name: "Green", hex: "#22C55E" },
-  { name: "Teal", hex: "#14B8A6" },
-  { name: "Red", hex: "#EF4444" },
-  { name: "Indigo", hex: "#6366F1" },
-  { name: "Amber", hex: "#F59E0B" },
-  { name: "Rose", hex: "#F43F5E" },
+  { name: "Latte Beige", hex: "#D9B99B" },
+  { name: "Caramel Roast", hex: "#9E673B" },
+  { name: "Terracotta", hex: "#C2410C" },
+  { name: "Amber Gold", hex: "#D97706" },
+  { name: "Forest Green", hex: "#15803D" },
+  { name: "Teal Ink", hex: "#0F766E" },
+  { name: "Ocean Blue", hex: "#2563EB" },
+  { name: "Crimson Rose", hex: "#E11D48" },
+  { name: "Hot Pink", hex: "#DB2777" },
+  { name: "Purple", hex: "#8B5CF6" },
 ];
 
 export interface ThemeTokens {
@@ -77,123 +77,125 @@ const TOKEN_TABLE: Record<
   ThemePresetId,
   Record<ThemeBrightness, ThemeTokens>
 > = {
+  popPanel: {
+    light: {
+      background: "#FAF0E6",
+      surface: "#FFF0DB",
+      surfaceAlt: "#EED9C4",
+      textPrimary: "#1D1611",
+      textSecondary: "#6B5A4C",
+      border: "#C9B699",
+      accent: "#9E673B",
+      accentSecondary: "#D9B99B",
+      danger: "#B91C1C",
+      readerBackground: "#FAF0E6",
+      chromeBackground: "#FFF0DB",
+      chromeForeground: "#1D1611",
+      cardRadius: "12px",
+      controlRadius: "8px",
+      borderWidth: "1.5px",
+      fontDisplay:
+        "'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif",
+      isDark: false,
+    },
+    dark: {
+      background: "#13100D",
+      surface: "#1C1713",
+      surfaceAlt: "#27201B",
+      textPrimary: "#FAF0E6",
+      textSecondary: "#C2B29F",
+      border: "#3D3229",
+      accent: "#B87E4F",
+      accentSecondary: "#D9B99B",
+      danger: "#F87171",
+      readerBackground: "#100D0B",
+      chromeBackground: "#1C1713",
+      chromeForeground: "#FAF0E6",
+      cardRadius: "12px",
+      controlRadius: "8px",
+      borderWidth: "1.5px",
+      fontDisplay:
+        "'Bricolage Grotesque', 'Plus Jakarta Sans', system-ui, sans-serif",
+      isDark: true,
+    },
+  },
   inkPaper: {
     light: {
-      background: "#F4EDDF",
-      surface: "#FBF6EC",
-      surfaceAlt: "#EDE3D2",
+      background: "#FAF0E6",
+      surface: "#FFF8EE",
+      surfaceAlt: "#EED9C4",
       textPrimary: "#1B1712",
-      textSecondary: "#6F675C",
-      border: "#DED3C1",
-      accent: "#C2410C",
-      accentSecondary: "#0F766E",
+      textSecondary: "#685B4E",
+      border: "#D8C6AC",
+      accent: "#B45309",
+      accentSecondary: "#D9B99B",
       danger: "#B91C1C",
-      readerBackground: "#EFE7D8",
-      chromeBackground: "#F4EDDF",
+      readerBackground: "#FAF0E6",
+      chromeBackground: "#FFF0DB",
       chromeForeground: "#1B1712",
-      cardRadius: "14px",
-      controlRadius: "12px",
+      cardRadius: "10px",
+      controlRadius: "8px",
       borderWidth: "1px",
-      fontDisplay: "Georgia, 'Times New Roman', serif",
+      fontDisplay: "'Fraunces', Georgia, 'Times New Roman', serif",
       isDark: false,
     },
     dark: {
       background: "#14110D",
       surface: "#1E1913",
       surfaceAlt: "#2A231B",
-      textPrimary: "#F5EEE1",
+      textPrimary: "#FAF0E6",
       textSecondary: "#B8AC9A",
       border: "#3B3328",
-      accent: "#E86B4A",
-      accentSecondary: "#5EEAD4",
+      accent: "#D99B66",
+      accentSecondary: "#D9B99B",
       danger: "#F87171",
       readerBackground: "#0F0C08",
       chromeBackground: "#14110D",
-      chromeForeground: "#F5EEE1",
-      cardRadius: "14px",
-      controlRadius: "12px",
+      chromeForeground: "#FAF0E6",
+      cardRadius: "10px",
+      controlRadius: "8px",
       borderWidth: "1px",
-      fontDisplay: "Georgia, 'Times New Roman', serif",
+      fontDisplay: "'Fraunces', Georgia, 'Times New Roman', serif",
       isDark: true,
     },
   },
   midnightInk: {
     light: {
-      background: "#F6F6FB",
+      background: "#FAF0E6",
       surface: "#FFFFFF",
-      surfaceAlt: "#EDEDF6",
-      textPrimary: "#0D0D14",
-      textSecondary: "#6B6B7B",
-      border: "#E1E1EC",
-      accent: "#7C3AED",
-      accentSecondary: "#0891B2",
+      surfaceAlt: "#EED9C4",
+      textPrimary: "#181411",
+      textSecondary: "#665A50",
+      border: "#D5C3AA",
+      accent: "#8C5830",
+      accentSecondary: "#D9B99B",
       danger: "#DC2626",
-      readerBackground: "#EDEDF5",
-      chromeBackground: "#F6F6FB",
-      chromeForeground: "#0D0D14",
-      cardRadius: "18px",
-      controlRadius: "14px",
-      borderWidth: "1px",
-      fontDisplay: "'Space Grotesk', system-ui, sans-serif",
+      readerBackground: "#FAF0E6",
+      chromeBackground: "#FFF0DB",
+      chromeForeground: "#181411",
+      cardRadius: "12px",
+      controlRadius: "8px",
+      borderWidth: "1.5px",
+      fontDisplay: "'Space Grotesk', 'Plus Jakarta Sans', system-ui, sans-serif",
       isDark: false,
     },
     dark: {
-      background: "#07070A",
-      surface: "#121218",
-      surfaceAlt: "#1A1A23",
-      textPrimary: "#F2F1F7",
-      textSecondary: "#A5A3B3",
-      border: "#2A2A35",
-      accent: "#A78BFA",
-      accentSecondary: "#67E8F9",
+      background: "#0E0C0A",
+      surface: "#171411",
+      surfaceAlt: "#221D19",
+      textPrimary: "#FAF0E6",
+      textSecondary: "#B5A695",
+      border: "#362D25",
+      accent: "#C68B59",
+      accentSecondary: "#D9B99B",
       danger: "#F87171",
-      readerBackground: "#050507",
-      chromeBackground: "#07070A",
-      chromeForeground: "#F2F1F7",
-      cardRadius: "18px",
-      controlRadius: "14px",
-      borderWidth: "1px",
-      fontDisplay: "'Space Grotesk', system-ui, sans-serif",
-      isDark: true,
-    },
-  },
-  popPanel: {
-    light: {
-      background: "#FAF9F6",
-      surface: "#FFFFFF",
-      surfaceAlt: "#F4F2F9",
-      textPrimary: "#18181B",
-      textSecondary: "#71717A",
-      border: "#E4E4E7",
-      accent: "#8B5CF6",
-      accentSecondary: "#FBBF24",
-      danger: "#DC2626",
-      readerBackground: "#FAF9F6",
-      chromeBackground: "#FFFFFF",
-      chromeForeground: "#18181B",
-      cardRadius: "16px",
-      controlRadius: "12px",
+      readerBackground: "#0B0908",
+      chromeBackground: "#171411",
+      chromeForeground: "#FAF0E6",
+      cardRadius: "12px",
+      controlRadius: "8px",
       borderWidth: "1.5px",
-      fontDisplay: "'Plus Jakarta Sans', system-ui, sans-serif",
-      isDark: false,
-    },
-    dark: {
-      background: "#0F0E14",
-      surface: "#181720",
-      surfaceAlt: "#23212E",
-      textPrimary: "#F8FAFC",
-      textSecondary: "#94A3B8",
-      border: "#2E2C3D",
-      accent: "#A78BFA",
-      accentSecondary: "#FBBF24",
-      danger: "#F87171",
-      readerBackground: "#0F0E14",
-      chromeBackground: "#181720",
-      chromeForeground: "#F8FAFC",
-      cardRadius: "16px",
-      controlRadius: "12px",
-      borderWidth: "1.5px",
-      fontDisplay: "'Plus Jakarta Sans', system-ui, sans-serif",
+      fontDisplay: "'Space Grotesk', 'Plus Jakarta Sans', system-ui, sans-serif",
       isDark: true,
     },
   },
@@ -204,6 +206,7 @@ interface ThemeState {
   brightness: ThemeBrightness;
   customAccent: string | null;
   hydrated: boolean;
+  tokens: ThemeTokens;
   getTokens: () => ThemeTokens;
   setPreset: (preset: ThemePresetId) => void;
   setBrightness: (brightness: ThemeBrightness) => void;
@@ -212,21 +215,31 @@ interface ThemeState {
   hydrate: () => void;
 }
 
+const BRAND_MIGRATION_KEY = "altverse_theme_beige_v2";
+
+function resolveTokens(
+  preset: ThemePresetId,
+  brightness: ThemeBrightness,
+  customAccent: string | null
+): ThemeTokens {
+  const base =
+    TOKEN_TABLE[preset]?.[brightness] ?? TOKEN_TABLE.popPanel.light;
+  if (customAccent) {
+    return { ...base, accent: customAccent };
+  }
+  return base;
+}
+
+const initialTokens = resolveTokens("popPanel", "light", null);
+
 export const useThemeStore = create<ThemeState>((set, get) => ({
   preset: "popPanel",
-  brightness: "dark",
+  brightness: "light",
   customAccent: null,
   hydrated: false,
+  tokens: initialTokens,
 
-  getTokens: () => {
-    const { preset, brightness, customAccent } = get();
-    const base =
-      TOKEN_TABLE[preset]?.[brightness] ?? TOKEN_TABLE.popPanel.dark;
-    if (customAccent) {
-      return { ...base, accent: customAccent };
-    }
-    return base;
-  },
+  getTokens: () => get().tokens,
 
   setPreset: (preset) => {
     const meta = THEME_PRESETS.find((p) => p.id === preset);
@@ -234,15 +247,19 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     if (typeof window !== "undefined") {
       localStorage.setItem("altverse_theme_preset", preset);
       localStorage.setItem("altverse_theme_brightness", nextBrightness);
+      localStorage.setItem(BRAND_MIGRATION_KEY, "1");
     }
-    set({ preset, brightness: nextBrightness });
+    const nextTokens = resolveTokens(preset, nextBrightness, get().customAccent);
+    set({ preset, brightness: nextBrightness, tokens: nextTokens });
   },
 
   setBrightness: (brightness) => {
     if (typeof window !== "undefined") {
       localStorage.setItem("altverse_theme_brightness", brightness);
+      localStorage.setItem(BRAND_MIGRATION_KEY, "1");
     }
-    set({ brightness });
+    const nextTokens = resolveTokens(get().preset, brightness, get().customAccent);
+    set({ brightness, tokens: nextTokens });
   },
 
   toggleBrightness: () => {
@@ -254,12 +271,30 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     if (typeof window !== "undefined") {
       if (hex) localStorage.setItem("altverse_theme_accent", hex);
       else localStorage.removeItem("altverse_theme_accent");
+      localStorage.setItem(BRAND_MIGRATION_KEY, "1");
     }
-    set({ customAccent: hex });
+    const nextTokens = resolveTokens(get().preset, get().brightness, hex);
+    set({ customAccent: hex, tokens: nextTokens });
   },
 
   hydrate: () => {
     if (typeof window === "undefined") return;
+    const migrated = localStorage.getItem(BRAND_MIGRATION_KEY);
+    if (!migrated) {
+      localStorage.setItem(BRAND_MIGRATION_KEY, "1");
+      localStorage.setItem("altverse_theme_preset", "popPanel");
+      localStorage.setItem("altverse_theme_brightness", "light");
+      localStorage.removeItem("altverse_theme_accent");
+      set({
+        preset: "popPanel",
+        brightness: "light",
+        customAccent: null,
+        tokens: initialTokens,
+        hydrated: true,
+      });
+      return;
+    }
+
     const savedPreset = localStorage.getItem(
       "altverse_theme_preset"
     ) as ThemePresetId | null;
@@ -268,16 +303,24 @@ export const useThemeStore = create<ThemeState>((set, get) => ({
     ) as ThemeBrightness | null;
     const savedAccent = localStorage.getItem("altverse_theme_accent");
 
+    const validPreset =
+      savedPreset && savedPreset in TOKEN_TABLE ? savedPreset : "popPanel";
+    const validBrightness =
+      savedBrightness === "light" || savedBrightness === "dark"
+        ? savedBrightness
+        : "light";
+    const validAccent = savedAccent || null;
+
     set({
-      preset:
-        savedPreset && savedPreset in TOKEN_TABLE ? savedPreset : "popPanel",
-      brightness:
-        savedBrightness === "light" || savedBrightness === "dark"
-          ? savedBrightness
-          : "dark",
-      customAccent: savedAccent || null,
+      preset: validPreset,
+      brightness: validBrightness,
+      customAccent: validAccent,
+      tokens: resolveTokens(validPreset, validBrightness, validAccent),
       hydrated: true,
     });
   },
 }));
 
+export function useThemeTokens(): ThemeTokens {
+  return useThemeStore((s) => s.tokens);
+}

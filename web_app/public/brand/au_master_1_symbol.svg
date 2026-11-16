@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="shadow-m1-sym" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="14" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <g transform="translate(0, 14)">
+    <g transform="rotate(6 345 250)" filter="url(#shadow-m1-sym)">
+      <rect x="230" y="86" width="216" height="294" rx="38" ry="38" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="14"/>
+      <line x1="264" y1="122" x2="412" y2="122" stroke="#1D1611" stroke-width="7" stroke-dasharray="8 10" stroke-linecap="round" opacity="0.3"/>
+      <path d="M 276 156 
+               L 314 156 
+               C 322 156, 328 162, 328 170 
+               L 328 248 
+               C 328 272, 340 286, 358 286 
+               C 376 286, 388 272, 388 248 
+               L 388 170 
+               C 388 162, 394 156, 402 156 
+               L 440 156 
+               C 448 156, 454 162, 454 170 
+               L 454 250 
+               C 454 306, 416 340, 358 340 
+               C 300 340, 262 306, 262 250 
+               L 262 170 
+               C 262 162, 268 156, 276 156 Z" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="11" 
+            stroke-linejoin="round"/>
+    </g>
+
+    <g transform="rotate(-6 165 250)" filter="url(#shadow-m1-sym)">
+      <rect x="62" y="86" width="220" height="294" rx="38" ry="38" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="15"/>
+      <path d="M 162 124 
+               C 170 112, 186 112, 194 124 
+               L 256 292 
+               C 260 302, 252 312, 240 312 
+               L 214 312 
+               C 206 312, 200 306, 196 296 
+               L 184 264 
+               L 148 264 
+               L 138 296 
+               C 134 306, 128 312, 120 312 
+               L 92 312 
+               C 80 312, 72 302, 76 292 
+               L 138 124 Z" 
+            fill="#FFF5EB" 
+            stroke="#1D1611" 
+            stroke-width="11" 
+            stroke-linejoin="round"/>
+      <path d="M 150 176 
+               L 182 176 
+               C 186 176, 190 180, 190 184 
+               L 190 210 
+               C 190 214, 186 218, 182 218 
+               L 170 218 
+               L 162 230 
+               L 160 218 
+               L 150 218 
+               C 146 218, 142 214, 142 210 
+               L 142 184 
+               C 142 180, 146 176, 150 176 Z" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="7" 
+            stroke-linejoin="round"/>
+      <circle cx="160" cy="197" r="3.5" fill="#1D1611"/>
+      <circle cx="172" cy="197" r="3.5" fill="#1D1611"/>
+    </g>
+
+    <g transform="translate(262, 134)">
+      <path d="M 0 -22 L 6 -6 L 22 0 L 6 6 L 0 22 L -6 6 L -22 0 L -6 -6 Z" 
+            fill="#FF5A3C" stroke="#1D1611" stroke-width="5" stroke-linejoin="round"/>
+      <circle cx="0" cy="0" r="4" fill="#FFC837"/>
+    </g>
+  </g>
+</svg>

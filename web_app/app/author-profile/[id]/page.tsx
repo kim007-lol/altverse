@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
   ArrowLeft,
@@ -11,6 +12,12 @@ import {
   Eye,
   Layers,
   Users,
+  Coins,
+  Camera,
+  Music2,
+  BookOpen,
+  AtSign,
+  Globe,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
@@ -28,8 +35,8 @@ export default function AuthorPublicProfilePage() {
   const params = useParams();
   const router = useRouter();
   const authorId = Number(params?.id);
-  const { user } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+  const { user, refreshProfile } = useAuthStore();
+  const tokens = useThemeStore((s) => s.tokens);
 
   const cached = getCached(`reader/author/${authorId}/profile`);
   const [profile, setProfile] = useState<any>(() => cached?.data ?? null);
@@ -40,6 +47,10 @@ export default function AuthorPublicProfilePage() {
     Number(cached?.data?.followers_count ?? 0)
   );
   const [isLoading, setIsLoading] = useState<boolean>(!cached?.data);
+  const [showTipModal, setShowTipModal] = useState(false);
+  const [tipAmount, setTipAmount] = useState(5);
+  const [tipMessage, setTipMessage] = useState("");
+  const [isSendingTip, setIsSendingTip] = useState(false);
 
   useEffect(() => {
     if (!authorId) return;
@@ -69,6 +80,12 @@ export default function AuthorPublicProfilePage() {
       toast.info("Silakan login untuk mengikuti kreator ini");
       return;
     }
+    if (user.role === "author") {
+      toast.error(
+        "Hanya akun mode Reader yang dapat mengikuti kreator. Beralih ke mode Reader terlebih dahulu."
+      );
+      return;
+    }
     const prev = isFollowing;
     setIsFollowing(!prev);
     setFollowersCount((c) => (prev ? Math.max(0, c - 1) : c + 1));
@@ -77,6 +94,45 @@ export default function AuthorPublicProfilePage() {
       setIsFollowing(prev);
       setFollowersCount((c) => (prev ? c + 1 : Math.max(0, c - 1)));
       toast.error(res.message);
+    }
+  };
+
+  const handleSendTip = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!user) {
+      toast.info("Silakan login untuk mengirim tip koin");
+      return;
+    }
+    const currentCoins = Number(user?.coins ?? user?.coin_balance ?? 0);
+    if (tipAmount > currentCoins) {
+      toast.error(
+        `Saldo koinmu (${currentCoins}) tidak mencukupi untuk kirim tip ${tipAmount} Koin.`
+      );
+      return;
+    }
+    setIsSendingTip(true);
+    try {
+      const res = await apiPost("wallet/tip", {
+        author_id: Number(authorId),
+        amount: Number(tipAmount),
+        message: tipMessage.trim(),
+      });
+      if (res.success) {
+        toast.success(`Berhasil mengirim ${tipAmount} Koin ke kreator!`);
+        setShowTipModal(false);
+        setTipMessage("");
+        await refreshProfile();
+        const refreshed = await apiGet(`reader/author/${authorId}/profile`, undefined, {
+          forceRefresh: true,
+        });
+        if (refreshed.success && refreshed.data) {
+          setProfile(refreshed.data);
+        }
+      } else {
+        toast.error(res.message || "Gagal mengirim tip");
+      }
+    } finally {
+      setIsSendingTip(false);
     }
   };
 
@@ -90,7 +146,7 @@ export default function AuthorPublicProfilePage() {
   const banner = resolveMediaUrl(author.banner_url || profile?.banner_url);
   const avatar = resolveMediaUrl(author.avatar_url || profile?.avatar_url);
   const name =
-    author.display_name || author.name || author.username || "Author Altverse";
+    author.pen_name || author.display_name || author.name || author.username || "Author Altverse";
 
   return (
     <AppShell>
@@ -174,23 +230,71 @@ export default function AuthorPublicProfilePage() {
                   </div>
                 </div>
 
-                {user?.id !== authorId && (
-                  <button
-                    onClick={handleToggleFollow}
-                    className="pop-btn-primary px-5 py-2.5 text-xs inline-flex items-center gap-2 self-start sm:self-auto cursor-pointer"
-                  >
-                    {isFollowing ? (
-                      <>
-                        <UserCheck className="w-4 h-4" />
-                        <span>Mengikuti</span>
-                      </>
+                {user?.id === authorId ? (
+                  user?.role === "author" && (
+                    <button
+                      type="button"
+                      onClick={() => router.push("/activity?tab=followers")}
+                      style={{
+                        backgroundColor: tokens.surfaceAlt,
+                        borderColor: tokens.border,
+                      }}
+                      className="px-4 py-2.5 rounded-xl border-[1.5px] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90 self-start sm:self-auto"
+                    >
+                      <Users className="w-4 h-4" style={{ color: tokens.accent }} />
+                      <span>Kelola Pengikut ({followersCount})</span>
+                    </button>
+                  )
+                ) : (
+                  <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (!user) {
+                          toast.info("Silakan login untuk memberi tip kreator ini");
+                          return;
+                        }
+                        setShowTipModal(true);
+                      }}
+                      style={{
+                        backgroundColor: tokens.surfaceAlt,
+                        borderColor: tokens.border,
+                      }}
+                      className="px-4 py-2.5 rounded-xl border-[1.5px] text-xs font-extrabold inline-flex items-center gap-1.5 cursor-pointer hover:opacity-90"
+                    >
+                      <Coins className="w-4 h-4 text-amber-500" />
+                      <span>Tip Koin</span>
+                    </button>
+                    {user?.role === "author" ? (
+                      <span
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                          color: tokens.textSecondary,
+                        }}
+                        className="px-3.5 py-2 rounded-xl border text-[11px] font-bold"
+                      >
+                        Mode Author • Beralih ke Reader untuk Follow
+                      </span>
                     ) : (
-                      <>
-                        <UserPlus className="w-4 h-4" />
-                        <span>Ikuti Kreator</span>
-                      </>
+                      <button
+                        onClick={handleToggleFollow}
+                        className="pop-btn-primary px-5 py-2.5 text-xs inline-flex items-center gap-2 cursor-pointer"
+                      >
+                        {isFollowing ? (
+                          <>
+                            <UserCheck className="w-4 h-4" />
+                            <span>Mengikuti</span>
+                          </>
+                        ) : (
+                          <>
+                            <UserPlus className="w-4 h-4" />
+                            <span>Ikuti Kreator</span>
+                          </>
+                        )}
+                      </button>
                     )}
-                  </button>
+                  </div>
                 )}
               </div>
 
@@ -203,6 +307,66 @@ export default function AuthorPublicProfilePage() {
                     {author.bio}
                   </p>
                 )}
+
+                {(() => {
+                  const rawLinks = author.author_social_links ?? author.social_links;
+                  let parsed: Record<string, any> = {};
+                  if (typeof rawLinks === "string" && rawLinks.trim()) {
+                    try {
+                      parsed = JSON.parse(rawLinks);
+                    } catch {
+                      parsed = {};
+                    }
+                  } else if (rawLinks && typeof rawLinks === "object") {
+                    parsed = rawLinks;
+                  }
+                  const getVisibleUrl = (key: string): string => {
+                    const entry = parsed[key];
+                    if (!entry) return "";
+                    if (typeof entry === "string") return entry.trim();
+                    if (typeof entry === "object") {
+                      if (entry.is_visible === false || entry.is_visible === "false") {
+                        return "";
+                      }
+                      return String(entry.url ?? "").trim();
+                    }
+                    return "";
+                  };
+                  const items = [
+                    { key: "instagram", label: "IG", icon: Camera, url: getVisibleUrl("instagram") },
+                    { key: "tiktok", label: "TikTok", icon: Music2, url: getVisibleUrl("tiktok") },
+                    { key: "wattpad", label: "Wattpad", icon: BookOpen, url: getVisibleUrl("wattpad") },
+                    { key: "twitter", label: "X", icon: AtSign, url: getVisibleUrl("twitter") },
+                    { key: "website", label: "Web", icon: Globe, url: getVisibleUrl("website") },
+                  ].filter((item) => item.url.length > 0);
+
+                  if (items.length === 0) return null;
+
+                  return (
+                    <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {items.map((item) => {
+                        const Icon = item.icon;
+                        const href = item.url.startsWith("http") ? item.url : `https://${item.url}`;
+                        return (
+                          <a
+                            key={item.key}
+                            href={href}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            style={{
+                              backgroundColor: tokens.surfaceAlt,
+                              borderColor: tokens.border,
+                            }}
+                            className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85 transition"
+                          >
+                            <Icon className="w-3.5 h-3.5" style={{ color: tokens.accent }} />
+                            <span>{item.label}</span>
+                          </a>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
 
                 <div className="flex flex-wrap gap-6 text-xs font-bold pt-2">
                   <span className="flex items-center gap-1.5">
@@ -257,7 +421,7 @@ export default function AuthorPublicProfilePage() {
                         </span>
                         <span className="font-extrabold text-amber-400">
                           {Number(
-                            sup.total_coins ?? sup.amount ?? 0
+                            sup.total_coins ?? sup.total_spend ?? sup.amount ?? 0
                           ).toLocaleString("id-ID")}{" "}
                           Koin
                         </span>
@@ -288,6 +452,95 @@ export default function AuthorPublicProfilePage() {
           </>
         )}
       </div>
+
+      {showTipModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <form
+            onSubmit={handleSendTip}
+            style={{ backgroundColor: tokens.surface }}
+            className="pop-card max-w-sm w-full p-5 space-y-4"
+          >
+            <h3 className="font-display font-extrabold text-base flex items-center gap-2">
+              <Coins className="w-5 h-5 text-amber-400" />
+              <span>Beri Tip Koin ke {name}</span>
+            </h3>
+            {(() => {
+              const userCoins = Number(user?.coins ?? user?.coin_balance ?? 0);
+              const enough = userCoins >= tipAmount;
+              return (
+                <>
+                  <div
+                    style={{
+                      backgroundColor: tokens.surfaceAlt,
+                      borderColor: tokens.border,
+                    }}
+                    className="px-3 py-2 rounded-xl border flex items-center justify-between text-xs"
+                  >
+                    <span style={{ color: tokens.textSecondary }}>Saldo Koinmu</span>
+                    <strong className="text-amber-400">
+                      {userCoins.toLocaleString("id-ID")} Koin
+                    </strong>
+                  </div>
+                  <div className="flex flex-wrap gap-2">
+                    {[5, 10, 25, 50, 100].map((amt) => (
+                      <button
+                        type="button"
+                        key={amt}
+                        onClick={() => setTipAmount(amt)}
+                        className={`px-3 py-1.5 rounded-xl text-xs font-extrabold border cursor-pointer ${
+                          tipAmount === amt ? "bg-amber-500 text-zinc-950 border-amber-500" : ""
+                        }`}
+                      >
+                        {amt} Koin
+                      </button>
+                    ))}
+                  </div>
+                  {!enough && (
+                    <div className="p-2.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-[11px] space-y-1.5">
+                      <p className="font-bold text-rose-400">
+                        Saldo koin tidak mencukupi ({userCoins} &lt; {tipAmount} Koin).
+                      </p>
+                      <Link
+                        href="/wallet"
+                        className="inline-block font-extrabold underline text-amber-400"
+                      >
+                        Top-Up Koin di Dompet →
+                      </Link>
+                    </div>
+                  )}
+                </>
+              );
+            })()}
+            <textarea
+              value={tipMessage}
+              onChange={(e) => setTipMessage(e.target.value)}
+              rows={2}
+              placeholder="Pesan semangat untuk author..."
+              style={{
+                backgroundColor: tokens.surfaceAlt,
+                borderColor: tokens.border,
+              }}
+              className="w-full p-2.5 rounded-xl border text-xs outline-none"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setShowTipModal(false)}
+                className="pop-btn-outline px-4 py-2 text-xs cursor-pointer"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={isSendingTip || Number(user?.coins ?? user?.coin_balance ?? 0) < tipAmount}
+                className="pop-btn-primary px-4 py-2 text-xs cursor-pointer disabled:opacity-50"
+              >
+                {isSendingTip ? "Mengirim..." : `Kirim ${tipAmount} Koin`}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </AppShell>
   );
 }

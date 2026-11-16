@@ -1,7 +1,9 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Target, Sparkles, CheckCircle2, Gift } from "lucide-react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { Target, Sparkles, CheckCircle2, Gift, LogIn } from "lucide-react";
 import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, apiPost, getCached } from "@/lib/api-client";
@@ -9,8 +11,9 @@ import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
 
 export default function MissionsPage() {
-  const { user, refreshProfile } = useAuthStore();
-  const tokens = useThemeStore((s) => s.getTokens());
+  const router = useRouter();
+  const { user, isInitialized, refreshProfile } = useAuthStore();
+  const tokens = useThemeStore((s) => s.tokens);
 
   const extractMissions = (d: any): any[] => {
     if (!d) return [];
@@ -39,14 +42,15 @@ export default function MissionsPage() {
   };
 
   useEffect(() => {
-    if (!user) {
-      setIsLoading(false);
-      return;
-    }
-    loadMissions();
-  }, [user]);
+    loadMissions(Boolean(user));
+  }, [user?.id]);
 
   const handleClaim = async (m: any) => {
+    if (!user) {
+      toast.info("Masuk terlebih dahulu untuk mengklaim hadiah misi");
+      router.push("/login");
+      return;
+    }
     const idOrCode = m.code || m.id;
     const res = await apiPost(`missions/${idOrCode}/claim`, {});
     if (res.success) {
@@ -59,6 +63,11 @@ export default function MissionsPage() {
   };
 
   const handleClaimAll = async () => {
+    if (!user) {
+      toast.info("Masuk terlebih dahulu untuk mengklaim hadiah misi");
+      router.push("/login");
+      return;
+    }
     setIsClaimingAll(true);
     try {
       const res = await apiPost("missions/claim-all", {});
@@ -84,7 +93,7 @@ export default function MissionsPage() {
               <span>Misi Harian & Pencapaian XP</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Selesaikan misi baca dan interaksi untuk mengumpulkan XP & Koin gratis
+              Selesaikan misi baca dan interaksi untuk mengumpulkan XP, menaikkan level, dan memuncaki Leaderboard
             </p>
           </div>
 
@@ -99,6 +108,33 @@ export default function MissionsPage() {
             </span>
           </button>
         </div>
+
+        {isInitialized && !user && (
+          <div
+            style={{
+              backgroundColor: tokens.surfaceAlt,
+              borderColor: tokens.border,
+            }}
+            className="pop-card p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-[1.5px]"
+          >
+            <div className="space-y-1">
+              <div className="font-display font-extrabold text-sm flex items-center gap-2">
+                <Sparkles style={{ color: tokens.accent }} className="w-4 h-4" />
+                <span>Masuk untuk Mulai Menyelesaikan Misi</span>
+              </div>
+              <p style={{ color: tokens.textSecondary }} className="text-xs">
+                Kumpulkan XP harian, naikkan peringkat level profil, dan raih badge pencapaian eksklusif!
+              </p>
+            </div>
+            <Link
+              href="/login"
+              className="pop-btn-primary px-4 py-2 text-xs font-bold shrink-0 flex items-center gap-1.5"
+            >
+              <LogIn className="w-4 h-4" />
+              <span>Masuk Sekarang</span>
+            </Link>
+          </div>
+        )}
 
         {isLoading ? (
           <div className="space-y-3">
@@ -176,6 +212,13 @@ export default function MissionsPage() {
                           <CheckCircle2 className="w-4 h-4" />
                           <span>Sudah Diklaim</span>
                         </span>
+                      ) : !user ? (
+                        <button
+                          onClick={() => handleClaim(m)}
+                          className="pop-btn-primary px-4 py-1.5 text-xs cursor-pointer"
+                        >
+                          Masuk untuk Klaim
+                        </button>
                       ) : (
                         <button
                           onClick={() => handleClaim(m)}

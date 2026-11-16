@@ -3,11 +3,11 @@
 import React from "react";
 import Link from "next/link";
 import { Eye, Heart, Smartphone, MessageSquare, BookOpen } from "lucide-react";
-import { resolveMediaUrl } from "@/lib/api-client";
+import { applyMediaFallbackOnError, resolveMediaUrl } from "@/lib/api-client";
 import { useThemeStore } from "@/lib/theme-store";
 
 export function SeriesCard({ series }: { series: any }) {
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
   const id = series?.id ?? series?.series_id;
   const title = series?.title || "Tanpa Judul";
   const cover = resolveMediaUrl(
@@ -24,20 +24,35 @@ export function SeriesCard({ series }: { series: any }) {
   const auType = String(series?.au_type || "classic").toLowerCase();
   const genres = Array.isArray(series?.genres) ? series.genres : [];
 
+  const [imgError, setImgError] = React.useState(false);
+
+  const rawGenre = genres[0];
+  const genreLabel =
+    typeof rawGenre === "string"
+      ? rawGenre
+      : rawGenre?.name || rawGenre?.slug || "";
+
+  const slugOrId = series?.slug || id;
+
   return (
     <Link
-      href={`/series/${id}`}
+      href={`/series/${slugOrId}`}
       className="pop-card group overflow-hidden flex flex-col hover:-translate-y-1 transition-all duration-200 shadow-sm hover:shadow-md"
     >
       <div
         style={{ backgroundColor: tokens.surfaceAlt }}
         className="relative aspect-[3/4] w-full overflow-hidden"
       >
-        {cover ? (
+        {cover && !imgError ? (
           <img
             src={cover}
             alt={title}
             loading="lazy"
+            onError={(e) => {
+              if (!applyMediaFallbackOnError(e.currentTarget)) {
+                setImgError(true);
+              }
+            }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
           />
         ) : (
@@ -47,35 +62,67 @@ export function SeriesCard({ series }: { series: any }) {
           </div>
         )}
 
-        {/* AU Mode Badge */}
-        <div className="absolute top-2.5 left-2.5 flex items-center gap-1">
+        {/* Badges Container (AU Type selalu di atas, info UP Ep selalu di bawahnya) */}
+        <div className="absolute top-2.5 left-2.5 flex flex-col items-start gap-1 z-10 pointer-events-none">
+          {/* 1. AU Type Badge (Selalu di atas) */}
           <span
             style={{
               backgroundColor:
-                auType === "modern" ? "#7C3AED" : "rgba(15, 14, 20, 0.82)",
+                auType === "modern" ? tokens.accent : "rgba(24, 18, 14, 0.88)",
               color: "#ffffff",
             }}
-            className="px-2 py-0.5 rounded-lg text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-xs flex items-center gap-1"
+            className="px-2 py-0.5 rounded-md border border-white/15 text-[10px] font-extrabold uppercase tracking-wider backdrop-blur-xs flex items-center gap-1 shadow-xs"
           >
             {auType === "modern" ? (
               <>
                 <Smartphone className="w-3 h-3" />
-                <span>Modern HP</span>
+                <span>AU Modern</span>
               </>
             ) : (
               <>
                 <MessageSquare className="w-3 h-3" />
-                <span>AU / Komik</span>
+                <span>AU Classic</span>
               </>
             )}
           </span>
+
+          {/* 2. Latest Episode Update Badge (Di bawah info AU jika ada episode) */}
+          {Number(series?.last_episode_number || 0) > 0 && (
+            <span
+              style={{
+                backgroundColor: tokens.accent,
+                color: "#ffffff",
+              }}
+              className="px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-xs border border-white/20"
+            >
+              UP · Ep. {Number(series.last_episode_number)}
+            </span>
+          )}
+
+          {/* 3. Wattpad / Source Reference Indicator */}
+          {Boolean(String(series?.source_url || "").trim()) && (
+            <span
+              style={{
+                backgroundColor: "#FF6122",
+                color: "#ffffff",
+              }}
+              className="px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase tracking-wider shadow-xs border border-white/20 flex items-center gap-1"
+            >
+              <BookOpen className="w-2.5 h-2.5" />
+              <span>
+                {String(series.source_url).toLowerCase().includes("wattpad")
+                  ? "Wattpad"
+                  : "Referensi"}
+              </span>
+            </span>
+          )}
         </div>
 
         {/* Genre Pill */}
-        {genres.length > 0 && (
+        {genreLabel && (
           <div className="absolute bottom-2 left-2 right-2 flex flex-wrap gap-1">
             <span className="px-2 py-0.5 rounded-md text-[10px] font-bold bg-black/70 text-white backdrop-blur-xs truncate">
-              {genres[0]?.name || genres[0]}
+              {genreLabel}
             </span>
           </div>
         )}

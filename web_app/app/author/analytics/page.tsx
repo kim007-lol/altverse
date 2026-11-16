@@ -10,56 +10,131 @@ import {
   Film,
   TrendingUp,
 } from "lucide-react";
+import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, getCached } from "@/lib/api-client";
+import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
 
 export default function AuthorAnalyticsPage() {
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
+  const { user, switchRole } = useAuthStore();
 
   const cachedOv = getCached("author/analytics/overview");
   const [overview, setOverview] = useState<any>(() => cachedOv?.data ?? {});
   const [trend, setTrend] = useState<any[]>([]);
   const [topSeries, setTopSeries] = useState<any[]>([]);
   const [topEpisodes, setTopEpisodes] = useState<any[]>([]);
+  const [isLoading, setIsLoading] = useState<boolean>(!cachedOv?.data);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [roleBlocked, setRoleBlocked] = useState<boolean>(false);
+
+  const loadAnalytics = async () => {
+    setIsLoading(true);
+    const [ovRes, trRes, tsRes, teRes] = await Promise.all([
+      apiGet("author/analytics/overview", undefined, { forceRefresh: true }),
+      apiGet("author/analytics/trend", undefined, { forceRefresh: true }),
+      apiGet("author/analytics/top-series", undefined, { forceRefresh: true }),
+      apiGet("author/analytics/top-episodes", undefined, { forceRefresh: true }),
+    ]);
+    if (ovRes.statusCode === 403 || trRes.statusCode === 403) {
+      setRoleBlocked(true);
+      setIsLoading(false);
+      return;
+    }
+    setRoleBlocked(false);
+    if (ovRes.success && ovRes.data) setOverview(ovRes.data);
+    if (trRes.success) {
+      const td = trRes.data;
+      if (Array.isArray(td)) {
+        setTrend(td);
+      } else if (Array.isArray(td?.trend)) {
+        setTrend(td.trend);
+      } else if (Array.isArray(td?.views) && Array.isArray(td?.labels)) {
+        setTrend(
+          td.labels.map((label: string, idx: number) => ({
+            label,
+            views: Number(td.views[idx] ?? 0),
+          }))
+        );
+      } else {
+        setTrend([]);
+      }
+    }
+    if (tsRes.success) {
+      setTopSeries(
+        Array.isArray(tsRes.data)
+          ? tsRes.data
+          : Array.isArray(tsRes.data?.series)
+          ? tsRes.data.series
+          : []
+      );
+    }
+    if (teRes.success) {
+      setTopEpisodes(
+        Array.isArray(teRes.data)
+          ? teRes.data
+          : Array.isArray(teRes.data?.episodes)
+          ? teRes.data.episodes
+          : []
+      );
+    }
+    setIsLoading(false);
+  };
 
   useEffect(() => {
-    Promise.all([
-      apiGet("author/analytics/overview"),
-      apiGet("author/analytics/trend"),
-      apiGet("author/analytics/top-series"),
-      apiGet("author/analytics/top-episodes"),
-    ]).then(([ovRes, trRes, tsRes, teRes]) => {
-      if (ovRes.success && ovRes.data) setOverview(ovRes.data);
-      if (trRes.success) {
-        setTrend(
-          Array.isArray(trRes.data)
-            ? trRes.data
-            : Array.isArray(trRes.data?.trend)
-            ? trRes.data.trend
-            : []
-        );
+    loadAnalytics();
+  }, [user?.role]);
+
+  const handleExportCsv = async () => {
+    setIsExporting(true);
+    try {
+      const res = await apiGet("author/analytics/export", { format: "csv" }, { forceRefresh: true });
+      const downloadUrl = res.data?.download_url;
+      if (res.success && typeof downloadUrl === "string" && downloadUrl) {
+        const a = document.createElement("a");
+        a.href = downloadUrl;
+        a.download = res.data?.filename || "altverse-analytics.csv";
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        toast.success("Laporan analitik berhasil diunduh.");
+        return;
       }
-      if (tsRes.success) {
-        setTopSeries(
-          Array.isArray(tsRes.data)
-            ? tsRes.data
-            : Array.isArray(tsRes.data?.series)
-            ? tsRes.data.series
-            : []
-        );
-      }
-      if (teRes.success) {
-        setTopEpisodes(
-          Array.isArray(teRes.data)
-            ? teRes.data
-            : Array.isArray(teRes.data?.episodes)
-            ? teRes.data.episodes
-            : []
-        );
-      }
-    });
-  }, []);
+      // Fallback client CSV generation if backend only returns stats
+      const rows = [
+        ["Kategori", "Judul", "Views"],
+        ...topSeries.map((s: any) => [
+          "Series",
+          `"${String(s.title || "").replace(/"/g, '""')}"`,
+          String(Number(s.total_views ?? s.views_count ?? 0)),
+        ]),
+        ...topEpisodes.map((ep: any) => [
+          "Episode",
+          `"${String(ep.episode_title || ep.title || `Episode #${ep.episode_number}`).replace(/"/g, '""')}"`,
+          String(Number(ep.view_count ?? ep.views_count ?? ep.total_views ?? 0)),
+        ]),
+      ];
+      const blob = new Blob([rows.map((r) => r.join(",")).join("\n")], {
+        type: "text/csv;charset=utf-8;",
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "altverse-author-analytics.csv";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      toast.success("Laporan CSV berhasil dibuat.");
+    } catch {
+      toast.error("Gagal mengunduh laporan analitik.");
+    } finally {
+      setIsExporting(false);
+    }
+  };
 
   const stats = overview?.stats ?? overview ?? {};
   const maxTrendVal = Math.max(
@@ -84,16 +159,56 @@ export default function AuthorAnalyticsPage() {
             </p>
           </div>
 
-          <a
-            href="/api/proxy/author/analytics/export?format=csv"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="pop-btn-primary px-4 py-2.5 text-xs inline-flex items-center gap-1.5"
+          <button
+            type="button"
+            onClick={handleExportCsv}
+            disabled={isExporting || roleBlocked}
+            className="pop-btn-primary px-4 py-2.5 text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-60"
           >
             <Download className="w-4 h-4" />
-            <span>Export Laporan CSV</span>
-          </a>
+            <span>{isExporting ? "Menyiapkan..." : "Export Laporan CSV"}</span>
+          </button>
         </div>
+
+        {roleBlocked && (
+          <div className="pop-card p-6 border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1 text-xs">
+              <div className="font-extrabold text-amber-400">
+                Analitik Membutuhkan Mode Author
+              </div>
+              <p style={{ color: tokens.textSecondary }}>
+                Akunmu saat ini sedang berada di mode Reader. Beralih ke Mode Author untuk melihat data performa karya.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={async () => {
+                const res = await switchRole("author");
+                if (res.success) {
+                  toast.success("Berhasil beralih ke Mode Author");
+                  await loadAnalytics();
+                } else {
+                  toast.error(res.message || "Gagal beralih ke Mode Author");
+                }
+              }}
+              className="pop-btn-primary px-4 py-2 text-xs cursor-pointer"
+            >
+              Aktifkan Mode Author
+            </button>
+          </div>
+        )}
+
+        {isLoading && (
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 animate-pulse">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                style={{ backgroundColor: tokens.surface }}
+                className="h-24 rounded-2xl"
+              />
+            ))}
+          </div>
+        )}
 
         {/* KPI Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
@@ -236,14 +351,14 @@ export default function AuthorAnalyticsPage() {
                     className="py-2.5 flex items-center justify-between text-xs"
                   >
                     <span className="font-bold truncate">
-                      #{idx + 1} {ep.title || `Episode #${ep.episode_number}`}
+                      #{idx + 1} {ep.episode_title || ep.title || `Episode #${ep.episode_number}`}
                     </span>
                     <span
                       style={{ color: tokens.accent }}
                       className="font-extrabold shrink-0"
                     >
                       {Number(
-                        ep.views_count ?? ep.total_views ?? 0
+                        ep.view_count ?? ep.views_count ?? ep.total_views ?? 0
                       ).toLocaleString("id-ID")}{" "}
                       views
                     </span>

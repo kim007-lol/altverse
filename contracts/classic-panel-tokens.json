@@ -1,0 +1,93 @@
+{
+  "note": "Design tokens untuk render slide 1080px identik di Web (html-to-image) & Flutter (RepaintBoundary).",
+  "logical_width": 540,
+  "pixel_ratio": 2.0,
+  "output_width": 1080,
+  "safe_inset": 30,
+  "font_family": "Inter",
+  "status_bar": {
+    "height": 44,
+    "icon_size": 14
+  },
+  "bubble_radius": {
+    "primary": 18,
+    "grouped": 6
+  },
+  "typography": {
+    "header_name": { "size": 16, "line_height": 20, "weight": 600 },
+    "header_sub": { "size": 12, "line_height": 15, "weight": 400 },
+    "bubble_body": { "size": 15.5, "line_height": 21, "weight": 400 },
+    "meta_time": { "size": 11.5, "line_height": 14, "weight": 400 },
+    "post_body": { "size": 16, "line_height": 22, "weight": 400 },
+    "narration_body": { "size": 17, "line_height": 27, "weight": 400 },
+    "watermark": { "size": 11, "line_height": 14, "weight": 600 }
+  },
+  "palette": {
+    "imessage_glass": {
+      "light": { "bg": "#FFFFFF", "headerBg": "#F8FAFC", "meBubble": "#007AFF", "meText": "#FFFFFF", "otherBubble": "#E9E9EB", "otherText": "#111827", "subText": "#64748B" },
+      "dark": { "bg": "#000000", "headerBg": "#121214", "meBubble": "#0A84FF", "meText": "#FFFFFF", "otherBubble": "#262629", "otherText": "#F8FAFC", "subText": "#94A3B8" }
+    },
+    "imessage": {
+      "light": { "bg": "#FFFFFF", "headerBg": "#F9FAFB", "meBubble": "#007AFF", "meText": "#FFFFFF", "otherBubble": "#E5E5EA", "otherText": "#111827", "subText": "#6B7280" },
+      "dark": { "bg": "#0B0B0D", "headerBg": "#141416", "meBubble": "#0A84FF", "meText": "#FFFFFF", "otherBubble": "#262629", "otherText": "#F9FAFB", "subText": "#9CA3AF" }
+    },
+    "whatsapp": {
+      "light": { "bg": "#EFEAE2", "headerBg": "#F7F8FA", "meBubble": "#D9FDD3", "meText": "#111B21", "otherBubble": "#FFFFFF", "otherText": "#111B21", "subText": "#667781" },
+      "dark": { "bg": "#0B141A", "headerBg": "#1F2C34", "meBubble": "#005C4B", "meText": "#E9EDEF", "otherBubble": "#202C33", "otherText": "#E9EDEF", "subText": "#8696A0" }
+    },
+    "ig_dm": {
+      "light": { "bg": "#FFFFFF", "headerBg": "#FFFFFF", "meBubble": "#7C3AED", "meText": "#FFFFFF", "otherBubble": "#EFEFEF", "otherText": "#111827", "subText": "#737373" },
+      "dark": { "bg": "#000000", "headerBg": "#0A0A0A", "meBubble": "#7C3AED", "meText": "#FFFFFF", "otherBubble": "#262626", "otherText": "#FAFAFA", "subText": "#A3A3A3" }
+    },
+    "line": {
+      "light": { "bg": "#7494C0", "headerBg": "#273142", "meBubble": "#8CE26F", "meText": "#111827", "otherBubble": "#FFFFFF", "otherText": "#111827", "subText": "#E2E8F0" },
+      "dark": { "bg": "#1A2230", "headerBg": "#111827", "meBubble": "#06C755", "meText": "#FFFFFF", "otherBubble": "#2A3441", "otherText": "#F8FAFC", "subText": "#94A3B8" }
+    },
+    "telegram": {
+      "light": { "bg": "#DCE6F2", "headerBg": "#517DA2", "meBubble": "#EFFDDE", "meText": "#0F172A", "otherBubble": "#FFFFFF", "otherText": "#0F172A", "subText": "#E2E8F0" },
+      "dark": { "bg": "#0E1621", "headerBg": "#17212B", "meBubble": "#2B5278", "meText": "#F8FAFC", "otherBubble": "#182533", "otherText": "#F8FAFC", "subText": "#708499" }
+    },
+    "messenger": {
+      "light": { "bg": "#FFFFFF", "headerBg": "#FFFFFF", "meBubble": "#0084FF", "meText": "#FFFFFF", "otherBubble": "#F0F2F5", "otherText": "#050505", "subText": "#65676B" },
+      "dark": { "bg": "#000000", "headerBg": "#121212", "meBubble": "#0084FF", "meText": "#FFFFFF", "otherBubble": "#242526", "otherText": "#E4E6EB", "subText": "#B0B3B8" }
+    },
+    "discord": {
+      "light": { "bg": "#313338", "headerBg": "#2B2D31", "meBubble": "#383A40", "meText": "#DBDEE1", "otherBubble": "#313338", "otherText": "#DBDEE1", "subText": "#949BA4" },
+      "dark": { "bg": "#1E1F22", "headerBg": "#2B2D31", "meBubble": "#2B2D31", "meText": "#F2F3F5", "otherBubble": "#1E1F22", "otherText": "#F2F3F5", "subText": "#949BA4" }
+    },
+    "kakao": {
+      "light": { "bg": "#BACEE0", "headerBg": "#A9BDCE", "meBubble": "#FEE500", "meText": "#191919", "otherBubble": "#FFFFFF", "otherText": "#191919", "subText": "#475569" },
+      "dark": { "bg": "#1A1D21", "headerBg": "#22262B", "meBubble": "#FEE500", "meText": "#191919", "otherBubble": "#2C3035", "otherText": "#F1F5F9", "subText": "#9CA3AF" }
+    },
+    "twitter": {
+      "light": { "bg": "#FFFFFF", "cardBg": "#FFFFFF", "text": "#0F1419", "subText": "#536471", "accent": "#1D9BF0", "border": "#EFF3F4" },
+      "dark": { "bg": "#000000", "cardBg": "#16181C", "text": "#E7E9EA", "subText": "#71767B", "accent": "#1D9BF0", "border": "#2F3336" }
+    },
+    "threads_post": {
+      "light": { "bg": "#FFFFFF", "cardBg": "#FFFFFF", "text": "#101010", "subText": "#777777", "accent": "#101010", "border": "#E5E7EB" },
+      "dark": { "bg": "#101010", "cardBg": "#181818", "text": "#F5F5F5", "subText": "#777777", "accent": "#FFFFFF", "border": "#2D2D2D" }
+    },
+    "instagram": {
+      "light": { "bg": "#FFFFFF", "cardBg": "#FFFFFF", "text": "#000000", "subText": "#737373", "accent": "#E1306C", "border": "#DBDBDB" },
+      "dark": { "bg": "#000000", "cardBg": "#121212", "text": "#FAFAFA", "subText": "#A8A8A8", "accent": "#E1306C", "border": "#262626" }
+    },
+    "facebook": {
+      "light": { "bg": "#F0F2F5", "cardBg": "#FFFFFF", "text": "#050505", "subText": "#65676B", "accent": "#1877F2", "border": "#CED0D4" },
+      "dark": { "bg": "#18191A", "cardBg": "#242526", "text": "#E4E6EB", "subText": "#B0B3B8", "accent": "#2D88FF", "border": "#3A3B3C" }
+    },
+    "tiktok_post": {
+      "light": { "bg": "#0F0F12", "cardBg": "#16161A", "text": "#FFFFFF", "subText": "#CBD5E1", "accent": "#FE2C55", "border": "#27272A" },
+      "dark": { "bg": "#0F0F12", "cardBg": "#16161A", "text": "#FFFFFF", "subText": "#CBD5E1", "accent": "#FE2C55", "border": "#27272A" }
+    },
+    "notes": {
+      "light": { "bg": "#FFFDF7", "text": "#1C1917", "accent": "#EAB308", "line": "#E7E5E4" },
+      "dark": { "bg": "#18181B", "text": "#F4F4F5", "accent": "#FBBF24", "line": "#27272A" },
+      "sticky_yellow": { "bg": "#FEF08A", "text": "#422006", "accent": "#CA8A04", "line": "#FDE047" },
+      "paper": { "bg": "#FBF7F0", "text": "#292524", "accent": "#9A3412", "line": "#E7DEC8" },
+      "ruled_paper": { "bg": "#FFFFFF", "text": "#1E293B", "accent": "#EF4444", "line": "#BFDBFE" },
+      "kraft_paper": { "bg": "#D6B78D", "text": "#2E1E0F", "accent": "#78350F", "line": "#C09A6B" },
+      "crumpled_paper": { "bg": "#F8FAFC", "text": "#1E293B", "accent": "#475569", "line": "#CBD5E1" }
+    }
+  }
+}
+

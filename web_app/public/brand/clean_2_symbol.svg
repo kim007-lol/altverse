@@ -1,0 +1,77 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <filter id="badge-shadow-sym" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="12" dy="16" stdDeviation="0" flood-color="#1D1611" flood-opacity="1"/>
+    </filter>
+  </defs>
+
+  <g transform="rotate(-3 256 256)" filter="url(#badge-shadow-sym)">
+    <rect x="66" y="96" width="380" height="300" rx="42" ry="42" 
+          fill="#FFF5EB" 
+          stroke="#1D1611" 
+          stroke-width="14"/>
+
+    <rect x="96" y="122" width="124" height="32" rx="10" ry="10" 
+          fill="#FFC837" 
+          stroke="#1D1611" 
+          stroke-width="6"/>
+    <text x="158" y="144" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif" 
+          font-weight="900" font-size="14" fill="#1D1611" text-anchor="middle" letter-spacing="1.5">ALTVERSE</text>
+
+    <g transform="translate(396, 138)">
+      <path d="M 0 -16 L 4 -4 L 16 0 L 4 4 L 0 16 L -4 4 L -16 0 L -4 -4 Z" 
+            fill="#FF5A3C" stroke="#1D1611" stroke-width="4.5" stroke-linejoin="round"/>
+    </g>
+
+    <g transform="translate(86, 168)">
+      <path d="M 44 14 L 56 0 L 98 0 L 110 14 L 160 120 L 174 134 L 144 134 L 136 120 L 108 120 L 100 134 L 70 134 L 56 120 Z" 
+            transform="translate(10, 10)" fill="#1D1611"/>
+      
+      <path d="M 174 14 L 186 0 L 224 0 L 236 14 L 236 78 C 236 100, 252 110, 270 110 C 288 110, 304 100, 304 78 L 304 14 L 316 0 L 354 0 L 366 14 L 366 80 C 366 124, 332 144, 270 144 C 208 144, 174 124, 174 80 Z" 
+            transform="translate(10, 10)" fill="#1D1611"/>
+
+      <path d="M 70 6 
+               C 74 -2, 80 -2, 84 6 
+               L 142 126 
+               C 146 134, 140 140, 130 140 
+               L 108 140 
+               C 102 140, 96 134, 94 126 
+               L 86 104 
+               L 48 104 
+               L 40 126 
+               C 38 134, 32 140, 26 140 
+               L 4 140 
+               C -6 140, -12 134, -8 126 
+               L 50 6 Z" 
+            fill="#FF5A3C" 
+            stroke="#1D1611" 
+            stroke-width="12" 
+            stroke-linejoin="round"/>
+
+      <polygon points="67,32 78,76 56,76" fill="#FFC837" stroke="#1D1611" stroke-width="6.5" stroke-linejoin="round"/>
+
+      <path d="M 180 14 
+               L 218 14 
+               C 224 14, 228 18, 228 24 
+               L 228 78 
+               C 228 94, 240 104, 258 104 
+               C 276 104, 288 94, 288 78 
+               L 288 24 
+               C 288 18, 292 14, 298 14 
+               L 336 14 
+               C 342 14, 346 18, 346 24 
+               L 346 80 
+               C 346 122, 312 144, 258 144 
+               C 204 144, 170 122, 170 80 
+               L 170 24 
+               C 170 18, 174 14, 180 14 Z" 
+            fill="#FFC837" 
+            stroke="#1D1611" 
+            stroke-width="12" 
+            stroke-linejoin="round"/>
+
+      <path d="M 72 16 L 16 120" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+      <path d="M 330 26 L 330 76 C 330 102, 308 120, 280 126" stroke="#FFFFFF" stroke-width="5" stroke-linecap="round" opacity="0.4"/>
+    </g>
+  </g>
+</svg>

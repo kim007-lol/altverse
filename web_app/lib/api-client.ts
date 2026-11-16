@@ -1,3 +1,20 @@
+import { formatApiErrorMessage } from "./error-helper";
+import {
+  applyMediaFallbackOnError,
+  BoundedLRUMap,
+  resolveMediaFallbackUrl,
+  resolveMediaUrl,
+  safeCssUrl,
+} from "./proxy-security";
+
+export {
+  applyMediaFallbackOnError,
+  resolveMediaUrl,
+  resolveMediaFallbackUrl,
+  safeCssUrl,
+  BoundedLRUMap,
+};
+
 export interface ApiResponse<T = any> {
   success: boolean;
   statusCode: number;
@@ -12,8 +29,8 @@ type CacheEntry = {
 };
 
 const FRESH_TTL_MS = 45_000;
-const freshCache = new Map<string, CacheEntry>();
-const staleCache = new Map<string, CacheEntry>();
+const freshCache = new BoundedLRUMap<CacheEntry>(200);
+const staleCache = new BoundedLRUMap<CacheEntry>(400);
 const inflightGets = new Map<string, Promise<ApiResponse<any>>>();
 
 function buildCacheKey(
@@ -90,9 +107,15 @@ async function parseFetchResponse<T = any>(resp: Response): Promise<ApiResponse<
   const success = resp.ok && json?.success !== false;
   const payload =
     json && typeof json === "object" && "data" in json ? json.data : json;
-  const message =
+
+  let message =
     (json && typeof json === "object" && (json.message || json.error)) ||
     (resp.ok ? "OK" : `HTTP ${statusCode}`);
+
+  // Format error bila gagal
+  if (!success) {
+    message = formatApiErrorMessage({ raw: json, data: payload, message, statusCode });
+  }
 
   return {
     success,
@@ -181,6 +204,7 @@ export async function apiMutate<T = any>(
     const parsed = await parseFetchResponse<T>(resp);
     if (parsed.success) {
       freshCache.clear();
+      staleCache.clear();
     }
     return parsed;
   } catch {
@@ -203,51 +227,32 @@ export const apiDelete = <T = any>(endpoint: string, body?: any) =>
   apiMutate<T>("DELETE", endpoint, body);
 
 /**
- * Uploads media file (cover, page, avatar, banner, audio) via multipart/form-data.
+ * Uploads media file (cover, page, avatar, banner, audio, wallpaper) via multipart/form-data.
  */
 export async function apiUploadMedia(
   file: File,
-  kind: "cover" | "page" | "music" | "avatar" | "banner" = "page"
-): Promise<ApiResponse<{ url: string; key?: string; mime?: string; size?: number }>> {
+  kind: "cover" | "page" | "music" | "avatar" | "banner" | "wallpaper" | "icon" | "audio" | "image" = "page"
+): Promise<ApiResponse<{ url: string; public_url: string; path: string; key?: string; mime?: string; size?: number }>> {
   const form = new FormData();
   form.append("file", file);
   form.append("kind", kind);
-  return apiPost("author/uploads/media", form);
+  const res = await apiPost<any>("author/uploads/media", form);
+  if (res.success && res.data) {
+    const pubUrl =
+      res.data.public_url ||
+      res.data.url ||
+      (res.data.path ? resolveMediaUrl(res.data.path) : "");
+    const relPath = res.data.path || res.data.key || "";
+    res.data.public_url = pubUrl;
+    res.data.url = pubUrl;
+    res.data.path = relPath;
+  }
+  return res as ApiResponse<{ url: string; public_url: string; path: string; key?: string; mime?: string; size?: number }>;
 }
 
-/**
- * Resolves any image/audio URL from the database into our same-origin `/api/images/...` proxy
- * so internal backend ports or R2 bucket paths work cleanly in the browser.
- */
-export function resolveMediaUrl(raw?: string | null): string {
-  if (!raw || typeof raw !== "string") return "";
-  const trimmed = raw.trim();
-  if (!trimmed) return "";
-
-  if (trimmed.startsWith("data:") || trimmed.startsWith("blob:")) {
-    return trimmed;
-  }
-
-  // Rewrite backend /images/... or localhost:8080/images/... to same-origin /api/images/...
-  if (trimmed.startsWith("/images/")) {
-    return `/api${trimmed}`;
-  }
-  if (trimmed.startsWith("images/")) {
-    return `/api/${trimmed}`;
-  }
-
-  try {
-    const u = new URL(trimmed);
-    if (u.pathname.startsWith("/images/")) {
-      return `/api${u.pathname}${u.search}`;
-    }
-    return trimmed;
-  } catch {
-    // Relative object key (e.g. "covers/abc.webp" or "pages/xyz.jpg")
-    const clean = trimmed.replace(/^\/+/, "");
-    return `/api/images/${clean}`;
-  }
-}
+const R2_PUBLIC_BASE =
+  process.env.NEXT_PUBLIC_R2_PUBLIC_URL ||
+  "https://img.altverse.web.id";
 
 export function parseJsonSafe<T = any>(input: any, fallback: T): T {
   if (input === null || input === undefined) return fallback;

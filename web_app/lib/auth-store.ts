@@ -47,13 +47,18 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isInitialized: false,
 
   setUser: (user) => {
+    const prevId = get().user?.id ?? null;
+    const nextId = user?.id ?? null;
+    if (prevId !== nextId) {
+      clearAllApiCaches();
+    }
     const mode =
       user?.role === "author"
         ? "author"
         : get().activeMode === "author" && user?.role === "reader"
         ? "reader"
         : get().activeMode;
-    set({ user, activeMode: mode });
+    set({ user, activeMode: mode, isInitialized: true, isLoading: false });
   },
 
   setActiveMode: (mode) => {
@@ -86,6 +91,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
           ? "author"
           : "reader";
 
+      const prevId = get().user?.id ?? null;
+      const nextId = user?.id ?? null;
+      if (prevId !== nextId) {
+        clearAllApiCaches();
+      }
       set({
         user,
         activeMode,

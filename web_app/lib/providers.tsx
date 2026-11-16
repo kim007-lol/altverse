@@ -25,15 +25,13 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const preset = useThemeStore((s) => s.preset);
   const brightness = useThemeStore((s) => s.brightness);
   const customAccent = useThemeStore((s) => s.customAccent);
-  const getTokens = useThemeStore((s) => s.getTokens);
+  const tokens = useThemeStore((s) => s.tokens);
   const hydrateSession = useAuthStore((s) => s.hydrateSession);
 
   useEffect(() => {
     hydrateTheme();
     hydrateSession();
   }, [hydrateTheme, hydrateSession]);
-
-  const tokens = getTokens();
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -70,6 +68,8 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
         <Toaster
           position="top-right"
           richColors
+          closeButton
+          duration={4500}
           theme={tokens.isDark ? "dark" : "light"}
         />
       </div>

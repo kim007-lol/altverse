@@ -28,7 +28,7 @@ export default function AuthorEpisodeManagementPage() {
   const params = useParams();
   const router = useRouter();
   const seriesId = Number(params?.id);
-  const tokens = useThemeStore((s) => s.getTokens());
+  const tokens = useThemeStore((s) => s.tokens);
 
   const extractEpisodes = (d: any): any[] => {
     if (!d) return [];
@@ -50,6 +50,7 @@ export default function AuthorEpisodeManagementPage() {
   const [title, setTitle] = useState("");
   const [episodeNumber, setEpisodeNumber] = useState<number>(1);
   const [coinPrice, setCoinPrice] = useState<number>(0);
+  const [openStudioOnCreate, setOpenStudioOnCreate] = useState<boolean>(true);
   const [isCreating, setIsCreating] = useState(false);
 
   const loadData = async (force = false) => {
@@ -57,7 +58,7 @@ export default function AuthorEpisodeManagementPage() {
       apiGet(`author/series/${seriesId}/episodes`, undefined, {
         forceRefresh: force,
       }),
-      apiGet(`series/${seriesId}`),
+      apiGet(`author/series/${seriesId}`),
     ]);
     if (epRes.success) {
       const list = extractEpisodes(epRes.data);
@@ -93,6 +94,14 @@ export default function AuthorEpisodeManagementPage() {
         toast.success("Episode baru berhasil dibuat!");
         setShowCreateModal(false);
         setTitle("");
+        const createdEp = res.data?.episode ?? res.data;
+        const createdEpId = Number(createdEp?.id ?? 0);
+        if (openStudioOnCreate && createdEpId > 0) {
+          const isModern = String(series?.au_type || "classic").toLowerCase() === "modern";
+          const targetStudio = isModern ? "modern-studio" : "classic-studio";
+          router.push(`/author/episodes/${createdEpId}/${targetStudio}?seriesId=${seriesId}`);
+          return;
+        }
         await loadData(true);
       } else {
         toast.error(res.message || "Gagal membuat episode");
@@ -140,7 +149,7 @@ export default function AuthorEpisodeManagementPage() {
               Episode: {series?.title || `Karya #${seriesId}`}
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Pilih studio di bawah tiap episode untuk mengedit halaman komik, skrip AU Klasik, atau simulasi HP Modern
+              Pilih studio di bawah tiap episode untuk mengedit halaman visual, skrip AU Classic, atau simulasi HP Modern
             </p>
           </div>
 
@@ -243,10 +252,13 @@ export default function AuthorEpisodeManagementPage() {
                         backgroundColor: tokens.surfaceAlt,
                         borderColor: tokens.border,
                       }}
-                      className="px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
+                      className="px-3.5 py-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
                     >
-                      <Smartphone className="w-3.5 h-3.5 text-purple-400" />
-                      <span>Modern HP Studio</span>
+                      <Smartphone
+                        style={{ color: tokens.accent }}
+                        className="w-3.5 h-3.5"
+                      />
+                      <span>AU Modern Studio</span>
                     </Link>
 
                     <Link
@@ -346,12 +358,24 @@ export default function AuthorEpisodeManagementPage() {
                 </div>
               </div>
 
+              <label className="flex items-center gap-2 text-xs font-bold cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  checked={openStudioOnCreate}
+                  onChange={(e) => setOpenStudioOnCreate(e.target.checked)}
+                  className="w-4 h-4 accent-amber-500 rounded"
+                />
+                <span>
+                  Langsung buka {String(series?.au_type || "classic").toLowerCase() === "modern" ? "AU Modern Studio" : "Classic AU Studio"} setelah dibuat
+                </span>
+              </label>
+
               <button
                 type="submit"
                 disabled={isCreating}
                 className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer"
               >
-                {isCreating ? "Membuat..." : "Buat Episode"}
+                {isCreating ? "Membuat..." : openStudioOnCreate ? "Buat & Buka Studio" : "Buat Episode"}
               </button>
             </form>
           </div>
