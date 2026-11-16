@@ -86,8 +86,22 @@ func TestNotificationCatalogContainsAnnouncement(t *testing.T) {
 	// Katalog naik dari 13 menjadi 14 tipe: announcement dulu tidak terdaftar,
 	// padahal controllers/admin/broadcast_controller.go:53 mengirim type itu,
 	// sehingga user tidak bisa membisukan broadcast.
-	if len(DefaultNotificationTypes) != 14 {
-		t.Fatalf("katalog = %d tipe, ingin 14: %#v", len(DefaultNotificationTypes), DefaultNotificationTypes)
+	//
+	// Naik lagi ke 15 saat series_like_milestone ditambahkan (notifikasi
+	// selamat ke author ketika serial menembus ambang suka), lalu ke 16
+	// saat new_series ditambahkan (notifikasi series baru untuk pengikut).
+	if len(DefaultNotificationTypes) != 16 {
+		t.Fatalf("katalog = %d tipe, ingin 16: %#v", len(DefaultNotificationTypes), DefaultNotificationTypes)
+	}
+	hasMilestone := false
+	for _, def := range DefaultNotificationTypes {
+		if def.Type == "series_like_milestone" {
+			hasMilestone = true
+			break
+		}
+	}
+	if !hasMilestone {
+		t.Error("series_like_milestone tidak ada di katalog preferensi")
 	}
 
 	seen := map[string]bool{}
@@ -110,7 +124,7 @@ func TestNotificationCatalogContainsAnnouncement(t *testing.T) {
 
 func TestIsKnownNotificationTypeAcceptsAnnouncementRejectsForeignKeys(t *testing.T) {
 	// Guard ini yang membuat user bisa opt-out: tipe asing DITOLAK supaya tidak
-	// tersimpan sebagai preferensi hantu — konsekuensinya, tipe yang belum
+	// tersimpan sebagai preferensi hantu; konsekuensinya, tipe yang belum
 	// terdaftar tidak bisa dimatikan.
 	if !IsKnownNotificationType("announcement") {
 		t.Error("announcement seharusnya tipe yang dikenal")
@@ -270,7 +284,7 @@ func TestCreateSkipsEverythingWhenTypeDisabled(t *testing.T) {
 
 func TestCreateFailsOpenOnPreferenceError(t *testing.T) {
 	// Kegagalan baca preferensi tidak boleh menghilangkan notifikasi penting
-	// (perilaku yang sudah ada) — dan push ikut terpasang di gerbang yang sama.
+	// (perilaku yang sudah ada), dan push ikut terpasang di gerbang yang sama.
 	push := &recordingPush{}
 	repo := &fakeNotifRepo{prefsErr: errors.New("db blip")}
 	svc := NewNotificationService(repo, nil, push)

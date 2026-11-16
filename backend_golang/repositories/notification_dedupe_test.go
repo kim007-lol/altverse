@@ -15,7 +15,7 @@ import (
 // ExistsRecent adalah gerbang dedupe notifikasi daily_reward. Yang harus dijamin
 // bukan "fungsi mengembalikan bool" (itu dijaga test pemanggilnya) melainkan
 // "query-nya benar-benar menyempitkan ke satu user, satu tipe, dan sejak awal
-// hari" — kalau salah satu predikat hilang, user lain atau hari lain bisa
+// hari" - kalau salah satu predikat hilang, user lain atau hari lain bisa
 // menahan/membuka pengingat. Dipakai sesi DryRun + deadConnPool dari
 // list_order_test.go: statement disusun, tidak ada koneksi yang pernah disentuh.
 

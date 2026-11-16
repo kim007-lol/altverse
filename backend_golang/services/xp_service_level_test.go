@@ -212,7 +212,7 @@ func TestAwardXPSilentAtMaxLevel(t *testing.T) {
 	}
 }
 
-// Notifikasi gagal tidak boleh mengubah hasil AwardXP — pemanggilnya hari ini
+// Notifikasi gagal tidak boleh mengubah hasil AwardXP - pemanggilnya hari ini
 // membuang ketiga nilai kembaliannya, jadi angka yang sama harus tetap keluar.
 func TestAwardXPResultUnchangedWhenNotifierFails(t *testing.T) {
 	repo := &lvRepo{persistedLevel: 3, granted: 300, newTotal: 1000}

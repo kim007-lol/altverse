@@ -18,6 +18,7 @@ import (
 
 type RegisterInput struct {
 	Name     string
+	Username string
 	Email    string
 	Password string
 	Role     string
@@ -51,6 +52,8 @@ type AuthService interface {
 	// identitas Google yang SUDAH terbukti tanda tangannya. Lihat implementasinya
 	// di bawah untuk aturan tautannya.
 	LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResult, error)
+	GetGoogleLinkStatus(userID uint64) (*models.SocialAccount, error)
+	LinkGoogle(userID uint64, input GoogleLoginInput) (*models.SocialAccount, error)
 	RefreshTokens(refreshToken string) (*TokenPair, error)
 	SwitchRole(userID uint64, role string, profile SwitchRoleProfile) (*models.User, *TokenPair, error)
 	Logout(jti string) error
@@ -59,6 +62,11 @@ type AuthService interface {
 
 type authService struct {
 	userRepo repositories.UserRepository
+
+	// roleProfiles menyimpan identitas tampilan per peran (reader/author
+	// terpisah). Nil bila belum dirangkai: switch-role saat itu memakai jalur
+	// lama (menulis kolom usr_users) supaya tetap berfungsi.
+	roleProfiles repositories.RoleProfileRepository
 
 	// social menyimpan tautan (provider, sub) → user. Nil bila jalur sosial belum
 	// dirangkai di main; LoginWithGoogle saat itu gagal tertutup (503), bukan
@@ -88,6 +96,13 @@ func WithPasswordHasher(hasher func(string) (string, error)) AuthOption {
 			s.hashPassword = hasher
 		}
 	}
+}
+
+// WithRoleProfiles mengaktifkan penyimpanan profil per-peran. Tanpa ini
+// switch-role memakai jalur lama (kolom usr_users), yang membuat profil reader
+// dan author saling menimpa.
+func WithRoleProfiles(repo repositories.RoleProfileRepository) AuthOption {
+	return func(s *authService) { s.roleProfiles = repo }
 }
 
 func NewAuthService(userRepo repositories.UserRepository, opts ...AuthOption) AuthService {
@@ -126,6 +141,17 @@ func (s *authService) Register(input RegisterInput) (*models.User, *TokenPair, e
 		Password: hashed,
 		Role:     role,
 	}
+	rawUsername := strings.TrimSpace(input.Username)
+	if rawUsername != "" {
+		existingUser, err := s.userRepo.FindByUsername(rawUsername)
+		if err == nil && existingUser != nil {
+			return nil, nil, errorhandler.NewConflict("Username ini sudah dipakai. Silakan pilih username lain.")
+		}
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, nil, errorhandler.NewInternalError("")
+		}
+		user.Username = &rawUsername
+	}
 	if input.PenName != "" {
 		user.PenName = &input.PenName
 	}
@@ -135,6 +161,26 @@ func (s *authService) Register(input RegisterInput) (*models.User, *TokenPair, e
 	if err := s.userRepo.Create(user); err != nil {
 		return nil, nil, errorhandler.NewInternalError("failed to create user")
 	}
+
+	// Buat baris profil untuk peran awal. Tanpa ini akun yang mendaftar sebagai
+	// penulis tidak punya profil author, sehingga tip dan fitur author
+	// menolaknya walaupun role-nya 'author'.
+	if s.roleProfiles != nil {
+		values := map[string]any{"display_name": user.Name}
+		if user.PenName != nil && *user.PenName != "" {
+			values["pen_name"] = *user.PenName
+		}
+		if user.Bio != nil && *user.Bio != "" {
+			values["bio"] = *user.Bio
+		}
+		if user.Username != nil && *user.Username != "" {
+			values["username"] = *user.Username
+		}
+		if err := s.roleProfiles.Upsert(user.ID, role, values); err != nil {
+			return nil, nil, errorhandler.NewInternalError("failed to create user profile")
+		}
+	}
+	s.hydrateUserProfiles(user)
 
 	// Issue a token pair so the client is logged in immediately after register.
 	pair, err := s.issueTokenPair(user)
@@ -154,6 +200,8 @@ func (s *authService) Login(input LoginInput) (*models.User, *TokenPair, error) 
 		return nil, nil, errorhandler.NewUnauthorized("Email atau kata sandi salah.")
 	}
 
+	s.hydrateUserProfiles(user)
+
 	pair, err := s.issueTokenPair(user)
 	if err != nil {
 		return nil, nil, err
@@ -161,11 +209,32 @@ func (s *authService) Login(input LoginInput) (*models.User, *TokenPair, error) 
 	return user, pair, nil
 }
 
+func (s *authService) hydrateUserProfiles(user *models.User) {
+	if user == nil || s.roleProfiles == nil {
+		return
+	}
+	if user.Role == models.RoleReader || user.Role == models.RoleAuthor {
+		if prof, err := s.roleProfiles.Find(user.ID, user.Role); err == nil && prof != nil {
+			overlayRoleProfileOnUser(user, user.Role, prof)
+		}
+	}
+	if rows, err := s.roleProfiles.FindAll(user.ID); err == nil {
+		for _, p := range rows {
+			switch p.Role {
+			case models.RoleAuthor:
+				user.HasAuthorProfile = true
+			case models.RoleReader:
+				user.HasReaderProfile = true
+			}
+		}
+	}
+}
+
 // ─── Login Google ────────────────────────────────────────────────────────────
 
 // GoogleLoginInput adalah identitas yang SUDAH diverifikasi pkg/googleauth:
 // tanda tangan RS256 sah, email_verified true, exp/iat dalam toleransi jam, dan
-// aud termasuk client id kita. Layanan ini tidak memverifikasi ulang — ia hanya
+// aud termasuk client id kita. Layanan ini tidak memverifikasi ulang - ia hanya
 // memutuskan akun mana yang boleh memakai identitas itu.
 type GoogleLoginInput struct {
 	Provider       string // kosong dianggap "google"
@@ -189,7 +258,8 @@ var ErrRandomSecretFailed = errors.New("gagal membuat kata sandi acak akun Googl
 // aplikasi jalan keluarnya: masuk dengan kata sandi lebih dulu, lalu tautkan.
 func newEmailOwnedByCredentialError() error {
 	return &errorhandler.AppError{
-		Code: 403,
+		Code:      403,
+		ErrorCode: "email_requires_password",
 		Message: "Email Google ini sudah dipakai akun dengan kata sandi. Silakan masuk dengan " +
 			"kata sandi lebih dulu, lalu tautkan Google dari menu Profil.",
 		Err: ErrEmailOwnedByCredential,
@@ -207,8 +277,8 @@ func newEmailOwnedByCredentialError() error {
 // klaim `email_verified` dari Google. Klaim itu bisa benar untuk alamat yang dulu
 // dipakai orang lain (email dirotasi, akun Workspace dipindahkan, atau user yang
 // mengisi alamat kantor tanpa pernah bisa membuka inbox-nya). Menautkan otomatis
-// berarti siapa pun yang bisa menghadirkan id_token dengan email itu masuk —
-// TANPA KATA SANDI — ke akun credential yang sudah punya koin, riwayat baca, dan
+// berarti siapa pun yang bisa menghadirkan id_token dengan email itu masuk -
+// TANPA KATA SANDI - ke akun credential yang sudah punya koin, riwayat baca, dan
 // mungkin peran author. Kerugiannya jelas lebih besar daripada kenyamanan satu
 // tombol.
 //
@@ -236,30 +306,15 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	}
 
 	// (a) Tautan sudah ada: pemilik sub inilah yang login. Email di id_token
-	//     sengaja TIDAK menimpa usr_users.email — kalau boleh, perubahan email di
+	//     sengaja TIDAK menimpa usr_users.email - kalau boleh, perubahan email di
 	//     sisi Google otomatis menggeser kunci akun credential di sisi kita.
 	if account, err := s.social.FindByProviderUserID(provider, sub); err == nil {
-		user, userErr := s.userRepo.FindByID(account.UserID)
-		if userErr != nil {
-			if errors.Is(userErr, gorm.ErrRecordNotFound) {
-				return nil, errorhandler.NewUnauthorized(
-					"Akun untuk tautan Google ini tidak ditemukan. Silakan hubungi admin.")
-			}
-			return nil, errorhandler.NewInternalError("Gagal memuat akun Google.")
-		}
-		if user.DeletedAt != nil {
-			return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
-		}
-		pair, pairErr := s.issueTokenPair(user)
-		if pairErr != nil {
-			return nil, pairErr
-		}
-		return &GoogleLoginResult{User: user, Pair: pair}, nil
+		return s.sessionForLinkedAccount(account)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errorhandler.NewInternalError("Gagal memeriksa tautan Google.")
 	}
 
-	// (b)/(c) Belum ada tautan — email menentukan cabangnya.
+	// (b)/(c) Belum ada tautan - email menentukan cabangnya.
 	existing, err := s.userRepo.FindByEmail(email)
 	if err == nil && existing != nil {
 		if !s.allowLinkExistingCredentialEmail() {
@@ -278,6 +333,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 		}); linkErr != nil {
 			return nil, errorhandler.NewInternalError("Gagal menautkan Google ke akun ini.")
 		}
+		s.hydrateUserProfiles(existing)
 		pair, pairErr := s.issueTokenPair(existing)
 		if pairErr != nil {
 			return nil, pairErr
@@ -301,7 +357,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	// tidak ada tabel kebocoran maupun kata sandi default yang bisa dipakai masuk.
 	// Login credential untuk akun ini secara struktural mustahil; hanya Google yang
 	// bisa. Kalau nanti user ingin masuk dengan kata sandi, ia memakai fitur ganti
-	// kata sandi yang sah — bukan menebak nilai acak ini.
+	// kata sandi yang sah - bukan menebak nilai acak ini.
 	randomSecret, randErr := randomAccountSecret()
 	if randErr != nil {
 		return nil, errorhandler.NewInternalError("Gagal menyiapkan akun Google.")
@@ -323,27 +379,155 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	if avatar := strings.TrimSpace(input.AvatarURL); avatar != "" {
 		user.AvatarURL = &avatar
 	}
-	if createErr := s.userRepo.Create(user); createErr != nil {
-		return nil, errorhandler.NewInternalError("Gagal membuat akun Google.")
-	}
-
-	if linkErr := s.social.Create(&models.SocialAccount{
-		UserID:         user.ID,
+	account := &models.SocialAccount{
 		Provider:       provider,
 		ProviderUserID: sub,
 		Email:          email,
-	}); linkErr != nil {
-		// Tautan gagal: sesi tidak diterbitkan. Tanpa tautan, login Google berikut
-		// akan jatuh ke cabang (c) untuk email yang kini sudah terpakai — keadaan
-		// itu harus ditangani admin, bukan dipaksakan di sini.
-		return nil, errorhandler.NewInternalError("Gagal menautkan akun Google.")
 	}
+	if tx, ok := s.social.(SocialAccountTxStore); ok {
+		// Jalur produksi: user + tautan lahir dalam satu transaksi, jadi tautan
+		// yang gagal tidak meninggalkan akun yatim tanpa cara masuk.
+		if txErr := tx.CreateUserWithSocialAccount(user, account); txErr != nil {
+			// Balapan sub yang sama: request lain mungkin sudah memenangkan
+			// tautan ini (unique index provider+sub). Masuk lewat tautan pemenang
+			// alih-alih melaporkan kegagalan yang bisa dipulihkan sendiri.
+			if linked, findErr := s.social.FindByProviderUserID(provider, sub); findErr == nil && linked != nil {
+				return s.sessionForLinkedAccount(linked)
+			}
+			return nil, errorhandler.NewInternalError("Gagal membuat akun Google.")
+		}
+	} else {
+		if createErr := s.userRepo.Create(user); createErr != nil {
+			return nil, errorhandler.NewInternalError("Gagal membuat akun Google.")
+		}
+		account.UserID = user.ID
+		if linkErr := s.social.Create(account); linkErr != nil {
+			// Tautan gagal: sesi tidak diterbitkan. Tanpa tautan, login Google berikut
+			// akan jatuh ke cabang (c) untuk email yang kini sudah terpakai - keadaan
+			// itu harus ditangani admin, bukan dipaksakan di sini.
+			return nil, errorhandler.NewInternalError("Gagal menautkan akun Google.")
+		}
+	}
+
+	if s.roleProfiles != nil {
+		values := map[string]any{"display_name": user.Name}
+		if user.AvatarURL != nil && *user.AvatarURL != "" {
+			values["avatar_url"] = *user.AvatarURL
+		}
+		if err := s.roleProfiles.Upsert(user.ID, models.RoleReader, values); err != nil {
+			return nil, errorhandler.NewInternalError("Gagal menyiapkan profil pembaca Google.")
+		}
+	}
+	user.HasReaderProfile = true
+	s.hydrateUserProfiles(user)
 
 	pair, pairErr := s.issueTokenPair(user)
 	if pairErr != nil {
 		return nil, pairErr
 	}
 	return &GoogleLoginResult{User: user, Pair: pair, LinkedNewAccount: true}, nil
+}
+
+// sessionForLinkedAccount menerbitkan sesi untuk pemilik tautan yang sudah ada.
+// Dipakai cabang (a) dan jalur pemulihan balapan sub yang sama, sehingga aturan
+// akun dinonaktifkan dan error repository berlaku identik di keduanya.
+func (s *authService) sessionForLinkedAccount(account *models.SocialAccount) (*GoogleLoginResult, error) {
+	user, userErr := s.userRepo.FindByID(account.UserID)
+	if userErr != nil {
+		if errors.Is(userErr, gorm.ErrRecordNotFound) {
+			return nil, errorhandler.NewUnauthorized(
+				"Akun untuk tautan Google ini tidak ditemukan. Silakan hubungi admin.")
+		}
+		return nil, errorhandler.NewInternalError("Gagal memuat akun Google.")
+	}
+	if user.DeletedAt != nil {
+		return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
+	}
+	s.hydrateUserProfiles(user)
+	pair, pairErr := s.issueTokenPair(user)
+	if pairErr != nil {
+		return nil, pairErr
+	}
+	return &GoogleLoginResult{User: user, Pair: pair}, nil
+}
+
+func (s *authService) GetGoogleLinkStatus(userID uint64) (*models.SocialAccount, error) {
+	if s.social == nil || userID == 0 {
+		return nil, nil
+	}
+	acc, err := s.social.FindByUserID(ProviderGoogle, userID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, errorhandler.NewInternalError("Gagal memeriksa tautan akun Google.")
+	}
+	return acc, nil
+}
+
+func (s *authService) LinkGoogle(userID uint64, input GoogleLoginInput) (*models.SocialAccount, error) {
+	if s.social == nil {
+		return nil, errorhandler.NewServiceUnavailable(
+			"Penyimpanan tautan akun sosial belum diaktifkan di server.")
+	}
+	if userID == 0 {
+		return nil, errorhandler.NewUnauthorized("Sesi pengguna tidak valid.")
+	}
+	user, err := s.userRepo.FindByID(userID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errorhandler.NewUnauthorized("Akun pengguna tidak ditemukan.")
+		}
+		return nil, errorhandler.NewInternalError("Gagal memuat akun pengguna.")
+	}
+	if user.DeletedAt != nil {
+		return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
+	}
+	if user.Role == "admin" {
+		return nil, errorhandler.NewForbidden("Akun administrator tidak dapat ditautkan ke Google.")
+	}
+
+	provider := strings.TrimSpace(input.Provider)
+	if provider == "" {
+		provider = ProviderGoogle
+	}
+	sub := strings.TrimSpace(input.ProviderUserID)
+	email := strings.TrimSpace(input.Email)
+	if sub == "" || email == "" {
+		return nil, errorhandler.NewUnauthorized("Identitas Google tidak lengkap.")
+	}
+
+	if existingSub, err := s.social.FindByProviderUserID(provider, sub); err == nil && existingSub != nil {
+		if existingSub.UserID == userID {
+			return existingSub, nil
+		}
+		return nil, errorhandler.NewConflict("Akun Google ini sudah tertaut ke akun Altverse lain.")
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errorhandler.NewInternalError("Gagal memeriksa tautan akun Google.")
+	}
+
+	if existingUserLink, err := s.social.FindByUserID(provider, userID); err == nil && existingUserLink != nil {
+		return nil, errorhandler.NewConflict("Akunmu sudah tertaut ke akun Google lain.")
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, errorhandler.NewInternalError("Gagal memeriksa tautan akun Google.")
+	}
+
+	account := &models.SocialAccount{
+		UserID:         userID,
+		Provider:       provider,
+		ProviderUserID: sub,
+		Email:          email,
+	}
+	if createErr := s.social.Create(account); createErr != nil {
+		if winner, findErr := s.social.FindByProviderUserID(provider, sub); findErr == nil && winner != nil {
+			if winner.UserID == userID {
+				return winner, nil
+			}
+			return nil, errorhandler.NewConflict("Akun Google ini sudah tertaut ke akun Altverse lain.")
+		}
+		return nil, errorhandler.NewInternalError("Gagal menautkan akun Google.")
+	}
+	return account, nil
 }
 
 // allowLinkExistingCredentialEmail membaca saklar kasus (c). Config belum tentu
@@ -409,25 +593,92 @@ func (s *authService) SwitchRole(userID uint64, role string, profile SwitchRoleP
 		return nil, nil, errorhandler.NewNotFound("user not found")
 	}
 	if user.Role == "admin" {
-		return nil, nil, errorhandler.NewForbidden("Akun admin tidak bisa berganti peran.")
+		return nil, nil, errorhandler.NewForbidden("Akun administrator tidak diizinkan berganti peran.")
 	}
 
+	// Role pada usr_users menandai mode yang sedang aktif; ia dipakai claim JWT
+	// dan gerbang endpoint author.
+	//
+	// Sumber kebenaran identitas tampilan adalah usr_role_profiles (profil
+	// reader dan author terpisah). Kolom identitas di usr_users tetap
+	// disinkronkan dengan profil peran yang baru aktif, karena banyak pembacaan
+	// lama (kartu author pada seri, daftar author populer, papan peringkat)
+	// masih membacanya. Tanpa sinkronisasi, mengisi pen_name saat switch tidak
+	// akan pernah terlihat di UI.
+	oldRole := user.Role
+	if oldRole != models.RoleAuthor && oldRole != models.RoleReader {
+		oldRole = models.RoleReader
+	}
 	user.Role = role
-	if profile.Name != "" {
-		user.Name = profile.Name
+
+	if s.roleProfiles != nil {
+		// Simpan snapshot profil peran sebelumnya bila belum ada baris di
+		// usr_role_profiles, supaya data awal akun tidak hilang atau tertimpa.
+		if prev, err := s.roleProfiles.Find(userID, oldRole); err == nil && prev == nil {
+			_ = s.roleProfiles.Upsert(userID, oldRole, seedRoleProfileFromUser(user, oldRole))
+		}
+
+		// Tulis ke profil per-peran. Saat beralih ke author, pembuatan baris
+		// profil author inilah yang menjadikan akun "penulis sejati", sehingga
+		// tip dan fitur author tidak lagi bergantung pada nilai role.
+		values := map[string]any{}
+		if profile.Name != "" {
+			values["display_name"] = profile.Name
+		}
+		if role == models.RoleAuthor && profile.PenName != "" {
+			values["pen_name"] = profile.PenName
+			// Pen name adalah nama tampilan penulis; kalau display_name belum
+			// diisi, pakai pen name supaya daftar serial tidak kosong.
+			if _, ok := values["display_name"]; !ok {
+				values["display_name"] = profile.PenName
+			}
+		}
+		if profile.Bio != "" {
+			values["bio"] = profile.Bio
+		}
+		if profile.AvatarURL != "" {
+			values["avatar_url"] = profile.AvatarURL
+		}
+		if err := s.roleProfiles.Upsert(userID, role, values); err != nil {
+			return nil, nil, errorhandler.NewInternalError("failed to switch role")
+		}
+
+		// Sinkronkan kolom usr_users dengan profil peran yang baru aktif secara
+		// terisolasi penuh (termasuk mengosongkan bio/avatar/banner/social_links
+		// bila profil peran tujuan belum mengisinya, sementara pen_name author
+		// tetap terjaga di usr_users untuk kartu seri).
+		active, err := s.roleProfiles.Find(userID, role)
+		if err != nil {
+			return nil, nil, errorhandler.NewInternalError("failed to switch role")
+		}
+		if active != nil {
+			overlayRoleProfileOnUser(user, role, active)
+		}
+	} else {
+		// Jalur lama (tanpa tabel profil): tetap tulis kolom usr_users agar
+		// perilaku tidak berubah pada pemanggil yang belum memakai opsi baru.
+		if profile.Name != "" {
+			user.Name = profile.Name
+		}
+		if profile.PenName != "" {
+			user.PenName = &profile.PenName
+		}
+		if profile.Bio != "" {
+			user.Bio = &profile.Bio
+		}
+		if profile.AvatarURL != "" {
+			user.AvatarURL = &profile.AvatarURL
+		}
 	}
-	if profile.PenName != "" {
-		user.PenName = &profile.PenName
-	}
-	if profile.Bio != "" {
-		user.Bio = &profile.Bio
-	}
-	if profile.AvatarURL != "" {
-		user.AvatarURL = &profile.AvatarURL
-	}
+
+	// Role ikut di claim JWT, dan update kolom role perlu selalu tersimpan.
 	if err := s.userRepo.Update(user); err != nil {
 		return nil, nil, errorhandler.NewInternalError("failed to switch role")
 	}
+
+	user.HasReaderProfile = true
+	user.HasAuthorProfile = user.Role == models.RoleAuthor ||
+		(user.PenName != nil && strings.TrimSpace(*user.PenName) != "")
 
 	pair, err := s.issueTokenPair(user)
 	if err != nil {

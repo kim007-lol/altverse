@@ -8,7 +8,7 @@ import (
 )
 
 // ActivityService adalah satu pintu efek gamifikasi setelah aksi user:
-// progres misi, XP, badge, dan statistik musim. Semua bersifat best-effort —
+// progres misi, XP, badge, dan statistik musim. Semua bersifat best-effort -
 // kegagalan gamifikasi tidak boleh menggagalkan aksi utama.
 //
 // Tiga metodenya asynchronous: pemanggil hanya menaruh pekerjaan di antrean dan
@@ -18,7 +18,7 @@ type ActivityService interface {
 	// Record dipanggil setelah aksi sukses (login, baca, komentar, follow,
 	// bookmark, like). Nama activity sama dengan sumber XP & pemicu misi.
 	Record(userID uint64, activity string)
-	// RefreshBadges mengevaluasi badge tanpa menambah progress/XP — dipakai
+	// RefreshBadges mengevaluasi badge tanpa menambah progress/XP - dipakai
 	// misalnya untuk pemilik author saat follower-nya bertambah.
 	RefreshBadges(userID uint64)
 	// RecordSupport mencatat dukungan coin reader ke author pada musim aktif.
@@ -89,7 +89,7 @@ type ActivityQueueStats struct {
 // tiruan di test tidak dipaksa membawa metode yang tidak mereka pakai.
 //
 // dropped yang naik terus berarti antrean penuh (per-worker macet atau DB lambat)
-// — XP/badge user dibuang, bukan ditunda, jadi angka ini yang harus dipantau.
+// - XP/badge user dibuang, bukan ditunda, jadi angka ini yang harus dipantau.
 func (s *activityService) QueueStats() ActivityQueueStats {
 	ran, dropped, pending := s.queue.stats()
 	return ActivityQueueStats{Ran: ran, Dropped: dropped, Pending: pending}
@@ -135,7 +135,7 @@ func (s *activityService) record(userID uint64, activity string) {
 }
 
 // refreshBadges adalah satu-satunya tempat hasil CheckAndAwardBadges dikonsumsi,
-// jadi di sinilah badge_earned dikirim — bukan di dalam badgeService.
+// jadi di sinilah badge_earned dikirim - bukan di dalam badgeService.
 //
 // Alasannya:
 //   - Semua jalur pemicu badge (Record, RecordSupport, dan RefreshBadges yang

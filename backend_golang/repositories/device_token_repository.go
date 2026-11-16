@@ -15,11 +15,11 @@ import (
 // Upsert + DeleteByToken dipakai endpoint registrasi perangkat, ListByUser
 // dipakai layar "perangkat saya" DAN akan menjadi titik baca implementasi FCM.
 // TouchLastSeen sengaja TIDAK ada: Upsert sudah menulis ulang last_seen_at,
-// jadi metode itu hanya akan jadi kode mati — penghapusan token mati dilakukan
+// jadi metode itu hanya akan jadi kode mati - penghapusan token mati dilakukan
 // dengan memfilter LastSeenAt hasil ListByUser.
 type DeviceTokenRepository interface {
 	// Upsert menyisipkan perangkat baru atau memperbarui baris dengan
-	// (user_id, token) yang sudah ada — termasuk platform, device_name, dan
+	// (user_id, token) yang sudah ada - termasuk platform, device_name, dan
 	// last_seen_at.
 	Upsert(t *models.DeviceToken) error
 
@@ -40,7 +40,7 @@ func NewDeviceTokenRepository(db *gorm.DB) DeviceTokenRepository {
 // Upsert memakai pola yang sama dengan UpsertPreference: INSERT dengan
 // ON CONFLICT pada kunci unik (user_id, token) lalu perbarui kolom yang boleh
 // berubah. Catatan perilaku: device_name ditulis ulang tiap registrasi, jadi
-// klien harus selalu mengirim nama perangkatnya — body tanpa device_name berarti
+// klien harus selalu mengirim nama perangkatnya - body tanpa device_name berarti
 // menghapus label lama.
 func (r *deviceTokenRepository) Upsert(t *models.DeviceToken) error {
 	if t.LastSeenAt.IsZero() {

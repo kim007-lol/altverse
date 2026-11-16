@@ -62,6 +62,12 @@ type Comment struct {
 	Parent  *Comment      `gorm:"foreignKey:ParentID"  json:"parent,omitempty"`
 	Replies []Comment     `gorm:"foreignKey:ParentID"  json:"replies,omitempty"`
 	Likes   []CommentLike `gorm:"foreignKey:CommentID" json:"-"`
+
+	// LikesCount dan IsLiked adalah field turunan (bukan kolom DB). Diisi
+	// repository saat melisting komentar; tanpa ini klien selalu melihat
+	// hitungan 0 dan status "belum di-like" padahal like-nya tersimpan.
+	LikesCount int64 `gorm:"-" json:"likes_count"`
+	IsLiked    bool  `gorm:"-" json:"is_liked"`
 }
 
 func (Comment) TableName() string { return "soc_comments" }

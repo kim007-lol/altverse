@@ -16,7 +16,7 @@ import (
 // ─── fakes ──────────────────────────────────────────────────────────────────
 //
 // Tiap fake meng-embed interface aslinya. Method yang TIDAK di-override akan
-// memanggil nil interface dan membuat panic — dan itu justru bukti yang dicari:
+// memanggil nil interface dan membuat panic - dan itu justru bukti yang dicari:
 // evaluator badge tidak boleh lagi memanggil HasBadge satu-per-satu, dan
 // evaluator misi tidak boleh memanggil GetUserMission per misi.
 
@@ -267,7 +267,7 @@ func (f *fakeBadgeService) GetUserBadges(userID uint64) ([]models.UserBadge, err
 func (f *fakeBadgeService) GetAllBadges() ([]models.Badge, error) { return nil, nil }
 
 // gateMissionSvc menahan worker di dalam TrackActivity sampai test membuka
-// gerbangnya — dipakai untuk membuktikan Record() tidak menunggu.
+// gerbangnya - dipakai untuk membuktikan Record() tidak menunggu.
 type gateMissionSvc struct {
 	entered chan uint64
 	release chan struct{}
@@ -630,7 +630,7 @@ func TestClaimRewardUsesCachedDefinitions(t *testing.T) {
 	log := newCallLog()
 	done := time.Now()
 	gam := &fakeGamRepo{log: log,
-		missions: []models.Mission{{ID: 1, Title: "Baca 5", Type: "daily", ConditionType: "daily_read_5", ConditionValue: 5, XPReward: 10, CoinReward: 20}},
+		missions: []models.Mission{{ID: 1, Title: "Baca 5", Type: "daily", ConditionType: "daily_read_5", ConditionValue: 5, XPReward: 10, CoinReward: 0}},
 		rows:     []models.UserMission{{UserID: 1, MissionID: 1, Status: "completed", Progress: 5, CompletedAt: &done}},
 	}
 	xp := &fakeXPService{log: log}
@@ -641,7 +641,7 @@ func TestClaimRewardUsesCachedDefinitions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ClaimReward: %v", err)
 	}
-	if res.XPReward != 10 || res.CoinReward != 20 {
+	if res.XPReward != 10 || res.CoinReward != 0 {
 		t.Errorf("hasil = %+v", res)
 	}
 	if log.count("GetActiveMissions") != 1 {
@@ -650,8 +650,8 @@ func TestClaimRewardUsesCachedDefinitions(t *testing.T) {
 	if log.count("AwardXP:mission_complete") != 1 {
 		t.Errorf("XP misi = %d, mau 1", log.count("AwardXP:mission_complete"))
 	}
-	if len(users.coins) != 1 || users.coins[0] != 20 {
-		t.Errorf("coin = %v, mau [20]", users.coins)
+	if len(users.coins) != 0 {
+		t.Errorf("coin = %v, mau kosong (misi tidak memberi koin)", users.coins)
 	}
 
 	// Misi tanpa baris progres tetap NotFound.

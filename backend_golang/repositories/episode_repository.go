@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"errors"
+	"strconv"
 	"sync"
 
 	"github.com/jackc/pgx/v5/pgconn"
@@ -14,6 +15,7 @@ import (
 
 type EpisodeRepository interface {
 	FindByID(id uint64) (*models.Episode, error)
+	FindBySeriesAndIdentifier(seriesID uint64, identifier string) (*models.Episode, error)
 	FindBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error)
 	FindPublishedBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error)
 	Create(ep *models.Episode) error
@@ -36,7 +38,38 @@ func NewEpisodeRepository(db *gorm.DB) EpisodeRepository {
 func (r *episodeRepository) FindByID(id uint64) (*models.Episode, error) {
 	var ep models.Episode
 	err := r.db.Where("id = ? AND deleted_at IS NULL", id).First(&ep).Error
-	return &ep, err
+	if err != nil {
+		return &ep, err
+	}
+	slice := []models.Episode{ep}
+	r.fillPagesCount(slice)
+	return &slice[0], nil
+}
+
+func (r *episodeRepository) FindBySeriesAndIdentifier(seriesID uint64, identifier string) (*models.Episode, error) {
+	var ep models.Episode
+	found := false
+	// 1. Prioritaskan episode_number (contoh: "1", "2.5") agar URL /series/:id/:episode
+	// tidak tertukar dengan ID episode lain di seri yang sama.
+	if num, err := strconv.ParseFloat(identifier, 64); err == nil {
+		if err := r.db.Where("series_id = ? AND episode_number = ? AND deleted_at IS NULL", seriesID, num).First(&ep).Error; err == nil {
+			found = true
+		}
+	}
+	// 2. Fallback cocokkan sebagai ID numerik episode.
+	if !found {
+		if id, err := strconv.ParseUint(identifier, 10, 64); err == nil {
+			if err := r.db.Where("series_id = ? AND id = ? AND deleted_at IS NULL", seriesID, id).First(&ep).Error; err == nil {
+				found = true
+			}
+		}
+	}
+	if !found {
+		return nil, gorm.ErrRecordNotFound
+	}
+	slice := []models.Episode{ep}
+	r.fillPagesCount(slice)
+	return &slice[0], nil
 }
 
 func (r *episodeRepository) FindBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error) {
@@ -134,6 +167,59 @@ func (r *episodeRepository) fillPagesCount(eps []models.Episode) {
 	for i := range eps {
 		eps[i].PagesCount = byEpisode[eps[i].ID]
 	}
+
+	// Daftar episode juga menampilkan jumlah komentar dan suka; keduanya
+	// diisi di sini supaya setiap jalur listing ikut mendapatkannya.
+	r.fillEngagementCounts(eps)
+}
+
+// fillEngagementCounts mengisi jumlah komentar dan jumlah suka untuk sekumpulan
+// episode dalam dua query agregat. Sebelumnya angka ini hanya muncul satu per
+// satu di endpoint lain, jadi daftar episode tidak bisa menampilkannya.
+//
+// Sama seperti fillPagesCount: kegagalan hitungan tidak boleh menggagalkan
+// listing, jadi error diabaikan dan nilainya tetap nol.
+func (r *episodeRepository) fillEngagementCounts(eps []models.Episode) {
+	if len(eps) == 0 {
+		return
+	}
+	ids := make([]uint64, 0, len(eps))
+	for _, e := range eps {
+		ids = append(ids, e.ID)
+	}
+
+	type countRow struct {
+		EpisodeID uint64 `gorm:"column:episode_id"`
+		Total     int64  `gorm:"column:total"`
+	}
+
+	comments := make([]countRow, 0, len(ids))
+	if err := r.db.Table("soc_comments").
+		Select("episode_id, COUNT(*) AS total").
+		Where("episode_id IN ? AND deleted_at IS NULL", ids).
+		Group("episode_id").Scan(&comments).Error; err == nil {
+		byEpisode := make(map[uint64]int64, len(comments))
+		for _, row := range comments {
+			byEpisode[row.EpisodeID] = row.Total
+		}
+		for i := range eps {
+			eps[i].CommentsCount = byEpisode[eps[i].ID]
+		}
+	}
+
+	likes := make([]countRow, 0, len(ids))
+	if err := r.db.Table("soc_episode_likes").
+		Select("episode_id, COUNT(*) AS total").
+		Where("episode_id IN ?", ids).
+		Group("episode_id").Scan(&likes).Error; err == nil {
+		byEpisode := make(map[uint64]int64, len(likes))
+		for _, row := range likes {
+			byEpisode[row.EpisodeID] = row.Total
+		}
+		for i := range eps {
+			eps[i].LikesCount = byEpisode[eps[i].ID]
+		}
+	}
 }
 
 var ErrEpisodeNumberConflict = errors.New("episode number already exists")
@@ -163,8 +249,18 @@ func (r *episodeRepository) CreateWithNumber(ep *models.Episode, number *float64
 			return err
 		}
 		if number == nil {
+			// Agregat SENGAJA tanpa filter deleted_at: index unik
+			// cnt_episodes_series_id_episode_number_key berlaku penuh
+			// (series_id, episode_number), termasuk baris soft-delete yang
+			// masih tersimpan. Bila MAX melewati baris terhapus, nomor yang
+			// sama akan dipakai ulang dan INSERT melanggar index unik.
+			// Nomor episode yang sudah dihapus tetap terpakai selamanya;
+			// "melompat" setelah penghapusan adalah perilaku yang benar.
 			var maximum float64
-			if err := tx.Model(&models.Episode{}).Select("COALESCE(MAX(episode_number), 0)").Where("series_id = ?", ep.SeriesID).Scan(&maximum).Error; err != nil {
+			if err := tx.Model(&models.Episode{}).
+				Select("COALESCE(MAX(episode_number), 0)").
+				Where("series_id = ?", ep.SeriesID).
+				Scan(&maximum).Error; err != nil {
 				return err
 			}
 			ep.EpisodeNumber = maximum + 1
@@ -228,8 +324,16 @@ func (r *episodeRepository) SoftDelete(id uint64) error {
 }
 
 func (r *episodeRepository) IncrementViews(id uint64) error {
-	return r.db.Model(&models.Episode{}).Where("id = ?", id).
-		UpdateColumn("total_views", gorm.Expr("total_views + 1")).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&models.Episode{}).Where("id = ?", id).
+			UpdateColumn("total_views", gorm.Expr("total_views + 1")).Error; err != nil {
+			return err
+		}
+		return tx.Exec(`
+			UPDATE cnt_series
+			SET total_views = total_views + 1
+			WHERE id = (SELECT series_id FROM cnt_episodes WHERE id = ?)`, id).Error
+	})
 }
 
 func (r *episodeRepository) CreatePages(pages []models.Page) error {

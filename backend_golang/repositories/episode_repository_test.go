@@ -32,20 +32,23 @@ type episodeSQL struct {
 	steps []episodeSQLStep
 }
 
-func (s *episodeSQL) take(query string, args []driver.NamedValue) episodeSQLStep {
-	s.t.Helper()
+// take tidak boleh memanggil t.Fatalf: ia berjalan di dalam callback driver
+// database/sql. Goexit dari Fatalf membuat defer Rollback GORM deadlock
+// menunggu closemu Tx, dan test menggantung sampai timeout 10 menit.
+// Ketidakcocokan dikembalikan sebagai error supaya gagal cepat dan jelas.
+func (s *episodeSQL) take(query string, args []driver.NamedValue) (episodeSQLStep, error) {
 	if len(s.steps) == 0 {
-		s.t.Fatalf("unexpected SQL: %s", query)
+		return episodeSQLStep{}, fmt.Errorf("unexpected SQL: %s", query)
 	}
 	step := s.steps[0]
 	s.steps = s.steps[1:]
 	if !regexp.MustCompile(step.pattern).MatchString(query) {
-		s.t.Fatalf("SQL = %s; want %s", query, step.pattern)
+		return episodeSQLStep{}, fmt.Errorf("SQL = %s; want %s", query, step.pattern)
 	}
 	if step.check != nil {
 		step.check(args)
 	}
-	return step
+	return step, nil
 }
 func (s *episodeSQL) Connect(context.Context) (driver.Conn, error) { return &episodeConn{s}, nil }
 func (s *episodeSQL) Driver() driver.Driver                        { return episodeDriver{} }
@@ -61,17 +64,38 @@ func (*episodeConn) Prepare(string) (driver.Stmt, error) {
 }
 func (*episodeConn) Close() error { return nil }
 func (c *episodeConn) Begin() (driver.Tx, error) {
-	step := c.script.take("BEGIN", nil)
+	step, err := c.script.take("BEGIN", nil)
+	if err != nil {
+		return nil, err
+	}
 	return c, step.err
 }
-func (c *episodeConn) Commit() error   { return c.script.take("COMMIT", nil).err }
-func (c *episodeConn) Rollback() error { return c.script.take("ROLLBACK", nil).err }
+func (c *episodeConn) Commit() error {
+	step, err := c.script.take("COMMIT", nil)
+	if err != nil {
+		return err
+	}
+	return step.err
+}
+func (c *episodeConn) Rollback() error {
+	step, err := c.script.take("ROLLBACK", nil)
+	if err != nil {
+		return err
+	}
+	return step.err
+}
 func (c *episodeConn) QueryContext(_ context.Context, q string, args []driver.NamedValue) (driver.Rows, error) {
-	step := c.script.take(q, args)
+	step, err := c.script.take(q, args)
+	if err != nil {
+		return nil, err
+	}
 	return &episodeRows{columns: step.columns, values: step.values}, step.err
 }
 func (c *episodeConn) ExecContext(_ context.Context, q string, args []driver.NamedValue) (driver.Result, error) {
-	step := c.script.take(q, args)
+	step, err := c.script.take(q, args)
+	if err != nil {
+		return nil, err
+	}
 	return driver.RowsAffected(1), step.err
 }
 

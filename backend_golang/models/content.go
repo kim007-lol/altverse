@@ -26,8 +26,10 @@ type Series struct {
 	Synopsis   *string    `gorm:"type:text"                                    json:"synopsis"`
 	CoverURL   *string    `gorm:"type:varchar(512)"                            json:"cover_url"`
 	BannerURL  *string    `gorm:"type:varchar(512)"                            json:"banner_url"`
+	SourceURL  *string    `gorm:"column:source_url;type:varchar(1024)"         json:"source_url"`
 	Type       string     `gorm:"type:cnt_series_type;not null;default:manga"            json:"type"`
 	Status     string     `gorm:"type:cnt_series_status;not null;default:draft;index"    json:"status"`
+	AgeRating  string     `gorm:"type:varchar(16);not null;default:all"                  json:"age_rating"`
 	TotalViews int64      `gorm:"not null;default:0;index:idx_series_views,sort:desc"    json:"total_views"`
 	TotalLikes int64      `gorm:"not null;default:0"                                     json:"total_likes"`
 
@@ -36,11 +38,33 @@ type Series struct {
 	// PhoneConfig memuat passcode, jadi tidak boleh ikut ke klien pembaca.
 	PhoneConfig *string `gorm:"type:jsonb" json:"-"`
 	Characters  *string `gorm:"type:jsonb" json:"characters,omitempty"`
+	// AuSchemaVersion mencatat versi skema PhoneConfig yang tersimpan.
+	// 0 berarti dokumen v1 lama; normalizer di pkg/modernau yang menaikkannya
+	// ke versi terkini saat dibaca.
+	AuSchemaVersion int `gorm:"not null;default:0" json:"au_schema_version"`
+	// AuPublishedSlug adalah alamat publik cerita AU Modern. Dipisah dari
+	// meta.id internal supaya slug bisa berubah tanpa merusak progres pembaca.
+	AuPublishedSlug *string `gorm:"type:varchar(63)" json:"au_published_slug,omitempty"`
+	// AuRevision naik setiap kali struktur cerita berubah.
+	AuRevision int `gorm:"not null;default:0" json:"au_revision"`
 	// Statistik ringkas episode untuk Series Hub author (diisi saat ListByAuthor).
 	EpisodesCount      int64    `gorm:"->" json:"episodes_count"`
 	LastEpisodeNumber  float64  `gorm:"->" json:"last_episode_number"`
 	DraftEpisodeID     *uint64  `gorm:"->" json:"draft_episode_id,omitempty"`
 	DraftEpisodeNumber *float64 `gorm:"->" json:"draft_episode_number,omitempty"`
+
+	// Field turunan untuk tampilan pembaca. Diisi handler (bukan kolom DB),
+	// jadi tidak pernah ikut ditulis kembali ke cnt_series.
+	//   IsLiked              → true bila viewer sudah menyukai seri ini
+	//   IsFollowingAuthor    → true bila viewer sudah mengikuti author seri.
+	//                          WAJIB diisi: tanpa ini UI menampilkan tombol
+	//                          "Follow" pada author yang sudah diikuti, dan
+	//                          ketukan berikutnya justru meng-unfollow.
+	//   AuthorFollowersCount → jumlah follower author, dipakai kartu author
+	//                          di halaman detail seri
+	IsLiked              bool  `gorm:"-" json:"is_liked"`
+	IsFollowingAuthor    bool  `gorm:"-" json:"is_following"`
+	AuthorFollowersCount int64 `gorm:"-" json:"followers_count"`
 
 	CreatedAt  time.Time  `gorm:"autoCreateTime"                               json:"created_at"`
 	UpdatedAt  time.Time  `gorm:"autoUpdateTime"                               json:"updated_at"`
@@ -64,7 +88,11 @@ type Episode struct {
 	// AuScript: blok (classic) atau checkpoint (modern). Dikirim ke pembaca
 	// hanya lewat endpoint yang memotong per checkpoint.
 	AuScript *string `gorm:"type:jsonb" json:"-"`
-	TotalViews    int64      `gorm:"not null;default:0"                             json:"total_views"`
+	// AuSchemaVersion mencatat versi skema AuScript yang tersimpan.
+	AuSchemaVersion    int     `gorm:"not null;default:0"                       json:"au_schema_version"`
+	ClassicAspectRatio string  `gorm:"column:classic_aspect_ratio;type:varchar(10);not null;default:'4:5'" json:"classic_aspect_ratio,omitempty"`
+	ClassicSettings    *string `gorm:"column:classic_settings;type:jsonb"       json:"classic_settings,omitempty"`
+	TotalViews         int64   `gorm:"not null;default:0"                       json:"total_views"`
 	MusicURL      *string    `gorm:"type:varchar(512)"                              json:"music_path"`
 	MusicTitle    *string    `gorm:"type:varchar(255)"                              json:"music_title"`
 	CreatedAt     time.Time  `gorm:"autoCreateTime"                                 json:"created_at"`
@@ -79,7 +107,13 @@ type Episode struct {
 	// layar author bisa menampilkan jumlah halaman tanpa query per baris.
 	PagesCount int `gorm:"-" json:"pages_count"`
 
-	Series Series `gorm:"foreignKey:SeriesID"  json:"-"`
+	// CommentsCount dan LikesCount turunan; diisi repository saat melisting
+	// episode (satu query agregat, bukan per baris) supaya daftar episode bisa
+	// menampilkan jumlah komentar dan suka.
+	CommentsCount int64 `gorm:"-" json:"comments_count"`
+	LikesCount    int64 `gorm:"-" json:"likes_count"`
+
+	Series Series `gorm:"foreignKey:SeriesID"  json:"series,omitempty"`
 	Pages  []Page `gorm:"foreignKey:EpisodeID" json:"pages,omitempty"`
 }
 
@@ -96,6 +130,11 @@ type Page struct {
 	EpisodeID  uint64    `gorm:"not null;index"             json:"episode_id"`
 	PageNumber int       `gorm:"not null"                   json:"page_number"`
 	ImageURL   string    `gorm:"type:varchar(512);not null" json:"image_path"`
+	PanelID    *uint64   `gorm:"column:panel_id"            json:"panel_id,omitempty"`
+	PanelUID   *string   `gorm:"column:panel_uid;type:varchar(36)" json:"panel_uid,omitempty"`
+	Width      int       `gorm:"column:width;not null;default:0"  json:"width,omitempty"`
+	Height     int       `gorm:"column:height;not null;default:0" json:"height,omitempty"`
+	MimeType   *string   `gorm:"column:mime_type;type:varchar(64)" json:"mime_type,omitempty"`
 	CreatedAt  time.Time `gorm:"autoCreateTime"             json:"created_at"`
 
 	Episode Episode `gorm:"foreignKey:EpisodeID" json:"-"`

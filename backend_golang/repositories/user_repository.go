@@ -9,6 +9,7 @@ import (
 type UserRepository interface {
 	FindByID(id uint64) (*models.User, error)
 	FindByEmail(email string) (*models.User, error)
+	FindByUsername(username string) (*models.User, error)
 	Create(user *models.User) error
 	Update(user *models.User) error
 	// UpdateColumns menulis hanya kolom yang disebut, bukan seluruh baris.
@@ -47,6 +48,12 @@ func (r *userRepository) FindByID(id uint64) (*models.User, error) {
 func (r *userRepository) FindByEmail(email string) (*models.User, error) {
 	var user models.User
 	err := r.db.Where("email = ? AND deleted_at IS NULL", email).First(&user).Error
+	return &user, err
+}
+
+func (r *userRepository) FindByUsername(username string) (*models.User, error) {
+	var user models.User
+	err := r.db.Where("LOWER(username) = LOWER(?) AND deleted_at IS NULL", username).First(&user).Error
 	return &user, err
 }
 

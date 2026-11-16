@@ -4,7 +4,7 @@ import "time"
 
 // DeviceTokenPlatforms adalah whitelist platform perangkat yang boleh mendaftar
 // untuk push. Nilainya harus tetap sinkron dengan CHECK constraint di
-// migrations/000020_create_ntf_device_tokens.up.sql — test di
+// migrations/000020_create_ntf_device_tokens.up.sql - test di
 // repositories/device_token_repository_test.go menjaga keduanya cocok, karena
 // nilai asing yang lolos ke INSERT akan ditolak Postgres (SQLSTATE 23514).
 var DeviceTokenPlatforms = map[string]bool{
@@ -45,7 +45,7 @@ type DeviceToken struct {
 
 	Platform string `gorm:"type:varchar(20);not null" json:"platform"`
 
-	// DeviceName opsional — label yang dipilih user ("HP kamar", "Laptop").
+	// DeviceName opsional - label yang dipilih user ("HP kamar", "Laptop").
 	DeviceName *string `gorm:"type:varchar(120)" json:"device_name"`
 
 	// LastSeenAt ditulis eksplisit oleh repository (bukan autoCreateTime):

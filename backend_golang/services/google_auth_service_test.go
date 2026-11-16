@@ -23,7 +23,7 @@ import (
 //
 // Semua dependensi adalah tiruan DI SINI (repository, store tautan, verifier,
 // klien OAuth, state store). Konsekuensinya yang bisa dipastikan:
-//   - tidak ada DB dan tidak ada jaringan — verifikasi kripto pkg/googleauth itu
+//   - tidak ada DB dan tidak ada jaringan - verifikasi kripto pkg/googleauth itu
 //     sendiri diuji di pkg/googleauth/googleauth_test.go dengan kunci RSA asli;
 //   - yang diuji di sini adalah KEPUTUSAN (a)/(b)/(c) dan perambatan nilai config
 //     (email, nama, avatar, nonce, redirect URI) ke tempat yang benar.
@@ -195,6 +195,20 @@ func (s *gaSocialStore) FindByProviderUserID(provider, providerUserID string) (*
 		return account, nil
 	}
 	if s.findErr != nil {
+		return nil, s.findErr
+	}
+	return nil, gorm.ErrRecordNotFound
+}
+
+func (s *gaSocialStore) FindByUserID(provider string, userID uint64) (*models.SocialAccount, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, acc := range s.bySub {
+		if acc.Provider == provider && acc.UserID == userID {
+			return acc, nil
+		}
+	}
+	if s.findErr != nil && !errors.Is(s.findErr, gorm.ErrRecordNotFound) {
 		return nil, s.findErr
 	}
 	return nil, gorm.ErrRecordNotFound
@@ -868,7 +882,7 @@ func TestNewGoogleAuthServiceEnabledWithClientIDOnly(t *testing.T) {
 	}
 
 	// WarmUp hanya berarti untuk verifier asli; lewat jalur ini verifier nyata
-	// dibuat dan menunjuk URL JWKS Google — jadi TIDAK dipanggil di test (tanpa
+	// dibuat dan menunjuk URL JWKS Google - jadi TIDAK dipanggil di test (tanpa
 	// jaringan). Cukup pastikan tipe-assertion-nya benar:
 	if _, ok := svc.(*googleAuthService).verifier.(*googleauth.Verifier); !ok {
 		t.Error("verifier riil tidak terpasang padahal client id ada")
@@ -944,7 +958,7 @@ func TestGoogleAuthServiceNilIdentityGuard(t *testing.T) {
 
 // BeginAuthorization harus menerbitkan nonce DAN mengirimnya ke URL authorize.
 // Kalau nonce hanya tercatat di state store, CompleteAuthorization menuntut nonce
-// yang tidak pernah diminta Google dan seluruh alur web mati — dengan pesan error
+// yang tidak pernah diminta Google dan seluruh alur web mati - dengan pesan error
 // yang terlihat seperti "token tidak valid", bukan seperti konfigurasi yang salah.
 func TestGoogleAuthServiceBeginAuthorizationPlumbsStateNonceAndRedirect(t *testing.T) {
 	pasangConfig(t, configGoogle())
@@ -991,7 +1005,7 @@ func TestGoogleAuthServiceBeginAuthorizationPlumbsStateNonceAndRedirect(t *testi
 
 	// Saklar alur: tanpa GOOGLE_CLIENT_SECRET klien OAuth tidak dibuat (penukaran
 	// code pasti ditolak Google), jadi BeginAuthorization harus 503 dengan pesan
-	// khusus alur — bukan membangun URL yang ujungnya gagal.
+	// khusus alur - bukan membangun URL yang ujungnya gagal.
 	tanpaSecret := configGoogle()
 	tanpaSecret.GoogleClientSecret = ""
 	svcTanpaAlur := NewGoogleAuthService(tanpaSecret, perakitAuthService(newGAUserRepo(), newGASocialStore()),
@@ -1118,5 +1132,210 @@ func TestGoogleAuthServiceDisabledWhenVerifierMissing(t *testing.T) {
 		WithGoogleVerifier(&gaVerifier{}))
 	if err := warm.WarmUp(context.Background()); !errors.Is(err, googleauth.ErrNotConfigured) {
 		t.Errorf("WarmUp verifier tiruan = %v", err)
+	}
+}
+
+// ─── pembuatan akun + tautan atomik ──────────────────────────────────────────
+
+// gaTxSocialStore meniru store produksi yang membuat user + tautan dalam satu
+// transaksi. txErr mensimulasikan kegagalan transaksi (mis. unique index
+// provider+sub kalah balapan): TIDAK ada user yang bertahan, persis seperti
+// ROLLBACK. raceWinner mensimulasikan request lain yang transaksinya baru
+// COMMIT setelah pemeriksaan awal kita: user + tautannya muncul bersamaan
+// saat transaksi kita gagal, bukan sebelumnya.
+type gaTxSocialStore struct {
+	*gaSocialStore
+	repo       *gaUserRepo
+	txErr      error
+	raceWinner *models.User
+	txAttempts int
+}
+
+func newGATxSocialStore(repo *gaUserRepo) *gaTxSocialStore {
+	return &gaTxSocialStore{gaSocialStore: newGASocialStore(), repo: repo}
+}
+
+func (s *gaTxSocialStore) CreateUserWithSocialAccount(user *models.User, account *models.SocialAccount) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.txAttempts++
+	if s.txErr != nil {
+		if s.raceWinner != nil {
+			winner := s.repo.seed(s.raceWinner)
+			s.bySub[account.Provider+"|"+account.ProviderUserID] = &models.SocialAccount{
+				UserID:         winner.ID,
+				Provider:       account.Provider,
+				ProviderUserID: account.ProviderUserID,
+				Email:          account.Email,
+			}
+			s.findErr = nil
+		}
+		return s.txErr
+	}
+	if err := s.repo.Create(user); err != nil {
+		return err
+	}
+	account.UserID = user.ID
+	account.ID = uint64(len(s.created) + 1)
+	s.created = append(s.created, account)
+	s.bySub[account.Provider+"|"+account.ProviderUserID] = account
+	s.findErr = nil
+	return nil
+}
+
+func TestLoginWithGoogleAtomicCreatePersistsUserAndLink(t *testing.T) {
+	pasangConfig(t, configGoogle())
+
+	repo := newGAUserRepo()
+	store := newGATxSocialStore(repo)
+	svc := perakitAuthService(repo, store)
+
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, Name: "Pembaca", EmailVerified: true})
+	if err != nil {
+		t.Fatalf("kasus (b) lewat transaksi gagal: %v", err)
+	}
+	if !result.LinkedNewAccount {
+		t.Error("LinkedNewAccount false padahal akun baru dibuat")
+	}
+	if store.txAttempts != 1 {
+		t.Errorf("transaksi dipanggil %d kali, ingin 1", store.txAttempts)
+	}
+	created := repo.allCreated()
+	links := store.allCreated()
+	if len(created) != 1 || len(links) != 1 {
+		t.Fatalf("user=%d tautan=%d, ingin 1 dan 1", len(created), len(links))
+	}
+	if links[0].UserID != created[0].ID {
+		t.Errorf("tautan menunjuk user %d, ingin %d", links[0].UserID, created[0].ID)
+	}
+	if result.Pair == nil || result.Pair.AccessToken == "" {
+		t.Error("sesi tidak diterbitkan")
+	}
+}
+
+func TestLoginWithGoogleAtomicCreateRollsBackOnLinkFailure(t *testing.T) {
+	pasangConfig(t, configGoogle())
+
+	repo := newGAUserRepo()
+	store := newGATxSocialStore(repo)
+	store.txErr = errors.New("duplicate key uq_social_accounts_provider_sub")
+	svc := perakitAuthService(repo, store)
+
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	if codeAppError(t, err).Code != 500 {
+		t.Errorf("status = %d, ingin 500", codeAppError(t, err).Code)
+	}
+	if result != nil {
+		t.Error("sesi diterbitkan padahal transaksi gagal")
+	}
+	// Inti perbaikan: tidak ada akun yatim tanpa tautan (dan tanpa cara masuk).
+	if created, _ := repo.counts(); created != 0 {
+		t.Errorf("user bertahan %d setelah rollback, ingin 0", created)
+	}
+	if links := store.allCreated(); len(links) != 0 {
+		t.Errorf("tautan bertahan %d setelah rollback, ingin 0", len(links))
+	}
+	if _, refresh := repo.counts(); refresh != 0 {
+		t.Error("refresh token tersimpan walau login gagal")
+	}
+}
+
+func TestLoginWithGoogleConcurrentSameSubUsesWinnerLink(t *testing.T) {
+	pasangConfig(t, configGoogle())
+
+	repo := newGAUserRepo()
+	store := newGATxSocialStore(repo)
+	store.txErr = errors.New("duplicate key uq_social_accounts_provider_sub")
+	store.raceWinner = &models.User{ID: 55, Name: "Pemenang", Email: gaEmail, Password: "hash:x", Role: "reader"}
+	svc := perakitAuthService(repo, store)
+
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	if err != nil {
+		t.Fatalf("balapan sub sama seharusnya masuk lewat tautan pemenang: %v", err)
+	}
+	if result.User.ID != 55 {
+		t.Errorf("sesi untuk user %d, ingin pemenang 55", result.User.ID)
+	}
+	if result.LinkedNewAccount {
+		t.Error("LinkedNewAccount true padahal akun sudah dibuat request lain")
+	}
+	if created, _ := repo.counts(); created != 0 {
+		t.Errorf("user baru dibuat %d, ingin 0 (rollback kalah balapan)", created)
+	}
+}
+
+func TestLoginWithGoogleConcurrentSameSubSuspendedWinnerRejected(t *testing.T) {
+	pasangConfig(t, configGoogle())
+
+	now := time.Now()
+	repo := newGAUserRepo()
+	store := newGATxSocialStore(repo)
+	store.txErr = errors.New("duplicate key uq_social_accounts_provider_sub")
+	store.raceWinner = &models.User{ID: 56, Name: "Dinonaktifkan", Email: gaEmail, Password: "hash:x", Role: "reader", DeletedAt: &now}
+	svc := perakitAuthService(repo, store)
+
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	if codeAppError(t, err).Code != 401 {
+		t.Errorf("status = %d, ingin 401 untuk pemenang yang dinonaktifkan", codeAppError(t, err).Code)
+	}
+}
+
+func TestEmailOwnedByCredentialCarriesErrorCode(t *testing.T) {
+	err := newEmailOwnedByCredentialError()
+	var appErr *errorhandler.AppError
+	if !errors.As(err, &appErr) {
+		t.Fatalf("harap AppError, dapat %T", err)
+	}
+	if appErr.ErrorCode != "email_requires_password" {
+		t.Fatalf("ErrorCode = %q, ingin email_requires_password", appErr.ErrorCode)
+	}
+}
+
+func TestLinkGoogleAndStatusLifecycle(t *testing.T) {
+	pasangConfig(t, configGoogle())
+
+	repo := newGAUserRepo()
+	owner := repo.seed(&models.User{Name: "Pemilik Sandi", Email: "owner@altverse.test", Role: "reader"})
+	other := repo.seed(&models.User{Name: "Orang Lain", Email: "other@altverse.test", Role: "reader"})
+	store := newGASocialStore()
+	svc := perakitAuthService(repo, store)
+
+	if st, err := svc.GetGoogleLinkStatus(owner.ID); err != nil || st != nil {
+		t.Fatalf("awal harusnya belum tertaut (st=%v, err=%v)", st, err)
+	}
+
+	acc, err := svc.LinkGoogle(owner.ID, GoogleLoginInput{
+		Provider: ProviderGoogle, ProviderUserID: "sub-link-1", Email: "g-owner@gmail.com",
+	})
+	if err != nil || acc == nil || acc.UserID != owner.ID {
+		t.Fatalf("link pertama gagal: acc=%v err=%v", acc, err)
+	}
+
+	if st, err := svc.GetGoogleLinkStatus(owner.ID); err != nil || st == nil || st.Email != "g-owner@gmail.com" {
+		t.Fatalf("status sesudah link salah: st=%v err=%v", st, err)
+	}
+
+	// Idempotent untuk pemilik & sub sama
+	accAgain, err := svc.LinkGoogle(owner.ID, GoogleLoginInput{
+		Provider: ProviderGoogle, ProviderUserID: "sub-link-1", Email: "g-owner@gmail.com",
+	})
+	if err != nil || accAgain == nil {
+		t.Fatalf("link idempoten harus sukses: err=%v", err)
+	}
+
+	// Konflik jika sub dipakai user lain
+	_, err = svc.LinkGoogle(other.ID, GoogleLoginInput{
+		Provider: ProviderGoogle, ProviderUserID: "sub-link-1", Email: "g-owner@gmail.com",
+	})
+	if code := codeAppError(t, err).Code; code != 409 {
+		t.Fatalf("konflik sub user lain harus 409, dapat %d", code)
+	}
+
+	// Konflik jika owner coba menautkan sub kedua yang berbeda
+	_, err = svc.LinkGoogle(owner.ID, GoogleLoginInput{
+		Provider: ProviderGoogle, ProviderUserID: "sub-link-2", Email: "g-owner2@gmail.com",
+	})
+	if code := codeAppError(t, err).Code; code != 409 {
+		t.Fatalf("konflik sub kedua pada user sama harus 409, dapat %d", code)
 	}
 }

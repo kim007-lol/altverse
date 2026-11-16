@@ -50,7 +50,10 @@ func (r *trackingRepository) FindReadingHistoriesByUser(userID uint64, page, per
 		perPage = 20
 	}
 	var histories []models.ReadingHistory
-	q := r.db.Model(&models.ReadingHistory{}).Where("user_id = ?", userID)
+	q := r.db.Model(&models.ReadingHistory{}).
+		Joins("JOIN cnt_episodes ep ON ep.id = trc_reading_histories.episode_id AND ep.deleted_at IS NULL").
+		Joins("JOIN cnt_series s ON s.id = ep.series_id AND s.deleted_at IS NULL").
+		Where("trc_reading_histories.user_id = ? AND s.status <> 'draft' AND (ep.status = 'published' OR s.author_id = ?)", userID, userID)
 	offset := (page - 1) * perPage
 	err := q.Session(&gorm.Session{}).
 		Preload("Episode.Series").

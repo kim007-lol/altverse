@@ -39,7 +39,52 @@ type SeriesRepository interface {
 	FindOrCreateGenreByName(name string) (*models.Genre, error)
 }
 
+// SeriesBatchFinder is optionally implemented to load multiple series in one query.
+type SeriesBatchFinder interface {
+	FindByIDs(ids []uint64) ([]models.Series, error)
+}
+
 type seriesRepository struct{ db *gorm.DB }
+
+// FindByIDs loads series matching ids in one round-trip while preserving caller order.
+func (r *seriesRepository) FindByIDs(ids []uint64) ([]models.Series, error) {
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	unique := make([]uint64, 0, len(ids))
+	seen := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	if len(unique) == 0 {
+		return nil, nil
+	}
+	var rows []models.Series
+	err := r.db.
+		Joins("Author").
+		Preload("Genres").
+		Where("cnt_series.id IN ? AND cnt_series.deleted_at IS NULL", unique).
+		Find(&rows).Error
+	if err != nil {
+		return nil, err
+	}
+	r.fillSeriesCounters(rows)
+
+	byID := make(map[uint64]models.Series, len(rows))
+	for _, s := range rows {
+		byID[s.ID] = s
+	}
+	ordered := make([]models.Series, 0, len(unique))
+	for _, id := range unique {
+		if s, ok := byID[id]; ok {
+			ordered = append(ordered, s)
+		}
+	}
+	return ordered, nil
+}
 
 func NewSeriesRepository(db *gorm.DB) SeriesRepository {
 	return &seriesRepository{db: db}
@@ -73,18 +118,61 @@ var seriesOrderPresets = map[string]string{
 // seriesDefaultOrder dipakai bila klien mengirim order_by yang tidak dikenal.
 const seriesDefaultOrder = "updated_at DESC, id DESC"
 
+func (r *seriesRepository) fillSeriesCounters(series []models.Series) {
+	if len(series) == 0 {
+		return
+	}
+	ids := make([]uint64, len(series))
+	for i := range series {
+		ids[i] = series[i].ID
+	}
+
+	type seriesStat struct {
+		SeriesID      uint64  `gorm:"column:series_id"`
+		EpisodesCount int64   `gorm:"column:episodes_count"`
+		LastEpNumber  float64 `gorm:"column:last_episode_number"`
+	}
+	var stats []seriesStat
+	if err := r.db.Table("cnt_episodes").
+		Select("series_id, COUNT(id) AS episodes_count, COALESCE(MAX(episode_number), 0) AS last_episode_number").
+		Where("series_id IN ? AND deleted_at IS NULL AND status = 'published'", ids).
+		Group("series_id").
+		Scan(&stats).Error; err == nil {
+		statMap := make(map[uint64]seriesStat, len(stats))
+		for _, st := range stats {
+			statMap[st.SeriesID] = st
+		}
+		for i := range series {
+			if st, ok := statMap[series[i].ID]; ok {
+				series[i].EpisodesCount = st.EpisodesCount
+				series[i].LastEpisodeNumber = st.LastEpNumber
+			}
+		}
+	}
+}
+
 func (r *seriesRepository) FindByID(id uint64) (*models.Series, error) {
 	var s models.Series
 	err := r.db.Joins("Author").Preload("Genres").
 		Where("cnt_series.id = ? AND cnt_series.deleted_at IS NULL", id).First(&s).Error
-	return &s, err
+	if err != nil {
+		return &s, err
+	}
+	slice := []models.Series{s}
+	r.fillSeriesCounters(slice)
+	return &slice[0], nil
 }
 
 func (r *seriesRepository) FindBySlug(slug string) (*models.Series, error) {
 	var s models.Series
 	err := r.db.Joins("Author").Preload("Genres").
 		Where("cnt_series.slug = ? AND cnt_series.deleted_at IS NULL", slug).First(&s).Error
-	return &s, err
+	if err != nil {
+		return &s, err
+	}
+	slice := []models.Series{s}
+	r.fillSeriesCounters(slice)
+	return &slice[0], nil
 }
 
 func (r *seriesRepository) FindAll(f SeriesFilter) ([]models.Series, int64, error) {
@@ -136,6 +224,8 @@ func (r *seriesRepository) FindAll(f SeriesFilter) ([]models.Series, int64, erro
 	if err != nil {
 		return nil, 0, err
 	}
+
+	r.fillSeriesCounters(series)
 
 	// Hemat 1 round-trip COUNT(*) ke Supabase bila halaman pertama sudah memuat seluruh baris.
 	if f.Page == 1 && len(series) < f.PerPage {

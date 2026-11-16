@@ -39,12 +39,22 @@ type UnlockService interface {
 }
 
 type unlockService struct {
-	unlockRepo  repositories.EpisodeUnlockRepository
-	episodeRepo repositories.EpisodeRepository
-	seriesRepo  repositories.SeriesRepository
-	userRepo    repositories.UserRepository
-	notifSvc    NotificationService
-	activitySvc ActivityService
+	unlockRepo   repositories.EpisodeUnlockRepository
+	episodeRepo  repositories.EpisodeRepository
+	seriesRepo   repositories.SeriesRepository
+	userRepo     repositories.UserRepository
+	roleProfiles repositories.RoleProfileRepository
+	notifSvc     NotificationService
+	activitySvc  ActivityService
+}
+
+// UnlockIdentityWirer attaches RoleProfileRepository so unlock notifications show reader display name.
+type UnlockIdentityWirer interface {
+	SetRoleProfiles(roleProfiles repositories.RoleProfileRepository)
+}
+
+func (s *unlockService) SetRoleProfiles(roleProfiles repositories.RoleProfileRepository) {
+	s.roleProfiles = roleProfiles
 }
 
 func NewUnlockService(
@@ -144,15 +154,22 @@ func (s *unlockService) notifyAuthor(authorID, readerID uint64, ep *models.Episo
 	if s.notifSvc == nil {
 		return
 	}
+	readerLabel := "Seseorang"
+	if ident := ResolveActorIdentityFromRepos(s.userRepo, s.roleProfiles, readerID, models.RoleReader); ident.FormattedLabel() != "" {
+		readerLabel = ident.FormattedLabel()
+	}
 	_, _ = s.notifSvc.Create(CreateNotificationInput{
 		UserID: authorID,
 		Type:   "episode_unlock",
 		Title:  "Episode di-unlock",
-		Body:   fmt.Sprintf("Seseorang membuka episode \"%s\" milikmu", ep.Title),
+		Body:   fmt.Sprintf("%s membuka episode \"%s\" milikmu", readerLabel, ep.Title),
 		Data: map[string]any{
-			"episode_id": ep.ID,
-			"series_id":  ep.SeriesID,
-			"reader_id":  readerID,
+			"episode_id":  ep.ID,
+			"series_id":   ep.SeriesID,
+			"reader_id":   readerID,
+			"user_id":     readerID,
+			"reader_name": readerLabel,
+			"action_url":  fmt.Sprintf("/series/%d", ep.SeriesID),
 		},
 	})
 }

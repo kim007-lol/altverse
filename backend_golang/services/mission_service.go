@@ -94,7 +94,7 @@ func NewMissionService(
 //
 // Versi lama memanggil GetUserMission per misi (1 + N query). Sekarang definisi
 // misi diambil dari cache dan seluruh baris progres user diambil sekali, lalu
-// dipetakan per mission_id — total dua query, dan hanya satu saat cache hangat.
+// dipetakan per mission_id - total dua query, dan hanya satu saat cache hangat.
 func (s *missionService) GetUserMissions(userID uint64) ([]MissionStatus, error) {
 	missions, err := s.defs.activeMissions()
 	if err != nil {
@@ -261,19 +261,16 @@ func (s *missionService) ClaimReward(userID uint64, missionID uint64) (*ClaimRes
 	if mission.XPReward > 0 {
 		_, _, _ = s.xpSvc.AwardXP(userID, "mission_complete", mission.XPReward)
 	}
-	if mission.CoinReward > 0 {
-		// Atomic increment avoids the lost-update race of read-modify-write.
-		_ = s.userRepo.AddCoins(userID, mission.CoinReward)
-	}
+	// Koin TIDAK PERNAH diberikan secara gratis dari misi (hanya dari top up berbayar)
 
 	// mission_complete dikirim hanya di titik ini: flip atomik di atas sudah
 	// mengklaim barisnya. Klaim ulangan (atau klaim ganda bersamaan) keluar lewat
 	// claimed == false dengan 409 sebelum sampai sini, jadi notifikasinya tepat
-	// satu kali per misi yang selesai — termasuk saat ClaimAllMissions mengklaim
+	// satu kali per misi yang selesai - termasuk saat ClaimAllMissions mengklaim
 	// banyak misi sekaligus (satu notifikasi per misi, sesuai preferensi UI).
 	s.notifyMissionComplete(userID, mission)
 
-	return &ClaimResult{XPReward: mission.XPReward, CoinReward: mission.CoinReward}, nil
+	return &ClaimResult{XPReward: mission.XPReward, CoinReward: 0}, nil
 }
 
 // notifyMissionComplete menaikkan notifikasi mission_complete untuk pemilik misi.
@@ -287,21 +284,17 @@ func (s *missionService) notifyMissionComplete(userID uint64, mission *models.Mi
 		UserID: userID,
 		Type:   "mission_complete",
 		Title:  fmt.Sprintf("Misi \"%s\" selesai!", mission.Title),
-		Body:   fmt.Sprintf("Kamu mendapat %d XP%s dari menyelesaikan misi \"%s\".", mission.XPReward, missionCoinSuffix(mission.CoinReward), mission.Title),
+		Body:   fmt.Sprintf("Kamu mendapat %d XP dari menyelesaikan misi \"%s\".", mission.XPReward, mission.Title),
 		Data: map[string]any{
 			"mission_id": mission.ID,
 			"title":      mission.Title,
-			"coins":      mission.CoinReward,
+			"coins":      0,
 			"xp":         mission.XPReward,
 		},
 	})
 }
 
-// missionCoinSuffix menyesuaikan kalimat hadiah saat misi tidak memberi coin,
-// supaya body tidak pernah berbunyi "0 koin".
+// missionCoinSuffix menyesuaikan kalimat hadiah saat misi tidak memberi coin
 func missionCoinSuffix(coins int) string {
-	if coins <= 0 {
-		return ""
-	}
-	return fmt.Sprintf(" dan %d koin", coins)
+	return ""
 }

@@ -2,11 +2,13 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
 
 	"aureader/backend/errorhandler"
+	"aureader/backend/helper"
 	"aureader/backend/models"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
@@ -14,29 +16,35 @@ import (
 )
 
 type CreateSeriesInput struct {
-	Title       string
-	Synopsis    *string
-	Type        string
-	AuType      string
-	PhoneConfig *string
-	Characters  *string
-	CoverURL    *string
-	GenreIDs    []uint64
+	Title           string
+	Synopsis        *string
+	Type            string
+	AuType          string
+	AgeRating       string
+	PhoneConfig     *string
+	Characters      *string
+	AuPublishedSlug *string
+	CoverURL        *string
+	SourceURL       *string
+	GenreIDs        []uint64
 	// GenreNames dipakai klien Flutter yang mengirim nama genre, bukan id.
 	GenreNames []string
 }
 
 type UpdateSeriesInput struct {
-	Title       *string
-	Synopsis    *string
-	CoverURL    *string
-	BannerURL   *string
-	Status      *string
-	Type        *string
-	AuType      *string
-	PhoneConfig *string
-	Characters  *string
-	GenreIDs    []uint64
+	Title           *string
+	Synopsis        *string
+	CoverURL        *string
+	BannerURL       *string
+	SourceURL       *string
+	Status          *string
+	Type            *string
+	AuType          *string
+	AgeRating       *string
+	PhoneConfig     *string
+	Characters      *string
+	AuPublishedSlug *string
+	GenreIDs        []uint64
 }
 
 type SeriesService interface {
@@ -51,9 +59,59 @@ type SeriesService interface {
 	ListGenres() ([]models.Genre, error)
 }
 
+type SeriesSummaryBatchLister interface {
+	GetSummariesByIDs(ids []uint64) ([]models.Series, error)
+}
+
 type seriesService struct {
-	seriesRepo repositories.SeriesRepository
-	storage    *r2.Client
+	seriesRepo            repositories.SeriesRepository
+	storage               *r2.Client
+	masterlistInvalidator func(seriesID uint64)
+	notifSvc              NotificationService
+	followers             FollowerIDLister
+	userRepo              repositories.UserRepository
+	roleProfiles          repositories.RoleProfileRepository
+}
+
+// SeriesNotificationWirer attaches follower fan-out dependencies for series publish events.
+type SeriesNotificationWirer interface {
+	SetNotificationFanout(
+		notifSvc NotificationService,
+		followers FollowerIDLister,
+		userRepo repositories.UserRepository,
+		roleProfiles repositories.RoleProfileRepository,
+	)
+}
+
+func (s *seriesService) SetNotificationFanout(
+	notifSvc NotificationService,
+	followers FollowerIDLister,
+	userRepo repositories.UserRepository,
+	roleProfiles repositories.RoleProfileRepository,
+) {
+	s.notifSvc = notifSvc
+	s.followers = followers
+	s.userRepo = userRepo
+	s.roleProfiles = roleProfiles
+}
+
+func isPublicSeriesStatus(status string) bool {
+	switch strings.ToLower(strings.TrimSpace(status)) {
+	case "ongoing", "published", "completed", "hiatus":
+		return true
+	default:
+		return false
+	}
+}
+
+func (s *seriesService) SetMasterlistInvalidator(fn func(seriesID uint64)) {
+	s.masterlistInvalidator = fn
+}
+
+func (s *seriesService) invalidateMasterlist(seriesID uint64) {
+	if s.masterlistInvalidator != nil && seriesID > 0 {
+		s.masterlistInvalidator(seriesID)
+	}
 }
 
 func NewSeriesService(seriesRepo repositories.SeriesRepository) SeriesService {
@@ -65,20 +123,38 @@ func (s *seriesService) SetStorage(storage *r2.Client) {
 }
 
 func (s *seriesService) hydrateSeries(series *models.Series) *models.Series {
-	if series == nil || s.storage == nil {
+	if series == nil {
 		return series
 	}
-	if series.PhoneConfig != nil && *series.PhoneConfig != "" {
-		if resolved, err := s.storage.ResolveAuDocument(context.Background(), *series.PhoneConfig); err == nil && resolved != "" {
-			series.PhoneConfig = &resolved
-		}
-	}
-	if series.Characters != nil && *series.Characters != "" {
-		if resolved, err := s.storage.ResolveAuDocument(context.Background(), *series.Characters); err == nil && resolved != "" {
-			series.Characters = &resolved
-		}
-	}
+	series.PhoneConfig = resolveOrClearR2Doc(s.storage, series.PhoneConfig)
+	series.Characters = resolveOrClearR2Doc(s.storage, series.Characters)
 	return series
+}
+
+func validateModernSeriesQuota(author *models.User, phoneJSON *string) error {
+	if phoneJSON == nil || strings.TrimSpace(*phoneJSON) == "" {
+		return nil
+	}
+	if author != nil && author.IsAuthorPro() {
+		return nil
+	}
+	var payload struct {
+		SecondaryChatApp string `json:"secondary_chat_app"`
+		Device           *struct {
+			SecondaryChatApp string `json:"secondary_chat_app"`
+		} `json:"device"`
+	}
+	if err := json.Unmarshal([]byte(*phoneJSON), &payload); err != nil {
+		return nil
+	}
+	sec := strings.TrimSpace(payload.SecondaryChatApp)
+	if sec == "" && payload.Device != nil {
+		sec = strings.TrimSpace(payload.Device.SecondaryChatApp)
+	}
+	if sec != "" && sec != "none" {
+		return errorhandler.NewForbidden("Aplikasi chat kedua memerlukan akun Author Pro.")
+	}
+	return nil
 }
 
 func (s *seriesService) storeSeriesDocToR2(name string, raw *string, prevRef *string) (*string, error) {
@@ -124,14 +200,33 @@ func (s *seriesService) GetBySlug(slug string) (*models.Series, error) {
 }
 
 func (s *seriesService) List(filter repositories.SeriesFilter) ([]models.Series, int64, error) {
-	list, total, err := s.seriesRepo.FindAll(filter)
-	if err != nil {
-		return nil, 0, err
+	// Skip per-row R2 hydration on feed/catalog lists: reader list payloads omit
+	// phone_config and resolving R2 pointers per row adds 2N external reads.
+	return s.seriesRepo.FindAll(filter)
+}
+
+func (s *seriesService) GetSummariesByIDs(ids []uint64) ([]models.Series, error) {
+	if len(ids) == 0 {
+		return nil, nil
 	}
-	for i := range list {
-		s.hydrateSeries(&list[i])
+	if finder, ok := s.seriesRepo.(repositories.SeriesBatchFinder); ok {
+		return finder.FindByIDs(ids)
 	}
-	return list, total, nil
+	unique := make([]uint64, 0, len(ids))
+	seen := make(map[uint64]bool, len(ids))
+	for _, id := range ids {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			unique = append(unique, id)
+		}
+	}
+	out := make([]models.Series, 0, len(unique))
+	for _, id := range unique {
+		if series, err := s.seriesRepo.FindByID(id); err == nil && series != nil {
+			out = append(out, *series)
+		}
+	}
+	return out, nil
 }
 
 func (s *seriesService) ListByAuthor(authorID uint64, page, perPage int) ([]models.Series, int64, error) {
@@ -145,7 +240,55 @@ func (s *seriesService) ListByAuthor(authorID uint64, page, perPage int) ([]mode
 	return list, total, nil
 }
 
+func validateOptionalJSONDoc(raw *string, maxBytes int, label string) error {
+	if raw == nil {
+		return nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil
+	}
+	if len(trimmed) > maxBytes {
+		return errorhandler.NewValidation(fmt.Sprintf("Dokumen %s melebihi batas ukuran.", label))
+	}
+	if !json.Valid([]byte(trimmed)) {
+		return errorhandler.NewValidation(fmt.Sprintf("Format JSON %s tidak valid.", label))
+	}
+	return nil
+}
+
+func normalizeAndValidateSourceURL(raw *string) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	trimmed := strings.TrimSpace(*raw)
+	if trimmed == "" {
+		return nil, nil
+	}
+	if len(trimmed) > 1024 {
+		return nil, errorhandler.NewValidation("Link referensi melebihi batas panjang (maksimal 1024 karakter).")
+	}
+	lower := strings.ToLower(trimmed)
+	if strings.HasPrefix(lower, "javascript:") || strings.HasPrefix(lower, "data:") || strings.HasPrefix(lower, "vbscript:") {
+		return nil, errorhandler.NewValidation("Format link referensi tidak diizinkan.")
+	}
+	if !strings.HasPrefix(lower, "http://") && !strings.HasPrefix(lower, "https://") {
+		trimmed = "https://" + trimmed
+	}
+	return &trimmed, nil
+}
+
 func (s *seriesService) Create(authorID uint64, input CreateSeriesInput) (*models.Series, error) {
+	if err := validateOptionalMediaRef(input.CoverURL, "cover"); err != nil {
+		return nil, err
+	}
+	if err := validateOptionalJSONDoc(input.Characters, 1<<20, "karakter"); err != nil {
+		return nil, err
+	}
+	sourceURL, err := normalizeAndValidateSourceURL(input.SourceURL)
+	if err != nil {
+		return nil, err
+	}
 	seriesType := input.Type
 	if seriesType == "" {
 		seriesType = "manga"
@@ -154,6 +297,19 @@ func (s *seriesService) Create(authorID uint64, input CreateSeriesInput) (*model
 	auType := input.AuType
 	if auType != "modern" {
 		auType = "classic"
+	}
+	ageRating := strings.TrimSpace(input.AgeRating)
+	if ageRating == "" {
+		ageRating = "all"
+	}
+	// Naikkan dokumen ke skema terkini dan tolak yang rusak sebelum disimpan.
+	// Hanya berlaku untuk AU Modern; AU Classic tidak memakai phone_config.
+	if auType == "modern" {
+		normalized, err := normalizeAndValidatePhone(input.PhoneConfig)
+		if err != nil {
+			return nil, err
+		}
+		input.PhoneConfig = normalized
 	}
 	phoneRef, err := s.storeSeriesDocToR2(fmt.Sprintf("author-%d-phone", authorID), input.PhoneConfig, nil)
 	if err != nil {
@@ -169,8 +325,10 @@ func (s *seriesService) Create(authorID uint64, input CreateSeriesInput) (*model
 		Slug:        s.uniqueSlug(slugify(input.Title)),
 		Synopsis:    input.Synopsis,
 		CoverURL:    input.CoverURL,
+		SourceURL:   sourceURL,
 		Type:        seriesType,
 		AuType:      auType,
+		AgeRating:   ageRating,
 		PhoneConfig: phoneRef,
 		Characters:  charsRef,
 		Status:      "draft",
@@ -233,7 +391,37 @@ func (s *seriesService) uniqueSlug(base string) string {
 	return fmt.Sprintf("%s-%d", base, time.Now().UnixNano())
 }
 
+// uniqueSlugForUpdate finds a unique slug on rename without colliding with another series.
+func (s *seriesService) uniqueSlugForUpdate(base string, selfID uint64, currentSlug string) string {
+	if base == "" {
+		base = "series"
+	}
+	if base == currentSlug {
+		return currentSlug
+	}
+	for i := 1; i <= 200; i++ {
+		slug := base
+		if i > 1 {
+			slug = fmt.Sprintf("%s-%d", base, i)
+		}
+		existing, err := s.seriesRepo.FindBySlug(slug)
+		if err != nil || existing == nil || existing.ID == selfID {
+			return slug
+		}
+	}
+	return fmt.Sprintf("%s-%d", base, time.Now().UnixNano())
+}
+
 func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*models.Series, error) {
+	if err := validateOptionalMediaRef(input.CoverURL, "cover"); err != nil {
+		return nil, err
+	}
+	if err := validateOptionalMediaRef(input.BannerURL, "banner"); err != nil {
+		return nil, err
+	}
+	if err := validateOptionalJSONDoc(input.Characters, 1<<20, "karakter"); err != nil {
+		return nil, err
+	}
 	series, err := s.seriesRepo.FindByID(id)
 	if err != nil {
 		return nil, errorhandler.NewNotFound("Series tidak ditemukan.")
@@ -241,10 +429,11 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	if series.AuthorID != authorID {
 		return nil, errorhandler.NewForbidden("")
 	}
+	prevStatus := series.Status
 
-	if input.Title != nil {
+	if input.Title != nil && *input.Title != "" && *input.Title != series.Title {
 		series.Title = *input.Title
-		series.Slug = slugify(*input.Title)
+		series.Slug = s.uniqueSlugForUpdate(slugify(*input.Title), series.ID, series.Slug)
 	}
 	if input.Synopsis != nil {
 		series.Synopsis = input.Synopsis
@@ -255,6 +444,13 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	if input.BannerURL != nil {
 		series.BannerURL = input.BannerURL
 	}
+	if input.SourceURL != nil {
+		normalizedSrc, err := normalizeAndValidateSourceURL(input.SourceURL)
+		if err != nil {
+			return nil, err
+		}
+		series.SourceURL = normalizedSrc
+	}
 	if input.Status != nil {
 		series.Status = *input.Status
 	}
@@ -264,12 +460,31 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	if input.AuType != nil && (*input.AuType == "classic" || *input.AuType == "modern") {
 		series.AuType = *input.AuType
 	}
+	if input.AgeRating != nil && *input.AgeRating != "" {
+		series.AgeRating = *input.AgeRating
+	}
 	if input.PhoneConfig != nil {
+		if series.AuType == "modern" {
+			normalized, err := normalizeAndValidatePhone(input.PhoneConfig)
+			if err != nil {
+				return nil, err
+			}
+			if err := validateModernSeriesQuota(&series.Author, normalized); err != nil {
+				return nil, err
+			}
+			input.PhoneConfig = normalized
+		}
 		phoneRef, err := s.storeSeriesDocToR2(fmt.Sprintf("series-%d-phone", id), input.PhoneConfig, series.PhoneConfig)
 		if err != nil {
 			return nil, err
 		}
 		series.PhoneConfig = phoneRef
+	}
+	if input.AuPublishedSlug != nil && *input.AuPublishedSlug != "" {
+		if err := validatePublishedSlug(*input.AuPublishedSlug); err != nil {
+			return nil, err
+		}
+		series.AuPublishedSlug = input.AuPublishedSlug
 	}
 	if input.Characters != nil {
 		charsRef, err := s.storeSeriesDocToR2(fmt.Sprintf("series-%d-chars", id), input.Characters, series.Characters)
@@ -282,6 +497,7 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	if err := s.seriesRepo.Update(series); err != nil {
 		return nil, errorhandler.NewInternalError("failed to update series")
 	}
+	s.invalidateMasterlist(series.ID)
 
 	if input.GenreIDs != nil {
 		genres := make([]models.Genre, len(input.GenreIDs))
@@ -295,7 +511,53 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 	if err != nil {
 		return nil, err
 	}
-	return s.hydrateSeries(updated), nil
+	hydrated := s.hydrateSeries(updated)
+	if !isPublicSeriesStatus(prevStatus) && isPublicSeriesStatus(hydrated.Status) {
+		s.notifyNewSeries(hydrated)
+	}
+	return hydrated, nil
+}
+
+// notifyNewSeries fans out a "new_series" notification to all followers when an author
+// publishes a series for the first time (draft -> ongoing/published).
+func (s *seriesService) notifyNewSeries(series *models.Series) {
+	if s.notifSvc == nil || s.followers == nil || series == nil {
+		return
+	}
+	helper.SafeGo("new-series-notification", func() {
+		followerIDs, err := s.followers.ListFollowerIDs(series.AuthorID)
+		if err != nil {
+			return
+		}
+		authorName := ResolveAuthorDisplayName(s.userRepo, s.roleProfiles, series)
+		title := "Series baru terbit!"
+		body := fmt.Sprintf("Serial baru \"%s\" sudah tayang.", series.Title)
+		if authorName != "" {
+			title = fmt.Sprintf("%s merilis series baru!", authorName)
+			body = fmt.Sprintf("Series baru \"%s\" oleh %s sudah tayang. Ketuk untuk mulai membaca.", series.Title, authorName)
+		}
+		data := map[string]any{
+			"series_id":    series.ID,
+			"series_title": series.Title,
+			"author_id":    series.AuthorID,
+			"action_url":   fmt.Sprintf("/series/%d", series.ID),
+		}
+		if authorName != "" {
+			data["author_name"] = authorName
+		}
+		for _, followerID := range followerIDs {
+			if followerID == series.AuthorID {
+				continue
+			}
+			_, _ = s.notifSvc.Create(CreateNotificationInput{
+				UserID: followerID,
+				Type:   "new_series",
+				Title:  title,
+				Body:   body,
+				Data:   data,
+			})
+		}
+	})
 }
 
 func (s *seriesService) Delete(id, authorID uint64) error {
@@ -306,7 +568,11 @@ func (s *seriesService) Delete(id, authorID uint64) error {
 	if series.AuthorID != authorID {
 		return errorhandler.NewForbidden("")
 	}
-	return s.seriesRepo.SoftDelete(id)
+	if err := s.seriesRepo.SoftDelete(id); err != nil {
+		return err
+	}
+	s.invalidateMasterlist(id)
+	return nil
 }
 
 func (s *seriesService) ListGenres() ([]models.Genre, error) {

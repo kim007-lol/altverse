@@ -186,6 +186,11 @@ func (r *gamificationRepository) GetCoinsSpent(userID uint64) (int64, error) {
 }
 
 func (r *gamificationRepository) AddSeasonXP(userID, seasonID uint64, delta int) error {
+	var role string
+	r.db.Table("usr_users").Where("id = ?", userID).Select("role").Scan(&role)
+	if role == "admin" {
+		return nil
+	}
 	return r.db.Exec(`
 		INSERT INTO gam_season_xp (user_id, season_id, xp, created_at, updated_at)
 		VALUES (?, ?, ?, NOW(), NOW())
@@ -340,8 +345,8 @@ func (r *gamificationRepository) UpsertSeasonXP(sxp *models.SeasonXP) error {
 }
 
 // seasonLeaderboardOrder adalah ORDER BY papan peringkat musim. XP tidak unik
-// (banyak reader bisa punya XP sama), jadi user_id — bagian dari primary key
-// (user_id, season_id) — ikut mengurutkan. Tanpa tiebreaker itu baris berpindah
+// (banyak reader bisa punya XP sama), jadi user_id - bagian dari primary key
+// (user_id, season_id) - ikut mengurutkan. Tanpa tiebreaker itu baris berpindah
 // posisi antar halaman dan reader yang sama muncul dua kali atau hilang.
 const seasonLeaderboardOrder = "xp DESC, user_id ASC"
 
@@ -353,7 +358,9 @@ func (r *gamificationRepository) GetSeasonLeaderboard(seasonID uint64, page, per
 		perPage = 20
 	}
 	var entries []models.SeasonXP
-	q := r.db.Model(&models.SeasonXP{}).Where("season_id = ?", seasonID)
+	q := r.db.Model(&models.SeasonXP{}).
+		Joins("JOIN usr_users u ON u.id = gam_season_xp.user_id").
+		Where("gam_season_xp.season_id = ? AND u.role != 'admin' AND u.deleted_at IS NULL", seasonID)
 	offset := (page - 1) * perPage
 	err := q.Session(&gorm.Session{}).Preload("User").Order(seasonLeaderboardOrder).Offset(offset).Limit(perPage).Find(&entries).Error
 	if err != nil {

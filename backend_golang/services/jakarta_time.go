@@ -3,8 +3,8 @@ package services
 import "time"
 
 // jakartaTime adalah zona WIB (UTC+7, tanpa DST). Batas hari untuk misi, XP
-// harian, dan streak harus memakai zona ini — bukan zona server yang biasanya
-// UTC — supaya reset terjadi pukul 00:00 WIB.
+// harian, dan streak harus memakai zona ini - bukan zona server yang biasanya
+// UTC - supaya reset terjadi pukul 00:00 WIB.
 var jakartaTime = time.FixedZone("WIB", 7*60*60)
 
 func jakartaNow() time.Time { return time.Now().In(jakartaTime) }

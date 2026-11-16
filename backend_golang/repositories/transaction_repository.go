@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"aureader/backend/models"
@@ -25,6 +26,8 @@ type TransactionRepository interface {
 	CreateTopUp(topup *models.TopUp) error
 	FindTopUpByOrderID(orderID string) (*models.TopUp, error)
 	UpdateTopUp(topup *models.TopUp) error
+	// FailTopUp atomically fails only a pending order; settled/failed orders are no-ops.
+	FailTopUp(orderID, transactionID string) error
 	// SettleTopUp flips a pending top-up to success and credits the user's coins
 	// atomically and idempotently. Returns true only when this call performed the
 	// credit (false if a prior/concurrent webhook already settled it).
@@ -94,6 +97,17 @@ func (r *transactionRepository) UpdateTopUp(topup *models.TopUp) error {
 	return r.db.Save(topup).Error
 }
 
+func (r *transactionRepository) FailTopUp(orderID, transactionID string) error {
+	// Check the persisted state in the UPDATE, never a potentially stale read.
+	// UpdateColumns limits writes to these fields, without touching paid_at or timestamps.
+	return r.db.Model(&models.TopUp{}).
+		Where("midtrans_order_id = ? AND status = 'pending'", orderID).
+		UpdateColumns(map[string]any{
+			"status":                  "failed",
+			"midtrans_transaction_id": transactionID,
+		}).Error
+}
+
 func (r *transactionRepository) SettleTopUp(orderID, transactionID string) (bool, error) {
 	var credited bool
 	err := r.db.Transaction(func(tx *gorm.DB) error {
@@ -110,7 +124,7 @@ func (r *transactionRepository) SettleTopUp(orderID, transactionID string) (bool
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return nil // already settled — idempotent no-op
+			return nil // already settled - idempotent no-op
 		}
 
 		var topup models.TopUp
@@ -157,7 +171,7 @@ func (r *transactionRepository) HoldAndCreateWithdrawal(w *models.Withdrawal, co
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return nil // saldo tidak cukup — tidak ada yang diubah
+			return nil // saldo tidak cukup - tidak ada yang diubah
 		}
 		held = true
 		return tx.Create(w).Error
@@ -248,7 +262,7 @@ func (r *transactionRepository) FindPendingWithdrawals(page, perPage int) ([]mod
 // sehingga dua tip bersamaan tidak bisa sama-sama lolos pada tip terakhir.
 // Debit memakai klausa `coins >= ?` sehingga saldo tidak pernah negatif, dan
 // kegagalan di tengah proses (mis. kredit author error) akan membatalkan
-// seluruh transaksi — tidak ada saldo yang hangus.
+// seluruh transaksi - tidak ada saldo yang hangus.
 func (r *transactionRepository) TransferTip(fromUserID, toUserID uint64, coins int, referenceID, description string, maxTipsPerDay int, since time.Time) (bool, error) {
 	transferred := false
 	err := r.db.Transaction(func(tx *gorm.DB) error {
@@ -273,19 +287,47 @@ func (r *transactionRepository) TransferTip(fromUserID, toUserID uint64, coins i
 		}
 
 		var recipient struct {
-			Role string `gorm:"column:role"`
+			Name    string  `gorm:"column:name"`
+			PenName *string `gorm:"column:pen_name"`
+			Role    string  `gorm:"column:role"`
 		}
 		if err := tx.Raw(
-			"SELECT role FROM usr_users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
+			"SELECT name, pen_name, role FROM usr_users WHERE id = ? AND deleted_at IS NULL FOR UPDATE",
 			toUserID,
 		).Scan(&recipient).Error; err != nil {
 			return err
 		}
-		if recipient.Role == "" {
+		if recipient.Name == "" {
 			return gorm.ErrRecordNotFound
 		}
-		if recipient.Role != "author" {
-			return ErrTipRecipientNotAuthor
+		// Penerima tip harus punya PROFIL AUTHOR (baris usr_role_profiles, atau
+		// usr_users.role='author', atau toleransi transisi pen_name / serial).
+		// Kolom usr_users.role bisa bernilai 'reader' saat penulis berganti mode,
+		// namun juga bisa bernilai 'author' pada akun yang baru switch role,
+		// sehingga keduanya diterima agar author tidak pernah ditolak sebagai
+		// "Penerima tip bukan author".
+		var profileCount int64
+		if err := tx.Model(&models.UserRoleProfile{}).
+			Where("user_id = ? AND role = ?", toUserID, models.RoleAuthor).
+			Count(&profileCount).Error; err != nil {
+			return err
+		}
+		if profileCount == 0 && recipient.Role != models.RoleAuthor {
+			// Toleransi transisi: akun lama yang belum ter-backfill tapi punya
+			// pen_name atau serial terbit tetap dianggap penulis.
+			hasLegacy := recipient.PenName != nil && strings.TrimSpace(*recipient.PenName) != ""
+			if !hasLegacy {
+				var seriesCount int64
+				if err := tx.Model(&models.Series{}).
+					Where("author_id = ? AND deleted_at IS NULL", toUserID).
+					Count(&seriesCount).Error; err != nil {
+					return err
+				}
+				hasLegacy = seriesCount > 0
+			}
+			if !hasLegacy {
+				return ErrTipRecipientNotAuthor
+			}
 		}
 
 		res := tx.Model(&models.User{}).
@@ -295,7 +337,7 @@ func (r *transactionRepository) TransferTip(fromUserID, toUserID uint64, coins i
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			return nil // saldo tidak cukup — transaksi tidak mengubah apa pun
+			return nil // saldo tidak cukup - transaksi tidak mengubah apa pun
 		}
 
 		if err := tx.Model(&models.User{}).

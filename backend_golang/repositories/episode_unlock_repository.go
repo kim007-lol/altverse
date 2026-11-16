@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"errors"
+	"strings"
 
 	"aureader/backend/models"
 	"aureader/backend/pkg/platformsettings"
@@ -53,11 +54,14 @@ func (r *episodeUnlockRepository) ListByUser(userID uint64, page, perPage int) (
 
 func (r *episodeUnlockRepository) Unlock(userID, episodeID, authorID uint64, priceCoins int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		// 1. Record the unlock first — the unique constraint fails fast on a
+		// 1. Record the unlock first - the unique constraint fails fast on a
 		//    double-purchase before any coins move.
 		unlock := &models.EpisodeUnlock{UserID: userID, EpisodeID: episodeID, CoinsSpent: priceCoins}
 		if err := tx.Create(unlock).Error; err != nil {
-			if errors.Is(err, gorm.ErrDuplicatedKey) {
+			if errors.Is(err, gorm.ErrDuplicatedKey) ||
+				strings.Contains(err.Error(), "23505") ||
+				strings.Contains(strings.ToLower(err.Error()), "duplicate") ||
+				strings.Contains(strings.ToLower(err.Error()), "unique") {
 				return ErrAlreadyUnlocked
 			}
 			return err

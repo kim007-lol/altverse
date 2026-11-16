@@ -18,7 +18,7 @@ import (
 //
 // Mengikuti pola gamification_batch_test: fake meng-embed interface aslinya
 // dan hanya meng-override method yang dieksplorasi test. Method lain memanggil
-// nil interface (panic) — itu disengaja: OwnerResolver tidak boleh menyentuh
+// nil interface (panic) - itu disengaja: OwnerResolver tidak boleh menyentuh
 // apa pun di luar tiga FindByID/FindCommentByID.
 
 var errOwnerBoom = errors.New("owner: lookup gagal")
@@ -156,7 +156,7 @@ func TestOwnerResolverCommentOwnerNilPointerError(t *testing.T) {
 // ─── ListFollowerIDs: bentuk SQL tanpa database ──────────────────────────────
 //
 // Pola diambil dari repositories/list_order_test.go: sesi DryRun dengan
-// ConnPool yang selalu gagal — GORM menyusun statement tanpa menyentuh
+// ConnPool yang selalu gagal - GORM menyusun statement tanpa menyentuh
 // koneksi, jadi test jalan tanpa database dan mustahil menulis apa pun.
 
 var errDeadPool = errors.New("owner_resolver_test: DryRun tidak boleh menyentuh ConnPool")
@@ -209,7 +209,7 @@ func TestListFollowerIDsSQLShape(t *testing.T) {
 
 	sql := *sqlOut
 	if sql == "" {
-		t.Fatal("tidak ada SQL yang tertangkap — method mungkin tidak menjalankan query")
+		t.Fatal("tidak ada SQL yang tertangkap - method mungkin tidak menjalankan query")
 	}
 	for _, want := range []string{
 		`FROM "soc_follows"`, // tabel yang benar

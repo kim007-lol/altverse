@@ -11,7 +11,7 @@ import (
 //
 // Semua produser gamifikasi memakai pola "NotificationService opsional": kalau
 // tidak dikirim, produsernya diam saja (nil-guard di tiap emit). Variadic
-// dipakai — bukan parameter wajib — karena pemanggil lama (cmd/main.go dan test
+// dipakai - bukan parameter wajib - karena pemanggil lama (cmd/main.go dan test
 // tetangga di package ini) masih mengirim daftar argumen lama dan harus tetap
 // bisa dikompilasi; wiring yang benar-benar mengirim notifSvc menyusul di main.
 func optionalNotifier(list []NotificationService) NotificationService {
@@ -21,7 +21,7 @@ func optionalNotifier(list []NotificationService) NotificationService {
 	return nil
 }
 
-// XP per source — caps prevent daily farming.
+// XP per source - caps prevent daily farming.
 var xpSourceConfig = map[string]struct {
 	Amount   int
 	DailyCap int // 0 = unlimited
@@ -122,7 +122,7 @@ func (s *xpService) AwardXP(userID uint64, source string, customAmount int) (int
 		return 0, 0, err
 	}
 	if granted == 0 {
-		// Cap already reached — report the current level without changing anything.
+		// Cap already reached - report the current level without changing anything.
 		level := 1
 		if cur, err := s.gamRepo.GetUserXP(userID); err == nil {
 			level = cur.CurrentLevel
@@ -139,7 +139,7 @@ func (s *xpService) AwardXP(userID uint64, source string, customAmount int) (int
 
 	// Level lama = current_level yang masih tersimpan di baris ini. Dibaca
 	// SEBELUM SetUserLevel menuliskan level baru, jadi selisih old-vs-new yang
-	// diberitahu benar-benar level terakhir yang dilihat user — bukan level yang
+	// diberitahu benar-benar level terakhir yang dilihat user - bukan level yang
 	// hanya tersirat dari total XP. Gagal membaca dianggap level 1: untuk user
 	// baru, satu pengingat pertama lebih baik daripada tidak ada sama sekali.
 	// Satu baca tambahan per grant hanya di jalur yang memang memberi XP (jalur

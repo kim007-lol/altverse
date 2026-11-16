@@ -95,9 +95,7 @@ func (s *transactionService) HandleMidtransCallback(orderID, transactionID, stat
 				if topup.Status == "success" {
 					return nil
 				}
-				topup.Status = "failed"
-				topup.MidtransTransactionID = &transactionID
-				return s.txRepo.UpdateTopUp(topup)
+				return s.txRepo.FailTopUp(orderID, transactionID)
 			default: // challenge
 				return nil
 			}
@@ -110,9 +108,7 @@ func (s *transactionService) HandleMidtransCallback(orderID, transactionID, stat
 		if topup.Status == "success" {
 			return nil // never downgrade an already-credited order
 		}
-		topup.Status = "failed"
-		topup.MidtransTransactionID = &transactionID
-		_ = s.txRepo.UpdateTopUp(topup)
+		return s.txRepo.FailTopUp(orderID, transactionID)
 	}
 
 	return nil
@@ -128,7 +124,7 @@ func (s *transactionService) RequestWithdrawal(userID uint64, input WithdrawalIn
 		AccountName:   input.AccountName,
 		Status:        "pending",
 	}
-	// Coin ditahan saat pengajuan, bukan saat disetujui — supaya author tidak
+	// Coin ditahan saat pengajuan, bukan saat disetujui - supaya author tidak
 	// bisa mengajukan penarikan melebihi saldo berkali-kali.
 	held, err := s.txRepo.HoldAndCreateWithdrawal(w, input.Coins)
 	if err != nil {

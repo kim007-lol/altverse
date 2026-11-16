@@ -2,6 +2,7 @@ package services
 
 import (
 	"errors"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -19,6 +20,8 @@ import (
 type epRecordedNotif struct {
 	userID uint64
 	ntype  string
+	title  string
+	body   string
 	data   map[string]any
 }
 
@@ -36,7 +39,13 @@ func newEPFakeNotifSvc() *epFakeNotifSvc {
 }
 
 func (f *epFakeNotifSvc) Create(in CreateNotificationInput) (*models.Notification, error) {
-	rec := epRecordedNotif{userID: in.UserID, ntype: in.Type, data: in.Data}
+	rec := epRecordedNotif{
+		userID: in.UserID,
+		ntype:  in.Type,
+		title:  in.Title,
+		body:   in.Body,
+		data:   in.Data,
+	}
 	f.mu.Lock()
 	f.created = append(f.created, rec)
 	f.mu.Unlock()
@@ -90,6 +99,15 @@ func (f *epFakeEpisodeRepo) FindByID(id uint64) (*models.Episode, error) {
 	}
 	copied := *ep
 	return &copied, nil
+}
+
+func (f *epFakeEpisodeRepo) FindPagesByEpisodeID(id uint64) ([]models.Page, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if ep, ok := f.eps[id]; ok {
+		return ep.Pages, nil
+	}
+	return nil, nil
 }
 
 func (f *epFakeEpisodeRepo) FindBySeriesID(seriesID uint64, page, perPage int) ([]models.Episode, int64, error) {
@@ -171,8 +189,20 @@ func TestEpisodeScriptRequiresObjectStorage(t *testing.T) {
 	}
 }
 
+func TestEpisodePublishRejectsEmptyClassicEpisode(t *testing.T) {
+	svc, _, repo, _ := epFixture("draft", nil)
+	repo.eps[11].Pages = nil
+	if err := svc.Publish(11, 42); err == nil {
+		t.Fatal("episode tanpa halaman tidak boleh terbit")
+	}
+	if repo.eps[11].Status == "published" {
+		t.Fatal("status berubah padahal publish ditolak")
+	}
+}
+
 func TestEpisodePublishSetsTimestamp(t *testing.T) {
 	svc, _, repo, _ := epFixture("draft", nil)
+	repo.eps[11].Pages = []models.Page{{ID: 1}}
 	if err := svc.Publish(11, 42); err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +253,7 @@ func (f *epFakeFollowers) ListFollowerIDs(followedID uint64) ([]uint64, error) {
 
 func epFixture(status string, followerIDs []uint64) (EpisodeService, *epFakeNotifSvc, *epFakeEpisodeRepo, *epFakeFollowers) {
 	epRepo := &epFakeEpisodeRepo{eps: map[uint64]*models.Episode{
-		11: {ID: 11, SeriesID: 5, Title: "Babak Kedua", Status: status},
+		11: {ID: 11, SeriesID: 5, Title: "Babak Kedua", Status: status, Pages: []models.Page{{ID: 1}}},
 	}}
 	seriesRepo := &epFakeSeriesRepo{series: &models.Series{ID: 5, AuthorID: 42, Title: "Senja Digital"}}
 	notif := newEPFakeNotifSvc()
@@ -321,7 +351,7 @@ func TestPublishFanOutListerErrorIsSoft(t *testing.T) {
 
 func TestPublishWithoutNotificationWiringStillWorks(t *testing.T) {
 	epRepo := &epFakeEpisodeRepo{eps: map[uint64]*models.Episode{
-		11: {ID: 11, SeriesID: 5, Status: "draft"},
+		11: {ID: 11, SeriesID: 5, Status: "draft", Pages: []models.Page{{ID: 1}}},
 	}}
 	seriesRepo := &epFakeSeriesRepo{series: &models.Series{ID: 5, AuthorID: 42}}
 	svc := NewEpisodeService(epRepo, seriesRepo, nil, nil)
@@ -363,7 +393,7 @@ func TestUpdateWithoutStatusChangeDoesNotNotify(t *testing.T) {
 }
 
 // Publish lalu Update-status published harus tetap satu notifikasi per
-// pengikut — guard transisi bekerja lintas kedua entry point.
+// pengikut - guard transisi bekerja lintas kedua entry point.
 func TestPublishThenUpdatePublishedDoesNotDoubleNotify(t *testing.T) {
 	svc, notif, _, _ := epFixture("draft", []uint64{7})
 	published := "published"
@@ -413,5 +443,40 @@ func TestUpdateScheduledStatusBlockedForFreeAuthorAndAllowedForPro(t *testing.T)
 	}
 	if updated.Status != "scheduled" {
 		t.Errorf("status = %q, ingin scheduled", updated.Status)
+	}
+}
+
+func TestPublishIncludesAuthorNameAndActionURLInNewEpisodeNotif(t *testing.T) {
+	epRepo := &epFakeEpisodeRepo{eps: map[uint64]*models.Episode{
+		11: {ID: 11, SeriesID: 5, Title: "Babak Kedua", Status: "draft", Pages: []models.Page{{ID: 1}}},
+	}}
+	pen := "Sastra Senja"
+	seriesRepo := &epFakeSeriesRepo{series: &models.Series{
+		ID:       5,
+		AuthorID: 42,
+		Title:    "Senja Digital",
+		Author:   models.User{ID: 42, Name: "Nama Dasar", PenName: &pen},
+	}}
+	notif := newEPFakeNotifSvc()
+	followers := &epFakeFollowers{ids: []uint64{7}}
+	svc := NewEpisodeService(epRepo, seriesRepo, notif, followers)
+
+	if err := svc.Publish(11, 42); err != nil {
+		t.Fatalf("Publish: %v", err)
+	}
+	notif.waitFor(t, 1)
+	rec := notif.snapshot()[0]
+
+	if !strings.Contains(rec.title, "Sastra Senja") {
+		t.Errorf("title = %q, ingin memuat nama pena author", rec.title)
+	}
+	if !strings.Contains(rec.body, "Babak Kedua") || !strings.Contains(rec.body, "Senja Digital") {
+		t.Errorf("body = %q, ingin memuat judul episode dan series", rec.body)
+	}
+	if rec.data["author_name"] != "Sastra Senja" ||
+		rec.data["series_title"] != "Senja Digital" ||
+		rec.data["episode_title"] != "Babak Kedua" ||
+		rec.data["action_url"] != "/read/5/11" {
+		t.Errorf("data = %v, ingin author_name/series_title/episode_title/action_url terisi", rec.data)
 	}
 }

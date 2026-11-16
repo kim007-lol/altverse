@@ -44,6 +44,6 @@ func TestSeriesEnumWhitelistMatchesMigration(t *testing.T) {
 	}
 
 	if seriesStatuses[SeriesVisibleStatus] {
-		t.Errorf("%q ternyata nilai enum valid — cabang terjemahan status <> 'draft' jadi mati", SeriesVisibleStatus)
+		t.Errorf("%q ternyata nilai enum valid - cabang terjemahan status <> 'draft' jadi mati", SeriesVisibleStatus)
 	}
 }

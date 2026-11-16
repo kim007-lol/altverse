@@ -4,6 +4,7 @@ import (
 	"aureader/backend/models"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type SocialRepository interface {
@@ -14,7 +15,7 @@ type SocialRepository interface {
 	GetFollowing(userID uint64, page, perPage int) ([]models.Follow, int64, error)
 	// CountFollowers / CountFollowing dipakai evaluator badge. GetFollowers
 	// juga mengembalikan halaman penuh lalu membuang isinya, padahal yang
-	// dibutuhkan hanya total — COUNT(*) jauh lebih murah.
+	// dibutuhkan hanya total - COUNT(*) jauh lebih murah.
 	CountFollowers(userID uint64) (int64, error)
 	CountFollowing(userID uint64) (int64, error)
 	// ListFollowerIDs mengembalikan seluruh follower_id dari satu author.
@@ -25,18 +26,28 @@ type SocialRepository interface {
 	Unbookmark(userID, seriesID uint64) error
 	IsBookmarked(userID, seriesID uint64) (bool, error)
 	GetBookmarks(userID uint64, page, perPage int) ([]models.Bookmark, int64, error)
-	LikeSeries(userID, seriesID uint64) error
-	UnlikeSeries(userID, seriesID uint64) error
+	// LikeSeriesOnce mencatat like permanen. Mengembalikan created=true hanya
+	// bila baris baru dibuat; panggilan berulang mengembalikan created=false
+	// tanpa menyentuh total_likes. UnlikeSeries tidak lagi disediakan: like
+	// seri bersifat satu arah dan tidak bisa dibatalkan.
+	LikeSeriesOnce(userID, seriesID uint64) (created bool, err error)
 	IsSeriesLiked(userID, seriesID uint64) (bool, error)
 	LikeEpisode(userID, episodeID uint64) error
 	UnlikeEpisode(userID, episodeID uint64) error
 	IsEpisodeLiked(userID, episodeID uint64) (bool, error)
 	CountEpisodeLikes(episodeID uint64) (int64, error)
-	FindCommentsByEpisodeID(episodeID uint64, page, perPage int) ([]models.Comment, int64, error)
+	// viewerID dipakai mengisi IsLiked per komentar; 0 (belum login) berarti
+	// semua IsLiked false.
+	FindCommentsByEpisodeID(episodeID uint64, page, perPage int, viewerID uint64) ([]models.Comment, int64, error)
 	FindCommentByID(id uint64) (*models.Comment, error)
 	CreateComment(comment *models.Comment) error
 	UpdateComment(comment *models.Comment) error
 	DeleteComment(id uint64) error
+	// ToggleCommentLike membalik status suka satu komentar dan mengembalikan
+	// (liked, likes_count) setelah perubahan. Dipisah ke repository supaya
+	// penanganan error-nya eksplisit, bukan raw SQL di dalam controller.
+	ToggleCommentLike(userID, commentID uint64) (liked bool, likesCount int64, err error)
+	CountCommentLikes(commentID uint64) (int64, error)
 }
 
 type socialRepository struct{ db *gorm.DB }
@@ -62,7 +73,7 @@ func (r *socialRepository) IsFollowing(followerID, followedID uint64) (bool, err
 }
 
 // Order daftar bertingkat (offset/limit) harus selalu ditutup kolom unik.
-// created_at pada soc_follows/soc_bookmarks tidak unik — dua follow yang
+// created_at pada soc_follows/soc_bookmarks tidak unik - dua follow yang
 // terjadi di detik yang sama bisa berpindah posisi antar halaman, sehingga
 // primary key-nya (follower_id/followed_id/series_id) ikut dipakai sebagai
 // tiebreaker.
@@ -166,28 +177,29 @@ func (r *socialRepository) GetBookmarks(userID uint64, page, perPage int) ([]mod
 	return bookmarks, total, nil
 }
 
-func (r *socialRepository) LikeSeries(userID, seriesID uint64) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Create(&models.SeriesLike{UserID: userID, SeriesID: seriesID}).Error; err != nil {
-			return err
-		}
-		return tx.Model(&models.Series{}).Where("id = ?", seriesID).
-			UpdateColumn("total_likes", gorm.Expr("total_likes + 1")).Error
-	})
-}
-
-func (r *socialRepository) UnlikeSeries(userID, seriesID uint64) error {
-	return r.db.Transaction(func(tx *gorm.DB) error {
-		res := tx.Where("user_id = ? AND series_id = ?", userID, seriesID).Delete(&models.SeriesLike{})
+// LikeSeriesOnce menyimpan like permanen secara idempotent.
+//
+// Memakai INSERT ... ON CONFLICT DO NOTHING sehingga tombol yang ditekan dua
+// kali (atau dua request bersamaan) hanya menghasilkan satu baris dan
+// total_likes hanya bertambah sekali. RowsAffected=1 berarti like baru
+// benar-benar dibuat; 0 berarti user sudah pernah menyukai seri ini.
+func (r *socialRepository) LikeSeriesOnce(userID, seriesID uint64) (bool, error) {
+	var created bool
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		like := models.SeriesLike{UserID: userID, SeriesID: seriesID}
+		res := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&like)
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
+			// Sudah pernah di-like: tidak ada baris baru, jangan tambah counter.
 			return nil
 		}
+		created = true
 		return tx.Model(&models.Series{}).Where("id = ?", seriesID).
-			UpdateColumn("total_likes", gorm.Expr("GREATEST(total_likes - 1, 0)")).Error
+			UpdateColumn("total_likes", gorm.Expr("total_likes + 1")).Error
 	})
+	return created, err
 }
 
 func (r *socialRepository) IsSeriesLiked(userID, seriesID uint64) (bool, error) {
@@ -219,7 +231,7 @@ func (r *socialRepository) CountEpisodeLikes(episodeID uint64) (int64, error) {
 	return count, err
 }
 
-func (r *socialRepository) FindCommentsByEpisodeID(episodeID uint64, page, perPage int) ([]models.Comment, int64, error) {
+func (r *socialRepository) FindCommentsByEpisodeID(episodeID uint64, page, perPage int, viewerID uint64) ([]models.Comment, int64, error) {
 	var comments []models.Comment
 	var total int64
 	q := r.db.Model(&models.Comment{}).
@@ -231,13 +243,74 @@ func (r *socialRepository) FindCommentsByEpisodeID(episodeID uint64, page, perPa
 	// Balasan juga diberi urutan eksplisit: Preload asosiasi tanpa ORDER BY
 	// mengembalikan balasan dalam urutan serah, sehingga thread bisa berubah
 	// posisi setiap kali halaman komentar dimuat ulang.
+	// deleted_at IS NULL pada Replies: soft delete, jadi tanpa filter ini
+	// balasan yang sudah dihapus tetap ikut terkirim dan tampil di thread.
 	err := q.Preload("User").
 		Preload("Replies", func(db *gorm.DB) *gorm.DB {
-			return db.Order("created_at ASC, id ASC")
+			return db.Where("deleted_at IS NULL").Order("created_at ASC, id ASC")
 		}).
 		Preload("Replies.User").
 		Order(commentListOrder).Offset(offset).Limit(perPage).Find(&comments).Error
-	return comments, total, err
+	if err != nil {
+		return nil, 0, err
+	}
+	r.fillCommentLikes(comments, viewerID)
+	return comments, total, nil
+}
+
+// fillCommentLikes mengisi LikesCount (semua komentar) dan IsLiked (khusus
+// viewer) untuk komentar induk maupun balasannya, memakai dua query agregat
+// supaya tidak ada N+1.
+func (r *socialRepository) fillCommentLikes(comments []models.Comment, viewerID uint64) {
+	ids := make([]uint64, 0, len(comments))
+	for _, c := range comments {
+		ids = append(ids, c.ID)
+		for _, rep := range c.Replies {
+			ids = append(ids, rep.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return
+	}
+
+	type countRow struct {
+		CommentID uint64 `gorm:"column:comment_id"`
+		Total     int64  `gorm:"column:total"`
+	}
+	counts := make([]countRow, 0, len(ids))
+	if err := r.db.Table("soc_comment_likes").
+		Select("comment_id, COUNT(*) AS total").
+		Where("comment_id IN ?", ids).
+		Group("comment_id").Scan(&counts).Error; err != nil {
+		return // hitungan hanya untuk tampilan; jangan gagalkan listing
+	}
+	byComment := make(map[uint64]int64, len(counts))
+	for _, row := range counts {
+		byComment[row.CommentID] = row.Total
+	}
+
+	likedByViewer := make(map[uint64]bool, len(ids))
+	if viewerID != 0 {
+		var likedIDs []uint64
+		if err := r.db.Table("soc_comment_likes").
+			Where("user_id = ? AND comment_id IN ?", viewerID, ids).
+			Pluck("comment_id", &likedIDs).Error; err == nil {
+			for _, id := range likedIDs {
+				likedByViewer[id] = true
+			}
+		}
+	}
+
+	apply := func(c *models.Comment) {
+		c.LikesCount = byComment[c.ID]
+		c.IsLiked = likedByViewer[c.ID]
+	}
+	for i := range comments {
+		apply(&comments[i])
+		for j := range comments[i].Replies {
+			apply(&comments[i].Replies[j])
+		}
+	}
 }
 
 func (r *socialRepository) FindCommentByID(id uint64) (*models.Comment, error) {
@@ -257,4 +330,48 @@ func (r *socialRepository) UpdateComment(comment *models.Comment) error {
 func (r *socialRepository) DeleteComment(id uint64) error {
 	return r.db.Model(&models.Comment{}).Where("id = ?", id).
 		Update("deleted_at", gorm.Expr("NOW()")).Error
+}
+
+// ToggleCommentLike membalik status suka satu komentar dalam satu transaksi.
+// INSERT memakai ON CONFLICT DO NOTHING supaya dua ketukan bersamaan tidak
+// menghasilkan baris ganda, dan pengembalian (liked, count) dihitung setelah
+// perubahan, bukan dari nilai yang dibaca sebelumnya.
+func (r *socialRepository) ToggleCommentLike(userID, commentID uint64) (bool, int64, error) {
+	var liked bool
+	var count int64
+	err := r.db.Transaction(func(tx *gorm.DB) error {
+		var existing int64
+		if err := tx.Table("soc_comment_likes").
+			Where("user_id = ? AND comment_id = ?", userID, commentID).
+			Count(&existing).Error; err != nil {
+			return err
+		}
+		if existing == 0 {
+			if err := tx.Exec(
+				"INSERT INTO soc_comment_likes (user_id, comment_id, created_at) VALUES (?, ?, NOW()) ON CONFLICT DO NOTHING",
+				userID, commentID,
+			).Error; err != nil {
+				return err
+			}
+			liked = true
+		} else {
+			if err := tx.Exec(
+				"DELETE FROM soc_comment_likes WHERE user_id = ? AND comment_id = ?",
+				userID, commentID,
+			).Error; err != nil {
+				return err
+			}
+			liked = false
+		}
+		return tx.Table("soc_comment_likes").
+			Where("comment_id = ?", commentID).Count(&count).Error
+	})
+	return liked, count, err
+}
+
+// CountCommentLikes menghitung total suka satu komentar.
+func (r *socialRepository) CountCommentLikes(commentID uint64) (int64, error) {
+	var count int64
+	err := r.db.Table("soc_comment_likes").Where("comment_id = ?", commentID).Count(&count).Error
+	return count, err
 }

@@ -22,7 +22,7 @@ type notificationTypeDefault struct {
 
 // DefaultNotificationTypes is the catalog of notification types the app knows about.
 // Descriptions are in Indonesian to match the app's locale.
-// Isinya 14 tipe; klien merender layar preferensi langsung dari daftar ini,
+// Isinya 16 tipe; klien merender layar preferensi langsung dari daftar ini,
 // jadi tipe baru wajib ditambahkan di sini, bukan hanya di produsen pesannya.
 var DefaultNotificationTypes = []notificationTypeDefault{
 	{"new_follower", "Seseorang mulai mengikuti kamu"},
@@ -31,6 +31,8 @@ var DefaultNotificationTypes = []notificationTypeDefault{
 	{"comment_like", "Seseorang menyukai komentar kamu"},
 	{"episode_like", "Seseorang menyukai episode kamu"},
 	{"series_like", "Seseorang menyukai serial kamu"},
+	{"series_like_milestone", "Serial kamu menembus jumlah suka tertentu"},
+	{"new_series", "Series baru dari penulis yang kamu ikuti"},
 	{"new_episode", "Episode baru dari penulis yang kamu ikuti"},
 	{"episode_unlock", "Episode kamu di-unlock oleh pembaca"},
 	{"tip_received", "Kamu menerima tip koin"},
@@ -41,7 +43,7 @@ var DefaultNotificationTypes = []notificationTypeDefault{
 	// Pengumuman admin (controllers/admin/broadcast_controller.go mengirim type
 	// ini). Harus ada di katalog: IsKnownNotificationType menolak key asing,
 	// jadi tipe yang tidak terdaftar tidak bisa dimatikan user lewat layar
-	// preferensi — broadcast yang tidak bisa dibisukan.
+	// preferensi (broadcast yang tidak bisa dibisukan).
 	{"announcement", "Pengumuman resmi dari tim Altverse"},
 }
 
@@ -53,11 +55,11 @@ var DefaultNotificationTypes = []notificationTypeDefault{
 var (
 	authorNotificationTypes = []string{
 		"new_follower", "new_comment", "episode_like",
-		"series_like", "episode_unlock", "tip_received",
+		"series_like", "series_like_milestone", "episode_unlock", "tip_received",
 		"announcement",
 	}
 	readerNotificationTypes = []string{
-		"comment_reply", "comment_like", "new_episode",
+		"comment_reply", "comment_like", "new_series", "new_episode",
 		"mission_complete", "badge_earned", "level_up", "daily_reward",
 		"announcement",
 	}
@@ -129,7 +131,7 @@ type notificationService struct {
 	rdb  *redis.Client
 
 	// push adalah jalur kirim ke perangkat (notifikasi yang bisa membangunkan
-	// HP dari background). Nil berarti fitur push tidak dipasang sama sekali —
+	// HP dari background). Nil berarti fitur push tidak dipasang sama sekali -
 	// sama seperti rdb nil.
 	push PushSender
 }
@@ -139,7 +141,7 @@ type notificationService struct {
 // Argumen ketiga adalah tambahan baru: PushSender. Pasang
 // services.NewNoopPushSender(tokenRepo) selama Firebase belum punya
 // kredensial (pengiriman dinonaktifkan, nol jaringan), dan ganti menjadi
-// implementasi FCM ketika sudah — tidak ada lagi yang berubah di jalur ini.
+// implementasi FCM ketika sudah - tidak ada lagi yang berubah di jalur ini.
 // Lihat services/push_sender.go.
 func NewNotificationService(repo repositories.NotificationRepository, rdb *redis.Client, push PushSender) NotificationService {
 	return &notificationService{repo: repo, rdb: rdb, push: push}

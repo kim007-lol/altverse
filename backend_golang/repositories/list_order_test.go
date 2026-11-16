@@ -27,7 +27,7 @@ import (
 // statement, sehingga pola repository `q.Count(...)` lalu `q.Find(...)`
 // meninggalkan SQL lama di statement yang sama. Karena itu yang dibaca di sini
 // adalah clause ORDER BY / LIMIT / OFFSET pada statement, bukan string SQL
-// mentah — clause-lah yang menentukan urutan hasil di produksi.
+// mentah - clause-lah yang menentukan urutan hasil di produksi.
 
 var errNoPool = errors.New("repositories: test DryRun tidak boleh menyentuh ConnPool")
 
@@ -51,7 +51,7 @@ type capturedOrder struct {
 // orderTap menyimpan ORDER BY + status paginasi setiap statement yang DISUSUN
 // (bukan yang dieksekusi) sejak terakhir kali disapu. Batasannya penting: di
 // mode DryRun tidak pernah ada baris hasil, jadi relasi yang dimuat terpisah
-// lewat Preload tidak disusun sama sekali dan tidak tertangkap di sini — jalur
+// lewat Preload tidak disusun sama sekali dan tidak tertangkap di sini - jalur
 // itu dijaga TestRepliesPreloadCarriesExplicitOrder.
 type orderTap struct{ orders []capturedOrder }
 
@@ -82,7 +82,7 @@ func newDryRunDB(t *testing.T) (*gorm.DB, *orderTap) {
 			table = tx.Statement.Schema.Table
 		}
 		// GORM menyimpan LIMIT dan OFFSET dalam SATU clause bernama "LIMIT"
-		// (clause.Limit{Limit, Offset}) — tidak ada clause "OFFSET" tersendiri,
+		// (clause.Limit{Limit, Offset}) - tidak ada clause "OFFSET" tersendiri,
 		// jadi "berpaginasi" berarti keduanya ada di clause itu.
 		paginated := false
 		if c, ok := tx.Statement.Clauses["LIMIT"]; ok {
@@ -173,7 +173,7 @@ func TestPaginatedQueriesCarryDeterministicOrder(t *testing.T) {
 	tap.assert(t, "soc_bookmarks", bookmarkListOrder)
 
 	tap.orders = nil
-	if _, _, err := social.FindCommentsByEpisodeID(3, 2, 20); err != nil {
+	if _, _, err := social.FindCommentsByEpisodeID(3, 2, 20, 0); err != nil {
 		t.Fatalf("FindCommentsByEpisodeID: %v", err)
 	}
 	tap.assert(t, "soc_comments", commentListOrder)
@@ -265,12 +265,15 @@ func TestSeriesOrderPresetsAreDeterministic(t *testing.T) {
 
 // ─── Penjaga statis ──────────────────────────────────────────────────────────
 
+// Rantai method sebelum .Order (mis. .Where("deleted_at IS NULL") untuk
+// soft delete) diperbolehkan: yang dijaga adalah ORDER BY eksplisit yang
+// ditutup kolom unik, bukan bentuk tunggal return db.Order(...).
 var preloadRepliesRE = regexp.MustCompile(
-	`Preload\("Replies", func\(db \*gorm\.DB\) \*gorm\.DB \{\s*return db\.Order\("([^"]*)"\)`)
+	`Preload\("Replies", func\(db \*gorm\.DB\) \*gorm\.DB \{\s*return db(?:\.\w+\("[^"]*"\))*\.Order\("([^"]*)"\)`)
 
 // TestRepliesPreloadCarriesExplicitOrder menjaga ORDER BY pada preload balasan.
 // Kueri ini tidak bisa ditangkap lewat DryRun: tanpa baris hasil, relasi tidak
-// pernah dimuat dan tidak ada statement yang disusun — jadi yang diperiksa
+// pernah dimuat dan tidak ada statement yang disusun - jadi yang diperiksa
 // adalah sumbernya. Alasannya nyata: balasan tanpa ORDER BY kembali dalam urutan
 // serah Postgres, sehingga thread komentar berpindah posisi setiap reload.
 func TestRepliesPreloadCarriesExplicitOrder(t *testing.T) {
@@ -308,15 +311,15 @@ var uniqueOrderColumns = map[string]bool{
 // orderWithoutTiebreakerReasons: ORDER BY yang sengaja dibiarkan tanpa
 // tiebreaker, beserta alasannya.
 var orderWithoutTiebreakerReasons = map[string]string{
-	"episode_number ASC": "UNIQUE (series_id, episode_number) — urutannya sudah unik",
-	"page_number ASC":    "UNIQUE (episode_id, page_number) — daftar halaman, tidak di-offset",
-	"name ASC":           "gam_badges.name / cnt_genres.name UNIQUE — daftar kecil tanpa paginasi",
+	"episode_number ASC": "UNIQUE (series_id, episode_number) - urutannya sudah unik",
+	"page_number ASC":    "UNIQUE (episode_id, page_number) - daftar halaman, tidak di-offset",
+	"name ASC":           "gam_badges.name / cnt_genres.name UNIQUE - daftar kecil tanpa paginasi",
 }
 
 var orderCallRE = regexp.MustCompile(`Order\((?:"([^"]*)"|([A-Za-z_][A-Za-z0-9_]*))\)`)
 
 // TestEveryRepositoryOrderByIsStable memindai seluruh repositories/*.go dan
-// menuntut setiap Order(...) berakhir dengan kolom unik — atau tercatat di
+// menuntut setiap Order(...) berakhir dengan kolom unik - atau tercatat di
 // orderWithoutTiebreakerReasons beserta alasannya. Penjaga murah supaya query
 // baru tidak diam-diam mengembalikan perilaku ORDER BY lama.
 func TestEveryRepositoryOrderByIsStable(t *testing.T) {
@@ -381,7 +384,7 @@ func TestEveryRepositoryOrderByIsStable(t *testing.T) {
 	}
 
 	if checked < 10 {
-		t.Fatalf("hanya %d Order(...) yang terscan — regex pemindaian kemungkinan rusak", checked)
+		t.Fatalf("hanya %d Order(...) yang terscan - regex pemindaian kemungkinan rusak", checked)
 	}
 }
 

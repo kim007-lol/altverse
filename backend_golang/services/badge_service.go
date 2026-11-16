@@ -107,7 +107,7 @@ func (s *badgeService) statsFor(userID uint64, need map[string]bool) map[string]
 //   - definisi badge dari cache definisi (0 query saat hangat),
 //   - satu query untuk seluruh badge yang sudah dimiliki,
 //   - statistik dibaca hanya bila masih ada badge yang belum dimiliki dan
-//     butuh statistik itu — user yang sudah punya semua badge tier rendah hanya
+//     butuh statistik itu - user yang sudah punya semua badge tier rendah hanya
 //     membayar dua query.
 func (s *badgeService) CheckAndAwardBadges(userID uint64) []models.Badge {
 	allBadges, err := s.defs.allBadges()

@@ -7,7 +7,7 @@ import "time"
 // `provider` bebas nilainya dan (provider, provider_user_id) wajib unik.
 //
 // Yang disimpan adalah identitas, bukan token. access/refresh token Google tidak
-// pernah ditulis ke kolom mana pun — kalau suatu saat dibutuhkan (mis. untuk
+// pernah ditulis ke kolom mana pun - kalau suatu saat dibutuhkan (mis. untuk
 // sinkron jadwal baca), kolom baru dibuat dengan enkripsi, bukan dititip di sini.
 //
 // Password usr_users tetap NOT NULL untuk akun yang lahir dari login Google:

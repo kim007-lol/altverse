@@ -36,7 +36,7 @@ type definitionsCache struct {
 }
 
 // NewDefinitionsCache membuat cache definisi misi & badge. Satu instance dipakai
-// bersama oleh MissionService dan BadgeService — dibuat di cmd/main dan
+// bersama oleh MissionService dan BadgeService - dibuat di cmd/main dan
 // diinjeksikan, supaya kedua evaluator melihat definisi yang sama dalam satu
 // proses.
 func NewDefinitionsCache(repo repositories.GamificationRepository) *definitionsCache {
@@ -92,7 +92,7 @@ func (c *definitionsCache) load() error {
 // missionByCode mengembalikan misi aktif dengan condition_type tertentu.
 // Hanya membaca cache: kunci yang tidak ada adalah kasus normal (kode activity
 // yang memang tidak punya misi), jadi menyegarkan cache saat miss akan membuat
-// SETIAP aksi user membayar dua query. Pointer hasil adalah milik cache —
+// SETIAP aksi user membayar dua query. Pointer hasil adalah milik cache -
 // pemanggil wajib memakainya read-only.
 func (c *definitionsCache) missionByCode(code string) (*models.Mission, bool) {
 	if err := c.load(); err != nil {

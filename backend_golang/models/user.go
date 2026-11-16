@@ -1,6 +1,10 @@
 package models
 
-import "time"
+import (
+	"time"
+
+	"gorm.io/gorm"
+)
 
 type User struct {
 	ID   uint64 `gorm:"primaryKey;autoIncrement"             json:"id"`
@@ -9,7 +13,7 @@ type User struct {
 	// kolom (usr_users_email_key). GORM membandingkan UNIQUE constraint dengan
 	// tag `unique`; saat model memakai `uniqueIndex`, AutoMigrate menganggap
 	// constraint itu milik skema lama lalu mencoba DROP CONSTRAINT
-	// "uni_usr_users_email" yang tidak pernah ada — error itu membatalkan
+	// "uni_usr_users_email" yang tidak pernah ada - error itu membatalkan
 	// seluruh batch AutoMigrate.
 	Email           string     `gorm:"type:varchar(255);not null;unique" json:"email"`
 	Password        string     `gorm:"type:varchar(255);not null"           json:"-"`
@@ -23,8 +27,11 @@ type User struct {
 	BannerURL       *string    `gorm:"type:varchar(512)"                    json:"banner_url"`
 	Level           int        `gorm:"not null;default:1"                   json:"level"`
 	ExpPoints       int        `gorm:"not null;default:0"                   json:"exp_points"`
+	XP              int        `gorm:"-"                                    json:"xp"`
+	LifetimeXP      int        `gorm:"-"                                    json:"lifetime_xp"`
 	Coins           int        `gorm:"not null;default:0"                   json:"coins"`
 	AuthorTier      string     `gorm:"type:varchar(50);not null;default:bronze" json:"author_tier"`
+	NameplateID     string     `gorm:"type:varchar(50);not null;default:default" json:"nameplate_id"`
 	// AuthorProUntil: Author Pro aktif selama nilainya di masa depan.
 	AuthorProUntil *time.Time `gorm:"type:timestamptz" json:"author_pro_until"`
 	ThemePreference string     `gorm:"type:varchar(20);not null;default:light"  json:"theme_preference"`
@@ -33,6 +40,12 @@ type User struct {
 	DeletedAt       *time.Time `gorm:"index"                                json:"deleted_at,omitempty"`
 
 	RefreshTokens []RefreshToken `gorm:"foreignKey:UserID" json:"-"`
+
+	// Turunan (bukan kolom): menandakan akun punya profil per peran. Diisi
+	// handler profil. Klien memakai ini alih-alih menebak dari pen_name, supaya
+	// label "author" tidak bergantung pada peran yang sedang aktif.
+	HasAuthorProfile bool `gorm:"-" json:"has_author_profile"`
+	HasReaderProfile bool `gorm:"-" json:"has_reader_profile"`
 }
 
 func (User) TableName() string { return "usr_users" }
@@ -56,3 +69,20 @@ func (RefreshToken) TableName() string { return "usr_refresh_tokens" }
 func (u User) IsAuthorPro() bool {
 	return u.AuthorProUntil != nil && u.AuthorProUntil.After(time.Now())
 }
+
+func (u *User) AfterFind(*gorm.DB) error {
+	u.XP = u.ExpPoints
+	u.LifetimeXP = u.ExpPoints
+	return nil
+}
+
+type UserNameplate struct {
+	UserID      uint64    `gorm:"primaryKey;not null" json:"user_id"`
+	NameplateID string    `gorm:"primaryKey;type:varchar(50);not null" json:"nameplate_id"`
+	EarnedAt    time.Time `gorm:"autoCreateTime" json:"earned_at"`
+	IsEquipped  bool      `gorm:"not null;default:false" json:"is_equipped"`
+
+	User User `gorm:"foreignKey:UserID" json:"user,omitempty"`
+}
+
+func (UserNameplate) TableName() string { return "usr_user_nameplates" }

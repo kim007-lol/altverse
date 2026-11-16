@@ -21,7 +21,7 @@ import (
 //
 // Sama seperti newDryRunDB di list_order_test.go: sesi DryRun dengan ConnPool
 // yang selalu gagal membuat GORM MENYUSUN statement tanpa pernah menyentuh
-// koneksi. errNoPool membuktikan klaim "test ini tidak butuh Postgres" — satu
+// koneksi. errNoPool membuktikan klaim "test ini tidak butuh Postgres" - satu
 // panggilan ke pool akan langsung menggagalkan test.
 //
 // Yang diuji di sini adalah bentuk SQL (tabel + target ON CONFLICT + predikat
@@ -129,7 +129,7 @@ func TestDeviceTokenUpsertTargetsUniquePair(t *testing.T) {
 			t.Errorf("DO UPDATE SET tidak menyentuh %q: %v", want, sortedKeys(updated))
 		}
 	}
-	// Kolom identitas adalah kunci conflict — menimpanya berarti memindahkan
+	// Kolom identitas adalah kunci conflict - menimpanya berarti memindahkan
 	// perangkat ke akun lain.
 	for _, forbidden := range []string{"user_id", "token", "id", "created_at"} {
 		if updated[forbidden] {
@@ -223,7 +223,7 @@ func TestDeviceTokenDeleteIsScopedToOwner(t *testing.T) {
 // TestDeviceTokenIndexesMatchMigration menjaga dua sumber kebenaran tetap sama:
 // tag GORM (dipakai AutoMigrate) dan CONSTRAINT di 000020 (dipakai owner yang
 // menerapkan migrasi manual). Nama atau kolom yang bergeser membuat jalur yang
-// tidak dipakai owner gagal — ON CONFLICT butuh indeks unik yang benar-benar
+// tidak dipakai owner gagal - ON CONFLICT butuh indeks unik yang benar-benar
 // ada di database.
 func TestDeviceTokenIndexesMatchMigration(t *testing.T) {
 	up, err := os.ReadFile("../migrations/000020_create_ntf_device_tokens.up.sql")

@@ -81,13 +81,13 @@ func NewPushSenderFromConfig(tokens deviceTokenStore, cfg *config.Config) PushSe
 		}
 	}
 	if rawJSON == "" {
-		log.Println("[PUSH] Firebase service account belum ditemukan — menggunakan NoopPushSender")
+		log.Println("[PUSH] Firebase service account belum ditemukan - menggunakan NoopPushSender")
 		return NewNoopPushSender(tokens)
 	}
 
 	sender, err := NewFCMPushSenderFromJSON(tokens, rawJSON, cfg.FirebaseProjectID)
 	if err != nil {
-		log.Printf("[PUSH] Gagal memuat kredensial Firebase FCM (%v) — menggunakan NoopPushSender", err)
+		log.Printf("[PUSH] Gagal memuat kredensial Firebase FCM (%v) - menggunakan NoopPushSender", err)
 		return NewNoopPushSender(tokens)
 	}
 

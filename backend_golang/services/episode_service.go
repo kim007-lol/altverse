@@ -5,11 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/models"
+	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
 	"aureader/backend/repositories"
@@ -37,7 +41,9 @@ type UpdateEpisodeInput struct {
 type EpisodeService interface {
 	SetStorage(storage *r2.Client)
 	GetByID(id uint64) (*models.Episode, error)
+	GetBySeriesAndIdentifier(seriesID uint64, identifier string) (*models.Episode, error)
 	GetSeriesByID(id uint64) (*models.Series, error)
+	GetSeriesByIdentifier(identifier string) (*models.Series, error)
 	VerifySeriesPasscode(seriesID uint64, pin string) (bool, error)
 	GetOwned(id, authorID uint64) (*models.Episode, error)
 	ListBySeries(seriesID uint64, onlyPublished bool, page, perPage int) ([]models.Episode, int64, error)
@@ -56,11 +62,52 @@ type FollowerIDLister interface {
 }
 
 type episodeService struct {
-	episodeRepo repositories.EpisodeRepository
-	seriesRepo  repositories.SeriesRepository
-	notifSvc    NotificationService
-	followers   FollowerIDLister
-	storage     *r2.Client
+	episodeRepo           repositories.EpisodeRepository
+	seriesRepo            repositories.SeriesRepository
+	notifSvc              NotificationService
+	followers             FollowerIDLister
+	userRepo              repositories.UserRepository
+	roleProfiles          repositories.RoleProfileRepository
+	storage               *r2.Client
+	classicChecker        repositories.ClassicPanelChecker
+	masterlistInvalidator func(seriesID uint64)
+}
+
+// EpisodeActorWirer attaches user/role-profile lookups so new_episode notifications
+// include the author's pen name.
+type EpisodeActorWirer interface {
+	SetActorRepos(userRepo repositories.UserRepository, roleProfiles repositories.RoleProfileRepository)
+}
+
+func (s *episodeService) SetActorRepos(userRepo repositories.UserRepository, roleProfiles repositories.RoleProfileRepository) {
+	s.userRepo = userRepo
+	s.roleProfiles = roleProfiles
+}
+
+// ClassicReadinessWirer lets main/tests attach the Classic Studio repository
+// for pre-publish panel readiness validation without changing NewEpisodeService.
+type ClassicReadinessWirer interface {
+	SetClassicPanelChecker(checker repositories.ClassicPanelChecker)
+}
+
+// MasterlistInvalidatorWirer lets main/tests attach a cache invalidation hook
+// for the Series Masterlist without changing service constructors.
+type MasterlistInvalidatorWirer interface {
+	SetMasterlistInvalidator(fn func(seriesID uint64))
+}
+
+func (s *episodeService) SetClassicPanelChecker(checker repositories.ClassicPanelChecker) {
+	s.classicChecker = checker
+}
+
+func (s *episodeService) SetMasterlistInvalidator(fn func(seriesID uint64)) {
+	s.masterlistInvalidator = fn
+}
+
+func (s *episodeService) invalidateMasterlist(seriesID uint64) {
+	if s.masterlistInvalidator != nil && seriesID > 0 {
+		s.masterlistInvalidator(seriesID)
+	}
 }
 
 func NewEpisodeService(
@@ -81,30 +128,37 @@ func (s *episodeService) SetStorage(storage *r2.Client) {
 	s.storage = storage
 }
 
+func resolveOrClearR2Doc(storage *r2.Client, raw *string) *string {
+	if raw == nil || *raw == "" {
+		return raw
+	}
+	if !r2.IsR2Ref(*raw) {
+		return raw
+	}
+	if storage == nil {
+		return nil
+	}
+	resolved, err := storage.ResolveAuDocument(context.Background(), *raw)
+	if err != nil || strings.TrimSpace(resolved) == "" || r2.IsR2Ref(resolved) {
+		return nil
+	}
+	return &resolved
+}
+
 func (s *episodeService) hydrateEpisode(ep *models.Episode) *models.Episode {
-	if ep == nil || s.storage == nil || ep.AuScript == nil || *ep.AuScript == "" {
+	if ep == nil {
 		return ep
 	}
-	if resolved, err := s.storage.ResolveAuDocument(context.Background(), *ep.AuScript); err == nil && resolved != "" {
-		ep.AuScript = &resolved
-	}
+	ep.AuScript = resolveOrClearR2Doc(s.storage, ep.AuScript)
 	return ep
 }
 
 func (s *episodeService) hydrateSeries(series *models.Series) *models.Series {
-	if series == nil || s.storage == nil {
+	if series == nil {
 		return series
 	}
-	if series.PhoneConfig != nil && *series.PhoneConfig != "" {
-		if resolved, err := s.storage.ResolveAuDocument(context.Background(), *series.PhoneConfig); err == nil && resolved != "" {
-			series.PhoneConfig = &resolved
-		}
-	}
-	if series.Characters != nil && *series.Characters != "" {
-		if resolved, err := s.storage.ResolveAuDocument(context.Background(), *series.Characters); err == nil && resolved != "" {
-			series.Characters = &resolved
-		}
-	}
+	series.PhoneConfig = resolveOrClearR2Doc(s.storage, series.PhoneConfig)
+	series.Characters = resolveOrClearR2Doc(s.storage, series.Characters)
 	return series
 }
 
@@ -139,6 +193,14 @@ func (s *episodeService) GetByID(id uint64) (*models.Episode, error) {
 	return s.hydrateEpisode(ep), nil
 }
 
+func (s *episodeService) GetBySeriesAndIdentifier(seriesID uint64, identifier string) (*models.Episode, error) {
+	ep, err := s.episodeRepo.FindBySeriesAndIdentifier(seriesID, identifier)
+	if err != nil {
+		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
+	}
+	return s.hydrateEpisode(ep), nil
+}
+
 func (s *episodeService) GetSeriesByID(id uint64) (*models.Series, error) {
 	series, err := s.seriesRepo.FindByID(id)
 	if err != nil {
@@ -147,26 +209,145 @@ func (s *episodeService) GetSeriesByID(id uint64) (*models.Series, error) {
 	return s.hydrateSeries(series), nil
 }
 
-func (s *episodeService) VerifySeriesPasscode(seriesID uint64, pin string) (bool, error) {
-	series, err := s.seriesRepo.FindByID(seriesID)
+func (s *episodeService) GetSeriesByIdentifier(identifier string) (*models.Series, error) {
+	if id, err := strconv.ParseUint(identifier, 10, 64); err == nil {
+		if series, err := s.seriesRepo.FindByID(id); err == nil && series != nil {
+			return s.hydrateSeries(series), nil
+		}
+	}
+	series, err := s.seriesRepo.FindBySlug(identifier)
 	if err != nil {
+		return nil, errorhandler.NewNotFound("Series tidak ditemukan.")
+	}
+	return s.hydrateSeries(series), nil
+}
+
+type seriesPinEntry struct {
+	count       int
+	windowStart time.Time
+	lockedUntil time.Time
+}
+
+var (
+	seriesPinMu       sync.Mutex
+	seriesPinAttempts = map[uint64]*seriesPinEntry{}
+)
+
+const (
+	seriesPinMaxFailedAttempts = 10
+	seriesPinAttemptWindow     = 2 * time.Minute
+	seriesPinLockoutDuration   = 5 * time.Minute
+)
+
+// ResetSeriesPasscodeLockoutForTest clears in-memory series PIN lockout counters.
+func ResetSeriesPasscodeLockoutForTest() {
+	seriesPinMu.Lock()
+	seriesPinAttempts = map[uint64]*seriesPinEntry{}
+	seriesPinMu.Unlock()
+}
+
+func checkSeriesPinLocked(seriesID uint64, now time.Time) bool {
+	seriesPinMu.Lock()
+	defer seriesPinMu.Unlock()
+	entry, ok := seriesPinAttempts[seriesID]
+	if !ok {
+		return false
+	}
+	return now.Before(entry.lockedUntil)
+}
+
+func recordSeriesPinAttempt(seriesID uint64, success bool, now time.Time) {
+	seriesPinMu.Lock()
+	defer seriesPinMu.Unlock()
+	if success {
+		delete(seriesPinAttempts, seriesID)
+		return
+	}
+	entry, ok := seriesPinAttempts[seriesID]
+	if !ok || now.Sub(entry.windowStart) > seriesPinAttemptWindow {
+		entry = &seriesPinEntry{count: 0, windowStart: now}
+		seriesPinAttempts[seriesID] = entry
+	}
+	entry.count++
+	if entry.count >= seriesPinMaxFailedAttempts {
+		entry.lockedUntil = now.Add(seriesPinLockoutDuration)
+	}
+}
+
+func (s *episodeService) VerifySeriesPasscode(seriesID uint64, pin string) (bool, error) {
+	trimmedPin := strings.TrimSpace(pin)
+	if len(trimmedPin) > 32 {
+		return false, errorhandler.NewValidation("Passcode tidak valid.")
+	}
+	now := time.Now()
+	if checkSeriesPinLocked(seriesID, now) {
+		return false, &errorhandler.AppError{
+			Code:    429,
+			Message: "Terlalu banyak percobaan PIN yang gagal. Silakan tunggu beberapa menit.",
+		}
+	}
+	series, err := s.seriesRepo.FindByID(seriesID)
+	if err != nil || series.Status == "draft" {
 		return false, errorhandler.NewNotFound("Series tidak ditemukan.")
 	}
 	s.hydrateSeries(series)
 	if series.PhoneConfig == nil || *series.PhoneConfig == "" {
 		return true, nil
 	}
-	var cfg struct {
-		Passcode string `json:"passcode"`
-	}
-	if err := json.Unmarshal([]byte(*series.PhoneConfig), &cfg); err != nil {
+	var rawMap map[string]any
+	if err := json.Unmarshal([]byte(*series.PhoneConfig), &rawMap); err != nil {
 		return false, nil
 	}
-	expected := strings.TrimSpace(cfg.Passcode)
+	expected := ""
+	if p, ok := rawMap["passcode"].(string); ok && p != "" {
+		expected = p
+	} else if dev, ok := rawMap["device"].(map[string]any); ok {
+		if p, ok := dev["passcode"].(string); ok {
+			expected = p
+		}
+	}
+	expected = strings.TrimSpace(expected)
 	if expected == "" {
 		return true, nil
 	}
-	return strings.TrimSpace(pin) == expected, nil
+	matched := trimmedPin == expected
+	recordSeriesPinAttempt(seriesID, matched, now)
+	return matched, nil
+}
+
+func validateOptionalMediaRef(ref *string, label string) error {
+	if ref == nil {
+		return nil
+	}
+	if err := media.ValidateSafeMediaRef(*ref); err != nil {
+		return errorhandler.NewValidation(fmt.Sprintf("Tautan %s tidak valid.", label))
+	}
+	return nil
+}
+
+func validateMediaRefSlice(refs []string, maxCount int, label string) error {
+	if len(refs) > maxCount {
+		return errorhandler.NewValidation(fmt.Sprintf("Jumlah %s melebihi batas %d.", label, maxCount))
+	}
+	for _, ref := range refs {
+		if err := media.ValidateSafeMediaRef(ref); err != nil {
+			return errorhandler.NewValidation(fmt.Sprintf("Salah satu tautan %s tidak valid.", label))
+		}
+	}
+	return nil
+}
+
+func validateClassicScript(raw *string) error {
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return nil
+	}
+	if len(*raw) > 8<<20 {
+		return errorhandler.NewValidation("Dokumen AU Classic melebihi batas ukuran 8 MB.")
+	}
+	if !json.Valid([]byte(*raw)) {
+		return errorhandler.NewValidation("Format JSON dokumen AU Classic tidak valid.")
+	}
+	return nil
 }
 
 // validateModernQuota menegakkan batas akun Free pada AU Modern: maks 3
@@ -183,6 +364,9 @@ func validateModernQuota(series *models.Series, scriptJSON *string) error {
 			Scenes []map[string]any `json:"scenes"`
 		} `json:"checkpoints"`
 		Scenes []map[string]any `json:"scenes"`
+		Flow   *struct {
+			Scenes []map[string]any `json:"scenes"`
+		} `json:"flow"`
 	}
 	if err := json.Unmarshal([]byte(*scriptJSON), &payload); err != nil {
 		return errorhandler.NewValidation("Format au_script bukan JSON yang valid.")
@@ -193,6 +377,9 @@ func validateModernQuota(series *models.Series, scriptJSON *string) error {
 	allScenes := append([]map[string]any{}, payload.Scenes...)
 	for _, cp := range payload.Checkpoints {
 		allScenes = append(allScenes, cp.Scenes...)
+	}
+	if payload.Flow != nil {
+		allScenes = append(allScenes, payload.Flow.Scenes...)
 	}
 	if len(allScenes) > 15 {
 		return errorhandler.NewForbidden("Akun gratis dibatasi maksimal 15 adegan per episode AU Modern. Aktifkan Author Pro untuk adegan tanpa batas.")
@@ -232,8 +419,10 @@ func (s *episodeService) ListBySeries(seriesID uint64, onlyPublished bool, page,
 	if err != nil {
 		return nil, 0, err
 	}
-	for i := range list {
-		s.hydrateEpisode(&list[i])
+	if !onlyPublished {
+		for i := range list {
+			s.hydrateEpisode(&list[i])
+		}
 	}
 	return list, total, nil
 }
@@ -251,6 +440,21 @@ func (s *episodeService) Create(seriesID, authorID uint64, input CreateEpisodeIn
 		return nil, errorhandler.NewForbidden("")
 	}
 
+	if err := validateMediaRefSlice(input.ImageURLs, 100, "halaman"); err != nil {
+		return nil, err
+	}
+
+	// Naikkan naskah ke skema terkini dan tolak yang rusak sebelum cek kuota,
+	// supaya kuota menghitung bentuk dokumen yang sudah seragam.
+	if series.AuType == "modern" {
+		normalized, err := normalizeAndValidateScript(input.AuScript)
+		if err != nil {
+			return nil, err
+		}
+		input.AuScript = normalized
+	} else if err := validateClassicScript(input.AuScript); err != nil {
+		return nil, err
+	}
 	if err := validateModernQuota(series, input.AuScript); err != nil {
 		return nil, err
 	}
@@ -299,6 +503,13 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 		return nil, errorhandler.NewForbidden("")
 	}
 
+	if err := validateOptionalMediaRef(input.MusicPath, "musik"); err != nil {
+		return nil, err
+	}
+	if err := validateMediaRefSlice(input.ImageURLs, 100, "halaman"); err != nil {
+		return nil, err
+	}
+
 	// Status sebelum mutation dipakai sebagai guard transisi yang sama dengan
 	// Publish: Update dengan input.Status="published" adalah entry point KEDUA
 	// menuju published, dan tidak boleh dobel-notify kalau episode sudah
@@ -318,6 +529,11 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 		if *input.Status == "scheduled" && !series.Author.IsAuthorPro() {
 			return nil, errorhandler.NewForbidden("Penjadwalan rilis episode otomatis khusus untuk akun Author Pro.")
 		}
+		if *input.Status == "published" && prevStatus != "published" && input.AuScript == nil && input.ImageURLs == nil {
+			if err := s.ensureEpisodeHasContent(series, ep); err != nil {
+				return nil, err
+			}
+		}
 		ep.Status = *input.Status
 	}
 	// Musik: string kosong dari klien berarti "hapus" → simpan nil supaya
@@ -329,6 +545,15 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 		ep.MusicTitle = emptyToNil(*input.MusicTitle)
 	}
 	if input.AuScript != nil {
+		if series.AuType == "modern" {
+			normalized, err := normalizeAndValidateScript(input.AuScript)
+			if err != nil {
+				return nil, err
+			}
+			input.AuScript = normalized
+		} else if err := validateClassicScript(input.AuScript); err != nil {
+			return nil, err
+		}
 		if err := validateModernQuota(series, input.AuScript); err != nil {
 			return nil, err
 		}
@@ -371,6 +596,7 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 	if err := s.episodeRepo.UpdateFields(ep.ID, ep.SeriesID, fields, pages); err != nil {
 		return nil, episodeMutationError(err, "Gagal memperbarui episode.")
 	}
+	s.invalidateMasterlist(ep.SeriesID)
 
 	// Transisi draft → published lewat jalur Update ikut menyalakan new_episode
 	// satu kali; publikasi ulang (status sudah published) tidak.
@@ -396,11 +622,17 @@ func (s *episodeService) Publish(id, authorID uint64) error {
 	}
 	// Guard transisi: Publish pada episode yang sudah published tidak boleh
 	// menyalakan notifikasi lagi (tombol publish bisa ditekn dua kali).
+	if ep.Status != "published" {
+		if err := s.ensureEpisodeHasContent(series, ep); err != nil {
+			return err
+		}
+	}
 	wasPublished := ep.Status == "published"
 	ep.Status = "published"
 	if err := s.episodeRepo.UpdateFields(ep.ID, ep.SeriesID, map[string]interface{}{"status": "published"}, nil); err != nil {
 		return episodeMutationError(err, "Gagal menerbitkan episode.")
 	}
+	s.invalidateMasterlist(ep.SeriesID)
 	if !wasPublished {
 		s.notifyNewEpisode(series, ep)
 	}
@@ -416,7 +648,11 @@ func (s *episodeService) Delete(id, authorID uint64) error {
 	if err != nil || series.AuthorID != authorID {
 		return errorhandler.NewForbidden("")
 	}
-	return s.episodeRepo.SoftDelete(id)
+	if err := s.episodeRepo.SoftDelete(id); err != nil {
+		return err
+	}
+	s.invalidateMasterlist(ep.SeriesID)
+	return nil
 }
 
 func episodeMutationError(err error, message string) error {
@@ -439,19 +675,37 @@ func emptyToNil(s string) *string {
 //
 // Tradeoff skala yang disengaja (bukan kelalaian): satu baris ntf_notifications
 // per pengikut, ditulis best-effort dalam satu goroutine di luar request.
-// Gating preferensi terjadi DI DALAM NotificationService.Create — pengikut yang
+// Gating preferensi terjadi DI DALAM NotificationService.Create: pengikut yang
 // mematikan tipe new_episode hanya membayar satu baca preferensi dan tidak
 // menghasilkan baris. Untuk author dengan pengikut sangat besar, pertimbangkan
 // batch insert / queue terpisah; struktur ini sengaja dipertahankan sederhana
 // dan sesuai pola produser lain (episode_unlock, tip_received).
 func (s *episodeService) notifyNewEpisode(series *models.Series, ep *models.Episode) {
-	if s.notifSvc == nil || s.followers == nil {
+	if s.notifSvc == nil || s.followers == nil || series == nil || ep == nil {
 		return
 	}
 	helper.SafeGo("new-episode-notification", func() {
 		followerIDs, err := s.followers.ListFollowerIDs(series.AuthorID)
 		if err != nil {
 			return // fail-soft: kegagalan fan-out tidak mengubah hasil publish
+		}
+		authorName := ResolveAuthorDisplayName(s.userRepo, s.roleProfiles, series)
+		title := "Episode baru terbit!"
+		body := fmt.Sprintf("Serial \"%s\" merilis episode baru: \"%s\"", series.Title, ep.Title)
+		if authorName != "" {
+			title = fmt.Sprintf("%s merilis episode baru!", authorName)
+			body = fmt.Sprintf("Episode baru \"%s\" di serial \"%s\" oleh %s.", ep.Title, series.Title, authorName)
+		}
+		data := map[string]any{
+			"episode_id":    ep.ID,
+			"episode_title": ep.Title,
+			"series_id":     series.ID,
+			"series_title":  series.Title,
+			"author_id":     series.AuthorID,
+			"action_url":    fmt.Sprintf("/read/%d/%d", series.ID, ep.ID),
+		}
+		if authorName != "" {
+			data["author_name"] = authorName
 		}
 		for _, followerID := range followerIDs {
 			if followerID == series.AuthorID {
@@ -460,13 +714,9 @@ func (s *episodeService) notifyNewEpisode(series *models.Series, ep *models.Epis
 			_, _ = s.notifSvc.Create(CreateNotificationInput{
 				UserID: followerID,
 				Type:   "new_episode",
-				Title:  "Episode baru terbit!",
-				Body:   fmt.Sprintf("Serial \"%s\" merilis episode baru: \"%s\"", series.Title, ep.Title),
-				Data: map[string]any{
-					"episode_id": ep.ID,
-					"series_id":  series.ID,
-					"author_id":  series.AuthorID,
-				},
+				Title:  title,
+				Body:   body,
+				Data:   data,
 			})
 		}
 	})

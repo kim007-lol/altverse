@@ -41,4 +41,19 @@ func TestValidateModernQuota_FreeVsPro(t *testing.T) {
 	if err := validateModernQuota(freeSeries, &sixteenScenes); err == nil {
 		t.Fatalf("expected Free Author to be rejected for >15 scenes")
 	}
+
+	// Flow v2: >15 scenes in flow.scenes must ALSO be rejected for Free Author
+	flowSixteen := fmt.Sprintf(`{"format_version":2,"flow":{"start":"s0","scenes":[%s]}}`, strings.Join(scenes, ","))
+	if err := validateModernQuota(freeSeries, &flowSixteen); err == nil {
+		t.Fatalf("expected Free Author to be rejected for >15 scenes in flow.scenes")
+	}
+	if err := validateModernQuota(proSeries, &flowSixteen); err != nil {
+		t.Fatalf("expected Author Pro to allow >15 scenes in flow.scenes, got: %v", err)
+	}
+
+	// Flow v2: custom call audio in flow.scenes must ALSO be rejected for Free Author
+	flowAudio := `{"format_version":2,"flow":{"start":"s1","scenes":[{"id":"s1","type":"call","audio_url":"https://cdn.example/ring.mp3"}]}}`
+	if err := validateModernQuota(freeSeries, &flowAudio); err == nil {
+		t.Fatalf("expected Free Author to be rejected for custom call audio in flow.scenes")
+	}
 }

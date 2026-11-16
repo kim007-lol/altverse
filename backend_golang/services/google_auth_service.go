@@ -41,7 +41,18 @@ const ProviderGoogle = googleauth.ProviderGoogle
 type SocialAccountStore interface {
 	// FindByProviderUserID mengembalikan gorm.ErrRecordNotFound bila belum ada.
 	FindByProviderUserID(provider, providerUserID string) (*models.SocialAccount, error)
+	// FindByUserID mengembalikan gorm.ErrRecordNotFound bila user belum menautkan provider ini.
+	FindByUserID(provider string, userID uint64) (*models.SocialAccount, error)
 	Create(account *models.SocialAccount) error
+}
+
+// SocialAccountTxStore adalah kemampuan tambahan di atas SocialAccountStore:
+// membuat user dan tautannya dalam SATU transaksi. Store produksi (GORM)
+// mengimplementasikannya sehingga tautan yang gagal tidak meninggalkan akun
+// yatim tanpa cara masuk. Tiruan test boleh tidak mengimplementasikannya;
+// LoginWithGoogle lalu memakai jalur berurutan biasa.
+type SocialAccountTxStore interface {
+	CreateUserWithSocialAccount(user *models.User, account *models.SocialAccount) error
 }
 
 type socialAccountStore struct{ db *gorm.DB }
@@ -59,8 +70,32 @@ func (s *socialAccountStore) FindByProviderUserID(provider, providerUserID strin
 	return &account, nil
 }
 
+func (s *socialAccountStore) FindByUserID(provider string, userID uint64) (*models.SocialAccount, error) {
+	var account models.SocialAccount
+	err := s.db.Where("provider = ? AND user_id = ?", provider, userID).
+		First(&account).Error
+	if err != nil {
+		return nil, err
+	}
+	return &account, nil
+}
+
 func (s *socialAccountStore) Create(account *models.SocialAccount) error {
 	return s.db.Create(account).Error
+}
+
+// CreateUserWithSocialAccount membuat user lalu tautan dalam satu transaksi:
+// kegagalan mana pun menggulung keduanya. Unique index (provider, provider_user_id)
+// membuat request kedua yang balapan dengan sub sama gagal di sini, dan pemanggil
+// (LoginWithGoogle) lalu masuk lewat tautan milik pemenang.
+func (s *socialAccountStore) CreateUserWithSocialAccount(user *models.User, account *models.SocialAccount) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(user).Error; err != nil {
+			return err
+		}
+		account.UserID = user.ID
+		return tx.Create(account).Error
+	})
 }
 
 // ─── tiruan interface pkg/googleauth ─────────────────────────────────────────
@@ -94,6 +129,12 @@ type GoogleLoginResult struct {
 	LinkedNewAccount bool
 }
 
+// GoogleLinkStatus melaporkan apakah akun Altverse pengguna saat ini sudah tertaut ke Google.
+type GoogleLinkStatus struct {
+	Linked bool   `json:"linked"`
+	Email  string `json:"email,omitempty"`
+}
+
 // GoogleAuthService merangkai verifikasi token Google dengan keputusan akun.
 type GoogleAuthService interface {
 	// Enabled memisahkan "belum dikonfigurasi" dari kegagalan lain. Controller
@@ -102,6 +143,12 @@ type GoogleAuthService interface {
 
 	// SignInWithIDToken adalah jalur aplikasi mobile: id_token dari SDK Google.
 	SignInWithIDToken(ctx context.Context, idToken string) (*GoogleLoginResult, error)
+
+	// LinkStatus mengembalikan status tautan akun Google untuk user yang sedang login.
+	LinkStatus(ctx context.Context, userID uint64) (*GoogleLinkStatus, error)
+
+	// LinkWithIDToken menautkan Google ID token terverifikasi ke akun user saat ini.
+	LinkWithIDToken(ctx context.Context, userID uint64, idToken string) (*GoogleLinkStatus, error)
 
 	// BeginAuthorization membangun URL consent Google + state anti-CSRF (alur web).
 	BeginAuthorization(loginHint string) (authorizeURL string, state string, err error)
@@ -125,8 +172,8 @@ type googleAuthService struct {
 	oauth    OAuthFlow
 	states   StateProvider
 	// redirect adalah redirect_uri yang dipakai saat membangun URL authorize.
-	// Nilai yang sama WAJIB dikirim saat menukar code — Google menolak penukaran
-	// bila keduanya berbeda — jadi ia tercatat bersama state.
+	// Nilai yang sama WAJIB dikirim saat menukar code - Google menolak penukaran
+	// bila keduanya berbeda - jadi ia tercatat bersama state.
 	redirect string
 	enabled  bool
 }
@@ -232,6 +279,52 @@ func (s *googleAuthService) SignInWithIDToken(ctx context.Context, idToken strin
 	return s.signIn(ctx, identity)
 }
 
+func (s *googleAuthService) LinkStatus(_ context.Context, userID uint64) (*GoogleLinkStatus, error) {
+	if userID == 0 || s.authSvc == nil {
+		return &GoogleLinkStatus{Linked: false}, nil
+	}
+	acc, err := s.authSvc.GetGoogleLinkStatus(userID)
+	if err != nil {
+		return nil, err
+	}
+	if acc == nil {
+		return &GoogleLinkStatus{Linked: false}, nil
+	}
+	return &GoogleLinkStatus{Linked: true, Email: acc.Email}, nil
+}
+
+func (s *googleAuthService) LinkWithIDToken(ctx context.Context, userID uint64, idToken string) (*GoogleLinkStatus, error) {
+	if !s.Enabled() {
+		return nil, errorhandler.NewServiceUnavailable(msgGoogleDisabled)
+	}
+	if s.authSvc == nil {
+		return nil, errorhandler.NewServiceUnavailable("Layanan autentikasi belum siap.")
+	}
+	identity, err := s.verifier.VerifyIDToken(ctx, idToken)
+	if err != nil {
+		return nil, mapGoogleVerifyError(err)
+	}
+	if identity == nil {
+		return nil, errorhandler.NewUnauthorized("Token Google tidak valid.")
+	}
+	acc, err := s.authSvc.LinkGoogle(userID, GoogleLoginInput{
+		Provider:       ProviderGoogle,
+		ProviderUserID: identity.ProviderUserID,
+		Email:          identity.Email,
+		Name:           identity.Name,
+		AvatarURL:      identity.Picture,
+		EmailVerified:  identity.EmailVerified,
+	})
+	if err != nil {
+		return nil, err
+	}
+	email := identity.Email
+	if acc != nil && strings.TrimSpace(acc.Email) != "" {
+		email = acc.Email
+	}
+	return &GoogleLinkStatus{Linked: true, Email: email}, nil
+}
+
 // BeginAuthorization untuk alur web. State dan nonce anti-CSRF/anti-replay
 // diterbitkan bersamaan dan dicatat bersama-sama di dalam StateStore.
 //
@@ -239,7 +332,7 @@ func (s *googleAuthService) SignInWithIDToken(ctx context.Context, idToken strin
 // nilainya harus ikut masuk ke URL authorize supaya Google menanamnya di
 // id_token hasil callback. Kalau tidak, CompleteAuthorization menuntut nonce
 // yang tidak pernah diminta dan verifikasinya selalu gagal ("nonce tidak cocok")
-// — bug yang baru terlihat di alur web sungguhan, bukan di unit test.
+// - bug yang baru terlihat di alur web sungguhan, bukan di unit test.
 func (s *googleAuthService) BeginAuthorization(loginHint string) (string, string, error) {
 	if !s.Enabled() {
 		return "", "", errorhandler.NewServiceUnavailable(msgGoogleDisabled)
@@ -272,7 +365,7 @@ func (s *googleAuthService) BeginAuthorization(loginHint string) (string, string
 
 // CompleteAuthorization menukar code dari callback. State dikonsumsi SEKALI:
 // replay code yang sama (mis. user menekan Back lalu Refresh) ditolak, dan itu
-// memang harganya — user tinggal mulai ulang login.
+// memang harganya - user tinggal mulai ulang login.
 func (s *googleAuthService) CompleteAuthorization(ctx context.Context, code, state string) (*GoogleLoginResult, error) {
 	if !s.Enabled() {
 		return nil, errorhandler.NewServiceUnavailable(msgGoogleDisabled)

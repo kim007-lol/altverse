@@ -77,7 +77,7 @@ func Connect(cfg *config.Config) *gorm.DB {
 		log.Fatalf("[DB] PostgreSQL ping failed: %v", err)
 	}
 
-	log.Printf("[DB] PostgreSQL connected — %s:%s/%s (maxOpen=%d maxIdle=%d)", cfg.DBHost, cfg.DBPort, cfg.DBName, maxOpen, maxIdle)
+	log.Printf("[DB] PostgreSQL connected - %s:%s/%s (maxOpen=%d maxIdle=%d)", cfg.DBHost, cfg.DBPort, cfg.DBName, maxOpen, maxIdle)
 
 	DB = db
 	return db
