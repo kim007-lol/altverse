@@ -31,6 +31,10 @@ const ipRateMap = new Map<string, RateBucket>();
 const authIpRateMap = new Map<string, RateBucket>();
 
 function getClientIp(req: NextRequest): string {
+  const cfIp = req.headers.get("cf-connecting-ip");
+  if (cfIp) {
+    return cfIp.trim();
+  }
   const xff = req.headers.get("x-forwarded-for");
   if (xff) {
     return xff.split(",")[0].trim();
@@ -132,7 +136,7 @@ export function middleware(req: NextRequest) {
     pathname === "/api/auth/register" ||
     pathname.endsWith("/verify-passcode")
   ) {
-    const check = checkEdgeRateLimit(authIpRateMap, ip, 12, 60_000);
+    const check = checkEdgeRateLimit(authIpRateMap, ip, 8, 60_000);
     if (!check.allowed) {
       return NextResponse.json(
         {
@@ -146,7 +150,7 @@ export function middleware(req: NextRequest) {
         }
       );
     }
-  } else if (pathname.startsWith("/api/")) {
+  } else if (pathname.startsWith("/api/") && !pathname.startsWith("/api/images/")) {
     const check = checkEdgeRateLimit(ipRateMap, ip, 240, 60_000);
     if (!check.allowed) {
       return NextResponse.json(
