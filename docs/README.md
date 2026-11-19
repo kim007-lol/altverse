@@ -7,6 +7,9 @@ root repo.
 
 | Dokumen | Isi |
 | --- | --- |
+| [Handoff AI Author Studio 20 November](AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md) | Implementasi lokal AI lintas Go/Web/Flutter/Admin, workflow author, memori, privasi, konfigurasi provider, dan bukti pengujian. |
+| [Riset arsitektur AI Author Studio](research/2026-11-19-ai-author-studio-architecture.md) | Sumber primer, memori per series, workflow Blueprint/proposal, privasi, kontinuitas multi-sumber, dan batas evaluasi AI. |
+| [Rencana AI Author Studio](plans/2026-11-19-ai-author-studio-series-memory-plan.md) | Rencana lintas Go, Web/Admin, Flutter yang diperbarui dengan job persisten, R2 terenkripsi, dan apply/undo server. |
 | [AU_STUDIO_KNOWLEDGE_DAN_STATUS.md](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md) | Knowledge base & status terbaru per 18 November 2026: cara kerja AU Studio (Modern & Classic), riwayat revisi, paritas 4 stack, gap nyata, serta target ideal produk. |
 | [AU_STUDIO_HANDOFF_2026-11-18.md](AU_STUDIO_HANDOFF_2026-11-18.md) | Handoff teknis sesi 18 November 2026: konteks owner, riset iFake/Jeanverseis, implementasi aktual, test terakhir, gap, dan urutan kerja berikutnya. |
 | [AU_STUDIO_HANDOFF_2026-11-19.md](AU_STUDIO_HANDOFF_2026-11-19.md) | Handoff terbaru 19 November: perubahan Classic/Modern pada Go, Next.js, dan Flutter; verifikasi lokal/browser; batas parity dan pekerjaan terbuka. |
