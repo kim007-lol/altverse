@@ -16,9 +16,15 @@ import (
 // Config holds all application configuration loaded from environment variables.
 type Config struct {
 	// App
-	AppEnv  string
-	AppPort string
-	AppURL  string
+	AppEnv                     string
+	AppPort                    string
+	AppURL                     string
+	AIStudioAPIKey             string
+	AIStudioModel              string
+	AIStudioEndpoint           string
+	AIStudioEncryptionKey      string
+	AIStudioAllowLocalEndpoint bool
+	AIStudioTimeoutSeconds     int
 
 	// Database
 	DBHost     string
@@ -200,9 +206,12 @@ func Load() *Config {
 
 	App = &Config{
 		// App
-		AppEnv:  getEnv("APP_ENV", "development"),
-		AppPort: getEnv("APP_PORT", "8080"),
-		AppURL:  getEnv("APP_URL", "http://localhost:8080"),
+		AppEnv:         getEnv("APP_ENV", "development"),
+		AppPort:        getEnv("APP_PORT", "8080"),
+		AppURL:         getEnv("APP_URL", "http://localhost:8080"),
+		AIStudioAPIKey: getEnv("AI_STUDIO_API_KEY", ""), AIStudioModel: getEnv("AI_STUDIO_MODEL", ""),
+		AIStudioEndpoint: getEnv("AI_STUDIO_ENDPOINT", ""), AIStudioEncryptionKey: getEnv("AI_STUDIO_ENCRYPTION_KEY", ""),
+		AIStudioAllowLocalEndpoint: getEnvBool("AI_STUDIO_ALLOW_LOCAL_ENDPOINT", false), AIStudioTimeoutSeconds: getEnvInt("AI_STUDIO_TIMEOUT_SECONDS", 90),
 
 		// Database
 		DBHost:     dbHost,

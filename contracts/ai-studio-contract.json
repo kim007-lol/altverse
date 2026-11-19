@@ -1,0 +1,43 @@
+{
+  "version": 1,
+  "name": "Altverse AI Story Partner",
+  "authority": "server_atomic_draft_apply",
+  "stages": ["brainstorm", "blueprint_ready", "proposal_ready", "applied"],
+  "job_statuses": ["queued", "running", "succeeded", "failed", "cancelled"],
+  "actions": ["chat", "blueprint", "generate", "inline", "digest"],
+  "quality": ["native", "complete", "partial", "sparse", "manual"],
+  "limits": {"max_beats": 12, "max_recent_messages": 30, "max_attachments_per_request": 5, "max_attachment_bytes": 5242880, "max_context_chars": 24000},
+  "endpoints": {
+    "state": "GET /author/episodes/:episodeId/ai/state",
+    "chat": "POST /author/episodes/:episodeId/ai/chat",
+    "blueprint": "PUT /author/episodes/:episodeId/ai/blueprint",
+    "prepare": "POST /author/episodes/:episodeId/ai/prepare",
+    "inline": "POST /author/episodes/:episodeId/ai/inline-assist",
+    "apply": "POST /author/episodes/:episodeId/ai/apply",
+    "undo": "POST /author/episodes/:episodeId/ai/undo",
+    "digest": "POST /author/episodes/:episodeId/ai/digest",
+    "recap": "POST /author/episodes/:episodeId/ai/recap",
+    "attachment": "POST /author/episodes/:episodeId/ai/attachments",
+    "job": "GET /author/episodes/:episodeId/ai/jobs/:jobId",
+    "cancel": "DELETE /author/episodes/:episodeId/ai/jobs/:jobId",
+    "memory": "GET|PATCH /author/series/:seriesId/ai/memory",
+    "usage": "GET /admin/ai/usage"
+  },
+  "state_fields": ["series", "episode", "capabilities", "canvas", "memory", "session", "context", "quota"],
+  "request_guards": ["request_id", "expected_session_revision", "expected_memory_revision", "expected_canvas_fingerprint"],
+  "insert_modes": ["append", "replace_empty"],
+  "memory_bible_fields": ["premise", "tone", "world_rules", "pinned_notes", "character_notes", "open_threads"],
+  "beat_fields": ["id", "title", "description", "type", "character_keys"],
+  "error_codes": ["needs_recap", "source_changed", "revision_conflict", "quota_exhausted", "provider_unconfigured", "provider_timeout", "provider_refused", "invalid_output", "job_active", "attachment_expired", "attachment_limit", "context_too_large", "feature_disabled"],
+  "invariants": [
+    "Every state, memory, attachment, job and proposal is authorized by live author ownership of its series and episode.",
+    "Provider output never changes pinned author facts, canvas, publication or external source mode without explicit author approval.",
+    "Generation and digest are durable jobs; request_id is unique per author and prevents duplicate charge or writes.",
+    "Heavy payloads and screenshots use encrypted private object snapshots; no public URL is returned.",
+    "Context includes earlier episode numbers only; source hashes and extractor version invalidate stale observations.",
+    "Image sampling is labelled partial, external metadata alone is sparse, and inferred recaps require author confirmation.",
+    "Apply uses atomic server compare-and-swap; Modern inserts connect a selected graph edge and preserve unrelated fields.",
+    "Undo is server-authorized and allowed only while the applied draft is unchanged; published snapshots are untouched.",
+    "No configured provider means no fabricated AI output; manual memory and recaps remain usable."
+  ]
+}

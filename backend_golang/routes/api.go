@@ -48,6 +48,8 @@ type Controllers struct {
 	ClassicStudio  *authorCtrl.ClassicStudioController
 	ClassicReader  *readerCtrl.ClassicReaderController
 	AuProgress     *readerCtrl.AuProgressController
+	AIStudio       *authorCtrl.AIStudioController
+	AdminAI        *adminCtrl.AIStudioController
 }
 
 // Register memasang rute. Rate limit sengaja per-keranjang (lihat
@@ -331,6 +333,23 @@ func Register(r *gin.Engine, ctrl Controllers) {
 	// ── Author ────────────────────────────────────────────────────────────────
 	authorGroup := v1.Group("/author", middleware.Auth(), middleware.AuthorOnly())
 	{
+		if ctrl.AIStudio != nil {
+			ai := ctrl.AIStudio
+			authorGroup.GET("/episodes/:id/ai/state", ai.State)
+			authorGroup.POST("/episodes/:id/ai/chat", writeLim, ai.Start("chat"))
+			authorGroup.PUT("/episodes/:id/ai/blueprint", writeLim, ai.Blueprint)
+			authorGroup.POST("/episodes/:id/ai/prepare", writeLim, ai.Start("generate"))
+			authorGroup.POST("/episodes/:id/ai/inline-assist", writeLim, ai.Start("inline"))
+			authorGroup.POST("/episodes/:id/ai/apply", writeLim, ai.Apply)
+			authorGroup.POST("/episodes/:id/ai/undo", writeLim, ai.Undo)
+			authorGroup.POST("/episodes/:id/ai/digest", writeLim, ai.Start("digest"))
+			authorGroup.POST("/episodes/:id/ai/recap", writeLim, ai.Recap)
+			authorGroup.POST("/episodes/:id/ai/attachments", middleware.Limit(middleware.BucketUpload), middleware.ConcurrencyThrottle(4), ai.Attachment)
+			authorGroup.GET("/episodes/:id/ai/jobs/:jobId", ai.Job)
+			authorGroup.DELETE("/episodes/:id/ai/jobs/:jobId", writeLim, ai.Cancel)
+			authorGroup.GET("/series/:id/ai/memory", ai.Memory)
+			authorGroup.PATCH("/series/:id/ai/memory", writeLim, ai.SaveMemory)
+		}
 		// Kontrak skema AU Modern. Kedua UI (Flutter dan web) membacanya dari
 		// sini supaya katalog adegan, aplikasi, dan batas kuota tidak pernah
 		// berbeda antar UI.

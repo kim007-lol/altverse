@@ -21,6 +21,7 @@ import (
 	internalRedis "aureader/backend/internal/redis"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/aiauthor"
 	"aureader/backend/pkg/mailer"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
@@ -57,6 +58,9 @@ func main() {
 	// listener menyala. Indeks performa dibuat secara concurrent di latar
 	// belakang (lihat bagian bawah); rekonsiliasi counter hanya untuk offline.
 	database.EnsureSchema(db)
+	if err := database.EnsureAIStudioSchema(db); err != nil {
+		log.Fatalf("[DB] AI Studio additive schema unavailable: %v", err)
+	}
 
 	// Platform settings dipakai jalur uang (withdrawal/unlock/tip); muat sekali
 	// di awal supaya permintaan pertama tidak memakai default yang salah.
@@ -202,6 +206,21 @@ func main() {
 	classicReaderRepo := repositories.NewClassicReaderRepository(db)
 	classicReaderSvc := services.NewClassicReaderService(classicReaderRepo, services.NewUnlockServiceChecker(unlockSvc))
 	classicReaderCtrl := readerCtrl.NewClassicReaderController(classicReaderSvc)
+	aiProvider := aiauthor.NewOpenAIProvider(aiauthor.Config{APIKey: cfg.AIStudioAPIKey, Model: cfg.AIStudioModel, Endpoint: cfg.AIStudioEndpoint, Timeout: time.Duration(cfg.AIStudioTimeoutSeconds) * time.Second, AllowLocalEndpoint: !cfg.IsProduction() && cfg.AIStudioAllowLocalEndpoint})
+	var aiPrivate services.AIPrivateObjectStore
+	if storage != nil {
+		secret := cfg.AIStudioEncryptionKey
+		if secret == "" {
+			secret = cfg.JWTSecret
+		}
+		store, err := aiauthor.NewPrivateStore(storage, secret)
+		if err != nil {
+			log.Printf("[AI] Private storage unavailable; AI mutations disabled")
+		} else {
+			aiPrivate = store
+		}
+	}
+	aiStudioSvc := services.NewAIStudioService(db, aiProvider, aiPrivate, storage, episodeSvc)
 
 	if wirer, ok := seriesSvc.(services.MasterlistInvalidatorWirer); ok {
 		wirer.SetMasterlistInvalidator(classicReaderSvc.InvalidateSeriesMasterlist)
@@ -262,6 +281,7 @@ func main() {
 		ClassicStudio:  classicStudioCtrl,
 		ClassicReader:  classicReaderCtrl,
 		AuProgress:     readerCtrl.NewAuProgressController(db, unlockSvc, episodeSvc),
+		AIStudio:       authorCtrl.NewAIStudioController(aiStudioSvc), AdminAI: adminCtrl.NewAIStudioController(aiStudioSvc),
 	}
 
 	if storage != nil && ctrl.Wallet != nil {
@@ -366,6 +386,7 @@ func main() {
 	// ── Background services (require context for graceful shutdown) ───────────
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
+	helper.SafeGo("ai-studio-worker", func() { aiStudioSvc.Run(ctx) })
 
 	wsHub.StartRedisSubscriber(ctx)
 

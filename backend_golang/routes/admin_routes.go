@@ -14,6 +14,9 @@ import (
 func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	// Every mutating admin request is recorded in adm_audit_logs.
 	g.Use(middleware.AdminAudit(db))
+	if ctrl.AdminAI != nil {
+		g.GET("/ai/usage", ctrl.AdminAI.Usage)
+	}
 
 	// Dashboard
 	g.GET("/dashboard", ctrl.AdminDash.GetOverview)

@@ -74,6 +74,9 @@ func (h *SettingsController) UpdateSettings(c *gin.Context) {
 		"external_blocked_domains",
 		"external_shortener_domains",
 		"external_allow_custom_domains",
+		"ai_studio_enabled", "ai_free_daily_chat_limit", "ai_pro_daily_chat_limit",
+		"ai_free_daily_apply_limit", "ai_pro_daily_apply_limit", "ai_free_daily_digest_limit", "ai_pro_daily_digest_limit",
+		"ai_max_prompt_chars", "ai_vision_digest_max_images_per_episode", "ai_max_output_tokens",
 	} {
 		if v, ok := incoming[key]; ok {
 			merged[key] = v

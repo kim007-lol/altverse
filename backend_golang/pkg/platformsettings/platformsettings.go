@@ -70,12 +70,22 @@ type Settings struct {
 	MediaCompress *bool `json:"media_compress"`
 
 	// Dynamic packages configurable by admin in /dashboard/settings.
-	CoinPackages               []CoinPackage      `json:"coin_packages"`
-	AuthorProPackages          []AuthorProPackage `json:"author_pro_packages"`
-	ExternalTrustedDomains     []string           `json:"external_trusted_domains"`
-	ExternalBlockedDomains     []string           `json:"external_blocked_domains"`
-	ExternalShortenerDomains   []string           `json:"external_shortener_domains"`
-	ExternalAllowCustomDomains bool               `json:"external_allow_custom_domains"`
+	CoinPackages                      []CoinPackage      `json:"coin_packages"`
+	AuthorProPackages                 []AuthorProPackage `json:"author_pro_packages"`
+	ExternalTrustedDomains            []string           `json:"external_trusted_domains"`
+	ExternalBlockedDomains            []string           `json:"external_blocked_domains"`
+	ExternalShortenerDomains          []string           `json:"external_shortener_domains"`
+	ExternalAllowCustomDomains        bool               `json:"external_allow_custom_domains"`
+	AIStudioEnabled                   bool               `json:"ai_studio_enabled"`
+	AIFreeDailyChatLimit              int                `json:"ai_free_daily_chat_limit"`
+	AIProDailyChatLimit               int                `json:"ai_pro_daily_chat_limit"`
+	AIFreeDailyApplyLimit             int                `json:"ai_free_daily_apply_limit"`
+	AIProDailyApplyLimit              int                `json:"ai_pro_daily_apply_limit"`
+	AIFreeDailyDigestLimit            int                `json:"ai_free_daily_digest_limit"`
+	AIProDailyDigestLimit             int                `json:"ai_pro_daily_digest_limit"`
+	AIMaxPromptChars                  int                `json:"ai_max_prompt_chars"`
+	AIVisionDigestMaxImagesPerEpisode int                `json:"ai_vision_digest_max_images_per_episode"`
+	AIMaxOutputTokens                 int                `json:"ai_max_output_tokens"`
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -96,6 +106,9 @@ func (s Settings) CompressEnabled() bool {
 // already fits is never re-encoded (see pkg/media).
 func Defaults() Settings {
 	return Settings{
+		AIStudioEnabled: true, AIFreeDailyChatLimit: 25, AIProDailyChatLimit: 250,
+		AIFreeDailyApplyLimit: 3, AIProDailyApplyLimit: 35, AIFreeDailyDigestLimit: 5, AIProDailyDigestLimit: 50,
+		AIMaxPromptChars: 1500, AIVisionDigestMaxImagesPerEpisode: 15, AIMaxOutputTokens: 6000,
 		MinWithdrawalIDR:           80000,
 		PlatformFeePercent:         20,
 		MaxTipsPerDay:              20,
@@ -239,6 +252,14 @@ func Save(db *gorm.DB, s Settings) (Settings, error) {
 
 // Validate rejects values that would break the money domain.
 func (s Settings) Validate() error {
+	for _, n := range []int{s.AIFreeDailyChatLimit, s.AIProDailyChatLimit, s.AIFreeDailyApplyLimit, s.AIProDailyApplyLimit, s.AIFreeDailyDigestLimit, s.AIProDailyDigestLimit} {
+		if n < 0 || n > 10000 {
+			return errors.New("Kuota AI harian harus antara 0 dan 10.000.")
+		}
+	}
+	if s.AIMaxPromptChars < 0 || s.AIMaxPromptChars > 10000 || s.AIVisionDigestMaxImagesPerEpisode < 0 || s.AIVisionDigestMaxImagesPerEpisode > 15 || s.AIMaxOutputTokens < 0 || s.AIMaxOutputTokens > 16000 {
+		return errors.New("Batas sumber daya AI tidak valid. Prompt maksimal 10.000 karakter, 15 gambar, dan 16.000 token output.")
+	}
 	if s.CoinToIDRRate <= 0 {
 		return errors.New("coin_to_idr_rate harus lebih dari 0")
 	}
