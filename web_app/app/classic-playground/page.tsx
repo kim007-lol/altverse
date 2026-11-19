@@ -63,10 +63,14 @@ export default function ClassicPlaygroundPage() {
   const [exporting, setExporting] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [cloudTarget, setCloudTarget] = useState<LocalClassicDraft["cloudTarget"]>(undefined);
+  const [draftLoaded,setDraftLoaded]=useState(false);
 
   useEffect(() => {
     const saved = loadLocalClassicDraft();
+    setDraftLoaded(true);
     if (!saved) return;
+    setCloudTarget(saved.cloudTarget);
     setTitle(saved.title || "AU Malam Hujan di Perpus");
     setAspectRatio(saved.aspectRatio || "4:5");
     setWatermarkText(saved.watermarkText || CLASSIC_DEFAULT_WATERMARK);
@@ -86,9 +90,9 @@ export default function ClassicPlaygroundPage() {
         setTheme(firstPanel.theme);
       }
       const msgs = firstPanel.doc_json?.messages;
-      if (Array.isArray(msgs) && msgs.length > 0) {
+      if (Array.isArray(msgs)) {
         setLines(
-          msgs.slice(0, 12).map((m, idx) => {
+          msgs.slice(0, 40).map((m, idx) => {
             const row = m as Record<string, unknown>;
             return {
               id: `restored_${idx}`,
@@ -104,7 +108,9 @@ export default function ClassicPlaygroundPage() {
   }, []);
 
   useEffect(() => {
+    if(!draftLoaded)return;
     const draft: LocalClassicDraft = {
+      cloudTarget,
       ...createEmptyLocalClassicDraft(title),
       aspectRatio,
       watermarkText: clampWatermarkText(watermarkText),
@@ -138,7 +144,7 @@ export default function ClassicPlaygroundPage() {
       ],
     };
     saveLocalClassicDraft(draft);
-  }, [title, contactName, skin, theme, aspectRatio, watermarkText, lines]);
+  }, [draftLoaded, title, contactName, skin, theme, aspectRatio, watermarkText, lines, cloudTarget]);
 
   const dims = useMemo(() => getClassicCanvasDimensions(aspectRatio), [aspectRatio]);
   const chatPalette =
@@ -189,6 +195,7 @@ export default function ClassicPlaygroundPage() {
 
   function handleReset() {
     clearLocalClassicDraft();
+    setCloudTarget(undefined);
     setTitle("AU Malam Hujan di Perpus");
     setContactName("Haechan");
     setSkin("imessage_glass");
@@ -236,7 +243,7 @@ export default function ClassicPlaygroundPage() {
               {exporting ? "Merender..." : "Unduh Slide 1080px"}
             </button>
             <Link
-              href="/login?next=/author/series&sync=classic-playground"
+              href="/login?next=%2Fauthor%2Fseries%3Fsync%3Dclassic-playground"
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
             >
               <LogIn className="h-3.5 w-3.5" />
@@ -246,8 +253,13 @@ export default function ClassicPlaygroundPage() {
         </div>
       </header>
 
+      {Boolean(cloudTarget?.seriesId) && (
+        <p className="mx-auto max-w-6xl px-4 pt-5 text-sm text-indigo-200" role="status">
+          Draf ini sudah disiapkan untuk akun. Pilih Simpan ke Akun untuk melanjutkan perubahan di Studio, atau Reset untuk membuat draf baru.
+        </p>
+      )}
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[380px_1fr]">
-        <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <fieldset disabled={Boolean(cloudTarget?.seriesId)} className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4 disabled:opacity-75">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
               Judul Draft AU
@@ -399,7 +411,7 @@ export default function ClassicPlaygroundPage() {
               </li>
             ))}
           </ul>
-        </section>
+        </fieldset>
 
         <section className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-black/40 p-6">
           <div className="max-w-full overflow-x-auto">

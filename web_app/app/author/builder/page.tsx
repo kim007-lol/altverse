@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, getCached, resolveMediaUrl } from "@/lib/api-client";
+import { auSeriesFormat, authorStudioPath, supportsQuickPageEditor } from "@/lib/au-studio-navigation";
 import { useThemeStore } from "@/lib/theme-store";
 
 export default function AuBuilderHubPage() {
@@ -32,6 +33,12 @@ export default function AuBuilderHubPage() {
   );
   const [selectedSeriesId, setSelectedSeriesId] = useState<number | null>(null);
   const [episodes, setEpisodes] = useState<any[]>([]);
+  const [episodesSeriesId, setEpisodesSeriesId] = useState<number | null>(null);
+  const selectedSeries = seriesList.find(
+    (item) => Number(item.id) === selectedSeriesId,
+  );
+  const selectedFormat = auSeriesFormat(selectedSeries?.au_type);
+  const isModernSeries = selectedFormat === "modern";
 
   useEffect(() => {
     apiGet("author/series").then((res) => {
@@ -46,17 +53,30 @@ export default function AuBuilderHubPage() {
   }, []);
 
   useEffect(() => {
-    if (!selectedSeriesId) return;
+    if (!selectedSeriesId) {
+      setEpisodes([]);
+      setEpisodesSeriesId(null);
+      return;
+    }
+    let active = true;
+    setEpisodesSeriesId(null);
     apiGet(`author/series/${selectedSeriesId}/episodes`).then((res) => {
-      if (res.success) {
-        const list = Array.isArray(res.data)
+      if (!active) return;
+      const list = res.success
+        ? Array.isArray(res.data)
           ? res.data
           : Array.isArray(res.data?.episodes)
-          ? res.data.episodes
-          : [];
-        setEpisodes(list);
-      }
+            ? res.data.episodes
+            : []
+        : [];
+      setEpisodes(list);
+      setEpisodesSeriesId(selectedSeriesId);
+    }).catch(() => {
+      if (!active) return;
+      setEpisodes([]);
+      setEpisodesSeriesId(selectedSeriesId);
     });
+    return () => { active = false; };
   }, [selectedSeriesId]);
 
   return (
@@ -81,6 +101,8 @@ export default function AuBuilderHubPage() {
             <span>Buat / Kelola Karya</span>
           </Link>
         </div>
+
+        <Link href="/classic-playground" className="pop-card block p-4 text-sm font-bold">Coba Classic Studio tanpa login <span className="text-xs font-normal">· Tulis satu slide lalu lanjutkan ke serialmu</span></Link>
 
         {/* 3 Studio Modes Overview Banner */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -133,7 +155,11 @@ export default function AuBuilderHubPage() {
                 return (
                   <button
                     key={s.id}
-                    onClick={() => setSelectedSeriesId(s.id)}
+                    onClick={() => {
+                      setEpisodes([]);
+                      setEpisodesSeriesId(null);
+                      setSelectedSeriesId(Number(s.id));
+                    }}
                     style={{
                       backgroundColor: active
                         ? tokens.accent
@@ -172,7 +198,11 @@ export default function AuBuilderHubPage() {
                 </Link>
               </div>
 
-              {episodes.length === 0 ? (
+              {episodesSeriesId !== selectedSeriesId ? (
+                <div className="py-6 text-center text-xs" style={{ color: tokens.textSecondary }}>
+                  Memuat episode untuk karya yang dipilih...
+                </div>
+              ) : episodes.length === 0 ? (
                 <div className="py-6 text-center text-xs">
                   Karya ini belum memiliki episode.{" "}
                   <Link
@@ -198,38 +228,47 @@ export default function AuBuilderHubPage() {
                         #{ep.episode_number ?? idx + 1} - {ep.title}
                       </div>
                       <div className="flex flex-wrap gap-2">
-                        <Link
-                          href={`/author/episodes/${ep.id}/classic-studio?seriesId=${selectedSeriesId}`}
-                          className="pop-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1"
-                        >
-                          <MessageSquare className="w-3.5 h-3.5" />
-                          <span>Classic Studio</span>
-                        </Link>
-                        <Link
-                          href={`/author/episodes/${ep.id}/modern-studio?seriesId=${selectedSeriesId}`}
-                          style={{
-                            backgroundColor: tokens.surface,
-                            borderColor: tokens.border,
-                          }}
-                          className="px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1"
-                        >
-                          <Sparkles
-                            style={{ color: tokens.accent }}
-                            className="w-3.5 h-3.5"
-                          />
-                          <span>AU Modern</span>
-                        </Link>
-                        <Link
-                          href={`/author/episodes/${ep.id}/pages?seriesId=${selectedSeriesId}`}
-                          style={{
-                            backgroundColor: tokens.surface,
-                            borderColor: tokens.border,
-                          }}
-                          className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1"
-                        >
-                          <BookOpen className="w-3.5 h-3.5 text-sky-400" />
-                          <span>Halaman & BGM</span>
-                        </Link>
+                        {selectedFormat === "modern" ? (
+                          <Link
+                            href={authorStudioPath(selectedFormat, ep.id, selectedSeriesId) || "/author/series"}
+                            style={{
+                              backgroundColor: tokens.surface,
+                              borderColor: tokens.border,
+                            }}
+                            className="px-3 py-1.5 rounded-lg border text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <Sparkles
+                              style={{ color: tokens.accent }}
+                              className="w-3.5 h-3.5"
+                            />
+                            <span>Buka AU Modern Studio</span>
+                          </Link>
+                        ) : selectedFormat === "classic" ? (
+                          <Link
+                            href={authorStudioPath(selectedFormat, ep.id, selectedSeriesId) || "/author/series"}
+                            className="pop-btn-primary px-3 py-1.5 text-xs inline-flex items-center gap-1"
+                          >
+                            <MessageSquare className="w-3.5 h-3.5" />
+                            <span>Buka AU Classic Studio</span>
+                          </Link>
+                        ) : (
+                          <span className="px-3 py-1.5 rounded-xl border text-xs" style={{ borderColor: tokens.border, color: tokens.textSecondary }}>
+                            Memuat format karya...
+                          </span>
+                        )}
+                        {supportsQuickPageEditor(selectedFormat) && (
+                          <Link
+                            href={`/author/episodes/${ep.id}/pages?seriesId=${selectedSeriesId}`}
+                            style={{
+                              backgroundColor: tokens.surface,
+                              borderColor: tokens.border,
+                            }}
+                            className="px-3 py-1.5 rounded-xl border text-xs font-bold inline-flex items-center gap-1"
+                          >
+                            <BookOpen className="w-3.5 h-3.5 text-sky-400" />
+                            <span>Halaman & BGM</span>
+                          </Link>
+                        )}
                       </div>
                     </div>
                   ))}

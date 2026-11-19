@@ -40,6 +40,7 @@ interface AuthState {
   logout: () => Promise<void>;
 }
 
+let authGeneration = 0;
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   activeMode: "reader",
@@ -47,6 +48,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isInitialized: false,
 
   setUser: (user) => {
+    authGeneration++;
     const prevId = get().user?.id ?? null;
     const nextId = user?.id ?? null;
     if (prevId !== nextId) {
@@ -69,6 +71,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   hydrateSession: async () => {
+    const generation = authGeneration;
     try {
       const resp = await fetch("/api/auth/session", {
         method: "GET",
@@ -76,6 +79,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         cache: "no-store",
       });
       const json = await resp.json().catch(() => null);
+      if (generation !== authGeneration) return;
       const user = json?.data?.user ?? null;
       const savedMode =
         typeof window !== "undefined"
@@ -94,6 +98,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const prevId = get().user?.id ?? null;
       const nextId = user?.id ?? null;
       if (prevId !== nextId) {
+        authGeneration++;
         clearAllApiCaches();
       }
       set({
@@ -103,6 +108,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch {
+      if (generation !== authGeneration) return;
+      if (get().user) {
+        authGeneration++;
+        clearAllApiCaches();
+      }
       set({
         user: null,
         isLoading: false,
@@ -112,16 +122,19 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   refreshProfile: async () => {
+    const generation = authGeneration;
     const res = await apiGet("auth/me", undefined, { forceRefresh: true });
+    if (generation !== authGeneration) return get().user;
     if (res.success && res.data) {
       const u = (res.data.user ?? res.data) as AltverseUser;
-      set({ user: u });
+      get().setUser(u);
       return u;
     }
     return get().user;
   },
 
   switchRole: async (targetRole) => {
+    const generation = authGeneration;
     try {
       const resp = await fetch("/api/auth/switch-role", {
         method: "POST",
@@ -133,12 +146,16 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         success: false,
         message: "Gagal mengubah peran",
       }));
+      if (generation !== authGeneration) {
+        return { success: false, message: "Sesi berubah. Muat ulang sebelum beralih peran." };
+      }
       if (!resp.ok || json?.success === false) {
         return {
           success: false,
           message: json?.message || "Gagal mengubah peran",
         };
       }
+      authGeneration++;
       clearAllApiCaches();
       const updatedUser = json?.data?.user ?? {
         ...get().user,
@@ -165,6 +182,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
+    const generation = ++authGeneration;
     try {
       await fetch("/api/auth/logout", {
         method: "POST",
@@ -173,6 +191,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // ignore
     }
+    if (generation !== authGeneration) return;
+    authGeneration++;
     clearAllApiCaches();
     if (typeof window !== "undefined") {
       localStorage.removeItem("altverse_active_mode");

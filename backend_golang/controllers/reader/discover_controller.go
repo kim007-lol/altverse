@@ -350,7 +350,60 @@ func (h *DiscoverController) ListEpisodes(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	var viewerID uint64
+	if uid := middleware.GetUserID(c); uid > 0 {
+		viewerID = uint64(uid)
+	}
+	applyEpisodeUnlockState(episodes, viewerID, series.AuthorID, func(episodeIDs []uint64) (map[uint64]bool, error) {
+		if h.db == nil || viewerID == 0 || len(episodeIDs) == 0 {
+			return nil, nil
+		}
+		var unlockedIDs []uint64
+		if err := h.db.Table("trx_episode_unlocks").
+			Where("user_id = ? AND episode_id IN ?", viewerID, episodeIDs).
+			Pluck("episode_id", &unlockedIDs).Error; err != nil {
+			return nil, err
+		}
+		res := make(map[uint64]bool, len(unlockedIDs))
+		for _, id := range unlockedIDs {
+			res[id] = true
+		}
+		return res, nil
+	})
 	helper.Paginated(c, "Episodes fetched", episodes, page, perPage, total)
+}
+
+type episodeUnlockLookup func(episodeIDs []uint64) (map[uint64]bool, error)
+
+func applyEpisodeUnlockState(
+	episodes []models.Episode,
+	viewerID uint64,
+	seriesAuthorID uint64,
+	lookupUnlocked episodeUnlockLookup,
+) {
+	if len(episodes) == 0 {
+		return
+	}
+	isAuthor := viewerID > 0 && viewerID == seriesAuthorID
+	var paidIDs []uint64
+	if !isAuthor && viewerID > 0 {
+		for i := range episodes {
+			if episodes[i].PriceCoins > 0 {
+				paidIDs = append(paidIDs, episodes[i].ID)
+			}
+		}
+	}
+	var unlockedMap map[uint64]bool
+	if len(paidIDs) > 0 && lookupUnlocked != nil {
+		if m, err := lookupUnlocked(paidIDs); err == nil {
+			unlockedMap = m
+		}
+	}
+	for i := range episodes {
+		unlocked := episodes[i].PriceCoins <= 0 || isAuthor || unlockedMap[episodes[i].ID]
+		episodes[i].IsUnlocked = unlocked
+		episodes[i].IsLocked = !unlocked
+	}
 }
 
 func (h *DiscoverController) ListGenres(c *gin.Context) {

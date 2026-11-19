@@ -195,6 +195,17 @@ func (h *UploadController) ownsEpisode(episodeID, userID uint64) bool {
 	return count > 0
 }
 
+const classicEpisodeOwnerPredicate = "e.id = ? AND s.author_id = ? AND s.au_type = 'classic' AND e.deleted_at IS NULL"
+
+func (h *UploadController) ownsClassicEpisode(episodeID, userID uint64) bool {
+	var count int64
+	h.db.Table("cnt_episodes e").
+		Joins("JOIN cnt_series s ON s.id = e.series_id").
+		Where(classicEpisodeOwnerPredicate, episodeID, userID).
+		Count(&count)
+	return count > 0
+}
+
 type pageResponse struct {
 	ID        uint64 `gorm:"column:id"          json:"id"`
 	ImagePath string `gorm:"column:image_path"  json:"image_path"`
@@ -212,6 +223,10 @@ func (h *UploadController) ListPages(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	if !h.ownsEpisode(episodeID, userID) {
 		helper.Forbidden(c, "")
+		return
+	}
+	if !h.ownsClassicEpisode(episodeID, userID) {
+		helper.UnprocessableEntity(c, gin.H{"format": "Halaman visual hanya tersedia untuk episode AU Classic. Gunakan Studio AU Modern untuk episode ini."})
 		return
 	}
 
@@ -268,6 +283,10 @@ func (h *UploadController) CreatePage(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	if !h.ownsEpisode(episodeID, userID) {
 		helper.Forbidden(c, "")
+		return
+	}
+	if !h.ownsClassicEpisode(episodeID, userID) {
+		helper.UnprocessableEntity(c, gin.H{"format": "Halaman visual hanya tersedia untuk episode AU Classic. Gunakan Studio AU Modern untuk episode ini."})
 		return
 	}
 
@@ -336,7 +355,7 @@ func (h *UploadController) DeletePage(c *gin.Context) {
 	h.db.Table("cnt_pages p").
 		Joins("JOIN cnt_episodes e ON e.id = p.episode_id").
 		Joins("JOIN cnt_series s ON s.id = e.series_id").
-		Where("p.id = ? AND s.author_id = ?", pageID, userID).
+		Where("p.id = ? AND s.author_id = ? AND s.au_type = 'classic'", pageID, userID).
 		Count(&count)
 	if count == 0 {
 		helper.Forbidden(c, "")
@@ -495,6 +514,10 @@ func (h *UploadController) ReorderPages(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	if !h.ownsEpisode(episodeID, userID) {
 		helper.Forbidden(c, "")
+		return
+	}
+	if !h.ownsClassicEpisode(episodeID, userID) {
+		helper.UnprocessableEntity(c, gin.H{"format": "Halaman visual hanya tersedia untuk episode AU Classic. Gunakan Studio AU Modern untuk episode ini."})
 		return
 	}
 

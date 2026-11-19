@@ -6,6 +6,8 @@ package dto
 type TopUpRequest struct {
 	PackageID    string `json:"package_id"`
 	CoinsPackage int    `json:"coins_package"`
+	// Empty and manual_qris both create a screenshot-verified manual order.
+	PaymentMethod string `json:"payment_method"`
 }
 
 type WithdrawalRequest struct {

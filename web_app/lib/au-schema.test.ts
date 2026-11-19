@@ -32,14 +32,14 @@ describe("konstanta", () => {
     assert.equal(AU_FORMAT_VERSION, 2);
   });
 
-  test("katalog aplikasi berisi 25 aplikasi yang didukung", () => {
+  test("katalog aplikasi berisi 27 aplikasi yang didukung", () => {
     const supportedApps = [
       "chat", "whatsapp", "line", "kakao", "imessage", "mail", "maps",
       "clock", "music", "notes", "phone", "camera", "photos", "social",
       "browser", "weather", "calendar", "instagram", "facetime", "bank",
-      "wallet", "youtube", "tiktok", "shopee", "settings",
+      "wallet", "youtube", "tiktok", "shopee", "settings", "voice", "journal",
     ];
-    assert.equal(Object.keys(AU_APPS).length, 25);
+    assert.equal(Object.keys(AU_APPS).length, 27);
     assert.deepEqual(Object.keys(AU_APPS).sort(), supportedApps.sort());
   });
 

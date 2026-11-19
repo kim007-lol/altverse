@@ -152,7 +152,7 @@ func validateModernSeriesQuota(author *models.User, phoneJSON *string) error {
 		sec = strings.TrimSpace(payload.Device.SecondaryChatApp)
 	}
 	if sec != "" && sec != "none" {
-		return errorhandler.NewForbidden("Aplikasi chat kedua memerlukan akun Author Pro.")
+		return errorhandler.NewForbidden("Aplikasi chat kedua memerlukan akun Author Pro. Lihat paket Author Pro untuk upgrade.")
 	}
 	return nil
 }
@@ -458,6 +458,9 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 		series.Type = *input.Type
 	}
 	if input.AuType != nil && (*input.AuType == "classic" || *input.AuType == "modern") {
+		if *input.AuType != series.AuType {
+			return nil, errorhandler.NewValidation("Format AU tidak dapat diubah setelah karya dibuat. Buat karya baru untuk memakai format studio yang berbeda.")
+		}
 		series.AuType = *input.AuType
 	}
 	if input.AgeRating != nil && *input.AgeRating != "" {
@@ -494,18 +497,27 @@ func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*m
 		series.Characters = charsRef
 	}
 
-	if err := s.seriesRepo.Update(series); err != nil {
-		return nil, errorhandler.NewInternalError("failed to update series")
-	}
-	s.invalidateMasterlist(series.ID)
-
 	if input.GenreIDs != nil {
 		genres := make([]models.Genre, len(input.GenreIDs))
 		for i, gid := range input.GenreIDs {
 			genres[i] = models.Genre{ID: gid}
 		}
-		_ = s.seriesRepo.SyncGenres(series.ID, genres)
+		if updater, ok := s.seriesRepo.(repositories.SeriesGenreUpdater); ok {
+			if err := updater.UpdateWithGenres(series, genres); err != nil {
+				return nil, errorhandler.NewServiceUnavailable("Perubahan series belum berhasil disimpan. Coba lagi.")
+			}
+		} else {
+			if err := s.seriesRepo.Update(series); err != nil {
+				return nil, errorhandler.NewInternalError("Perubahan series belum berhasil disimpan.")
+			}
+			if err := s.seriesRepo.SyncGenres(series.ID, genres); err != nil {
+				return nil, errorhandler.NewServiceUnavailable("Kategori belum berhasil diperbarui. Muat ulang kategori lalu coba lagi.")
+			}
+		}
+	} else if err := s.seriesRepo.Update(series); err != nil {
+		return nil, errorhandler.NewInternalError("Perubahan series belum berhasil disimpan.")
 	}
+	s.invalidateMasterlist(series.ID)
 
 	updated, err := s.seriesRepo.FindByID(series.ID)
 	if err != nil {

@@ -20,22 +20,29 @@ import (
 )
 
 type CreateEpisodeInput struct {
-	Title         string
-	EpisodeNumber *float64
-	PriceCoins    int
-	ImageURLs     []string
-	AuScript      *string
+	Title            string
+	EpisodeNumber    *float64
+	PriceCoins       int
+	ImageURLs        []string
+	AuScript         *string
+	ModernSourceType string
+	ExternalURL      *string
+	MusicPath        *string
+	MusicTitle       *string
 }
 
 type UpdateEpisodeInput struct {
-	Title         *string
-	EpisodeNumber *float64
-	PriceCoins    *int
-	Status        *string
-	ImageURLs     []string
-	MusicPath     *string
-	MusicTitle    *string
-	AuScript      *string
+	ExpectedExternalRevision *int64
+	Title                    *string
+	EpisodeNumber            *float64
+	PriceCoins               *int
+	Status                   *string
+	ImageURLs                []string
+	MusicPath                *string
+	MusicTitle               *string
+	AuScript                 *string
+	ModernSourceType         *string
+	ExternalURL              *string
 }
 
 type EpisodeService interface {
@@ -51,6 +58,7 @@ type EpisodeService interface {
 	Create(seriesID, authorID uint64, input CreateEpisodeInput) (*models.Episode, error)
 	Update(id, authorID uint64, input UpdateEpisodeInput) (*models.Episode, error)
 	Publish(id, authorID uint64) error
+	PublishRevision(id, authorID uint64, expectedRevision int64) error
 	Delete(id, authorID uint64) error
 }
 
@@ -69,8 +77,10 @@ type episodeService struct {
 	userRepo              repositories.UserRepository
 	roleProfiles          repositories.RoleProfileRepository
 	storage               *r2.Client
+	modernStorage         modernDocumentStore
 	classicChecker        repositories.ClassicPanelChecker
 	masterlistInvalidator func(seriesID uint64)
+	externalChecker       ExternalLinkChecker
 }
 
 // EpisodeActorWirer attaches user/role-profile lookups so new_episode notifications
@@ -126,6 +136,7 @@ func NewEpisodeService(
 
 func (s *episodeService) SetStorage(storage *r2.Client) {
 	s.storage = storage
+	s.modernStorage = storage
 }
 
 func resolveOrClearR2Doc(storage *r2.Client, raw *string) *string {
@@ -372,7 +383,7 @@ func validateModernQuota(series *models.Series, scriptJSON *string) error {
 		return errorhandler.NewValidation("Format au_script bukan JSON yang valid.")
 	}
 	if len(payload.Checkpoints) > 3 {
-		return errorhandler.NewForbidden("Akun gratis dibatasi maksimal 3 checkpoint per episode AU Modern. Aktifkan Author Pro untuk checkpoint tanpa batas.")
+		return errorhandler.NewForbidden("Akun gratis dibatasi maksimal 3 checkpoint per episode AU Modern. Aktifkan Author Pro untuk checkpoint tanpa batas; lihat paket Author Pro untuk upgrade.")
 	}
 	allScenes := append([]map[string]any{}, payload.Scenes...)
 	for _, cp := range payload.Checkpoints {
@@ -382,14 +393,49 @@ func validateModernQuota(series *models.Series, scriptJSON *string) error {
 		allScenes = append(allScenes, payload.Flow.Scenes...)
 	}
 	if len(allScenes) > 15 {
-		return errorhandler.NewForbidden("Akun gratis dibatasi maksimal 15 adegan per episode AU Modern. Aktifkan Author Pro untuk adegan tanpa batas.")
+		return errorhandler.NewForbidden("Akun gratis dibatasi maksimal 15 adegan per episode AU Modern. Aktifkan Author Pro untuk adegan tanpa batas; lihat paket Author Pro untuk upgrade.")
 	}
 	for _, sc := range allScenes {
-		if audio, ok := sc["audio_url"].(string); ok && strings.TrimSpace(audio) != "" {
-			return errorhandler.NewForbidden("Audio panggilan telepon kustom memerlukan akun Author Pro.")
+		typeName, _ := sc["type"].(string)
+		if typeName == "" {
+			typeName, _ = sc["scene_type"].(string)
+		}
+		if typeName == "call" || typeName == "incoming_call" || typeName == "facetime" {
+			if audio, ok := sc["audio_url"].(string); ok && strings.TrimSpace(audio) != "" {
+				return errorhandler.NewForbidden("Audio panggilan telepon kustom memerlukan akun Author Pro. Lihat paket Author Pro untuk upgrade.")
+			}
 		}
 	}
 	return nil
+}
+
+// validateLegacyModernPublish closes the non-Studio publish path for legacy
+// Modern episodes. New drafts are validated by publishModern; older records
+// still need their stored script checked when they are first published or
+// republished after an Author Pro subscription expires.
+func (s *episodeService) validateLegacyModernPublish(series *models.Series, ep *models.Episode, submitted *string) error {
+	if ep != nil && ep.IsExternalLink() {
+		return nil
+	}
+	if series == nil || ep == nil || series.AuType != "modern" || ep.ModernDraft != nil {
+		return nil
+	}
+	phone, err := s.resolveModern(series.PhoneConfig)
+	if err != nil {
+		return err
+	}
+	if err := validateModernSeriesQuota(&series.Author, &phone); err != nil {
+		return err
+	}
+	script := submitted
+	if script == nil {
+		resolved, err := s.resolveModern(ep.AuScript)
+		if err != nil {
+			return err
+		}
+		script = &resolved
+	}
+	return validateModernQuota(series, script)
 }
 
 // GetOwned mengembalikan episode hanya jika seri induknya milik authorID.
@@ -439,6 +485,33 @@ func (s *episodeService) Create(seriesID, authorID uint64, input CreateEpisodeIn
 	if series.AuthorID != authorID {
 		return nil, errorhandler.NewForbidden("")
 	}
+	ep := &models.Episode{SeriesID: seriesID, Title: input.Title, PriceCoins: input.PriceCoins, Status: "draft", ModernSourceType: "studio", ExternalReviewStatus: "approved"}
+	var source *string
+	if input.ModernSourceType != "" {
+		source = &input.ModernSourceType
+	}
+	if _, err := s.prepareExternalEpisode(ep, series, authorID, source, input.ExternalURL); err != nil {
+		return nil, err
+	}
+	if ep.IsExternalLink() && input.AuScript != nil {
+		return nil, errorhandler.NewValidation("Mode tautan eksternal tidak memakai naskah Modern Studio.")
+	}
+	if input.MusicPath != nil {
+		music, err := SanitizeEpisodeMusic(context.Background(), *input.MusicPath)
+		if err != nil {
+			return nil, err
+		}
+		ep.MusicURL = emptyToNil(music)
+	}
+	if input.MusicTitle != nil {
+		if len(*input.MusicTitle) > 255 {
+			return nil, errorhandler.NewValidation("Judul musik maksimal 255 karakter.")
+		}
+		ep.MusicTitle = emptyToNil(strings.TrimSpace(*input.MusicTitle))
+	}
+	if series.AuType == "modern" && len(input.ImageURLs) > 0 {
+		return nil, errorhandler.NewValidation("Halaman visual hanya tersedia untuk episode AU Classic. Gunakan adegan gambar di AU Modern Studio.")
+	}
 
 	if err := validateMediaRefSlice(input.ImageURLs, 100, "halaman"); err != nil {
 		return nil, err
@@ -458,31 +531,42 @@ func (s *episodeService) Create(seriesID, authorID uint64, input CreateEpisodeIn
 	if err := validateModernQuota(series, input.AuScript); err != nil {
 		return nil, err
 	}
+	var modernQuotaWriter repositories.ModernEpisodeCreateRepository
+	if series.AuType == "modern" {
+		var ok bool
+		modernQuotaWriter, ok = s.episodeRepo.(repositories.ModernEpisodeCreateRepository)
+		if !ok {
+			return nil, errorhandler.NewServiceUnavailable("Pemeriksaan kuota AU Modern belum tersedia. Episode belum dibuat; coba lagi nanti.")
+		}
+	}
 	if series.AuType == "modern" && !series.Author.IsAuthorPro() {
 		_, existingTotal, countErr := s.episodeRepo.FindBySeriesID(seriesID, 1, 10)
 		if countErr != nil {
 			return nil, errorhandler.NewInternalError("Gagal memeriksa kuota episode.")
 		}
 		if existingTotal >= 3 {
-			return nil, errorhandler.NewForbidden("Akun gratis dibatasi maksimal 3 episode untuk serial AU Modern. Aktifkan Author Pro untuk episode tanpa batas.")
+			return nil, errorhandler.NewForbidden("Akun gratis dibatasi maksimal 3 episode untuk serial AU Modern. Aktifkan Author Pro untuk episode tanpa batas; lihat paket Author Pro untuk upgrade.")
 		}
 	}
 	scriptRef, err := s.storeScriptToR2(seriesID, input.AuScript, nil)
 	if err != nil {
 		return nil, err
 	}
-	ep := &models.Episode{
-		SeriesID:   seriesID,
-		Title:      input.Title,
-		PriceCoins: input.PriceCoins,
-		AuScript:   scriptRef,
-		Status:     "draft",
-	}
+	ep.AuScript = scriptRef
 	for i, url := range input.ImageURLs {
 		ep.Pages = append(ep.Pages, models.Page{PageNumber: i + 1, ImageURL: url})
 	}
-	if err := s.episodeRepo.CreateWithNumber(ep, input.EpisodeNumber); err != nil {
-		return nil, episodeMutationError(err, "Gagal membuat episode.")
+	var createErr error
+	if series.AuType == "modern" {
+		createErr = modernQuotaWriter.CreateModernEpisodeWithQuota(ep, input.EpisodeNumber, !series.Author.IsAuthorPro())
+		if errors.Is(createErr, repositories.ErrModernEpisodeQuota) {
+			return nil, errorhandler.NewForbidden("Akun gratis dibatasi maksimal 3 episode untuk serial AU Modern. Aktifkan Author Pro untuk episode tanpa batas; lihat paket Author Pro untuk upgrade.")
+		}
+	} else {
+		createErr = s.episodeRepo.CreateWithNumber(ep, input.EpisodeNumber)
+	}
+	if createErr != nil {
+		return nil, episodeMutationError(createErr, "Gagal membuat episode.")
 	}
 
 	created, err := s.episodeRepo.FindByID(ep.ID)
@@ -502,9 +586,36 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 	if err != nil || series.AuthorID != authorID {
 		return nil, errorhandler.NewForbidden("")
 	}
+	if series.AuType == "modern" && input.ImageURLs != nil {
+		return nil, errorhandler.NewValidation("Halaman visual hanya tersedia untuk episode AU Classic. Gunakan adegan gambar di AU Modern Studio.")
+	}
+	externalExpected := ep.ExternalRevision
+	if input.ExpectedExternalRevision != nil && *input.ExpectedExternalRevision != externalExpected {
+		return nil, errorhandler.NewConflict("Tautan sudah berubah. Muat ulang pengaturan episode sebelum menyimpan.")
+	}
+	sourceChanged := false
+	if input.ModernSourceType != nil || input.ExternalURL != nil {
+		sourceChanged, err = s.prepareExternalEpisode(ep, series, authorID, input.ModernSourceType, input.ExternalURL)
+		if err != nil {
+			return nil, err
+		}
+	}
+	if ep.IsExternalLink() && input.AuScript != nil {
+		return nil, errorhandler.NewValidation("Gunakan editor tautan eksternal untuk episode ini.")
+	}
 
-	if err := validateOptionalMediaRef(input.MusicPath, "musik"); err != nil {
-		return nil, err
+	if !ep.IsExternalLink() && ep.ModernDraft != nil && (input.AuScript != nil || (input.Status != nil && *input.Status == "published")) {
+		return nil, errorhandler.NewConflict("Gunakan Studio Modern untuk menyimpan atau menerbitkan draf ini.")
+	}
+	if input.MusicPath != nil {
+		music, err := SanitizeEpisodeMusic(context.Background(), *input.MusicPath)
+		if err != nil {
+			return nil, err
+		}
+		input.MusicPath = &music
+	}
+	if input.MusicTitle != nil && len(*input.MusicTitle) > 255 {
+		return nil, errorhandler.NewValidation("Judul musik maksimal 255 karakter.")
 	}
 	if err := validateMediaRefSlice(input.ImageURLs, 100, "halaman"); err != nil {
 		return nil, err
@@ -526,8 +637,16 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 		ep.PriceCoins = *input.PriceCoins
 	}
 	if input.Status != nil {
+		if *input.Status == "published" && ep.IsExternalLink() && !ep.ExternalApproved() {
+			return nil, errorhandler.NewValidation("Tautan belum disetujui admin. Simpan sebagai draf dan tunggu hasil review sebelum menerbitkan.")
+		}
 		if *input.Status == "scheduled" && !series.Author.IsAuthorPro() {
-			return nil, errorhandler.NewForbidden("Penjadwalan rilis episode otomatis khusus untuk akun Author Pro.")
+			return nil, errorhandler.NewForbidden("Penjadwalan rilis episode otomatis khusus untuk akun Author Pro. Lihat paket Author Pro untuk mengaktifkannya.")
+		}
+		if *input.Status == "published" && prevStatus != "published" {
+			if err := s.validateLegacyModernPublish(series, ep, input.AuScript); err != nil {
+				return nil, err
+			}
 		}
 		if *input.Status == "published" && prevStatus != "published" && input.AuScript == nil && input.ImageURLs == nil {
 			if err := s.ensureEpisodeHasContent(series, ep); err != nil {
@@ -565,6 +684,9 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 	}
 
 	fields := map[string]interface{}{}
+	if sourceChanged {
+		fields = externalEpisodeFields(ep, externalExpected)
+	}
 	if input.Title != nil {
 		fields["title"] = ep.Title
 	}
@@ -612,6 +734,14 @@ func (s *episodeService) Update(id, authorID uint64, input UpdateEpisodeInput) (
 }
 
 func (s *episodeService) Publish(id, authorID uint64) error {
+	return s.publish(id, authorID, nil)
+}
+
+func (s *episodeService) PublishRevision(id, authorID uint64, expectedRevision int64) error {
+	return s.publish(id, authorID, &expectedRevision)
+}
+
+func (s *episodeService) publish(id, authorID uint64, expectedRevision *int64) error {
 	ep, err := s.episodeRepo.FindByID(id)
 	if err != nil {
 		return errorhandler.NewNotFound("Episode tidak ditemukan.")
@@ -620,9 +750,26 @@ func (s *episodeService) Publish(id, authorID uint64) error {
 	if err != nil || series.AuthorID != authorID {
 		return errorhandler.NewForbidden("")
 	}
+	if expectedRevision != nil {
+		if series.AuType != "modern" || *expectedRevision < 0 {
+			return errorhandler.NewValidation("Versi draf tidak valid. Muat ulang studio sebelum menerbitkan.")
+		}
+		if ep.ModernDraft == nil || ep.ModernRevision != *expectedRevision {
+			return modernRevisionError(repositories.ErrModernRevisionConflict)
+		}
+	}
+	if ep.IsExternalLink() && !ep.ExternalApproved() {
+		return errorhandler.NewValidation("Tautan belum disetujui admin. Tunggu review sebelum menerbitkan.")
+	}
+	if series.AuType == "modern" && !ep.IsExternalLink() && ep.ModernDraft != nil {
+		return s.publishModern(ep, series, authorID)
+	}
 	// Guard transisi: Publish pada episode yang sudah published tidak boleh
 	// menyalakan notifikasi lagi (tombol publish bisa ditekn dua kali).
 	if ep.Status != "published" {
+		if err := s.validateLegacyModernPublish(series, ep, nil); err != nil {
+			return err
+		}
 		if err := s.ensureEpisodeHasContent(series, ep); err != nil {
 			return err
 		}
@@ -656,6 +803,9 @@ func (s *episodeService) Delete(id, authorID uint64) error {
 }
 
 func episodeMutationError(err error, message string) error {
+	if errors.Is(err, repositories.ErrExternalRevisionConflict) {
+		return errorhandler.NewConflict("Tautan sudah berubah. Muat ulang pengaturan episode sebelum menyimpan.")
+	}
 	if errors.Is(err, repositories.ErrEpisodeNumberConflict) {
 		return errorhandler.NewConflict("Nomor episode sudah digunakan. Gunakan nomor lain.")
 	}

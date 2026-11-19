@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
@@ -83,6 +85,12 @@ class _AuBuilderPlaceholderScreenState
                       'Pilih series di bawah untuk langsung menulis episode baru di Kanvas AU Classic atau Studio HP AU Modern.',
                 ),
                 const SizedBox(height: 14),
+                PopButton(
+                  label: 'Coba AU Classic dan lanjutkan draf Playground',
+                  icon: Icons.chat_bubble_outline_rounded,
+                  onPressed: () => context.push(classicPlaygroundPath),
+                ),
+                const SizedBox(height: 10),
                 PopButton(
                   label: 'Buat Series AU Baru (Pilih Klasik / Modern)',
                   icon: Icons.add_circle_outline_rounded,

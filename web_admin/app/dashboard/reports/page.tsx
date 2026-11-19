@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
@@ -12,12 +13,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { apiErrorMessage } from "@/lib/utils";
+import { safeReviewUrl } from "@/lib/external-link-policy";
 import { Check, X, Trash2, ShieldOff, AlertTriangle, Info } from "lucide-react";
 
 interface ReportDetail extends Report {
   reporter_email?: string;
   target_user_email?: string;
   updated_at?: string;
+  modern_source_type?: string;
+  external_url?: string;
+  external_domain?: string;
+  external_review_status?: string;
+  external_revision?: number;
 }
 
 interface Report {
@@ -391,6 +398,17 @@ export default function ReportsPage() {
                 <p className="font-semibold">Alasan Pelapor</p>
                 <p className="text-muted-foreground whitespace-pre-wrap break-words">{detailQ.data.reason}</p>
               </div>
+              {detailQ.data.modern_source_type === "external_link" && <div className="space-y-2 rounded-lg border p-3">
+                <p className="font-semibold">Sumber AU Modern eksternal</p>
+                <p className="break-all font-mono">{detailQ.data.external_url || "Tautan tidak tersedia"}</p>
+                <p className="text-muted-foreground">Status: {detailQ.data.external_review_status} | Revisi {detailQ.data.external_revision}</p>
+                <div className="flex flex-wrap gap-3">
+                  {detailQ.data.external_url && safeReviewUrl(detailQ.data.external_url) && <a className="underline" href={safeReviewUrl(detailQ.data.external_url)!} target="_blank" rel="noopener noreferrer">Periksa sumber di tab terpisah</a>}
+                  <Link className="underline" href="/dashboard/content#external-links">Tinjau / hentikan sumber</Link>
+                  <Link className="underline" href="/dashboard/settings">Kelola blokir domain</Link>
+                </div>
+                <p className="text-muted-foreground">Periksa sumber dan hak penayangan sebelum mengambil tindakan. Laporan tidak otomatis memblokir penulis.</p>
+              </div>}
             </div>
           )}
           <DialogFooter>

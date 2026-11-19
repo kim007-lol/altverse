@@ -89,6 +89,15 @@ func (h *SeriesController) CreateSeries(c *gin.Context) {
 			helper.UnprocessableEntity(c, gin.H{"title": "Judul series wajib diisi."})
 			return
 		}
+		var ageRating string
+		if req.AgeRating != nil {
+			norm, ok := dto.NormalizeAgeRating(*req.AgeRating)
+			if !ok {
+				helper.UnprocessableEntity(c, errorhandler.NewValidation("Rating usia tidak valid. Pilih all, 13+, 17+, atau 18+."))
+				return
+			}
+			ageRating = norm
+		}
 
 		authorID := uint64(middleware.GetUserID(c))
 		series, err := h.seriesSvc.Create(authorID, services.CreateSeriesInput{
@@ -98,6 +107,7 @@ func (h *SeriesController) CreateSeries(c *gin.Context) {
 			SourceURL:       req.EffectiveSourceURL(),
 			Type:            req.Type,
 			AuType:          req.AuType,
+			AgeRating:       ageRating,
 			PhoneConfig:     req.PhoneConfig,
 			Characters:      req.Characters,
 			AuPublishedSlug: req.AuPublishedSlug,

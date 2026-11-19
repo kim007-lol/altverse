@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import Link from "next/link";
 import {
   BarChart3,
   Download,
@@ -28,6 +29,7 @@ export default function AuthorAnalyticsPage() {
   const [isLoading, setIsLoading] = useState<boolean>(!cachedOv?.data);
   const [isExporting, setIsExporting] = useState<boolean>(false);
   const [roleBlocked, setRoleBlocked] = useState<boolean>(false);
+  const [proGateMessage, setProGateMessage] = useState("");
 
   const loadAnalytics = async () => {
     setIsLoading(true);
@@ -88,8 +90,19 @@ export default function AuthorAnalyticsPage() {
 
   const handleExportCsv = async () => {
     setIsExporting(true);
+    setProGateMessage("");
     try {
       const res = await apiGet("author/analytics/export", { format: "csv" }, { forceRefresh: true });
+      if (!res.success) {
+        if (res.statusCode === 403) {
+          setProGateMessage(
+            res.message || "Ekspor laporan CSV hanya tersedia untuk Author Pro. Lihat paket untuk membuka fitur ini."
+          );
+        } else {
+          toast.error(res.message || "Gagal mengunduh laporan analitik.");
+        }
+        return;
+      }
       const downloadUrl = res.data?.download_url;
       if (res.success && typeof downloadUrl === "string" && downloadUrl) {
         const a = document.createElement("a");
@@ -103,32 +116,7 @@ export default function AuthorAnalyticsPage() {
         toast.success("Laporan analitik berhasil diunduh.");
         return;
       }
-      // Fallback client CSV generation if backend only returns stats
-      const rows = [
-        ["Kategori", "Judul", "Views"],
-        ...topSeries.map((s: any) => [
-          "Series",
-          `"${String(s.title || "").replace(/"/g, '""')}"`,
-          String(Number(s.total_views ?? s.views_count ?? 0)),
-        ]),
-        ...topEpisodes.map((ep: any) => [
-          "Episode",
-          `"${String(ep.episode_title || ep.title || `Episode #${ep.episode_number}`).replace(/"/g, '""')}"`,
-          String(Number(ep.view_count ?? ep.views_count ?? ep.total_views ?? 0)),
-        ]),
-      ];
-      const blob = new Blob([rows.map((r) => r.join(",")).join("\n")], {
-        type: "text/csv;charset=utf-8;",
-      });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = "altverse-author-analytics.csv";
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      URL.revokeObjectURL(url);
-      toast.success("Laporan CSV berhasil dibuat.");
+      toast.error("Server belum menyiapkan berkas laporan. Coba lagi sebentar.");
     } catch {
       toast.error("Gagal mengunduh laporan analitik.");
     } finally {
@@ -195,6 +183,18 @@ export default function AuthorAnalyticsPage() {
             >
               Aktifkan Mode Author
             </button>
+          </div>
+        )}
+
+        {proGateMessage && (
+          <div role="alert" className="pop-card p-5 border border-amber-500/40 bg-amber-500/10 flex flex-wrap items-center justify-between gap-4">
+            <div className="space-y-1 text-xs">
+              <div className="font-extrabold text-amber-400">Fitur Author Pro</div>
+              <p style={{ color: tokens.textSecondary }}>{proGateMessage}</p>
+            </div>
+            <Link href="/author/pro" className="pop-btn-primary px-4 py-2 text-xs">
+              Lihat paket Author Pro
+            </Link>
           </div>
         )}
 

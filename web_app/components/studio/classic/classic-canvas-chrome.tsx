@@ -8,7 +8,10 @@ import {
   clampWatermarkText,
   rewriteMediaForSameOriginCapture,
 } from "@/lib/classic-render-engine";
-import type { ClassicCastMember, ClassicStatusBarConfig } from "@/lib/classic-studio-logic";
+import type {
+  ClassicCastMember,
+  ClassicStatusBarConfig,
+} from "@/lib/classic-studio-logic";
 import { parseSocialTextTokens } from "@/lib/classic-post-logic";
 
 export function ClassicStatusBar({
@@ -30,15 +33,22 @@ export function ClassicStatusBar({
         <span>{statusBar.time || "21:15"}</span>
       </div>
       <div className="flex items-center gap-1.5">
-        {statusBar.bluetooth ? <Bluetooth className="h-3 w-3 opacity-80" /> : null}
+        {statusBar.bluetooth ? (
+          <Bluetooth className="h-3 w-3 opacity-80" />
+        ) : null}
         {statusBar.airplaneMode ? (
           <Plane className="h-3.5 w-3.5" />
         ) : (
           <>
             {statusBar.carrier ? (
-              <span className="text-[10.5px] opacity-75">{statusBar.carrier}</span>
+              <span className="text-[10.5px] opacity-75">
+                {statusBar.carrier}
+              </span>
             ) : null}
-            <div className="flex items-end gap-[1.5px] h-2.5" aria-hidden="true">
+            <div
+              className="flex items-end gap-[1.5px] h-2.5"
+              aria-hidden="true"
+            >
               {[1, 2, 3, 4].map((bar) => (
                 <span
                   key={bar}
@@ -52,7 +62,9 @@ export function ClassicStatusBar({
             {statusBar.network === "Wi-Fi" ? (
               <Wifi className="h-3.5 w-3.5" />
             ) : (
-              <span className="text-[11px] font-bold">{statusBar.network || "5G"}</span>
+              <span className="text-[11px] font-bold">
+                {statusBar.network || "5G"}
+              </span>
             )}
           </>
         )}
@@ -61,8 +73,7 @@ export function ClassicStatusBar({
             <div
               style={{
                 width: `${battery}%`,
-                backgroundColor:
-                  battery <= 15 ? "#EF4444" : "currentColor",
+                backgroundColor: battery <= 15 ? "#EF4444" : "currentColor",
               }}
               className="h-full rounded-[2px]"
             />
@@ -87,39 +98,41 @@ export function ClassicAvatar({
 }) {
   const safeUrl = rewriteMediaForSameOriginCapture(participant.avatar_url);
   const [imgFailed, setImgFailed] = useState(false);
-  const inner = safeUrl && !imgFailed ? (
-    <img
-      src={safeUrl}
-      alt={participant.display_name}
-      width={size}
-      height={size}
-      style={{ width: size, height: size }}
-      onError={() => setImgFailed(true)}
-      className="shrink-0 rounded-full object-cover"
-    />
-  ) : (
-    <div
-      style={{
-        width: size,
-        height: size,
-        backgroundColor: participant.avatar_color || "#6366F1",
-      }}
-      className="flex shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
-    >
-      {(participant.display_name || "K").slice(0, 1).toUpperCase()}
-    </div>
-  );
+  const inner =
+    safeUrl && !imgFailed ? (
+      <img
+        src={safeUrl}
+        alt={participant.display_name}
+        width={size}
+        height={size}
+        style={{ width: size, height: size }}
+        onError={() => setImgFailed(true)}
+        className="shrink-0 rounded-full object-cover"
+      />
+    ) : (
+      <div
+        style={{
+          width: size,
+          height: size,
+          backgroundColor: participant.avatar_color || "#6366F1",
+        }}
+        className="flex shrink-0 items-center justify-center rounded-full text-sm font-bold text-white"
+      >
+        {(participant.display_name || "K").slice(0, 1).toUpperCase()}
+      </div>
+    );
 
   if (!ringGradient) return inner;
   return (
     <div
       className="shrink-0 rounded-full p-[2px]"
       style={{
-        background:
-          "linear-gradient(45deg, #F59E0B, #EC4899 55%, #8B5CF6)",
+        background: "linear-gradient(45deg, #F59E0B, #EC4899 55%, #8B5CF6)",
       }}
     >
-      <div className="rounded-full bg-white p-[1.5px] dark:bg-black">{inner}</div>
+      <div className="rounded-full bg-white p-[1.5px] dark:bg-black">
+        {inner}
+      </div>
     </div>
   );
 }
@@ -172,7 +185,7 @@ export function HighlightedSocialText({
           </span>
         ) : (
           <React.Fragment key={i}>{tok.text}</React.Fragment>
-        )
+        ),
       )}
     </>
   );
@@ -240,4 +253,3 @@ export function ScaledSlideWrapper({
     </div>
   );
 }
-

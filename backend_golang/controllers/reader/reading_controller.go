@@ -2,8 +2,10 @@ package reader
 
 import (
 	"encoding/json"
+	"net/url"
 	"strconv"
 	"strings"
+	"time"
 
 	"aureader/backend/controllers"
 	"aureader/backend/dto"
@@ -12,6 +14,7 @@ import (
 	"aureader/backend/middleware"
 	"aureader/backend/models"
 	"aureader/backend/pkg/modernau"
+	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -79,22 +82,30 @@ func (h *ReadingController) ReadEpisode(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	if ep.IsExternalLink() {
+		pages = nil
+	}
 
-	resp := gin.H{"episode": ep, "locked": !access.HasAccess(), "series_slug": series.Slug}
+	episodeMetadata := readerEpisodeMetadata(ep)
+	resp := gin.H{"episode": &episodeMetadata, "locked": !access.HasAccess(), "series_slug": series.Slug}
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
-	if access.HasAccess() {
+	if c.IsAborted() {
+		return
+	}
+	passcodeRequired, _ := resp["modern_passcode_required"].(bool)
+	if access.HasAccess() && !passcodeRequired {
 		resp["pages"] = pages
 		var uidPtr *uint64
 		if userID > 0 {
 			uidPtr = &userID
 		}
-		if h.trackingSvc != nil {
+		if h.trackingSvc != nil && !ep.IsExternalLink() {
 			_ = h.trackingSvc.LogView(episodeID, uidPtr, c.ClientIP())
 		}
-		if userID > 0 {
+		if userID > 0 && !ep.IsExternalLink() {
 			h.recordRead(userID, access)
 		}
-	} else {
+	} else if !access.HasAccess() {
 		resp["preview_pages"] = previewPages(pages)
 	}
 
@@ -149,37 +160,53 @@ func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
 		likeCount, _ = h.socialSvc.CountEpisodeLikes(episodeID)
 	}
 
+	episodeMetadata := readerEpisodeMetadata(ep)
 	resp := gin.H{
 		"locked":         !access.HasAccess(),
 		"is_own_episode": access.IsOwn,
 		"is_liked":       liked,
 		"like_count":     likeCount,
-		"episode":        ep,
+		"episode":        &episodeMetadata,
 		"series_slug":    series.Slug,
 	}
 
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
+	if c.IsAborted() {
+		return
+	}
 	pages, _ := h.episodeSvc.GetPages(episodeID)
-	if access.HasAccess() {
-		ep.Pages = pages
-		resp["episode"] = ep
+	if ep.IsExternalLink() {
+		pages = nil
+	}
+	passcodeRequired, _ := resp["modern_passcode_required"].(bool)
+	if access.HasAccess() && !passcodeRequired {
+		episodeMetadata.Pages = pages
 		resp["pages"] = pages
 		ipAddress := c.ClientIP()
-		if h.trackingSvc != nil {
+		if h.trackingSvc != nil && !ep.IsExternalLink() {
 			var uidPtr *uint64
 			if userID > 0 {
 				uidPtr = &userID
 			}
 			_ = h.trackingSvc.LogView(episodeID, uidPtr, ipAddress)
 		}
-		if userID > 0 {
+		if userID > 0 && !ep.IsExternalLink() {
 			h.recordRead(userID, access)
 		}
-	} else {
+	} else if !access.HasAccess() {
 		resp["preview_pages"] = previewPages(pages)
 	}
 
 	helper.OK(c, "Episode fetched", resp)
+}
+
+// Content belongs in the explicitly gated response fields. Repository preloads
+// must not bypass those gates through nested episode/series serialization.
+func readerEpisodeMetadata(ep *models.Episode) models.Episode {
+	metadata := *ep
+	metadata.Pages = nil
+	metadata.Series.Characters = nil
+	return metadata
 }
 
 // recordRead mencatat aktivitas baca untuk misi/XP/badge. Membaca episode
@@ -229,7 +256,18 @@ func checkEpisodeReadableAccess(
 // progres baca disimpan. Tanpa ini, progres episode premium yang belum dibeli
 // (atau episode draft) bisa dicatat dan mengotori histori/badge.
 func (h *ReadingController) ensureTrackable(c *gin.Context, userID, episodeID uint64) (*services.AccessInfo, error) {
-	return checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, userID, 0, episodeID)
+	access, err := checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, userID, 0, episodeID)
+	if err != nil {
+		return nil, err
+	}
+	ep, err := h.episodeSvc.GetByID(episodeID)
+	if err != nil {
+		return nil, err
+	}
+	if ep.IsExternalLink() {
+		return nil, errorhandler.NewForbidden("Gunakan sesi baca tautan eksternal agar durasi membaca dapat diverifikasi.")
+	}
+	return access, nil
 }
 
 // canAccessSeries hides draft-parent content from everyone except the owner and
@@ -246,6 +284,9 @@ func canAccessSeries(c *gin.Context, series *models.Series, access *services.Acc
 // pemilik seri atau admin. Tanpa cek ini episode draft bisa dibaca lengkap
 // hanya dengan menebak id-nya.
 func canReadEpisode(c *gin.Context, ep *models.Episode, access *services.AccessInfo) bool {
+	if ep.IsExternalLink() && !services.ExternalEpisodeReadable(ep) {
+		return false
+	}
 	if ep.Status == "published" {
 		return true
 	}
@@ -379,6 +420,11 @@ func (h *ReadingController) TrackView(c *gin.Context) {
 	// View episode draft hanya boleh menambah counter bila pembacanya pemilik
 	// seri atau admin; preview episode terkunci tetap dihitung sebagai view.
 	if access, err := h.unlockSvc.GetAccess(userID, req.EpisodeID); err == nil {
+		ep, err := h.episodeSvc.GetByID(req.EpisodeID)
+		if err != nil || ep == nil || ep.IsExternalLink() {
+			helper.NoContent(c, "ignored")
+			return
+		}
 		if access.Status == "published" || access.IsOwn || middleware.GetUserRole(c) == "admin" {
 			series, seriesErr := h.episodeSvc.GetSeriesByID(access.SeriesID)
 			if seriesErr == nil && canAccessSeries(c, series, access) {
@@ -401,16 +447,122 @@ func (h *ReadingController) attachAuPayload(
 	if series != nil {
 		resp["au_type"] = series.AuType
 	}
+	source := ep.ModernSourceType
+	if source == "" {
+		source = "studio"
+	}
+	resp["modern_source_type"] = source
 	if !hasAccess {
 		return
 	}
+	if ep.IsExternalLink() {
+		if !services.ExternalEpisodeReadable(ep) {
+			controllers.HandleErr(c, errorhandler.NewNotFound("Episode tidak ditemukan."))
+			c.Abort()
+			return
+		}
+		target, _ := url.Parse(*ep.ExternalURL)
+		tier := "custom"
+		if platformsettings.ExternalDomainMatches(target.Hostname(), platformsettings.Current().ExternalTrustedDomains) {
+			tier = "trusted"
+		}
+		resp["external_url"] = *ep.ExternalURL
+		resp["external_domain"] = target.Hostname()
+		resp["external_embeddable"] = ep.ExternalEmbeddable
+		resp["external_review_status"] = ep.ExternalReviewStatus
+		resp["external_trust_tier"] = tier
+		resp["external_warning"] = services.ExternalSourceWarning
+		token, err := helper.GenerateExternalReadToken(
+			uint64(middleware.GetUserID(c)), ep.SeriesID, ep.ID, ep.ExternalRevision,
+			externalReadSource(ep), helper.ExternalReadPeer(c.ClientIP(), c.GetHeader("User-Agent")), time.Now(),
+		)
+		if err != nil {
+			controllers.HandleErr(c, errorhandler.NewServiceUnavailable("Sesi baca belum tersedia. Coba lagi nanti."))
+			c.Abort()
+			return
+		}
+		resp["external_read_token"] = token
+		resp["external_read_min_seconds"] = helper.ExternalReadMinSeconds
+		resp["music_path"] = ep.MusicURL
+		resp["music_title"] = ep.MusicTitle
+		return
+	}
+	resp["music_path"] = ep.MusicURL
+	resp["music_title"] = ep.MusicTitle
+	if ep.ModernPublished != nil {
+		svc, ok := h.episodeSvc.(services.ModernStudioService)
+		if !ok {
+			controllers.HandleErr(c, errorhandler.NewServiceUnavailable("Dokumen terbit belum tersedia."))
+			c.Abort()
+			return
+		}
+		document, err := svc.PublishedModern(ep)
+		if err != nil {
+			controllers.HandleErr(c, err)
+			c.Abort()
+			return
+		}
+		if document == nil || len(document["phone"]) == 0 || len(document["script"]) == 0 {
+			controllers.HandleErr(c, errorhandler.NewServiceUnavailable("Dokumen cerita belum tersedia."))
+			c.Abort()
+			return
+		}
+		safe := modernau.ReaderDocument(document, ep.ModernPublishedRevision)
+		originalSafe, validPhone := safe["phone"].(map[string]any)
+		if !validPhone || originalSafe == nil {
+			controllers.HandleErr(c, errorhandler.NewServiceUnavailable("Dokumen cerita belum tersedia."))
+			c.Abort()
+			return
+		}
+		phoneRaw, _ := json.Marshal(safe["phone"])
+		phone := sanitizePhoneConfig(string(phoneRaw))
+		// Sanitizing an already-safe document must preserve the real lock metadata.
+		phone["has_passcode"] = originalSafe["has_passcode"]
+		phone["passcode_length"] = originalSafe["passcode_length"]
+		if dev, ok := phone["device"].(map[string]any); ok {
+			dev["has_passcode"] = originalSafe["has_passcode"]
+			dev["passcode_length"] = originalSafe["passcode_length"]
+		}
+		safe["phone"] = phone
+		if phone["has_passcode"] == true {
+			phone = lockPhoneConfig(phone)
+			phone["revision"] = ep.ModernPublishedRevision
+			safe["phone"] = phone
+			resp["modern_passcode_required"] = true
+			resp["phone_config"] = phone
+			resp["revision"] = ep.ModernPublishedRevision
+			resp["published_revision"] = ep.ModernPublishedRevision
+			return
+		}
+		resp["modern_document"] = safe
+		resp["revision"] = ep.ModernPublishedRevision
+		resp["published_revision"] = ep.ModernPublishedRevision
+		resp["phone_config"] = phone
+		resp["au_script"] = safe["script"]
+		if chars, ok := phone["characters"]; ok {
+			resp["characters"] = chars
+		}
+		if cpStr := c.Query("checkpoint"); cpStr != "" {
+			if cp, err := strconv.Atoi(cpStr); err == nil && cp >= 0 {
+				raw, _ := json.Marshal(safe["script"])
+				sliced := sliceScriptByCheckpoint(string(raw), cp)
+				safe["script"] = sliced
+				resp["au_script"] = sliced
+			}
+		}
+		return
+	}
 	if series != nil {
+		var sanitizedPhone map[string]any
+		if series.PhoneConfig != nil && *series.PhoneConfig != "" && series.AuType == "modern" {
+			sanitizedPhone = sanitizePhoneConfig(*series.PhoneConfig)
+		}
 		if series.Characters != nil {
 			resp["characters"] = json.RawMessage(*series.Characters)
 		}
 		if series.PhoneConfig != nil && *series.PhoneConfig != "" && series.AuType != "classic" {
-			if sanitized := sanitizePhoneConfig(*series.PhoneConfig); len(sanitized) > 0 {
-				resp["phone_config"] = sanitized
+			if len(sanitizedPhone) > 0 {
+				resp["phone_config"] = sanitizedPhone
 			}
 		}
 	}
@@ -424,6 +576,32 @@ func (h *ReadingController) attachAuPayload(
 		}
 	}
 	resp["au_script"] = json.RawMessage(*ep.AuScript)
+}
+
+// lockPhoneConfig keeps only device metadata needed to render a lock screen.
+// Characters and app payloads are story content; returning them before PIN
+// verification would let a reader bypass the visual lock with a direct API
+// request even though the script itself is withheld.
+func lockPhoneConfig(phone map[string]any) map[string]any {
+	if phone == nil {
+		return nil
+	}
+	locked := make(map[string]any, 13)
+	for _, key := range []string{"format_version", "revision", "has_passcode", "passcode_length", "passcode_clue", "wallpaper_url", "phone_owner", "appearance", "start_minute", "start_date", "frame"} {
+		if value, exists := phone[key]; exists {
+			locked[key] = value
+		}
+	}
+	if device, ok := phone["device"].(map[string]any); ok {
+		deviceCopy := make(map[string]any, 9)
+		for _, key := range []string{"appearance", "start_minute", "start_date", "owner", "passcode_clue", "passcode_length", "has_passcode", "wallpapers", "frame"} {
+			if value, exists := device[key]; exists {
+				deviceCopy[key] = value
+			}
+		}
+		locked["device"] = deviceCopy
+	}
+	return locked
 }
 
 // sanitizePhoneConfig menghapus kode PIN rahasia dari phone_config sebelum
@@ -548,18 +726,75 @@ func (h *ReadingController) VerifyPasscode(c *gin.Context) {
 		return
 	}
 	var body struct {
-		Passcode string `json:"passcode"`
+		Passcode  string `json:"passcode"`
+		EpisodeID uint64 `json:"episode_id"`
 	}
 	if err := c.ShouldBindJSON(&body); err != nil {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
-	ok, err := h.episodeSvc.VerifySeriesPasscode(seriesID, body.Passcode)
+	var ok bool
+	var document modernau.Document
+	var revision int64
+	if body.EpisodeID > 0 {
+		access, accessErr := checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, uint64(middleware.GetUserID(c)), seriesID, body.EpisodeID)
+		if accessErr != nil {
+			controllers.HandleErr(c, accessErr)
+			return
+		}
+		ep, episodeErr := h.episodeSvc.GetByID(body.EpisodeID)
+		if episodeErr != nil {
+			controllers.HandleErr(c, episodeErr)
+			return
+		}
+		if ep == nil || ep.ID != body.EpisodeID || ep.SeriesID != seriesID || !canReadEpisode(c, ep, access) {
+			controllers.HandleErr(c, errorhandler.NewNotFound("Episode tidak ditemukan."))
+			return
+		}
+		if ep.IsExternalLink() {
+			controllers.HandleErr(c, errorhandler.NewValidation("Episode tautan eksternal tidak menggunakan PIN Studio Modern."))
+			return
+		}
+		if ep.PriceCoins > 0 && !access.IsOwn && !access.Unlocked {
+			controllers.HandleErr(c, errorhandler.NewForbidden("Beli episode ini dulu untuk melanjutkan membaca."))
+			return
+		}
+		series, seriesErr := h.episodeSvc.GetSeriesByID(seriesID)
+		if seriesErr != nil || series == nil || series.AuType != "modern" || !canAccessSeries(c, series, access) {
+			controllers.HandleErr(c, errorhandler.NewNotFound("Episode AU Modern tidak ditemukan."))
+			return
+		}
+		if ep.ModernPublished == nil {
+			// Legacy readers already received their script through GET. Keep their
+			// historical verification response instead of normalizing old payloads.
+			ok, err = h.episodeSvc.VerifySeriesPasscode(seriesID, body.Passcode)
+		} else {
+			svc, ready := h.episodeSvc.(services.ModernPublishedPasscodeService)
+			if !ready {
+				controllers.HandleErr(c, errorhandler.NewServiceUnavailable("Verifikasi episode belum tersedia."))
+				return
+			}
+			snapshot := *ep
+			published := *ep.ModernPublished
+			snapshot.ModernPublished = &published
+			revision = snapshot.ModernPublishedRevision
+			document, ok, err = svc.VerifyPublishedModernPasscode(&snapshot, body.Passcode)
+		}
+	} else {
+		ok, err = h.episodeSvc.VerifySeriesPasscode(seriesID, body.Passcode)
+	}
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Passcode checked", gin.H{"valid": ok})
+	response := gin.H{"valid": ok}
+	if ok && document != nil {
+		safe := modernau.ReaderDocument(document, revision)
+		response["reader_document"] = safe
+		response["revision"] = revision
+		response["published_revision"] = revision
+	}
+	helper.OK(c, "Passcode checked", response)
 }
 
 func (h *ReadingController) GetHistory(c *gin.Context) {

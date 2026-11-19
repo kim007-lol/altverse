@@ -70,7 +70,7 @@ class _PaymentWebViewScreenState extends State<PaymentWebViewScreen>
   void _shareLink() {
     SharePlus.instance.share(
       ShareParams(
-        text: 'Link Pembayaran AU Reader\nOrder: ${widget.orderId}\n${widget.redirectUrl}',
+        text: 'Link Pembayaran AltVerse\nOrder: ${widget.orderId}\n${widget.redirectUrl}',
       ),
     );
   }

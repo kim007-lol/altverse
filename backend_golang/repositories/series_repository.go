@@ -39,6 +39,13 @@ type SeriesRepository interface {
 	FindOrCreateGenreByName(name string) (*models.Genre, error)
 }
 
+// SeriesGenreUpdater atomically updates editable metadata and replaces its
+// selected genres. It is optional so older test adapters can keep using the
+// basic repository contract.
+type SeriesGenreUpdater interface {
+	UpdateWithGenres(series *models.Series, genres []models.Genre) error
+}
+
 // SeriesBatchFinder is optionally implemented to load multiple series in one query.
 type SeriesBatchFinder interface {
 	FindByIDs(ids []uint64) ([]models.Series, error)
@@ -136,6 +143,7 @@ func (r *seriesRepository) fillSeriesCounters(series []models.Series) {
 	if err := r.db.Table("cnt_episodes").
 		Select("series_id, COUNT(id) AS episodes_count, COALESCE(MAX(episode_number), 0) AS last_episode_number").
 		Where("series_id IN ? AND deleted_at IS NULL AND status = 'published'", ids).
+		Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')").
 		Group("series_id").
 		Scan(&stats).Error; err == nil {
 		statMap := make(map[uint64]seriesStat, len(stats))
@@ -290,6 +298,15 @@ func (r *seriesRepository) Create(series *models.Series) error {
 
 func (r *seriesRepository) Update(series *models.Series) error {
 	return r.db.Save(series).Error
+}
+
+func (r *seriesRepository) UpdateWithGenres(series *models.Series, genres []models.Genre) error {
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Omit("Genres").Save(series).Error; err != nil {
+			return err
+		}
+		return tx.Model(&models.Series{ID: series.ID}).Association("Genres").Replace(genres)
+	})
 }
 
 func (r *seriesRepository) SoftDelete(id uint64) error {

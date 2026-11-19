@@ -18,12 +18,14 @@ class ApiService {
   /// mengompresi/transcode sebelum menjawab, jadi plafon request JSON biasa
   /// terlalu ketat untuk jalur ini.
   static const Duration _uploadTimeout = Duration(seconds: 180);
-  final http.Client _client = IOClient(
+  final http.Client _defaultClient = IOClient(
     HttpClient()
       ..idleTimeout = const Duration(seconds: 6)
       ..connectionTimeout = const Duration(seconds: 8)
       ..maxConnectionsPerHost = 6,
   );
+  http.Client? _testClient;
+  http.Client get _client => _testClient ?? _defaultClient;
   String? _token;
   String? _refreshToken;
   int _sessionVersion = 0;
@@ -149,6 +151,14 @@ class ApiService {
     return _instance._delete(endpoint);
   }
 
+  @visibleForTesting
+  static void setClientForTesting(http.Client? client) {
+    _instance._testClient = client;
+    _instance._getCache.clear();
+    _instance._staleCache.clear();
+    _instance._inFlightGet.clear();
+  }
+
   // ─── Image URL Helper ───
 
   /// Returns a full public online URL from Cloudflare R2 (`R2_PUBLIC_URL`).
@@ -254,9 +264,11 @@ class ApiService {
         }
       }
 
-      final streamedResponse = await request.send().timeout(
-        timeout ?? _uploadTimeout,
-      );
+      // Share the same transport as JSON requests (connection reuse, session
+      // boundaries, and injected transports in integration tests).
+      final streamedResponse = await _instance._client
+          .send(request)
+          .timeout(timeout ?? _uploadTimeout);
       return http.Response.fromStream(streamedResponse);
     }
 

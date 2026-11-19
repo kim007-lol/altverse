@@ -1,7 +1,9 @@
 package routes
 
 import (
+	adminCtrl "aureader/backend/controllers/admin"
 	"aureader/backend/middleware"
+	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -29,6 +31,9 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.GET("/content/series/:id", ctrl.AdminContent.GetSeriesDetail)
 	g.POST("/content/series/:id/takedown", ctrl.AdminContent.TakedownSeries)
 	g.POST("/content/series/:id/restore", ctrl.AdminContent.RestoreSeries)
+	externalLinks := adminCtrl.NewExternalLinkController(db, services.NewExternalLinkValidator())
+	g.GET("/episodes/external-links", externalLinks.List)
+	g.POST("/episodes/:id/external-link/review", externalLinks.Review)
 
 	// Report management
 	g.GET("/reports", ctrl.AdminReport.ListReports)

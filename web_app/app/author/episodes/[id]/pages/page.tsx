@@ -23,6 +23,7 @@ import {
   resolveMediaUrl,
 } from '@/lib/api-client';
 import { useThemeStore } from '@/lib/theme-store';
+import { EpisodeMusicPanel } from '@/components/shared/episode-music-panel';
 
 function AuthorPageEditorContent() {
   const params = useParams();
@@ -35,45 +36,51 @@ function AuthorPageEditorContent() {
   const [pages, setPages] = useState<any[]>([]);
   const [episode, setEpisode] = useState<any>(null);
   const [isClassicSeries, setIsClassicSeries] = useState(false);
-  const [musicUrl, setMusicUrl] = useState('');
+  const [isFormatKnown, setIsFormatKnown] = useState(false);
   const [limits, setLimits] = useState<any>(null);
   const [isUploading, setIsUploading] = useState(false);
-  const [isSavingMusic, setIsSavingMusic] = useState(false);
 
   const effectiveSeriesId = seriesId || Number(episode?.series_id || 0);
 
   const loadPages = async () => {
-    const [pRes, epRes, limRes] = await Promise.all([
-      apiGet(`author/episodes/${episodeId}/pages`, undefined, {
-        forceRefresh: true,
-      }),
+    const [epRes, limRes] = await Promise.all([
       apiGet(`author/episodes/${episodeId}`, undefined, { forceRefresh: true }),
       apiGet('author/uploads/limits'),
     ]);
-
-    if (pRes.success) {
-      const list = Array.isArray(pRes.data)
-        ? pRes.data
-        : Array.isArray(pRes.data?.data)
-          ? pRes.data.data
-          : Array.isArray(pRes.data?.pages)
-            ? pRes.data.pages
-            : [];
-      setPages(list);
-    }
     if (epRes.success && epRes.data) {
       const ep = epRes.data.episode ?? epRes.data;
       setEpisode(ep);
-      setMusicUrl(ep.music_path || ep.music_url || ep.audio_url || '');
+
       const sId = seriesId || Number(ep.series_id || 0);
       if (sId > 0) {
         const sRes = await apiGet<any>(`author/series/${sId}`);
         const sObj = sRes.data?.series ?? sRes.data;
-        setIsClassicSeries(
-          String(sObj?.au_type || ep?.au_type || '').toLowerCase() ===
-            'classic',
-        );
+        const format = String(sObj?.au_type || ep?.au_type || '').toLowerCase();
+        const classic = format === 'classic';
+        setIsClassicSeries(classic);
+        setIsFormatKnown(format === 'classic' || format === 'modern');
+        if (classic) {
+          const pRes = await apiGet(`author/episodes/${episodeId}/pages`, undefined, {
+            forceRefresh: true,
+          });
+          if (pRes.success) {
+            const list = Array.isArray(pRes.data)
+              ? pRes.data
+              : Array.isArray(pRes.data?.data)
+                ? pRes.data.data
+                : Array.isArray(pRes.data?.pages)
+                  ? pRes.data.pages
+                  : [];
+            setPages(list);
+          }
+        } else {
+          setPages([]);
+        }
+      } else {
+        setIsFormatKnown(false);
       }
+    } else {
+      setIsFormatKnown(false);
     }
     if (limRes.success && limRes.data) {
       setLimits(limRes.data);
@@ -211,54 +218,6 @@ function AuthorPageEditorContent() {
     }
   };
 
-  const handleUploadMusic = async (file?: File) => {
-    if (!file) return;
-    setIsSavingMusic(true);
-    try {
-      const upRes = await apiUploadMedia(file, 'music');
-      const rawPath =
-        upRes.data?.path ||
-        upRes.data?.public_url ||
-        upRes.data?.url ||
-        '';
-      if (upRes.success && rawPath) {
-        setMusicUrl(resolveMediaUrl(rawPath));
-        const patchRes = await apiPatch(`author/episodes/${episodeId}`, {
-          music_path: rawPath,
-          music_url: rawPath,
-        });
-        if (patchRes.success) {
-          toast.success('Musik latar (BGM) episode berhasil disimpan!');
-        } else {
-          toast.error(
-            patchRes.message || 'Gagal menyimpan URL musik ke episode',
-          );
-        }
-      } else {
-        toast.error(upRes.message || 'Gagal mengunggah file audio');
-      }
-    } finally {
-      setIsSavingMusic(false);
-    }
-  };
-
-  const handleSaveMusicUrl = async () => {
-    setIsSavingMusic(true);
-    try {
-      const res = await apiPatch(`author/episodes/${episodeId}`, {
-        music_path: musicUrl.trim(),
-        music_url: musicUrl.trim(),
-      });
-      if (res.success) {
-        toast.success('URL Musik latar berhasil disimpan!');
-      } else {
-        toast.error(res.message);
-      }
-    } finally {
-      setIsSavingMusic(false);
-    }
-  };
-
   const handlePublish = async () => {
     const res = await apiPost(`author/episodes/${episodeId}/publish`, {});
     if (res.success) {
@@ -333,43 +292,26 @@ function AuthorPageEditorContent() {
           </div>
         </div>
 
-        {/* Background Music Manager */}
-        <section className="pop-card p-5 space-y-3">
-          <h2 className="font-display font-extrabold text-sm flex items-center gap-2">
-            <Music style={{ color: tokens.accent }} className="w-4 h-4" />
-            <span>Musik Latar (BGM) Episode</span>
-          </h2>
-          <div className="flex flex-col sm:flex-row gap-2.5">
-            <input
-              type="text"
-              value={musicUrl}
-              onChange={(e) => setMusicUrl(e.target.value)}
-              placeholder="URL audio (.mp3/.ogg) atau unggah file musik..."
-              className="pop-input flex-1 text-xs"
-            />
+        {!isFormatKnown ? (
+          <section className="pop-card p-5 text-sm" style={{ color: tokens.textSecondary }}>
+            Memastikan format seri sebelum membuka editor halaman...
+          </section>
+        ) : !isClassicSeries ? (
+          <section className="pop-card p-5 space-y-2 text-sm">
+            <h2 className="font-display font-extrabold">Karya ini memakai AU Modern</h2>
+            <p style={{ color: tokens.textSecondary }}>
+              Editor halaman visual adalah alur AU Classic. Musik latar juga tersedia di Studio AU Modern. Untuk karya ini, gunakan Studio AU Modern dan tambahkan foto atau media langsung pada adegannya.
+            </p>
             <button
-              onClick={handleSaveMusicUrl}
-              disabled={isSavingMusic}
-              style={{
-                backgroundColor: tokens.surfaceAlt,
-                borderColor: tokens.border,
-              }}
-              className="px-4 py-2 rounded-xl border text-xs font-bold cursor-pointer"
+              onClick={() => router.push(`/author/episodes/${episodeId}/modern-studio${effectiveSeriesId ? `?seriesId=${effectiveSeriesId}` : ''}`)}
+              className="pop-btn-primary px-4 py-2 text-xs"
             >
-              Simpan URL
+              Buka Studio AU Modern
             </button>
-            <label className="pop-btn-primary px-4 py-2 text-xs inline-flex items-center justify-center gap-1.5 cursor-pointer">
-              <Upload className="w-3.5 h-3.5" />
-              <span>{isSavingMusic ? 'Mengunggah...' : 'Upload Audio'}</span>
-              <input
-                type="file"
-                accept="audio/*"
-                className="hidden"
-                onChange={(e) => handleUploadMusic(e.target.files?.[0])}
-              />
-            </label>
-          </div>
-        </section>
+          </section>
+        ) : (
+          <>
+        <EpisodeMusicPanel episodeId={episodeId} />
 
         {/* Multi-Page Upload Dropzone */}
         <section className="pop-card p-6 text-center space-y-3 border-dashed border-2">
@@ -473,6 +415,8 @@ function AuthorPageEditorContent() {
             </div>
           )}
         </section>
+          </>
+        )}
       </div>
     </AppShell>
   );

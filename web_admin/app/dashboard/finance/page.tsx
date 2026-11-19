@@ -49,29 +49,30 @@ function AuthenticatedProofImage({
   fallbackUrl?: string | null;
   alt: string;
 }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const identity = `${topupId}:${fallbackUrl ?? ""}`;
+  const [loaded, setLoaded] = useState<{ identity: string; url: string } | null>(null);
+  const [failedIdentity, setFailedIdentity] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
-    setSrc(null);
-    setFailed(false);
 
     api
       .get(`/admin/topups/${topupId}/proof`, { responseType: "blob" })
       .then((res) => {
         if (!active) return;
         objectUrl = URL.createObjectURL(res.data);
-        setSrc(objectUrl);
+        setLoaded({ identity, url: objectUrl });
+        setFailedIdentity(null);
       })
       .catch(() => {
         if (!active) return;
         const resolved = resolveProofUrl(fallbackUrl);
         if (resolved) {
-          setSrc(resolved);
+          setLoaded({ identity, url: resolved });
+          setFailedIdentity(null);
         } else {
-          setFailed(true);
+          setFailedIdentity(identity);
         }
       });
 
@@ -79,7 +80,10 @@ function AuthenticatedProofImage({
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [topupId, fallbackUrl]);
+  }, [topupId, fallbackUrl, identity]);
+
+  const src = loaded?.identity === identity ? loaded.url : null;
+  const failed = failedIdentity === identity;
 
   if (failed) {
     return (
@@ -93,7 +97,7 @@ function AuthenticatedProofImage({
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt={alt} className="max-h-[420px] w-auto object-contain" onError={() => setFailed(true)} />
+    <img src={src} alt={alt} className="max-h-[420px] w-auto object-contain" onError={() => setFailedIdentity(identity)} />
   );
 }
 
@@ -167,7 +171,7 @@ function resolveProofUrl(raw?: string | null): string | null {
       return trimmed;
     }
   }
-  return trimmed;
+  return null;
 }
 
 function formatIDR(n: number) {

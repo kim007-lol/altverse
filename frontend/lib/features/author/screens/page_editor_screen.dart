@@ -1,13 +1,12 @@
 // page_editor_screen.dart
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/image_service.dart';
 import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/user_message.dart';
 import 'classic_studio_screen.dart';
+import '../widgets/episode_music_picker.dart';
 
 class PageEditorScreen extends StatefulWidget {
   final int episodeId;
@@ -40,7 +39,6 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   String? _existingMusicPath;
   String? _existingMusicTitle;
   final TextEditingController _musicTitleCtrl = TextEditingController();
-  bool _isUploadingMusic = false;
 
   @override
   void initState() {
@@ -603,234 +601,19 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   }
 
   /// Copy batas musik, memakai angka live dari /uploads/limits.
-  String _musicLimitHint(UploadLimits limits) {
-    final parts = <String>[
-      'Maks ${ImageService.formatFileSize(limits.maxAudioBytes)}',
-      limits.audioFormats.map((ext) => '.$ext').join(', '),
-    ];
-    if (limits.audioTranscodeReady) {
-      parts.add('server mengecilkan ke ${limits.audioBitrateKbps} kbps, durasi maks ${limits.audioMaxSeconds}s');
-    } else {
-      parts.add('server tidak men-transcode, siapkan file yang sudah kecil');
-    }
-    return parts.join(' · ');
-  }
+  Widget _buildMusicSection(ThemeData theme) => EpisodeMusicPicker(
+    episodeId: widget.episodeId,
+    initialPath: _existingMusicPath,
+    initialTitle: _existingMusicTitle,
+    onSaved: (path, title) {
+      setState(() {
+        _existingMusicPath = path;
+        _existingMusicTitle = title;
+        _musicTitleCtrl.text = title;
+      });
+    },
+  );
 
-  Future<void> _uploadMusic() async {
-    final limits = await UploadLimits.refresh();
-
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: limits.acceptedExtensions(audio: true),
-    );
-    if (result == null || result.files.isEmpty) return;
-
-    final pickedFile = result.files.first;
-    if (pickedFile.path == null) return;
-
-    final file = File(pickedFile.path!);
-    final fileSize = file.lengthSync();
-
-    // Batas angka-angkanya milik admin dan dibaca dari server, bukan
-    // konstanta "10MB" yang dulu dobel di dua tempat.
-    if (!limits.canSend(true, fileSize)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'File terlalu besar. Maks ${ImageService.formatFileSize(limits.ingestAudioBytes)} '
-              '(hasil akhir ${ImageService.formatFileSize(limits.maxAudioBytes)} setelah dikompresi).',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-      return;
-    }
-
-    setState(() => _isUploadingMusic = true);
-
-    try {
-      final fileName = pickedFile.name;
-      debugPrint('Uploading music: $fileName');
-
-      // 1. Backend sniff + batasi + transcode, lalu tulis ke R2.
-      final upload = await ApiService.uploadMedia(file);
-      if (!upload.success) {
-        throw Exception(upload.message);
-      }
-
-      final media = upload.payload;
-      final path = media is Map ? media['path'] as String? : null;
-      if (path == null || path.isEmpty) {
-        throw Exception('Server belum mengembalikan path musik. Coba lagi ya.');
-      }
-
-      final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
-      final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
-      if (stored != null && original != null && stored < original) {
-        final saved = (100 * (original - stored) / original).round();
-        debugPrint('Musik dikompresi $saved% (${ImageService.formatFileSize(original)} → '
-            '${ImageService.formatFileSize(stored)})');
-      }
-
-      // 2. Update episode dengan musik metadata
-      final title = _musicTitleCtrl.text.isNotEmpty ? _musicTitleCtrl.text : fileName.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '');
-
-      final updateResponse = await ApiService.patch(
-        ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
-        body: {'music_path': path, 'music_title': title},
-      );
-
-      if (updateResponse.success) {
-        setState(() {
-          _existingMusicPath = path;
-          _existingMusicTitle = title;
-          _musicTitleCtrl.text = title;
-        });
-
-        debugPrint('Music metadata saved');
-
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Musik berhasil diupload!'), backgroundColor: Colors.green));
-        }
-      } else {
-        throw Exception(updateResponse.message);
-      }
-    } catch (e) {
-      debugPrint('Music upload error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(errorMessage(e, fallback: 'Gagal mengunggah musik. Coba lagi ya.')), backgroundColor: Colors.red));
-      }
-    } finally {
-      if (mounted) setState(() => _isUploadingMusic = false);
-    }
-  }
-
-  Future<void> _deleteMusic() async {
-    try {
-      final response = await ApiService.patch(
-        ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
-        body: {'music_path': '', 'music_title': ''},
-      );
-      if (response.success) {
-        setState(() {
-          _existingMusicPath = null;
-          _existingMusicTitle = null;
-          _musicTitleCtrl.clear();
-        });
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Musik berhasil dihapus'), backgroundColor: Colors.orange));
-        }
-      }
-    } catch (_) {}
-  }
-
-  Widget _buildMusicSection(ThemeData theme) {
-    final hasMusic = _existingMusicPath != null && _existingMusicPath!.isNotEmpty;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withAlpha(30)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.music_note_rounded,
-                size: 18,
-                color: theme.primaryColor,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Background Music',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: theme.textTheme.bodyLarge?.color),
-              ),
-              const Spacer(),
-              Text('Opsional', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (hasMusic) ...[
-            // Existing music display
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: Colors.green.withAlpha(20), borderRadius: BorderRadius.circular(8)),
-              child: Row(
-                children: [
-                  const Icon(Icons.audiotrack, size: 16, color: Colors.green),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _existingMusicTitle ?? 'Music',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _deleteMusic,
-                    child: Icon(Icons.delete_outline, size: 18, color: Colors.red[400]),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            // Title edit field
-            TextField(
-              controller: _musicTitleCtrl,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'Judul musik (opsional)',
-                hintStyle: TextStyle(fontSize: 13, color: Colors.grey[500]),
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: Colors.grey.withAlpha(50)),
-                ),
-              ),
-              onSubmitted: (val) {
-                if (val.isNotEmpty) {
-                  ApiService.patch(ApiEndpoints.authorEpisodeUpdate(widget.episodeId), body: {'music_title': val});
-                }
-              },
-            ),
-          ] else ...[
-            // Upload button
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _isUploadingMusic ? null : _uploadMusic,
-                icon: _isUploadingMusic
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.upload_file, size: 18),
-                label: Text(_isUploadingMusic ? 'Uploading...' : 'Upload Musik', style: const TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            // Batas + format ditampilkan apa adanya dari server supaya penulis
-            // tidak ditebus angka yang ternyata berbeda dengan validasi backend.
-            Text(_musicLimitHint(UploadLimits.current), style: TextStyle(fontSize: 10, color: Colors.grey[500])),
-          ],
-        ],
-      ),
-    );
-  }
 }
 
 // ─── Data Model ───

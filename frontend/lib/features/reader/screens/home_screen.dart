@@ -803,7 +803,10 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                       child: Builder(
                         builder: (_) {
                           final isModern = (series['au_type'] ?? 'classic').toString().toLowerCase() == 'modern';
-                          final epNum = int.tryParse(series['last_episode_number']?.toString() ?? '') ?? 0;
+                          final rawEpNum = num.tryParse(series['last_episode_number']?.toString() ?? '') ?? 0;
+                          final epLabel = rawEpNum == rawEpNum.truncateToDouble()
+                              ? rawEpNum.toInt().toString()
+                              : rawEpNum.toString();
                           return Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
@@ -816,10 +819,10 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
                                 backgroundColor: isModern ? tokens.accent : tokens.surface.withAlpha(230),
                                 textColor: isModern ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,
                               ),
-                              if (epNum > 0) ...[
+                              if (rawEpNum > 0) ...[
                                 const SizedBox(height: 3),
                                 PopTag(
-                                  label: 'UP • EP. $epNum',
+                                  label: 'UP • EP. $epLabel',
                                   fontSize: 7.5,
                                   padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1.5),
                                   backgroundColor: tokens.accent,

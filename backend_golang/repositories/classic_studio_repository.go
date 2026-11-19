@@ -17,21 +17,21 @@ import (
 )
 
 var (
-	ErrClassicNotFound         = errors.New("classic resource not found")
-	ErrClassicHashMismatch     = errors.New("doc_hash panel sudah berubah; render ulang versi terbaru sebelum upload")
-	ErrClassicPanelLimit       = errors.New("maksimal 100 panel per episode")
-	ErrClassicCharacterLimit   = errors.New("maksimal 40 karakter per seri")
-	ErrClassicAssetLimit       = errors.New("maksimal 200 aset per seri")
-	ErrClassicInvalidReorder   = errors.New("daftar urutan panel tidak cocok dengan seluruh panel di episode ini")
+	ErrClassicNotFound       = errors.New("classic resource not found")
+	ErrClassicHashMismatch   = errors.New("doc_hash panel sudah berubah; render ulang versi terbaru sebelum upload")
+	ErrClassicPanelLimit     = errors.New("maksimal 100 panel per episode")
+	ErrClassicCharacterLimit = errors.New("maksimal 40 karakter per seri")
+	ErrClassicAssetLimit     = errors.New("maksimal 200 aset per seri")
+	ErrClassicInvalidReorder = errors.New("daftar urutan panel tidak cocok dengan seluruh panel di episode ini")
 )
 
 type UploadSlideCreateSpec struct {
-	R2Key    string
-	MIME     string
-	Width    int
-	Height   int
-	DocJSON  json.RawMessage
-	DocHash  string
+	R2Key   string
+	MIME    string
+	Width   int
+	Height  int
+	DocJSON json.RawMessage
+	DocHash string
 }
 
 type UnrenderedPanelInfo struct {
@@ -280,6 +280,21 @@ func (r *gormClassicStudioRepository) CreatePanel(ctx context.Context, panel *mo
 	}
 	var out models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Serialize creation and retry lookup on the episode, including requests
+		// without a client key, before allocating a position or checking limits.
+		var ep models.Episode
+		if err := tx.Select("id").Where("id = ? AND deleted_at IS NULL", panel.EpisodeID).Clauses(clause.Locking{Strength: "UPDATE"}).First(&ep).Error; err != nil {
+			return err
+		}
+		if panel.ClientUID != nil && *panel.ClientUID != "" {
+			err := tx.Where("episode_id = ? AND client_uid = ?", panel.EpisodeID, *panel.ClientUID).First(&out).Error
+			if err == nil {
+				return nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
 		var count int64
 		if err := tx.Model(&models.ClassicPanel{}).Where("episode_id = ?", panel.EpisodeID).Count(&count).Error; err != nil {
 			return err
@@ -767,17 +782,17 @@ func (r *gormClassicStudioRepository) CountActiveMediaRefs(ctx context.Context, 
 // ─── In-Memory Reference Store (for unit & E2E tests) ───────────────────────
 
 type InMemoryClassicStudioRepository struct {
-	mu           sync.Mutex
-	charSeq      uint64
-	assetSeq     uint64
-	panelSeq     uint64
-	pageSeq      uint64
-	chars        map[uint64]map[string]*models.ClassicCharacter
-	assets       map[uint64][]*models.ClassicSeriesAsset
-	epRatio      map[uint64]string
-	epSettings   map[uint64]json.RawMessage
-	panelsByUID  map[string]*models.ClassicPanel
-	pagesByID    map[uint64]*models.Page
+	mu          sync.Mutex
+	charSeq     uint64
+	assetSeq    uint64
+	panelSeq    uint64
+	pageSeq     uint64
+	chars       map[uint64]map[string]*models.ClassicCharacter
+	assets      map[uint64][]*models.ClassicSeriesAsset
+	epRatio     map[uint64]string
+	epSettings  map[uint64]json.RawMessage
+	panelsByUID map[string]*models.ClassicPanel
+	pagesByID   map[uint64]*models.Page
 }
 
 func NewInMemoryClassicStudioRepository() *InMemoryClassicStudioRepository {
@@ -948,6 +963,17 @@ func (m *InMemoryClassicStudioRepository) GetPanelByUID(_ context.Context, panel
 func (m *InMemoryClassicStudioRepository) CreatePanel(_ context.Context, panel *models.ClassicPanel) (*models.ClassicPanel, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if panel == nil {
+		return nil, ErrClassicNotFound
+	}
+	if panel.ClientUID != nil && *panel.ClientUID != "" {
+		for _, existing := range m.panelsByUID {
+			if existing.EpisodeID == panel.EpisodeID && existing.ClientUID != nil && *existing.ClientUID == *panel.ClientUID {
+				copy := *existing
+				return &copy, nil
+			}
+		}
+	}
 	existing := m.listPanelsLocked(panel.EpisodeID)
 	if len(existing) >= classic.Limits.MaxPanelsPerEpisode {
 		return nil, ErrClassicPanelLimit

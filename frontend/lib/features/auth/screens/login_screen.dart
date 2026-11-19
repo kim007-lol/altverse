@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../widgets/auth_banner.dart';
@@ -41,10 +42,13 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _goToRoleHome(AuthProvider authProvider) {
     final role = authProvider.role;
+    final route = GoRouterState.of(context);
     final target = authProvider.lastGoogleNewAccount
-        ? '/role-choice'
+        ? keepClassicPlaygroundReturn('/role-choice', route.uri)
+        : returnsToClassicPlayground(route.uri)
+        ? classicPlaygroundPath
         : ((role == 'admin' || role == 'author') ? '/author-home' : '/home');
-    final current = GoRouterState.of(context).matchedLocation;
+    final current = route.uri.toString();
     if (current != target) {
       context.go(target);
     }
@@ -119,6 +123,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   // ─── Clean Illustration Hero Banner ───
                   const ComicAuthBanner(
                     icon: Icons.auto_stories_rounded,
+                  ),
+                  TextButton(
+                    onPressed: () => context.push(classicPlaygroundPath),
+                    child: const Text('Coba AU Classic tanpa masuk'),
                   ),
 
                   // ─── Header Typography ───
@@ -389,7 +397,12 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => context.push('/register'),
+                        onTap: () => context.push(
+                          keepClassicPlaygroundReturn(
+                            '/register',
+                            GoRouterState.of(context).uri,
+                          ),
+                        ),
                         child: Text(
                           'Register',
                           style: TextStyle(

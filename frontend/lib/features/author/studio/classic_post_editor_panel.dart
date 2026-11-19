@@ -23,8 +23,12 @@ class ClassicPostEditorPanel extends StatefulWidget {
 class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
   late TextEditingController _bodyCtrl;
   late TextEditingController _metaCtrl;
+  late TextEditingController _timeCtrl;
+  late TextEditingController _dateCtrl;
   late TextEditingController _likesCtrl;
+  late TextEditingController _commentsCtrl;
   late TextEditingController _repostsCtrl;
+  late TextEditingController _viewsCtrl;
   late TextEditingController _quoteBodyCtrl;
   late TextEditingController _replyCtrl;
   String _replyAuthorKey = 'c_lead';
@@ -37,8 +41,12 @@ class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
     super.initState();
     _bodyCtrl = TextEditingController();
     _metaCtrl = TextEditingController();
+    _timeCtrl = TextEditingController();
+    _dateCtrl = TextEditingController();
     _likesCtrl = TextEditingController();
+    _commentsCtrl = TextEditingController();
     _repostsCtrl = TextEditingController();
+    _viewsCtrl = TextEditingController();
     _quoteBodyCtrl = TextEditingController();
     _replyCtrl = TextEditingController();
     _syncControllers();
@@ -60,9 +68,13 @@ class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
     _metaCtrl.text = isTikTok
         ? (doc['musicTitle'] ?? '').toString()
         : (doc['location'] ?? '').toString();
+    _timeCtrl.text = (doc['time'] ?? '21:15').toString();
+    _dateCtrl.text = (doc['date'] ?? '').toString();
     final metrics = (doc['metrics'] as Map?)?.cast<String, dynamic>() ?? {};
     _likesCtrl.text = (metrics['likes'] ?? '12400').toString();
+    _commentsCtrl.text = (metrics['comments'] ?? '42').toString();
     _repostsCtrl.text = (metrics['reposts'] ?? '3200').toString();
+    _viewsCtrl.text = (metrics['views'] ?? '185000').toString();
     final quote = (doc['quotePost'] as Map?)?.cast<String, dynamic>() ?? {};
     _quoteBodyCtrl.text = (quote['body'] ?? '').toString();
     if (widget.cast.isNotEmpty &&
@@ -75,8 +87,12 @@ class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
   void dispose() {
     _bodyCtrl.dispose();
     _metaCtrl.dispose();
+    _timeCtrl.dispose();
+    _dateCtrl.dispose();
     _likesCtrl.dispose();
+    _commentsCtrl.dispose();
     _repostsCtrl.dispose();
+    _viewsCtrl.dispose();
     _quoteBodyCtrl.dispose();
     _replyCtrl.dispose();
     super.dispose();
@@ -114,21 +130,48 @@ class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
           children: [
             Expanded(
               child: TextField(
-                controller: _metaCtrl,
+                controller: _timeCtrl,
                 style: const TextStyle(color: Colors.white, fontSize: 12),
-                decoration: InputDecoration(
-                  labelText: isTikTok ? 'Judul Audio / Musik' : 'Lokasi (IG / Opsional)',
-                  labelStyle: const TextStyle(color: Colors.white70),
-                  border: const OutlineInputBorder(),
+                decoration: const InputDecoration(
+                  labelText: 'Waktu (mis. 21:15)',
+                  labelStyle: TextStyle(color: Colors.white70),
+                  border: OutlineInputBorder(),
                 ),
-                onChanged: (v) => widget.onPatchDoc(
-                  isTikTok ? {'musicTitle': v} : {'location': v},
-                ),
+                onChanged: (v) => widget.onPatchDoc({'time': v}),
               ),
             ),
             const SizedBox(width: 8),
-            SizedBox(
-              width: 85,
+            Expanded(
+              child: TextField(
+                controller: _dateCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+                decoration: const InputDecoration(
+                  labelText: 'Tanggal (mis. 16 Nov 2026)',
+                  labelStyle: TextStyle(color: Colors.white70),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => widget.onPatchDoc({'date': v}),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          controller: _metaCtrl,
+          style: const TextStyle(color: Colors.white, fontSize: 12),
+          decoration: InputDecoration(
+            labelText: isTikTok ? 'Judul Audio / Musik' : 'Lokasi (IG / Opsional)',
+            labelStyle: const TextStyle(color: Colors.white70),
+            border: const OutlineInputBorder(),
+          ),
+          onChanged: (v) => widget.onPatchDoc(
+            isTikTok ? {'musicTitle': v} : {'location': v},
+          ),
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(
               child: TextField(
                 controller: _likesCtrl,
                 style: const TextStyle(color: Colors.white, fontSize: 12),
@@ -142,9 +185,23 @@ class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
                 }),
               ),
             ),
-            const SizedBox(width: 8),
-            SizedBox(
-              width: 85,
+            const SizedBox(width: 6),
+            Expanded(
+              child: TextField(
+                controller: _commentsCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+                decoration: const InputDecoration(
+                  labelText: 'Komentar',
+                  labelStyle: TextStyle(color: Colors.white70),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => widget.onPatchDoc({
+                  'metrics': {...metrics, 'comments': v},
+                }),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
               child: TextField(
                 controller: _repostsCtrl,
                 style: const TextStyle(color: Colors.white, fontSize: 12),
@@ -155,6 +212,21 @@ class _ClassicPostEditorPanelState extends State<ClassicPostEditorPanel> {
                 ),
                 onChanged: (v) => widget.onPatchDoc({
                   'metrics': {...metrics, 'reposts': v},
+                }),
+              ),
+            ),
+            const SizedBox(width: 6),
+            Expanded(
+              child: TextField(
+                controller: _viewsCtrl,
+                style: const TextStyle(color: Colors.white, fontSize: 12),
+                decoration: const InputDecoration(
+                  labelText: 'Views',
+                  labelStyle: TextStyle(color: Colors.white70),
+                  border: OutlineInputBorder(),
+                ),
+                onChanged: (v) => widget.onPatchDoc({
+                  'metrics': {...metrics, 'views': v},
                 }),
               ),
             ),

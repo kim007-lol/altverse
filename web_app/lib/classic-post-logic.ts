@@ -276,7 +276,7 @@ export function createStarterPostPanel(
       metrics: {
         likes: 12400,
         reposts: 3200,
-        comments: 418,
+        comments: 42,
         views: 185000,
         bookmarks: 890,
       },

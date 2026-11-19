@@ -51,7 +51,11 @@ class ClassicPostSlideCanvas extends StatelessWidget {
         .take(6)
         .toList();
     final postText = (docJson['postText'] ?? docJson['text'] ?? '').toString();
-    final timeStr = (docJson['time'] ?? '21:15 · Hari ini').toString();
+    final rawTime = (docJson['time'] ?? '21:15').toString().trim();
+    final rawDate = (docJson['date'] ?? '').toString().trim();
+    final timeStr = rawDate.isNotEmpty
+        ? (rawTime.isNotEmpty ? '$rawTime · $rawDate' : rawDate)
+        : (rawTime.isNotEmpty ? rawTime : '21:15 · Hari ini');
     final location = (docJson['location'] ?? '').toString();
     final musicTitle =
         (docJson['musicTitle'] ?? docJson['songTitle'] ?? '').toString();

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 
@@ -45,7 +46,11 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
     if (mounted) {
       setState(() => _isLoading = false);
       if (ok) {
-        context.go('/author-home');
+        context.go(
+          returnsToClassicPlayground(GoRouterState.of(context).uri)
+              ? classicPlaygroundPath
+              : '/author-home',
+        );
       } else {
         setState(() {
           _errorMsg = auth.errorMessage ?? 'Gagal membuat profil Author.';
@@ -70,7 +75,10 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
             if (Navigator.canPop(context)) {
               Navigator.pop(context);
             } else {
-              context.go('/role-choice');
+              context.go(keepClassicPlaygroundReturn(
+                '/role-choice',
+                GoRouterState.of(context).uri,
+              ));
             }
           },
         ),

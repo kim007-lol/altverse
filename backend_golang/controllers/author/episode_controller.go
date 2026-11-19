@@ -1,6 +1,8 @@
 package author
 
 import (
+	"errors"
+	"io"
 	"strconv"
 
 	"aureader/backend/controllers"
@@ -19,11 +21,16 @@ type EpisodeController struct {
 
 type authorEpisodeView struct {
 	models.Episode
-	AuScript *string `json:"au_script,omitempty"`
+	AuScript              *string `json:"au_script,omitempty"`
+	ExternalURL           *string `json:"external_url,omitempty"`
+	ExternalURLNormalized *string `json:"external_url_normalized,omitempty"`
+	ExternalReviewReason  *string `json:"external_review_reason,omitempty"`
+	MusicPath             *string `json:"music_path"`
+	MusicTitle            *string `json:"music_title"`
 }
 
 func toAuthorEpisodeView(ep models.Episode) authorEpisodeView {
-	return authorEpisodeView{Episode: ep, AuScript: ep.AuScript}
+	return authorEpisodeView{Episode: ep, AuScript: ep.AuScript, ExternalURL: ep.ExternalURL, ExternalURLNormalized: ep.ExternalURLNormalized, ExternalReviewReason: ep.ExternalReviewReason, MusicPath: ep.MusicURL, MusicTitle: ep.MusicTitle}
 }
 
 func NewEpisodeController(episodeSvc services.EpisodeService) *EpisodeController {
@@ -90,11 +97,12 @@ func (h *EpisodeController) CreateEpisode(c *gin.Context) {
 
 	authorID := uint64(middleware.GetUserID(c))
 	ep, err := h.episodeSvc.Create(seriesID, authorID, services.CreateEpisodeInput{
-		Title:         req.Title,
-		EpisodeNumber: req.EpisodeNumber,
-		PriceCoins:    req.ResolvePrice(),
-		ImageURLs:     req.ImageURLs,
-		AuScript:      req.AuScript,
+		Title:            req.Title,
+		EpisodeNumber:    req.EpisodeNumber,
+		PriceCoins:       req.ResolvePrice(),
+		ImageURLs:        req.ImageURLs,
+		AuScript:         req.AuScript,
+		ModernSourceType: req.ModernSourceType, ExternalURL: req.ExternalURL, MusicPath: req.ResolveMusicPath(), MusicTitle: req.MusicTitle,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)
@@ -118,14 +126,16 @@ func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
 
 	authorID := uint64(middleware.GetUserID(c))
 	ep, err := h.episodeSvc.Update(episodeID, authorID, services.UpdateEpisodeInput{
-		Title:         req.Title,
-		EpisodeNumber: req.EpisodeNumber,
-		PriceCoins:    req.ResolvePrice(),
-		Status:        req.Status,
-		ImageURLs:     req.ImageURLs,
-		MusicPath:     req.ResolveMusicPath(),
-		MusicTitle:    req.MusicTitle,
-		AuScript:      req.AuScript,
+		ExpectedExternalRevision: req.ExpectedExternalRevision,
+		Title:                    req.Title,
+		EpisodeNumber:            req.EpisodeNumber,
+		PriceCoins:               req.ResolvePrice(),
+		Status:                   req.Status,
+		ImageURLs:                req.ImageURLs,
+		MusicPath:                req.ResolveMusicPath(),
+		MusicTitle:               req.MusicTitle,
+		AuScript:                 req.AuScript,
+		ModernSourceType:         req.ModernSourceType, ExternalURL: req.ExternalURL,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)
@@ -137,11 +147,25 @@ func (h *EpisodeController) UpdateEpisode(c *gin.Context) {
 func (h *EpisodeController) PublishEpisode(c *gin.Context) {
 	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
-		helper.BadRequest(c, "invalid episode id", nil)
+		helper.BadRequest(c, "Episode tidak ditemukan.", nil)
 		return
 	}
 	authorID := uint64(middleware.GetUserID(c))
-	if err := h.episodeSvc.Publish(episodeID, authorID); err != nil {
+	var input struct {
+		ExpectedRevision *int64 `json:"expected_revision"`
+	}
+	if c.Request.Body != nil {
+		if err := c.ShouldBindJSON(&input); err != nil && !errors.Is(err, io.EOF) {
+			helper.BadRequest(c, "Versi draf tidak terbaca. Muat ulang studio sebelum menerbitkan.", nil)
+			return
+		}
+	}
+	if input.ExpectedRevision == nil {
+		err = h.episodeSvc.Publish(episodeID, authorID)
+	} else {
+		err = h.episodeSvc.PublishRevision(episodeID, authorID, *input.ExpectedRevision)
+	}
+	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}

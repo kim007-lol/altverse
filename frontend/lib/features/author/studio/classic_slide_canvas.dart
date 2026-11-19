@@ -19,8 +19,10 @@ class ClassicSlideCanvas extends StatelessWidget {
     this.aspectRatio = '4:5',
     this.watermarkText,
     this.slideNumber,
+    this.onMessageSelect,
   });
 
+  final ValueChanged<int>? onMessageSelect;
   final String mode;
   final String skin;
   final String theme;
@@ -114,11 +116,12 @@ class ClassicSlideCanvas extends StatelessWidget {
         normSkin == 'ios_lockscreen' ||
         _narrationSkins.contains(normSkin) ||
         _callSkins.contains(normSkin)) {
-      final resolvedMode = normMode == 'lockscreen' || normSkin == 'ios_lockscreen'
+      final resolvedMode =
+          normMode == 'lockscreen' || normSkin == 'ios_lockscreen'
           ? 'lockscreen'
           : (normMode == 'call' || _callSkins.contains(normSkin))
-              ? 'call'
-              : 'narration';
+          ? 'call'
+          : 'narration';
       return ClassicEditorialSlideCanvas(
         mode: resolvedMode,
         skin: skin,
@@ -131,6 +134,7 @@ class ClassicSlideCanvas extends StatelessWidget {
       );
     }
     return ClassicChatSlideCanvas(
+      onMessageSelect: onMessageSelect,
       skin: skin,
       theme: theme,
       aspectRatio: aspectRatio,

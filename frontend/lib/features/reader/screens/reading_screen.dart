@@ -16,6 +16,9 @@ import '../../../core/utils/debouncer.dart';
 import '../widgets/comment_drawer.dart';
 import '../widgets/classic_panel_comments_sheet.dart';
 import '../widgets/modern_phone_player.dart';
+import '../../author/modern/modern_document.dart' show modernCast;
+import '../widgets/modern_reader_mode.dart';
+import '../widgets/modern_external_webview.dart';
 import '../widgets/music_player_widget.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import '../../author/studio/classic_fase5_reader_logic.dart';
@@ -39,7 +42,8 @@ class ReadingScreen extends StatefulWidget {
   State<ReadingScreen> createState() => _ReadingScreenState();
 }
 
-class _ReadingScreenState extends State<ReadingScreen> {
+class _ReadingScreenState extends State<ReadingScreen>
+    with WidgetsBindingObserver {
   final PageController _pageController = PageController();
   final ScrollController _classicScrollController = ScrollController();
   int _currentPage = 0;
@@ -51,8 +55,17 @@ class _ReadingScreenState extends State<ReadingScreen> {
   Brightness? _readerBrightnessOverride;
 
   bool _isLoading = true;
+  String _readError = '';
+  int _readGeneration = 0;
+  String? _readerIdentity;
   bool _isUnlocking = false;
   bool _isLocked = false;
+  bool _modernPasscodeRequired = false;
+  String _modernSourceType = 'studio',
+      _externalUrl = '',
+      _externalReadToken = '';
+  bool _externalBookmarked = false;
+  final ActionGuard _externalBookmarkGuard = ActionGuard();
   bool _isOwnEpisode = false;
   Map<String, dynamic>? _episode;
   String _seriesSlug = '';
@@ -104,6 +117,7 @@ class _ReadingScreenState extends State<ReadingScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky);
     _classicScrollController.addListener(_onClassicScroll);
     _fetchEpisodePages();
@@ -188,7 +202,10 @@ class _ReadingScreenState extends State<ReadingScreen> {
     setState(() => _panelBookmarked[uid] = !prev);
     final res = prev
         ? await ApiService.delete(ApiEndpoints.readerPanelBookmark(uid))
-        : await ApiService.post(ApiEndpoints.readerPanelBookmark(uid), body: {});
+        : await ApiService.post(
+            ApiEndpoints.readerPanelBookmark(uid),
+            body: {},
+          );
     if (!mounted) return;
     if (!res.success) {
       setState(() => _panelBookmarked[uid] = prev);
@@ -242,7 +259,13 @@ class _ReadingScreenState extends State<ReadingScreen> {
     await Clipboard.setData(ClipboardData(text: link));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Tautan slide disalin ke clipboard!')),
+      SnackBar(
+        content: Text(
+          _modernSourceType == 'external_link'
+              ? 'Tautan episode Altverse disalin.'
+              : 'Tautan slide disalin ke clipboard!',
+        ),
+      ),
     );
   }
 
@@ -305,8 +328,9 @@ class _ReadingScreenState extends State<ReadingScreen> {
   Future<void> _pushClassicStateToServer() async {
     try {
       if (!_loggedIn) return;
-      final offset =
-          _classicScrollController.hasClients ? _classicScrollController.offset : 0.0;
+      final offset = _classicScrollController.hasClients
+          ? _classicScrollController.offset
+          : 0.0;
       final total = _pages.isEmpty ? 1 : _pages.length;
       await ApiService.put(
         ApiEndpoints.auProgress(widget.seriesId, widget.episodeId),
@@ -353,9 +377,14 @@ class _ReadingScreenState extends State<ReadingScreen> {
         if (decoded is Map) saved = decoded;
       }
 
+      final hasPanelTarget = (widget.initialPanelUid ?? '').trim().isNotEmpty;
+
       // Bila perangkat ini belum punya state, ambil dari server. Ini yang
       // membuat pembaca bisa mulai di ponsel lalu melanjutkan di web.
-      if (saved == null) {
+      // A panel deep link is already an explicit reading position, so a new
+      // device must be able to honor it even when neither local nor server
+      // progress exists.
+      if (saved == null && !hasPanelTarget) {
         final remote = await _fetchServerAuState();
         if (remote != null) {
           saved = {
@@ -365,33 +394,38 @@ class _ReadingScreenState extends State<ReadingScreen> {
         }
       }
 
-      if (saved == null || !mounted) return;
-      final savedPage = saved['last_page'];
-      final savedOffset = saved['scroll_offset'];
-      // Nilai dari JSON bisa berupa int atau num tergantung asalnya (lokal atau
-    // server), jadi keduanya diterima.
-    final hasPanelTarget = (widget.initialPanelUid ?? '').trim().isNotEmpty;
-    if ((hasPanelTarget || savedPage is num) && _pages.isNotEmpty) {
-      int? effectiveSaved = savedPage is num ? savedPage.toInt() : null;
-      if (!hasPanelTarget &&
-          effectiveSaved != null &&
-          _pages.length > 1 &&
-          effectiveSaved >= _pages.length - 1) {
-        effectiveSaved = 0;
+      if (!mounted ||
+          !shouldRestoreClassicPosition(
+            hasSavedState: saved != null,
+            hasPanelTarget: hasPanelTarget,
+          )) {
+        return;
       }
-      final target = resolveClassicCarouselStartIndex(
-        _pages,
-        panelUid: widget.initialPanelUid,
-        savedPageIndex: effectiveSaved,
-      );
-      _currentPage = target;
-      _pageIndex.value = target;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_pageController.hasClients) {
-          _pageController.jumpToPage(target);
+      final savedPage = saved?['last_page'];
+      final savedOffset = saved?['scroll_offset'];
+      // Nilai dari JSON bisa berupa int atau num tergantung asalnya (lokal atau
+      // server), jadi keduanya diterima.
+      if ((hasPanelTarget || savedPage is num) && _pages.isNotEmpty) {
+        int? effectiveSaved = savedPage is num ? savedPage.toInt() : null;
+        if (!hasPanelTarget &&
+            effectiveSaved != null &&
+            _pages.length > 1 &&
+            effectiveSaved >= _pages.length - 1) {
+          effectiveSaved = 0;
         }
-      });
-    }
+        final target = resolveClassicCarouselStartIndex(
+          _pages,
+          panelUid: widget.initialPanelUid,
+          savedPageIndex: effectiveSaved,
+        );
+        _currentPage = target;
+        _pageIndex.value = target;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_pageController.hasClients) {
+            _pageController.jumpToPage(target);
+          }
+        });
+      }
       if (savedOffset is num && savedOffset > 0) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (_classicScrollController.hasClients) {
@@ -445,6 +479,13 @@ class _ReadingScreenState extends State<ReadingScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    final auth = context.watch<AuthProvider>();
+    final identity = '${auth.isLoggedIn}:${auth.user?['id'] ?? 'guest'}';
+    final previousIdentity = _readerIdentity;
+    _readerIdentity = identity;
+    if (previousIdentity != null && previousIdentity != identity) {
+      unawaited(_fetchEpisodePages());
+    }
     final nextWidth = _computePageDecodeWidth();
     if (nextWidth != _pageDecodeWidth) {
       _pageDecodeWidth = nextWidth;
@@ -463,6 +504,7 @@ class _ReadingScreenState extends State<ReadingScreen> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _qualifiedDwellTimer?.cancel();
     _progressDebouncer.cancel();
     unawaited(_saveLocalClassicState());
@@ -480,31 +522,72 @@ class _ReadingScreenState extends State<ReadingScreen> {
   }
 
   Future<void> _fetchEpisodePages() async {
+    final generation = ++_readGeneration;
+    setState(() {
+      _isLoading = true;
+      _readError = '';
+      _externalUrl = _externalReadToken = _musicUrl = '';
+      _episode = null;
+      _pages = [];
+      _phoneConfig = {};
+      _characters = [];
+      _auScript = null;
+    });
+    await _music.clear();
+    if (!mounted || generation != _readGeneration) return;
     try {
       final res = await ApiService.get(
         ApiEndpoints.readEpisode(widget.seriesId, widget.episodeId),
+        forceRefresh: true,
       );
-      if (res.success) {
+      if (!mounted || generation != _readGeneration) return;
+      if (res.success && res.payload is Map) {
         final data = res.payload;
         if (mounted) {
           setState(() {
             _isLocked = data['locked'] ?? false;
+            _modernPasscodeRequired = data['modern_passcode_required'] == true;
             _isOwnEpisode = data['is_own_episode'] ?? false;
             _episode = data['episode'];
-            _seriesSlug = (data['series_slug'] ??
-                    (_episode?['series'] is Map
-                        ? _episode!['series']['slug']
-                        : null) ??
-                    '')
-                .toString()
-                .trim();
+            _modernSourceType =
+                '${data['modern_source_type'] ?? _episode?['modern_source_type'] ?? 'studio'}';
+            _externalUrl = !_isLocked ? '${data['external_url'] ?? ''}' : '';
+            _externalReadToken = !_isLocked
+                ? '${data['external_read_token'] ?? ''}'
+                : '';
+            if (_episode != null) {
+              _episode = {
+                ..._episode!,
+                if (!_isLocked && data.containsKey('music_path'))
+                  'music_path': data['music_path'],
+                if (!_isLocked && data.containsKey('music_title'))
+                  'music_title': data['music_title'],
+              };
+            }
+            _seriesSlug =
+                (data['series_slug'] ??
+                        (_episode?['series'] is Map
+                            ? _episode!['series']['slug']
+                            : null) ??
+                        '')
+                    .toString()
+                    .trim();
             _auType = (data['au_type'] ?? 'classic').toString().toLowerCase();
-            _phoneConfig = parseJsonMap(data['phone_config']);
+            final modernDocument = parseJsonMap(data['modern_document']);
+            _phoneConfig = parseJsonMap(
+              modernDocument['phone'] ?? data['phone_config'],
+            );
             _characters = parseJsonList(data['characters']);
-            _auScript = data['au_script'] ?? _episode?['au_script'];
+            _auScript = _modernPasscodeRequired
+                ? <String, dynamic>{}
+                : modernDocument['script'] ??
+                      data['au_script'] ??
+                      _episode?['au_script'];
             _isEpisodeLiked = data['is_liked'] ?? false;
             _episodeLikeCount = data['like_count'] ?? 0;
-            if (_isLocked) {
+            if (_modernPasscodeRequired) {
+              _pages = [];
+            } else if (_isLocked) {
               _pages =
                   (data['preview_pages'] as List?) ??
                   (data['pages'] as List?) ??
@@ -518,20 +601,32 @@ class _ReadingScreenState extends State<ReadingScreen> {
             _isLoading = false;
           });
           final musicPath = _episode?['music_path'];
-          _musicUrl = musicPath is String && musicPath.isNotEmpty
+          _musicUrl = !_isLocked && musicPath is String && musicPath.isNotEmpty
               ? ApiService.getImageUrl(musicPath)
               : '';
           // Muat musik di sini (bukan oleh toolbar) supaya pemutaran tidak
           // bergantung pada visibilitas toolbar.
           if (_musicUrl.isNotEmpty) {
-            unawaited(_music.load(_musicUrl));
+            unawaited(
+              _music.load(
+                _musicUrl,
+                autoplay: _modernSourceType != 'external_link',
+              ),
+            );
           }
           _pageIndex.value = _currentPage;
           if (_pages.isNotEmpty) {
             _prefetchAround(0);
           }
-          await _restoreLocalClassicState();
-          if (!_isLocked) {
+          if (_modernSourceType != 'external_link') {
+            await _restoreLocalClassicState();
+          }
+          if (_modernSourceType == 'external_link' && !_isLocked && _loggedIn) {
+            unawaited(_loadExternalBookmark());
+          }
+          if (!_isLocked &&
+              !_modernPasscodeRequired &&
+              _modernSourceType != 'external_link') {
             TrackingService.trackView(
               seriesId: widget.seriesId,
               episodeId: widget.episodeId,
@@ -539,12 +634,122 @@ class _ReadingScreenState extends State<ReadingScreen> {
           }
         }
       } else {
-        if (mounted) setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _readError = res.message.isEmpty
+              ? 'Episode belum dapat dimuat. Coba lagi.'
+              : res.message;
+        });
       }
-    } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+    } catch (_) {
+      if (mounted && generation == _readGeneration) {
+        setState(() {
+          _isLoading = false;
+          _readError =
+              'Episode belum dapat dimuat. Periksa koneksi dan coba lagi.';
+        });
+      }
     }
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      unawaited(_music.resume());
+    } else {
+      unawaited(_music.suspend());
+    }
+  }
+
+  Future<void> _loadExternalBookmark() async {
+    final response = await ApiService.get(
+      ApiEndpoints.bookmarkCheck(widget.seriesId),
+    );
+    if (mounted && response.success && response.payload is Map) {
+      setState(
+        () => _externalBookmarked =
+            response.payload['bookmarked'] == true ||
+            response.payload['is_bookmarked'] == true,
+      );
+    }
+  }
+
+  Future<void> _toggleExternalBookmark() async {
+    if (!_loggedIn) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Masuk dulu untuk menyimpan seri.')),
+      );
+      return;
+    }
+    await _externalBookmarkGuard.run(() async {
+      final response = await ApiService.post(
+        ApiEndpoints.bookmarkToggle(widget.seriesId),
+      );
+      if (!mounted) return;
+      if (response.success) {
+        setState(
+          () => _externalBookmarked = response.payload is Map
+              ? response.payload['bookmarked'] == true ||
+                    response.payload['is_bookmarked'] == true
+              : !_externalBookmarked,
+        );
+      } else {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(response.message)));
+      }
+    });
+  }
+
+  Future<bool> _qualifyExternalRead() async {
+    if (_isLocked || _externalReadToken.isEmpty) return false;
+    final response = await ApiService.post(
+      'reader/series/${widget.seriesId}/episodes/${widget.episodeId}/external-read',
+      body: {'token': _externalReadToken},
+    );
+    if (!mounted) return false;
+    if (response.success && response.payload is Map) {
+      return response.payload['qualified'] == true;
+    }
+    if ([401, 403, 404, 409, 410].contains(response.statusCode)) {
+      await _fetchEpisodePages();
+    }
+    return false;
+  }
+
+  void _openNeighbour(Map<String, dynamic> episode) {
+    final id = (episode['id'] as num?)?.toInt();
+    if (id == null) return;
+    Navigator.pushReplacement(
+      context,
+      MaterialPageRoute(
+        builder: (_) => ReadingScreen(seriesId: widget.seriesId, episodeId: id),
+      ),
+    );
+  }
+
+  Widget _episodeMusicControl() => _showMusicPlayer
+      ? Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: MusicPlayerWidget(
+            musicTitle: '${_episode?['music_title'] ?? 'Musik latar'}',
+            controller: _music,
+            onClose: () {
+              _music.pause();
+              setState(() => _showMusicPlayer = false);
+            },
+          ),
+        )
+      : Align(
+          alignment: Alignment.centerRight,
+          child: TextButton.icon(
+            onPressed: () {
+              setState(() => _showMusicPlayer = true);
+            },
+            icon: const Icon(Icons.music_note_outlined),
+            label: const Text('Kontrol musik'),
+          ),
+        );
 
   Future<void> _saveProgress(int pageIndex) async {
     if (_isLocked || _pages.isEmpty) return;
@@ -673,11 +878,16 @@ class _ReadingScreenState extends State<ReadingScreen> {
               const SizedBox(height: 8),
               Text(
                 'Kamu masih kurang ${coinsRequired - userCoins} Koin untuk membuka episode ini.',
-                style: const TextStyle(color: Colors.red, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  color: Colors.red,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
             ] else ...[
               const SizedBox(height: 8),
-              Text('Sisa saldo setelah buka: ${userCoins - coinsRequired} Koin'),
+              Text(
+                'Sisa saldo setelah buka: ${userCoins - coinsRequired} Koin',
+              ),
             ],
           ],
         ),
@@ -792,6 +1002,58 @@ class _ReadingScreenState extends State<ReadingScreen> {
     });
   }
 
+  Widget _modernPlayer(AuthProvider auth) => Column(
+    children: [
+      if (_musicUrl.isNotEmpty) _episodeMusicControl(),
+      Expanded(
+        child: ModernPhonePlayer(
+          key: ValueKey(
+            '${auth.user?['id'] ?? 'guest'}:${widget.seriesId}:${widget.episodeId}',
+          ),
+          seriesId: widget.seriesId,
+          episodeId: widget.episodeId,
+          episodeTitle: _episode?['title']?.toString(),
+          phoneConfig: _phoneConfig,
+          auScript: parseJsonMap(_auScript),
+          characters: _characters,
+          fullScreen: true,
+          modernPasscodeRequired: _modernPasscodeRequired,
+          onReaderDocumentLoaded: (document) => setState(() {
+            _phoneConfig = parseJsonMap(document['phone']);
+            _auScript = parseJsonMap(document['script']);
+            _characters = modernCast(_phoneConfig['characters']);
+          }),
+          onBack: _requestExit,
+        ),
+      ),
+    ],
+  );
+
+  Widget _externalPlayer() => ModernExternalWebView(
+    key: ValueKey('external:${widget.seriesId}:${widget.episodeId}'),
+    url: _externalUrl,
+    title: '${_episode?['title'] ?? 'AU Modern'}',
+    onBack: _requestExit,
+    onReport: () => ReportDialog.show(
+      context,
+      targetType: 'episode',
+      targetId: widget.episodeId,
+    ),
+    onLike: _toggleEpisodeLike,
+    liked: _isEpisodeLiked,
+    likeCount: _episodeLikeCount,
+    onComments: () => CommentDrawer.show(context, widget.episodeId),
+    onBookmark: _toggleExternalBookmark,
+    bookmarked: _externalBookmarked,
+    onShare: _shareActiveSlide,
+    onPrevious: _prevEpisode == null
+        ? null
+        : () => _openNeighbour(_prevEpisode!),
+    onNext: _nextEpisode == null ? null : () => _openNeighbour(_nextEpisode!),
+    onQualifiedRead: _qualifyExternalRead,
+    musicControl: _musicUrl.isEmpty ? null : _episodeMusicControl(),
+  );
+
   @override
   Widget build(BuildContext context) {
     if (_isLoading) {
@@ -807,13 +1069,28 @@ class _ReadingScreenState extends State<ReadingScreen> {
       return Scaffold(
         backgroundColor: t.readerBackground,
         appBar: AppBar(
-          title: const Text('Error'),
+          title: const Text('Episode belum tersedia'),
           backgroundColor: t.readerBackground,
         ),
         body: Center(
-          child: Text(
-            'Gagal memuat episode',
-            style: TextStyle(color: t.textPrimary),
+          child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  _readError.isEmpty ? 'Gagal memuat episode' : _readError,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: t.textPrimary),
+                ),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: _fetchEpisodePages,
+                  icon: const Icon(Icons.refresh),
+                  label: const Text('Coba lagi'),
+                ),
+              ],
+            ),
           ),
         ),
       );
@@ -834,7 +1111,14 @@ class _ReadingScreenState extends State<ReadingScreen> {
     final total = _pages.length;
     final isDarkReader = effectiveBrightness == Brightness.dark;
     final isModernMode =
-        !_isLocked && (_auType == 'modern' || _phoneConfig.isNotEmpty);
+        !_isLocked &&
+        (_modernPasscodeRequired ||
+            shouldOpenModernReader(
+              auType: _auType,
+              phoneConfig: _phoneConfig,
+              auScript: _auScript,
+              pageCount: _pages.length,
+            ));
 
     return PopScope(
       canPop: false,
@@ -857,16 +1141,10 @@ class _ReadingScreenState extends State<ReadingScreen> {
         child: Scaffold(
           backgroundColor: isModernMode ? Colors.black : t.readerBackground,
           body: SafeArea(
-            child: isModernMode
-                ? ModernPhonePlayer(
-                    seriesId: widget.seriesId,
-                    episodeId: widget.episodeId,
-                    phoneConfig: _phoneConfig,
-                    auScript: parseJsonMap(_auScript),
-                    characters: _characters,
-                    fullScreen: true,
-                    onBack: _requestExit,
-                  )
+            child: !_isLocked && _modernSourceType == 'external_link'
+                ? _externalPlayer()
+                : isModernMode
+                ? _modernPlayer(auth)
                 : GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTap: () => setState(() => _showToolbar = !_showToolbar),
@@ -950,8 +1228,9 @@ class _ReadingScreenState extends State<ReadingScreen> {
                                       _panelBookmarked[activeUid] ?? false,
                                   onPanelBookmark: _togglePanelBookmark,
                                   onPanelComments: () => _openPanelComments(t),
-                                  onPanelShare:
-                                      _pages.isNotEmpty ? _shareActiveSlide : null,
+                                  onPanelShare: _pages.isNotEmpty
+                                      ? _shareActiveSlide
+                                      : null,
                                   onLike: _toggleEpisodeLike,
                                   onComments: () => CommentDrawer.show(
                                     context,
@@ -1004,8 +1283,9 @@ class _ReadingScreenState extends State<ReadingScreen> {
     return const [];
   }
 
-  String _pageLabel(int page, int total) =>
-      total == 0 ? 'AU Classic' : (page >= total ? 'Selesai' : '${page + 1}/$total');
+  String _pageLabel(int page, int total) => total == 0
+      ? 'AU Classic'
+      : (page >= total ? 'Selesai' : '${page + 1}/$total');
 
   ({String label, double progressValue, int percent}) _pageMetrics(
     int page,
@@ -1099,6 +1379,25 @@ class _ReadingScreenState extends State<ReadingScreen> {
               color: t.accent,
             ),
           ),
+          const SizedBox(height: 14),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: t.surfaceAlt,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: t.border, width: t.borderWidth),
+            ),
+            child: Text(
+              _auType == 'modern'
+                  ? 'AU Modern | Simulasi HP'
+                  : 'AU Classic | Cerita visual',
+              style: TextStyle(
+                color: t.textSecondary,
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
           const SizedBox(height: 18),
           Text(
             _isOwnEpisode ? 'Episode Premium Kamu' : 'Episode Terkunci',
@@ -1172,10 +1471,12 @@ class _ReadingScreenState extends State<ReadingScreen> {
               onPressed: _isOwnEpisode
                   ? _requestExit
                   : (_isUnlocking
-                      ? null
-                      : () => _confirmUnlockEpisode(coinsRequired is int
-                          ? coinsRequired
-                          : int.tryParse('$coinsRequired') ?? 0)),
+                        ? null
+                        : () => _confirmUnlockEpisode(
+                            coinsRequired is int
+                                ? coinsRequired
+                                : int.tryParse('$coinsRequired') ?? 0,
+                          )),
               child: _isUnlocking
                   ? SizedBox(
                       width: 20,
@@ -1327,13 +1628,21 @@ class _ReadingScreenState extends State<ReadingScreen> {
                               ),
                             );
                           },
-                          icon: const Icon(Icons.chevron_left_rounded, size: 18),
+                          icon: const Icon(
+                            Icons.chevron_left_rounded,
+                            size: 18,
+                          ),
                           label: const Text('Prev Part'),
                           style: OutlinedButton.styleFrom(
                             foregroundColor: t.textPrimary,
-                            side: BorderSide(color: t.border, width: t.borderWidth),
+                            side: BorderSide(
+                              color: t.border,
+                              width: t.borderWidth,
+                            ),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(t.controlRadius),
+                              borderRadius: BorderRadius.circular(
+                                t.controlRadius,
+                              ),
                             ),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),
@@ -1358,15 +1667,23 @@ class _ReadingScreenState extends State<ReadingScreen> {
                               ),
                             );
                           },
-                          icon: const Icon(Icons.chevron_right_rounded, size: 18),
+                          icon: const Icon(
+                            Icons.chevron_right_rounded,
+                            size: 18,
+                          ),
                           label: const Text('Next Part'),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: t.surfaceAlt,
                             foregroundColor: t.textPrimary,
                             elevation: 0,
-                            side: BorderSide(color: t.border, width: t.borderWidth),
+                            side: BorderSide(
+                              color: t.border,
+                              width: t.borderWidth,
+                            ),
                             shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(t.controlRadius),
+                              borderRadius: BorderRadius.circular(
+                                t.controlRadius,
+                              ),
                             ),
                             padding: const EdgeInsets.symmetric(vertical: 12),
                           ),

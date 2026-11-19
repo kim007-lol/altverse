@@ -1,6 +1,7 @@
 package admin
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"aureader/backend/controllers"
+	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
@@ -20,6 +22,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type CoinController struct {
@@ -392,6 +395,42 @@ func (h *CoinController) GetTopUpProof(c *gin.Context) {
 	_, _ = io.Copy(c.Writer, stream.Body)
 }
 
+func (h *CoinController) requireUploadedTopUpProof(ctx context.Context, raw *string) error {
+	missing := func() error {
+		return errorhandler.NewValidation("Bukti pembayaran belum ada atau tidak valid. Unggah screenshot bukti melalui pesanan ini sebelum menyetujui pembayaran.")
+	}
+	if raw == nil || strings.TrimSpace(*raw) == "" {
+		return missing()
+	}
+	value := strings.TrimSpace(*raw)
+	key := extractProofKey(value)
+	if key == "" {
+		return missing()
+	}
+	if h.storage == nil {
+		return errorhandler.NewServiceUnavailable("Bukti pembayaran belum dapat diperiksa. Coba lagi nanti.")
+	}
+	// Only the authenticated proof upload endpoint may attach a new proof.
+	// Historical stored keys/URLs remain readable, but checkout URLs or an
+	// unrelated host with a matching path must not count as an uploaded file.
+	if value != key && value != "r2://"+key && value != h.storage.PublicURL(key) {
+		return missing()
+	}
+	proofCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	head, err := h.storage.Head(proofCtx, key)
+	if err != nil {
+		if r2.IsObjectMissing(err) {
+			return missing()
+		}
+		return errorhandler.NewServiceUnavailable("Bukti pembayaran belum dapat diperiksa. Coba lagi nanti.")
+	}
+	if head.Size <= 0 || !strings.HasPrefix(strings.ToLower(strings.TrimSpace(head.ContentType)), "image/") {
+		return missing()
+	}
+	return nil
+}
+
 // ProcessTopUp approves or rejects a pending QRIS order (Coin Top-Up or Author Pro) atomically.
 // POST /admin/topups/:id/process  Body: {"approved": true|false}
 func (h *CoinController) ProcessTopUp(c *gin.Context) {
@@ -414,12 +453,18 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 
 	err = h.db.Transaction(func(tx *gorm.DB) error {
 		var topup models.TopUp
-		if err := tx.Where("id = ?", topupID).First(&topup).Error; err != nil {
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ?", topupID).First(&topup).Error; err != nil {
 			return err
+		}
+		if topup.Status != "pending" {
+			return errTopUpAlreadyProcessed
 		}
 		processedTopup = topup
 
 		if *req.Approved {
+			if err := h.requireUploadedTopUpProof(c.Request.Context(), topup.PaymentURL); err != nil {
+				return err
+			}
 			txID := fmt.Sprintf("QRIS-ADM-%d-%d", adminID, time.Now().UnixNano())
 			res := tx.Model(&models.TopUp{}).
 				Where("id = ? AND status = 'pending'", topup.ID).
@@ -501,7 +546,12 @@ func (h *CoinController) ProcessTopUp(c *gin.Context) {
 		case errors.Is(err, errTopUpAlreadyProcessed):
 			helper.Conflict(c, "Pesanan top-up ini sudah diproses sebelumnya.")
 		default:
-			helper.InternalError(c, "failed to process top-up")
+			var appErr *errorhandler.AppError
+			if errors.As(err, &appErr) {
+				controllers.HandleErr(c, appErr)
+			} else {
+				helper.InternalError(c, "Pembayaran belum berhasil diproses. Coba lagi.")
+			}
 		}
 		return
 	}

@@ -56,4 +56,30 @@ func TestValidateModernQuota_FreeVsPro(t *testing.T) {
 	if err := validateModernQuota(freeSeries, &flowAudio); err == nil {
 		t.Fatalf("expected Free Author to be rejected for custom call audio in flow.scenes")
 	}
+
+	// Audio media for a YouTube scene is not the Pro call-audio feature.
+	youtubeAudio := `{"format_version":2,"flow":{"start":"s1","scenes":[{"id":"s1","type":"youtube","audio_url":"https://cdn.example/video.mp3"}]}}`
+	if err := validateModernQuota(freeSeries, &youtubeAudio); err != nil {
+		t.Fatalf("ordinary scene media should remain available for Free Author, got: %v", err)
+	}
+	facetimeAudio := `{"format_version":2,"flow":{"start":"s1","scenes":[{"id":"s1","type":"facetime","audio_url":"https://cdn.example/ring.mp3"}]}}`
+	if err := validateModernQuota(freeSeries, &facetimeAudio); err == nil {
+		t.Fatal("custom audio on FaceTime must require Author Pro")
+	}
+
+	// A previously active Pro subscription must stop granting Pro features once expired.
+	expired := time.Now().Add(-time.Hour)
+	expiredSeries := &models.Series{AuType: "modern", Author: models.User{AuthorProUntil: &expired}}
+	if err := validateModernQuota(expiredSeries, &flowSixteen); err == nil {
+		t.Fatal("expired Author Pro must be subject to Free scene quota")
+	}
+}
+
+func TestLegacyModernPublishStillAppliesFreeQuota(t *testing.T) {
+	series := &models.Series{AuType: "modern", Author: models.User{}}
+	tooMany := `{"format_version":2,"flow":{"start":"s0","scenes":[{"id":"s0"},{"id":"s1"},{"id":"s2"},{"id":"s3"},{"id":"s4"},{"id":"s5"},{"id":"s6"},{"id":"s7"},{"id":"s8"},{"id":"s9"},{"id":"s10"},{"id":"s11"},{"id":"s12"},{"id":"s13"},{"id":"s14"},{"id":"s15"}]}}`
+	svc := &episodeService{}
+	if err := svc.validateLegacyModernPublish(series, &models.Episode{AuScript: &tooMany}, nil); err == nil {
+		t.Fatal("legacy Modern publish must enforce the Free scene quota")
+	}
 }

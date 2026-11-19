@@ -1,25 +1,33 @@
+import 'dart:async';
 import 'dart:convert';
+import '../widgets/episode_music_picker.dart';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../../../core/services/auth_provider.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/services/image_service.dart';
 import '../../../core/utils/user_message.dart';
 import '../studio/classic_capture_engine.dart';
 import '../studio/classic_fase3_editor_panel.dart';
 import '../studio/classic_fase4_editor_panel.dart';
 import '../studio/classic_fase6_editor_panel.dart';
 import '../studio/classic_fase6_logic.dart';
+import '../studio/classic_local_draft.dart';
 import '../studio/classic_panel_tokens.dart';
 import '../studio/classic_post_editor_panel.dart';
 import '../studio/classic_qc_carousel_sheet.dart';
 import '../studio/classic_slide_canvas.dart';
 import '../studio/classic_studio_logic.dart';
 import '../studio/classic_studio_sheets.dart';
+import '../studio/classic_message_editor.dart';
 
 class ClassicStudioScreen extends StatefulWidget {
   final int seriesId;
@@ -27,6 +35,7 @@ class ClassicStudioScreen extends StatefulWidget {
   final String episodeTitle;
   final dynamic initialAuScript;
   final dynamic initialCharacters;
+  final ClassicLocalDraft? playgroundDraft;
 
   const ClassicStudioScreen({
     super.key,
@@ -35,6 +44,7 @@ class ClassicStudioScreen extends StatefulWidget {
     required this.episodeTitle,
     this.initialAuScript,
     this.initialCharacters,
+    this.playgroundDraft,
   });
 
   @override
@@ -57,38 +67,64 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
 
   final ClassicCaptureEngine _captureEngine = ClassicCaptureEngine();
   final TextEditingController _msgCtrl = TextEditingController();
-  final TextEditingController _watermarkCtrl =
-      TextEditingController(text: ClassicPanelTokens.defaultWatermark);
+  final TextEditingController _watermarkCtrl = TextEditingController(
+    text: ClassicPanelTokens.defaultWatermark,
+  );
 
   List<ClassicCastMember> _cast = [];
-  ClassicUndoStack<List<Map<String, dynamic>>> _history =
-      ClassicUndoStack(const [], maxSteps: 25);
+  ClassicUndoStack<List<Map<String, dynamic>>> _history = ClassicUndoStack(
+    const [],
+    maxSteps: 25,
+  );
 
   int _selectedIdx = 0;
   String _aspectRatio = '4:5';
   String _activeSpeakerKey = 'me';
   String _msgKind = 'text';
+  String _bubbleColor = 'auto';
+  final List<String> _composerPhotos = [];
+  bool _uploadingComposerPhoto = false;
   bool _loading = true;
   bool _saving = false;
   bool _isPreviewMode = false;
   String? _renderProgress;
   Set<String> _knownServerUids = {};
+  Map<String, String> _panelErrors = {};
   Map<String, dynamic> _classicSettings = const {};
   List<Map<String, dynamic>> _panelTemplates = const [];
   bool _exportingZip = false;
+  String? _draftAccount;
+  int _editGeneration = 0;
+  Map<String, dynamic>? _recoveryDraft;
+  bool _recoveryPending = false;
+  ClassicLocalDraft? _importedPlayground;
+  final TextEditingController _groupNameCtrl = TextEditingController();
+  final TextEditingController _sbTimeCtrl = TextEditingController(
+    text: '21:15',
+  );
+  final TextEditingController _sbCarrierCtrl = TextEditingController();
+  final TextEditingController _sbBatteryCtrl = TextEditingController(
+    text: '78',
+  );
 
   List<Map<String, dynamic>> get _panels => _history.present;
 
   Map<String, dynamic>? get _selectedPanel =>
       _panels.isNotEmpty && _selectedIdx < _panels.length
-          ? _panels[_selectedIdx]
-          : null;
+      ? _panels[_selectedIdx]
+      : null;
 
   @override
   void initState() {
     super.initState();
     _hydrateInitialSync();
-    _loadStudio();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      try {
+        _draftAccount = context.read<AuthProvider>().user?['id']?.toString();
+      } catch (_) {}
+      unawaited(_loadStudio());
+    });
   }
 
   void _hydrateInitialSync() {
@@ -118,34 +154,151 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
   void dispose() {
     _msgCtrl.dispose();
     _watermarkCtrl.dispose();
+    _groupNameCtrl.dispose();
+    _sbTimeCtrl.dispose();
+    _sbCarrierCtrl.dispose();
+    _sbBatteryCtrl.dispose();
     super.dispose();
+  }
+
+  String get _episodeDraftKey =>
+      'altverse_classic_studio_draft_${Uri.encodeComponent(_draftAccount ?? 'preview')}_ep_${widget.episodeId}_v3';
+
+  void _syncInspectorControllersFromPanel(Map<String, dynamic>? panel) {
+    final doc =
+        (panel?['doc_json'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final groupName = (doc['groupName'] ?? '').toString();
+    if (_groupNameCtrl.text != groupName) _groupNameCtrl.text = groupName;
+    final sb =
+        (doc['statusBar'] as Map?)?.cast<String, dynamic>() ??
+        ClassicStudioLogic.statusBarPresets['malam_2115']!;
+    final sbTime = (sb['time'] ?? '21:15').toString();
+    final sbCarrier = (sb['carrier'] ?? '').toString();
+    final sbBattery = ((sb['battery'] as num?)?.toInt() ?? 80).toString();
+    if (_sbTimeCtrl.text != sbTime) _sbTimeCtrl.text = sbTime;
+    if (_sbCarrierCtrl.text != sbCarrier) _sbCarrierCtrl.text = sbCarrier;
+    if (_sbBatteryCtrl.text != sbBattery) _sbBatteryCtrl.text = sbBattery;
+  }
+
+  Future<void> _saveEpisodeDraftLocal(List<Map<String, dynamic>> panels) async {
+    try {
+      if (_draftAccount == null || _recoveryPending) return;
+      final prefs = await SharedPreferences.getInstance();
+      final draft = {
+        'aspect_ratio': _aspectRatio,
+        'watermark_text': _watermarkCtrl.text,
+        'panels': panels,
+        'known_server_uids': _knownServerUids.toList(),
+        'cast': _cast
+            .map(
+              (c) => {
+                'char_key': c.charKey,
+                'display_name': c.displayName,
+                'handle': c.handle,
+                'avatar_url': c.avatarUrl,
+                'avatar_color': c.avatarColor,
+                'verified_tier': c.verifiedTier,
+                'role_color': c.roleColor,
+                'role_tag': c.roleTag,
+                'is_protagonist': c.isProtagonist,
+              },
+            )
+            .toList(),
+        'classic_settings': _classicSettings,
+        'selected_index': _selectedIdx,
+        'updated_at': DateTime.now().toIso8601String(),
+      };
+      await prefs.setString(_episodeDraftKey, jsonEncode(draft));
+    } catch (_) {}
+  }
+
+  Future<void> _clearEpisodeDraftLocal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_episodeDraftKey);
+    } catch (_) {}
+  }
+
+  Future<List<Map<String, dynamic>>?> _loadEpisodeDraftLocal() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_episodeDraftKey);
+      if (raw == null || raw.isEmpty) return null;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return null;
+      _recoveryDraft = Map<String, dynamic>.from(decoded);
+      final rawPanels = decoded['panels'];
+      if (rawPanels is! List) return null;
+      return rawPanels
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+    } catch (_) {
+      return null;
+    }
   }
 
   void _commitPanels(List<Map<String, dynamic>> next) {
     final normalized = [
       for (var i = 0; i < next.length; i++)
-        {...ClassicStudioLogic.cloneMap(next[i]), 'sort_order': i + 1}
+        {
+          ...ClassicStudioLogic.cloneMap(next[i]),
+          'sort_order': i + 1,
+          'aspect_ratio': _aspectRatio,
+          'doc_json': {
+            ...((next[i]['doc_json'] as Map?)?.cast<String, dynamic>() ?? {}),
+            'aspectRatio': _aspectRatio,
+          },
+        },
     ];
+    _editGeneration++;
     setState(() => _history = _history.push(normalized));
+    _syncInspectorControllersFromPanel(_selectedPanel);
+    unawaited(_saveEpisodeDraftLocal(normalized));
   }
 
   Future<void> _loadStudio() async {
     if (_panels.isEmpty) {
       setState(() => _loading = true);
     }
+    final generation = _editGeneration;
+    final local = await _loadEpisodeDraftLocal();
+    final pending = widget.playgroundDraft ?? await ClassicLocalDraftStore().load();
+    final account = _draftAccount;
+    final playground = account != null &&
+            pending != null &&
+            pending.targetsEpisode(account, widget.seriesId, widget.episodeId)
+        ? pending
+        : null;
+    if (!mounted) return;
+    _recoveryPending = local != null;
     try {
+      final templatesResponse = await ApiService.get(
+        'author/series/${widget.seriesId}/classic-templates',
+        forceRefresh: true,
+      );
+      final sharedTemplates = templatesResponse.success
+          ? ((templatesResponse.payload as Map?)?['templates'] as List?)
+          : null;
       final res = await ApiService.get(
         ApiEndpoints.authorEpisodeClassicStudio(widget.episodeId),
         forceRefresh: true,
       );
+      if (!mounted) return;
       if (res.success && res.data is Map<String, dynamic>) {
-        final data = res.data as Map<String, dynamic>;
+        final data = (res.payload as Map).cast<String, dynamic>();
         final ratio = (data['classic_aspect_ratio'] ?? '4:5').toString();
-        final settings = (data['classic_settings'] as Map?)?.cast<String, dynamic>() ?? {};
+        final settings =
+            (data['classic_settings'] as Map?)?.cast<String, dynamic>() ?? {};
         final wm = ClassicPanelTokens.clampWatermarkText(
           settings['watermark_text']?.toString(),
         );
-        final templates = ClassicFase6Logic.extractTemplatesFromSettings(settings);
+        final templates = sharedTemplates == null
+            ? ClassicFase6Logic.extractTemplatesFromSettings(settings)
+            : sharedTemplates
+                  .whereType<Map>()
+                  .map((m) => m.cast<String, dynamic>())
+                  .toList();
         final rawChars = (data['characters'] as List?) ?? const [];
         final parsedChars = rawChars
             .whereType<Map>()
@@ -154,13 +307,16 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         final rawPanels = (data['panels'] as List?) ?? const [];
         final parsedPanels = rawPanels
             .whereType<Map>()
-            .map((e) => ClassicStudioLogic.fromServerPanel(
-                  e.cast<String, dynamic>(),
-                  fallbackRatio: ratio,
-                ))
+            .map(
+              (e) => ClassicStudioLogic.fromServerPanel(
+                e.cast<String, dynamic>(),
+                fallbackRatio: ratio,
+              ),
+            )
             .toList();
+        _importedPlayground = playground;
 
-        if (parsedPanels.isNotEmpty) {
+        if (parsedPanels.isNotEmpty && generation == _editGeneration) {
           setState(() {
             _aspectRatio = ClassicPanelTokens.ratioSpec(ratio).ratio;
             _watermarkCtrl.text = wm;
@@ -175,11 +331,31 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
             _history = ClassicUndoStack(parsedPanels, maxSteps: 25);
             _loading = false;
           });
+          _syncInspectorControllersFromPanel(_selectedPanel);
+          await _offerDraftRecovery(local);
           return;
         }
         _classicSettings = Map<String, dynamic>.from(settings);
         _panelTemplates = templates;
         _cast = parsedChars;
+        if (local == null && playground != null && playground.panels.isNotEmpty &&
+            generation == _editGeneration) {
+          setState(() {
+            _aspectRatio = playground.aspectRatio;
+            _watermarkCtrl.text = playground.watermarkText;
+            _history = ClassicUndoStack(playground.studioPanels(), maxSteps: 25);
+            _loading = false;
+            if (_cast.isNotEmpty) _activeSpeakerKey = _cast.first.charKey;
+          });
+          _syncInspectorControllersFromPanel(_selectedPanel);
+          await _saveEpisodeDraftLocal(_panels);
+          if (mounted) {
+            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+              content: Text('Draf Playground dibuka. Tekan Simpan & Render untuk menyimpannya ke akun.'),
+            ));
+          }
+          return;
+        }
       }
     } catch (_) {}
 
@@ -196,8 +372,11 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     }
 
     final migrated = _tryMigrateLegacyScript(widget.initialAuScript);
+    final localDraftPanels = local;
     final initialPanels = migrated.isNotEmpty
         ? migrated
+        : (localDraftPanels != null && localDraftPanels.isNotEmpty)
+        ? localDraftPanels
         : (_panels.isNotEmpty ? _panels : [_makeStarterPanel()]);
     if (!mounted) return;
     setState(() {
@@ -207,6 +386,103 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       _history = ClassicUndoStack(initialPanels, maxSteps: 25);
       _loading = false;
     });
+    _recoveryPending = false;
+    if (_recoveryDraft != null) {
+      final draft = _recoveryDraft!;
+      _aspectRatio = ClassicPanelTokens.ratioSpec(
+        '${draft['aspect_ratio'] ?? _aspectRatio}',
+      ).ratio;
+      _watermarkCtrl.text = '${draft['watermark_text'] ?? _watermarkCtrl.text}';
+      _knownServerUids.addAll(
+        ((draft['known_server_uids'] as List?) ?? []).map((v) => '$v'),
+      );
+      if (draft['cast'] is List) {
+        _cast = (draft['cast'] as List)
+            .whereType<Map>()
+            .map((raw) => ClassicCastMember.fromJson(raw.cast<String, dynamic>()))
+            .toList();
+      }
+    }
+    _syncInspectorControllersFromPanel(_selectedPanel);
+    if (localDraftPanels != null &&
+        localDraftPanels.isNotEmpty &&
+        migrated.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Draf lokal studio sebelumnya dipulihkan.'),
+        ),
+      );
+    }
+  }
+
+  Future<void> _offerDraftRecovery(List<Map<String, dynamic>>? panels) async {
+    if (!mounted || panels == null || _recoveryDraft == null) {
+      _recoveryPending = false;
+      return;
+    }
+    if (jsonEncode(panels) == jsonEncode(_panels)) {
+      _recoveryPending = false;
+      return;
+    }
+    final use = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Pulihkan draf lokal?'),
+        content: const Text(
+          'Ada perubahan pada perangkat ini yang belum sama dengan server.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Gunakan server'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Pulihkan draf'),
+          ),
+        ],
+      ),
+    );
+    if (!mounted) return;
+    if (use == true) {
+      final draft = _recoveryDraft!;
+      setState(() {
+        _aspectRatio = ClassicPanelTokens.ratioSpec(
+          '${draft['aspect_ratio'] ?? _aspectRatio}',
+        ).ratio;
+        _watermarkCtrl.text =
+            '${draft['watermark_text'] ?? _watermarkCtrl.text}';
+        _knownServerUids.addAll(
+          ((draft['known_server_uids'] as List?) ?? []).map((v) => '$v'),
+        );
+        _classicSettings =
+            (draft['classic_settings'] as Map?)?.cast<String, dynamic>() ??
+            _classicSettings;
+        if (draft['cast'] is List) {
+          _cast = (draft['cast'] as List)
+              .whereType<Map>()
+              .map((raw) => ClassicCastMember.fromJson(raw.cast<String, dynamic>()))
+              .toList();
+        }
+        _selectedIdx = ((draft['selected_index'] as num?)?.toInt() ?? 0).clamp(
+          0,
+          (panels.length - 1).clamp(0, 100000),
+        );
+        _history = ClassicUndoStack(panels, maxSteps: 25);
+      });
+    } else {
+      final prefs = await SharedPreferences.getInstance();
+      final raw = prefs.getString(_episodeDraftKey);
+      if (raw != null) {
+        await prefs.setString(
+          '${_episodeDraftKey}_recovery_${DateTime.now().millisecondsSinceEpoch}',
+          raw,
+        );
+      }
+    }
+    _recoveryPending = false;
+    _syncInspectorControllersFromPanel(_selectedPanel);
   }
 
   List<Map<String, dynamic>> _tryMigrateLegacyScript(dynamic raw) {
@@ -220,7 +496,6 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
 
   Map<String, dynamic> _makeStarterPanel() {
     final firstKey = _cast.isNotEmpty ? _cast.first.charKey : 'c_lead';
-    final firstName = _cast.isNotEmpty ? _cast.first.displayName : 'Haechan';
     return {
       'client_uid': ClassicStudioLogic.makeUid('slide'),
       'sort_order': 1,
@@ -231,29 +506,14 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       'needs_rerender': true,
       'doc_json': {
         'contactId': firstKey,
-        'statusBar': ClassicStudioLogic.statusBarPresets['malam_2115']!,
-        'watermarkText': ClassicPanelTokens.clampWatermarkText(_watermarkCtrl.text),
-        'messages': [
-          {
-            'id': ClassicStudioLogic.makeUid('m'),
-            'kind': 'text',
-            'senderId': firstKey,
-            'sender': firstName,
-            'text': 'Kamu masih nunggu di sana?',
-            'time': '21:14',
-            'isMe': false,
-          },
-          {
-            'id': ClassicStudioLogic.makeUid('m'),
-            'kind': 'text',
-            'senderId': 'me',
-            'sender': 'Kamu',
-            'text': 'Masih kok, buruan ke sini.',
-            'time': '21:15',
-            'isMe': true,
-            'status': 'read',
-          },
-        ],
+        'statusBar': Map<String, dynamic>.from(
+          ClassicStudioLogic.statusBarPresets['malam_2115']!,
+        ),
+        'messageArea': 'imessage',
+        'watermarkText': ClassicPanelTokens.clampWatermarkText(
+          _watermarkCtrl.text,
+        ),
+        'messages': <Map<String, dynamic>>[],
       },
     };
   }
@@ -263,7 +523,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     if (cur == null) return;
     final next = [
       for (var i = 0; i < _panels.length; i++)
-        i == _selectedIdx ? {..._panels[i], ...patch, 'needs_rerender': true} : _panels[i]
+        i == _selectedIdx
+            ? {..._panels[i], ...patch, 'needs_rerender': true}
+            : _panels[i],
     ];
     _commitPanels(next);
   }
@@ -281,7 +543,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     final cur = _selectedPanel;
     if (cur == null) return;
     final text = _msgCtrl.text.trim();
-    if (text.isEmpty && _msgKind == 'text') return;
+    if (text.isEmpty && _msgKind == 'text' && _composerPhotos.isEmpty) return;
     final doc = (cur['doc_json'] as Map?)?.cast<String, dynamic>() ?? {};
     final msgs = ((doc['messages'] as List?) ?? const [])
         .whereType<Map>()
@@ -289,16 +551,23 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         .toList();
     if (msgs.length >= 40) return;
 
+    final sb = (doc['statusBar'] as Map?)?.cast<String, dynamic>() ?? const {};
+    final defaultTime = (sb['time'] ?? '21:15').toString().trim();
     final isMe = _activeSpeakerKey == 'me';
-    final speaker = _cast.where((c) => c.charKey == _activeSpeakerKey).firstOrNull;
+    final speaker = _cast
+        .where((c) => c.charKey == _activeSpeakerKey)
+        .firstOrNull;
     msgs.add({
       'id': ClassicStudioLogic.makeUid('m'),
       'kind': _msgKind,
       'senderId': isMe ? 'me' : _activeSpeakerKey,
       'sender': isMe ? 'Kamu' : (speaker?.displayName ?? 'Karakter'),
       'text': _msgKind == 'typing' ? '...' : text,
-      'time': '21:15',
+      'time': defaultTime.isEmpty ? '21:15' : defaultTime,
       'isMe': isMe,
+      if (_bubbleColor != 'auto') 'bubbleColor': _bubbleColor,
+      if (_composerPhotos.isNotEmpty)
+        'photos': List<String>.from(_composerPhotos),
       'status': 'read',
     });
 
@@ -307,6 +576,98 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       'messages': msgs,
     });
     _msgCtrl.clear();
+    if (_composerPhotos.isNotEmpty) {
+      setState(() => _composerPhotos.clear());
+    }
+  }
+
+  void _moveMessage(int msgIdx, int delta) {
+    final cur = _selectedPanel;
+    if (cur == null) return;
+    final doc = (cur['doc_json'] as Map?)?.cast<String, dynamic>() ?? {};
+    final movedDoc = ClassicStudioLogic.moveChatMessage(
+      doc,
+      msgIdx,
+      msgIdx + delta,
+    );
+    _patchSelectedDoc({'messages': movedDoc['messages']});
+  }
+
+  Future<void> _confirmAndDeleteMessage(int msgIdx, String label) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF181B26),
+        title: const Text(
+          'Konfirmasi Hapus Pesan',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: Text(
+          'Yakin ingin menghapus $label?',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final cur = _selectedPanel;
+    if (cur == null) return;
+    final doc = (cur['doc_json'] as Map?)?.cast<String, dynamic>() ?? {};
+    final msgs = ((doc['messages'] as List?) ?? const [])
+        .whereType<Map>()
+        .map((m) => m.cast<String, dynamic>())
+        .toList();
+    if (msgIdx < 0 || msgIdx >= msgs.length) return;
+    msgs.removeAt(msgIdx);
+    _patchSelectedDoc({'messages': msgs});
+  }
+
+  Future<void> _confirmAndDeleteCurrentSlide() async {
+    if (_panels.length <= 1) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: const Color(0xFF181B26),
+        title: const Text(
+          'Konfirmasi Hapus Slide',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
+        content: Text(
+          'Yakin ingin menghapus Slide ${_selectedIdx + 1}/${_panels.length}?',
+          style: const TextStyle(color: Colors.white70),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Ya, Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    final next = [
+      for (var i = 0; i < _panels.length; i++)
+        if (i != _selectedIdx) _panels[i],
+    ];
+    _commitPanels(next);
+    setState(() {
+      _selectedIdx = _selectedIdx.clamp(0, next.length - 1);
+    });
   }
 
   Future<void> _openEditMessageSheet(int msgIdx) async {
@@ -318,61 +679,102 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         .map((m) => m.cast<String, dynamic>())
         .toList();
     if (msgIdx < 0 || msgIdx >= msgs.length) return;
-    final updatedText = await showClassicEditMessageSheet(
+    final currentMsg = msgs[msgIdx];
+    final updated = await showClassicRichMessageEditor(
       context,
-      blockNumber: msgIdx + 1,
-      initialText: msgs[msgIdx]['text']?.toString() ?? '',
+      message: currentMsg,
+      cast: _cast,
+      messages: msgs,
     );
-    if (updatedText == null || updatedText.isEmpty) return;
-    msgs[msgIdx] = {...msgs[msgIdx], 'text': updatedText, 'edited': true};
+    if (updated == null || !mounted) return;
+    msgs[msgIdx] = updated;
     _patchSelectedDoc({'messages': msgs});
   }
 
-  void _splitCurrentSlide() {
+  void _splitCurrentSlide([int? splitAt]) {
     final cur = _selectedPanel;
     if (cur == null) return;
     final doc = (cur['doc_json'] as Map?)?.cast<String, dynamic>() ?? {};
     final msgs = (doc['messages'] as List?) ?? const [];
     if (msgs.length < 2) return;
+    final targetIdx = splitAt ?? (msgs.length / 2).ceil();
     final split = ClassicStudioLogic.splitMessagesToNewSlide(
       cur,
-      (msgs.length / 2).ceil(),
+      targetIdx,
       carryLastContext: true,
     );
     final next = ClassicStudioLogic.cloneMap({'list': _panels})['list'] as List;
-    final list = next.whereType<Map>().map((e) => e.cast<String, dynamic>()).toList();
+    final list = next
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .toList();
     list[_selectedIdx] = split.currentUpdated;
     list.insert(_selectedIdx + 1, split.nextSlide);
     _commitPanels(list);
     setState(() => _selectedIdx = _selectedIdx + 1);
   }
 
+  String? _extractR2KeyFromUrl(String raw) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return null;
+    var val = trimmed;
+    if (val.startsWith('http://') || val.startsWith('https://')) {
+      final parsed = Uri.tryParse(val);
+      if (parsed == null) return null;
+      val = parsed.path;
+    }
+    val = val
+        .replaceFirst(RegExp(r'^/+'), '')
+        .replaceFirst(
+          RegExp(r'^(?:api/(?:v1/)?images/+|images/+)', caseSensitive: false),
+          '',
+        );
+    return val.isEmpty ? null : val;
+  }
+
   Future<void> _addOrEditCharacter({ClassicCastMember? existing}) async {
-    final result = await showClassicCastEditorSheet(context, existing: existing);
+    final result = await showClassicCastEditorSheet(
+      context,
+      existing: existing,
+    );
     if (result == null) return;
+    final r2Key = _extractR2KeyFromUrl(result.avatarUrl);
     final payload = {
       'char_key': result.charKey,
       'display_name': result.displayName,
       'handle': result.handle,
+      'avatar_r2_key': ?r2Key,
       'avatar_color': result.avatarColor,
       'role_color': result.roleColor,
       'verified_tier': result.verifiedTier,
       'sort_order': _cast.length,
     };
     if (existing == null) {
-      await ApiService.post(
+      final response=await ApiService.post(
         ApiEndpoints.authorClassicCharacters(widget.seriesId),
         body: payload,
       );
+      if(!response.success){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(userMessage(response))));return;}
+      if(!mounted)return;
       setState(() {
         _cast = [..._cast, result];
         _activeSpeakerKey = result.charKey;
       });
     } else {
-      await ApiService.put(
-        ApiEndpoints.authorClassicCharacterUpdate(widget.seriesId, existing.charKey),
+      final response=await ApiService.put(
+        ApiEndpoints.authorClassicCharacterUpdate(
+          widget.seriesId,
+          existing.charKey,
+        ),
         body: payload,
       );
+      if (!mounted) return;
+      if (!response.success) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(userMessage(response))),
+        );
+        return;
+      }
       setState(() {
         _cast = _cast
             .map((c) => c.charKey == existing.charKey ? result : c)
@@ -397,16 +799,20 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
 
   Future<bool> _syncAndRenderDirty() async {
     if (_saving) return false;
-    setState(() => _saving = true);
+    setState(() {
+      _saving = true;
+      _panelErrors = {};
+    });
     try {
       final mergedSettings = <String, dynamic>{
         ..._classicSettings,
-        'watermark_text':
-            ClassicPanelTokens.clampWatermarkText(_watermarkCtrl.text),
+        'watermark_text': ClassicPanelTokens.clampWatermarkText(
+          _watermarkCtrl.text,
+        ),
         'panel_templates': _panelTemplates,
       };
       _classicSettings = mergedSettings;
-      await ApiService.put(
+      final settingsResponse = await ApiService.put(
         ApiEndpoints.authorEpisodeClassicSettings(widget.episodeId),
         body: {
           'classic_aspect_ratio': _aspectRatio,
@@ -414,17 +820,28 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         },
       );
 
+      if (!settingsResponse.success) {
+        throw StateError(userMessage(settingsResponse));
+      }
       final savedList = <Map<String, dynamic>>[];
-      for (final panel in _panels) {
-        final doc = ClassicStudioLogic.cloneMap(
-          (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? {},
-        )
-          ..['theme'] = panel['theme'] ?? 'light'
-          ..['aspectRatio'] = panel['aspect_ratio'] ?? _aspectRatio
-          ..['watermarkText'] =
-              ClassicPanelTokens.clampWatermarkText(_watermarkCtrl.text);
+      final sourcePanels = _panels.map(ClassicStudioLogic.cloneMap).toList();
+      final generation = _editGeneration;
+      for (var pIdx = 0; pIdx < sourcePanels.length; pIdx++) {
+        final panel = sourcePanels[pIdx];
+        final pKey = (panel['panel_uid'] ?? panel['client_uid'] ?? '$pIdx')
+            .toString();
+        final doc =
+            ClassicStudioLogic.cloneMap(
+                (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? {},
+              )
+              ..['theme'] = panel['theme'] ?? 'light'
+              ..['aspectRatio'] = _aspectRatio
+              ..['watermarkText'] = ClassicPanelTokens.clampWatermarkText(
+                _watermarkCtrl.text,
+              );
 
         final body = {
+          'client_uid': panel['client_uid'] ?? panel['panel_uid'],
           'mode': panel['mode'] ?? 'chat',
           'skin': panel['skin'] ?? 'imessage_glass',
           'source_kind': panel['source_kind'] ?? 'studio',
@@ -433,32 +850,73 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         final rawUid = panel['panel_uid']?.toString() ?? '';
         final pUid = _knownServerUids.contains(rawUid) ? rawUid : '';
         final res = pUid.isNotEmpty
-            ? await ApiService.put(ApiEndpoints.authorClassicPanel(pUid), body: body)
+            ? await ApiService.put(
+                ApiEndpoints.authorClassicPanel(pUid),
+                body: body,
+              )
             : await ApiService.post(
                 ApiEndpoints.authorEpisodeClassicPanels(widget.episodeId),
                 body: body,
               );
-        if (!res.success || res.data is! Map || res.data['panel'] is! Map) {
+        if (!res.success ||
+            res.payload is! Map ||
+            (res.payload as Map)['panel'] is! Map) {
+          final errMsg = userMessage(res);
           if (mounted) {
-            ScaffoldMessenger.of(context)
-                .showSnackBar(SnackBar(content: Text(userMessage(res))));
+            setState(() => _panelErrors = {..._panelErrors, pKey: errMsg});
+            ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(
+                content: Text(errMsg),
+                backgroundColor: Colors.redAccent,
+              ),
+            );
           }
           return false;
         }
         final serverPanel = ClassicStudioLogic.fromServerPanel(
-          (res.data['panel'] as Map).cast<String, dynamic>(),
+          ((res.payload as Map)['panel'] as Map).cast<String, dynamic>(),
           fallbackRatio: _aspectRatio,
         );
-        savedList.add({...panel, ...serverPanel, 'doc_json': doc});
+        final saved = {
+          ...panel,
+          ...serverPanel,
+          'client_uid': panel['client_uid'] ?? serverPanel['client_uid'],
+          'doc_json': doc,
+        };
+        savedList.add(saved);
+        final serverUid = '${saved['panel_uid'] ?? ''}';
+        if (serverUid.isNotEmpty) _knownServerUids.add(serverUid);
+        if (mounted) {
+          final current = _panels.map(ClassicStudioLogic.cloneMap).toList();
+          final index = current.indexWhere(
+            (p) =>
+                p['client_uid'] == panel['client_uid'] ||
+                (p['panel_uid'] != null &&
+                    p['panel_uid'] == panel['panel_uid']),
+          );
+          if (index >= 0) {
+            current[index] = {
+              ...current[index],
+              'panel_uid': saved['panel_uid'],
+              'client_uid': saved['client_uid'],
+              'doc_hash': saved['doc_hash'],
+            };
+            setState(() => _history = ClassicUndoStack(current, maxSteps: 25));
+            await _saveEpisodeDraftLocal(current);
+          }
+        }
       }
 
       final aliveUids = savedList
           .map((e) => e['panel_uid']?.toString() ?? '')
           .where((u) => u.isNotEmpty)
           .toSet();
-      for (final oldUid in _knownServerUids) {
+      for (final oldUid in {..._knownServerUids}) {
         if (!aliveUids.contains(oldUid)) {
-          await ApiService.delete(ApiEndpoints.authorClassicPanel(oldUid));
+          final deleted = await ApiService.delete(
+            ApiEndpoints.authorClassicPanel(oldUid),
+          );
+          if (!deleted.success) throw StateError(userMessage(deleted));
         }
       }
       _knownServerUids = aliveUids;
@@ -468,10 +926,11 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
           .where((u) => u.isNotEmpty)
           .toList();
       if (uids.length == savedList.length && uids.isNotEmpty) {
-        await ApiService.patch(
+        final reordered = await ApiService.patch(
           ApiEndpoints.authorEpisodeClassicPanelsReorder(widget.episodeId),
           body: {'panel_uids': uids},
         );
+        if (!reordered.success) throw StateError(userMessage(reordered));
       }
 
       final dirty = ClassicStudioLogic.findDirtyPanels(savedList);
@@ -487,13 +946,14 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
             mode: (panel['mode'] ?? 'chat').toString(),
             skin: (panel['skin'] ?? 'imessage_glass').toString(),
             theme: (panel['theme'] ?? 'light').toString(),
-            aspectRatio: (panel['aspect_ratio'] ?? _aspectRatio).toString(),
+            aspectRatio: _aspectRatio,
             watermarkText: _watermarkCtrl.text,
+            slideNumber: i + 1,
             cast: _cast,
             docJson: (panel['doc_json'] as Map).cast<String, dynamic>(),
           ),
           context: context,
-          aspectRatio: (panel['aspect_ratio'] ?? _aspectRatio).toString(),
+          aspectRatio: _aspectRatio,
         );
         final tmp = File(
           '${Directory.systemTemp.path}/altverse_slide_${pUid}_${DateTime.now().millisecondsSinceEpoch}.jpg',
@@ -508,39 +968,155 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                 'doc_hash': panel['doc_hash'].toString(),
             },
           );
-          if (upRes.success && upRes.data is Map && upRes.data['panel'] is Map) {
-            final synced = ClassicStudioLogic.fromServerPanel(
-              (upRes.data['panel'] as Map).cast<String, dynamic>(),
-              fallbackRatio: _aspectRatio,
-            );
-            final idx = savedList.indexWhere((e) => e['panel_uid'] == pUid);
-            if (idx >= 0) {
-              savedList[idx] = {...savedList[idx], ...synced, 'needs_rerender': false};
+          if (!upRes.success ||
+              upRes.payload is! Map ||
+              (upRes.payload as Map)['panel'] is! Map) {
+            final errMsg = userMessage(upRes);
+            if (mounted) {
+              setState(() => _panelErrors = {..._panelErrors, pUid: errMsg});
+              ScaffoldMessenger.of(context).showSnackBar(
+                SnackBar(
+                  content: Text(errMsg),
+                  backgroundColor: Colors.redAccent,
+                ),
+              );
             }
+            return false;
+          }
+          final synced = ClassicStudioLogic.fromServerPanel(
+            ((upRes.payload as Map)['panel'] as Map).cast<String, dynamic>(),
+            fallbackRatio: _aspectRatio,
+          );
+          final idx = savedList.indexWhere((e) => e['panel_uid'] == pUid);
+          if (idx >= 0) {
+            savedList[idx] = {
+              ...savedList[idx],
+              ...synced,
+              'needs_rerender': false,
+            };
           }
         } finally {
           if (await tmp.exists()) await tmp.delete();
         }
       }
 
-      _commitPanels(savedList);
+      final verify = await ApiService.get(
+        ApiEndpoints.authorEpisodeClassicStudio(widget.episodeId),
+        forceRefresh: true,
+      );
+      if (!verify.success) {
+        throw StateError(
+          'Slide sudah dikirim tetapi verifikasi belum berhasil. Coba sinkronkan lagi.',
+        );
+      }
+      final readback = (verify.payload as Map?)?.cast<String, dynamic>() ?? {};
+      final serverPanels = ((readback['panels'] as List?) ?? [])
+          .whereType<Map>()
+          .toList();
+      final actual = [
+        for (final panel in serverPanels) '${panel['panel_uid'] ?? ''}',
+      ];
+      if (jsonEncode(actual) != jsonEncode(uids)) {
+        throw StateError(
+          'Urutan slide belum sesuai di server. Coba sinkronkan lagi.',
+        );
+      }
+      if (serverPanels.any(
+        (panel) =>
+            panel['needs_rerender'] == true ||
+            ['pending', 'failed'].contains(panel['render_status']),
+      )) {
+        throw StateError('Sebagian slide belum selesai dirender. Coba lagi.');
+      }
+      final unchanged = generation == _editGeneration;
+      if (unchanged) {
+        if(mounted)setState(()=>_history=ClassicUndoStack(savedList,maxSteps:25));
+        await _clearEpisodeDraftLocal();
+        final imported = _importedPlayground;
+        if (imported != null) {
+          try {
+            await ClassicLocalDraftStore().clearIfUnchanged(imported);
+            _importedPlayground = null;
+          } catch (_) {}
+        }
+      } else {
+        await _saveEpisodeDraftLocal(_panels);
+      }
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
               dirty.isEmpty
-                  ? 'Semua slide sinkron!'
+                  ? 'Semua slide sudah tersimpan & sinkron!'
                   : '${dirty.length} slide 1080px berhasil dirender & disimpan!',
             ),
             backgroundColor: Colors.green,
           ),
         );
       }
-      return true;
+      return unchanged;
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(errorMessage(error,fallback:error is StateError && !error.message.contains('Exception') ? error.message : 'Belum berhasil menyimpan semua slide. Tulisanmu tetap tersimpan. Coba lagi.')),
+            backgroundColor: Colors.redAccent,
+          ),
+        );
+      }
+      await _saveEpisodeDraftLocal(_panels);
+      return false;
     } finally {
       if (mounted) {
         setState(() {
           _saving = false;
+          _renderProgress = null;
+        });
+      }
+    }
+  }
+
+  Future<void> _exportSingleSlidePng() async {
+    final cur = _selectedPanel;
+    if (cur == null || _saving || _exportingZip) return;
+    setState(() {
+      _exportingZip = true;
+      _renderProgress = 'Menyiapkan PNG Slide ${_selectedIdx + 1}...';
+    });
+    try {
+      final ratio = (cur['aspect_ratio'] ?? _aspectRatio).toString();
+      final captured = await _captureEngine.captureOffscreenWidget(
+        ClassicSlideCanvas(
+          mode: (cur['mode'] ?? 'chat').toString(),
+          skin: (cur['skin'] ?? 'imessage_glass').toString(),
+          theme: (cur['theme'] ?? 'light').toString(),
+          aspectRatio: ratio,
+          slideNumber: _selectedIdx + 1,
+          watermarkText: _watermarkCtrl.text,
+          cast: _cast,
+          docJson:
+              (cur['doc_json'] as Map?)?.cast<String, dynamic>() ?? const {},
+        ),
+        context: context,
+        aspectRatio: ratio,
+      );
+      final dir = await getTemporaryDirectory();
+      final ext = captured.mimeType.contains('png') ? 'png' : 'jpg';
+      final file = File(
+        '${dir.path}/altverse-slide-${_selectedIdx + 1}-${DateTime.now().millisecondsSinceEpoch}.$ext',
+      );
+      await file.writeAsBytes(captured.bytes, flush: true);
+      await SharePlus.instance.share(
+        ShareParams(
+          files: [XFile(file.path)],
+          text:
+              '${widget.episodeTitle} - Slide ${_selectedIdx + 1}/${_panels.length}',
+        ),
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _exportingZip = false;
           _renderProgress = null;
         });
       }
@@ -564,8 +1140,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       );
       Navigator.pop(context, true);
     } else {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(userMessage(res))));
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(userMessage(res))));
     }
   }
 
@@ -588,21 +1165,22 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     }
   }
 
-  Future<void> _persistClassicSettings() async {
-    final merged = <String, dynamic>{
-      ..._classicSettings,
-      'watermark_text':
-          ClassicPanelTokens.clampWatermarkText(_watermarkCtrl.text),
-      'panel_templates': _panelTemplates,
-    };
-    _classicSettings = merged;
-    await ApiService.put(
-      ApiEndpoints.authorEpisodeClassicSettings(widget.episodeId),
-      body: {
-        'classic_aspect_ratio': _aspectRatio,
-        'classic_settings': merged,
-      },
+  Future<bool> _persistSeriesTemplates(
+    List<Map<String, dynamic>> templates,
+  ) async {
+    final res = await ApiService.put(
+      'author/series/${widget.seriesId}/classic-templates',
+      body: {'templates': templates},
     );
+    if (!res.success) {
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(userMessage(res))));
+      }
+      return false;
+    }
+    return true;
   }
 
   Future<void> _saveCurrentAsTemplate() async {
@@ -619,12 +1197,14 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       name.trim(),
       cur,
     );
+    final templates = ClassicFase6Logic.extractTemplatesFromSettings(
+      updatedSettings,
+    );
+    if (!await _persistSeriesTemplates(templates) || !mounted) return;
     setState(() {
       _classicSettings = updatedSettings;
-      _panelTemplates =
-          ClassicFase6Logic.extractTemplatesFromSettings(updatedSettings);
+      _panelTemplates = templates;
     });
-    await _persistClassicSettings();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -644,23 +1224,22 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
   }
 
   Future<void> _deleteTemplate(String id) async {
-    final updatedSettings = ClassicFase6Logic.deleteTemplateFromSettings(
-      {..._classicSettings, 'panel_templates': _panelTemplates},
-      id,
-    );
-    setState(() {
-      _classicSettings = updatedSettings;
-      _panelTemplates =
-          ClassicFase6Logic.extractTemplatesFromSettings(updatedSettings);
-    });
-    await _persistClassicSettings();
+    final updatedSettings = ClassicFase6Logic.deleteTemplateFromSettings({
+      ..._classicSettings,
+      'panel_templates': _panelTemplates,
+    }, id);
+    final templates=ClassicFase6Logic.extractTemplatesFromSettings(updatedSettings);
+    if(!await _persistSeriesTemplates(templates)||!mounted)return;
+    setState((){_classicSettings=updatedSettings;_panelTemplates=templates;});
   }
 
   void _convertLegacyScriptManual() {
     final converted = _tryMigrateLegacyScript(widget.initialAuScript);
     if (converted.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Tidak ada blok naskah lama yang terbaca.')),
+        const SnackBar(
+          content: Text('Tidak ada blok naskah lama yang terbaca.'),
+        ),
       );
       return;
     }
@@ -669,7 +1248,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     setState(() => _selectedIdx = next.length - converted.length);
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${converted.length} panel dari naskah lama ditambahkan.'),
+        content: Text(
+          '${converted.length} panel dari naskah lama ditambahkan.',
+        ),
         backgroundColor: Colors.green,
       ),
     );
@@ -684,8 +1265,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         if (!mounted) return;
         final panel = _panels[i];
         setState(
-          () => _renderProgress =
-              'Promo ZIP (${i + 1}/${_panels.length})...',
+          () => _renderProgress = 'Promo ZIP (${i + 1}/${_panels.length})...',
         );
         final ratio = (panel['aspect_ratio'] ?? _aspectRatio).toString();
         final captured = await _captureEngine.captureOffscreenWidget(
@@ -698,16 +1278,19 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
             watermarkText: _watermarkCtrl.text,
             cast: _cast,
             docJson:
-                (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? const {},
+                (panel['doc_json'] as Map?)?.cast<String, dynamic>() ??
+                const {},
           ),
           context: context,
           aspectRatio: ratio,
         );
-        slides.add(ClassicPromoSlideBytes(
-          index: i + 1,
-          mimeType: captured.mimeType,
-          bytes: Uint8List.fromList(captured.bytes),
-        ));
+        slides.add(
+          ClassicPromoSlideBytes(
+            index: i + 1,
+            mimeType: captured.mimeType,
+            bytes: Uint8List.fromList(captured.bytes),
+          ),
+        );
       }
       final zipBytes = ClassicFase6Logic.buildPromoPackZipBytes(
         seriesTitle: 'AU Classic',
@@ -739,9 +1322,184 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     }
   }
 
+  void _moveSlide(int delta) {
+    final target = _selectedIdx + delta;
+    if (target < 0 || target >= _panels.length) return;
+    final next = _panels.map(ClassicStudioLogic.cloneMap).toList();
+    final moved = next.removeAt(_selectedIdx);
+    next.insert(target, moved);
+    _commitPanels(next);
+    setState(() => _selectedIdx = target);
+  }
+
+  void _insertChatSlide() {
+    final next = _panels.map(ClassicStudioLogic.cloneMap).toList();
+    final starter = _makeStarterPanel();
+    final current = _selectedPanel;
+    if (current != null) {
+      final doc = ClassicStudioLogic.cloneMap(
+        (current['doc_json'] as Map?)?.cast<String, dynamic>() ?? {},
+      );
+      final messages = (doc['messages'] as List?) ?? [];
+      doc['messages'] = messages.isEmpty
+          ? <dynamic>[]
+          : [
+              {
+                ...Map<String, dynamic>.from(messages.last as Map),
+                'id': ClassicStudioLogic.makeUid('context'),
+              },
+            ];
+      starter['skin'] = current['skin'];
+      starter['theme'] = current['theme'];
+      starter['doc_json'] = doc;
+    }
+    next.insert(_selectedIdx + 1, starter);
+    _commitPanels(next);
+    setState(() => _selectedIdx++);
+  }
+
+  Widget _anchoredComposer() => SafeArea(
+    top: false,
+    child: Container(
+      padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+      decoration: BoxDecoration(
+        color: const Color(0xFF191D28),
+        border: Border(
+          top: BorderSide(color: Colors.white.withValues(alpha: .12)),
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SizedBox(
+            height: 34,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: ChoiceChip(
+                    label: const Text('Kamu'),
+                    selected: _activeSpeakerKey == 'me',
+                    onSelected: (_) => setState(() => _activeSpeakerKey = 'me'),
+                  ),
+                ),
+                for (final cast in _cast)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: ChoiceChip(
+                      label: Text(cast.displayName),
+                      selected: _activeSpeakerKey == cast.charKey,
+                      onSelected: (_) =>
+                          setState(() => _activeSpeakerKey = cast.charKey),
+                    ),
+                  ),
+                TextButton.icon(
+                  onPressed: () => _addOrEditCharacter(),
+                  icon: const Icon(Icons.person_add_alt, size: 16),
+                  label: const Text('Tokoh'),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              PopupMenuButton<String>(
+                tooltip: 'Jenis pesan',
+                icon: const Icon(
+                  Icons.add_circle_outline,
+                  color: Colors.white70,
+                ),
+                onSelected: (v) {
+                  if (v == 'photo') {
+                    _pickComposerPhoto();
+                  } else {
+                    setState(() => _msgKind = v);
+                  }
+                },
+                itemBuilder: (_) => const [
+                  PopupMenuItem(value: 'text', child: Text('Teks')),
+                  PopupMenuItem(
+                    value: 'separator',
+                    child: Text('Pemisah waktu'),
+                  ),
+                  PopupMenuItem(value: 'voice', child: Text('Voice note')),
+                  PopupMenuItem(
+                    value: 'typing',
+                    child: Text('Sedang mengetik'),
+                  ),
+                  PopupMenuItem(value: 'photo', child: Text('Foto')),
+                ],
+              ),
+              Expanded(
+                child: TextField(
+                  key: const Key('classic_mobile_composer'),
+                  controller: _msgCtrl,
+                  style: const TextStyle(color: Colors.white, fontSize: 14),
+                  decoration: InputDecoration(
+                    isDense: true,
+                    hintText: _msgKind == 'text'
+                        ? 'Tulis pesan...'
+                        : 'Pesan $_msgKind',
+                    hintStyle: const TextStyle(color: Colors.white54),
+                    filled: true,
+                    fillColor: Colors.white.withValues(alpha: .05),
+                    border: OutlineInputBorder(
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                  ),
+                  onSubmitted: (_) => _addMessage(),
+                ),
+              ),
+              IconButton.filled(
+                key: const Key('classic_mobile_send'),
+                onPressed: _saving ? null : _addMessage,
+                icon: const Icon(Icons.arrow_upward),
+              ),
+            ],
+          ),
+          if (_composerPhotos.isNotEmpty)
+            Text(
+              '${_composerPhotos.length} foto siap dikirim',
+              style: const TextStyle(color: Colors.white70, fontSize: 10),
+            ),
+        ],
+      ),
+    ),
+  );
+  Future<void> _pickComposerPhoto() async {
+    final file = await ImageService.pickForUpload();
+    if (file == null) return;
+    final res = await ApiService.uploadMedia(file);
+    if (!mounted) return;
+    if (!res.success) {
+      ScaffoldMessenger.of(
+        context,
+      ).showSnackBar(SnackBar(content: Text(userMessage(res))));
+      return;
+    }
+    final payload = (res.payload as Map?) ?? {};
+    final url = payload['public_url'] ?? payload['url'];
+    if (url is String) setState(() => _composerPhotos.add(url));
+  }
+
   @override
   Widget build(BuildContext context) {
     final cur = _selectedPanel;
+    final dirtyCount = ClassicStudioLogic.findDirtyPanels(_panels).length;
+    final statusSubtitle =
+        _renderProgress ??
+        'Slide ${_panels.isEmpty ? 0 : _selectedIdx + 1}/${_panels.length} · ${_panelErrors.isNotEmpty
+            ? 'Ada slide gagal render/simpan'
+            : dirtyCount == 0
+            ? 'Tersimpan & sinkron'
+            : '$dirtyCount belum render'}';
+    final curKey = cur == null
+        ? ''
+        : (cur['panel_uid'] ?? cur['client_uid'] ?? '$_selectedIdx').toString();
+    final curErr = curKey.isNotEmpty ? _panelErrors[curKey] : null;
+    final compact = MediaQuery.sizeOf(context).width < 760;
     return Scaffold(
       backgroundColor: const Color(0xFF0D0F14),
       appBar: AppBar(
@@ -752,27 +1510,40 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
           children: [
             Text(widget.episodeTitle, style: const TextStyle(fontSize: 15)),
             Text(
-              _renderProgress ??
-                  '${_panels.length} slide · ${ClassicStudioLogic.findDirtyPanels(_panels).length} belum render',
-              style: const TextStyle(fontSize: 11, color: Colors.white70),
+              statusSubtitle,
+              style: TextStyle(
+                fontSize: 11,
+                color: _panelErrors.isNotEmpty
+                    ? Colors.redAccent
+                    : Colors.white70,
+              ),
             ),
           ],
         ),
         actions: [
           IconButton(
-            onPressed:
-                _history.past.isEmpty ? null : () => setState(() => _history = _history.undo()),
+            onPressed: _history.past.isEmpty
+                ? null
+                : () => setState(() => _history = _history.undo()),
             icon: const Icon(Icons.undo_rounded),
           ),
           IconButton(
-            onPressed:
-                _history.future.isEmpty ? null : () => setState(() => _history = _history.redo()),
+            onPressed: _history.future.isEmpty
+                ? null
+                : () => setState(() => _history = _history.redo()),
             icon: const Icon(Icons.redo_rounded),
           ),
           IconButton(
             onPressed: _openOutlineQuickPaste,
             icon: const Icon(Icons.assignment_outlined),
             tooltip: 'Quick Paste Outline',
+          ),
+          IconButton(
+            onPressed: cur == null || _saving || _exportingZip
+                ? null
+                : _exportSingleSlidePng,
+            icon: const Icon(Icons.download_outlined),
+            tooltip: 'Unduh / Bagikan PNG Slide Ini',
           ),
           IconButton(
             onPressed: _panels.isEmpty
@@ -815,13 +1586,32 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
           PopupMenuButton<String>(
             tooltip: 'Menu Lanjutan',
             onSelected: (val) {
-              if (val == 'promo_zip') {
+              if (val == 'single_png') {
+                _exportSingleSlidePng();
+              } else if (val == 'promo_zip') {
                 _exportPromoPackZip();
               } else if (val == 'convert_legacy') {
                 _convertLegacyScriptManual();
+              } else if (val == 'episode_music') {
+                showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (context) => SafeArea(
+                    child: SingleChildScrollView(
+                      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom + 16),
+                      child: EpisodeMusicPicker(episodeId: widget.episodeId),
+                    ),
+                  ),
+                );
               }
             },
             itemBuilder: (_) => [
+              const PopupMenuItem(value: 'episode_music', child: Text('Musik latar episode')),
+              PopupMenuItem(
+                value: 'single_png',
+                enabled: cur != null && !_saving && !_exportingZip,
+                child: const Text('Unduh / Bagikan PNG Slide Ini'),
+              ),
               PopupMenuItem(
                 value: 'promo_zip',
                 enabled: !_exportingZip && _panels.isNotEmpty,
@@ -836,17 +1626,58 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
           ),
         ],
       ),
+      bottomNavigationBar:
+          compact &&
+              !_isPreviewMode &&
+              cur != null &&
+              (cur['mode'] == null || cur['mode'] == 'chat')
+          ? _anchoredComposer()
+          : null,
       body: _loading
           ? const Center(child: CircularProgressIndicator())
           : ListView(
               padding: const EdgeInsets.all(14),
               children: [
+                Row(
+                  children: [
+                    IconButton(
+                      tooltip: 'Geser slide ke kiri',
+                      onPressed: _selectedIdx > 0 ? () => _moveSlide(-1) : null,
+                      icon: const Icon(Icons.chevron_left, color: Colors.white),
+                    ),
+                    Expanded(
+                      child: Text(
+                        'Slide ${_selectedIdx + 1} / ${_panels.length}',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: _insertChatSlide,
+                      icon: const Icon(Icons.add),
+                      label: const Text('Sisipkan slide'),
+                    ),
+                    IconButton(
+                      tooltip: 'Geser slide ke kanan',
+                      onPressed: _selectedIdx < _panels.length - 1
+                          ? () => _moveSlide(1)
+                          : null,
+                      icon: const Icon(
+                        Icons.chevron_right,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
                 // Slide Strip
                 SizedBox(
                   height: 44,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
-                    itemCount: _panels.length + 7 + ClassicFase6Logic.modeMetas.length,
+                    itemCount:
+                        _panels.length + 7 + ClassicFase6Logic.modeMetas.length,
                     separatorBuilder: (_, _) => const SizedBox(width: 8),
                     itemBuilder: (_, idx) {
                       if (idx == _panels.length) {
@@ -864,11 +1695,12 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           avatar: const Icon(Icons.campaign_outlined, size: 16),
                           label: const Text('Post Medsos'),
                           onPressed: () {
-                            final postPanel = ClassicStudioLogic.createStarterPostPanel(
-                              _cast,
-                              aspectRatio: _aspectRatio,
-                              watermarkText: _watermarkCtrl.text,
-                            );
+                            final postPanel =
+                                ClassicStudioLogic.createStarterPostPanel(
+                                  _cast,
+                                  aspectRatio: _aspectRatio,
+                                  watermarkText: _watermarkCtrl.text,
+                                );
                             _commitPanels([..._panels, postPanel]);
                             setState(() => _selectedIdx = _panels.length - 1);
                           },
@@ -879,10 +1711,11 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           avatar: const Icon(Icons.notes_rounded, size: 16),
                           label: const Text('Narasi'),
                           onPressed: () {
-                            final narPanel = ClassicStudioLogic.createStarterNarrationPanel(
-                              aspectRatio: _aspectRatio,
-                              watermarkText: _watermarkCtrl.text,
-                            );
+                            final narPanel =
+                                ClassicStudioLogic.createStarterNarrationPanel(
+                                  aspectRatio: _aspectRatio,
+                                  watermarkText: _watermarkCtrl.text,
+                                );
                             _commitPanels([..._panels, narPanel]);
                             setState(() => _selectedIdx = _panels.length - 1);
                           },
@@ -890,14 +1723,18 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                       }
                       if (idx == _panels.length + 3) {
                         return ActionChip(
-                          avatar: const Icon(Icons.lock_clock_outlined, size: 16),
+                          avatar: const Icon(
+                            Icons.lock_clock_outlined,
+                            size: 16,
+                          ),
                           label: const Text('Lockscreen'),
                           onPressed: () {
-                            final lockPanel = ClassicStudioLogic.createStarterLockscreenPanel(
-                              _cast,
-                              aspectRatio: _aspectRatio,
-                              watermarkText: _watermarkCtrl.text,
-                            );
+                            final lockPanel =
+                                ClassicStudioLogic.createStarterLockscreenPanel(
+                                  _cast,
+                                  aspectRatio: _aspectRatio,
+                                  watermarkText: _watermarkCtrl.text,
+                                );
                             _commitPanels([..._panels, lockPanel]);
                             setState(() => _selectedIdx = _panels.length - 1);
                           },
@@ -908,11 +1745,12 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           avatar: const Icon(Icons.call_outlined, size: 16),
                           label: const Text('Call'),
                           onPressed: () {
-                            final callPanel = ClassicStudioLogic.createStarterCallPanel(
-                              _cast,
-                              aspectRatio: _aspectRatio,
-                              watermarkText: _watermarkCtrl.text,
-                            );
+                            final callPanel =
+                                ClassicStudioLogic.createStarterCallPanel(
+                                  _cast,
+                                  aspectRatio: _aspectRatio,
+                                  watermarkText: _watermarkCtrl.text,
+                                );
                             _commitPanels([..._panels, callPanel]);
                             setState(() => _selectedIdx = _panels.length - 1);
                           },
@@ -923,11 +1761,12 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           avatar: const Icon(Icons.title_rounded, size: 16),
                           label: const Text('Cover'),
                           onPressed: () {
-                            final covPanel = ClassicStudioLogic.createStarterCoverPanel(
-                              title: widget.episodeTitle,
-                              aspectRatio: _aspectRatio,
-                              watermarkText: _watermarkCtrl.text,
-                            );
+                            final covPanel =
+                                ClassicStudioLogic.createStarterCoverPanel(
+                                  title: widget.episodeTitle,
+                                  aspectRatio: _aspectRatio,
+                                  watermarkText: _watermarkCtrl.text,
+                                );
                             _commitPanels([..._panels, covPanel]);
                             setState(() => _selectedIdx = _panels.length - 1);
                           },
@@ -935,21 +1774,26 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                       }
                       if (idx == _panels.length + 6) {
                         return ActionChip(
-                          avatar: const Icon(Icons.photo_library_outlined, size: 16),
+                          avatar: const Icon(
+                            Icons.photo_library_outlined,
+                            size: 16,
+                          ),
                           label: const Text('Foto'),
                           onPressed: () {
-                            final imgPanel = ClassicStudioLogic.createStarterImagePanel(
-                              '',
-                              aspectRatio: _aspectRatio,
-                              watermarkText: _watermarkCtrl.text,
-                            );
+                            final imgPanel =
+                                ClassicStudioLogic.createStarterImagePanel(
+                                  '',
+                                  aspectRatio: _aspectRatio,
+                                  watermarkText: _watermarkCtrl.text,
+                                );
                             _commitPanels([..._panels, imgPanel]);
                             setState(() => _selectedIdx = _panels.length - 1);
                           },
                         );
                       }
                       final f6Idx = idx - (_panels.length + 7);
-                      if (f6Idx >= 0 && f6Idx < ClassicFase6Logic.modeMetas.length) {
+                      if (f6Idx >= 0 &&
+                          f6Idx < ClassicFase6Logic.modeMetas.length) {
                         final meta = ClassicFase6Logic.modeMetas[f6Idx];
                         return ActionChip(
                           avatar: Icon(_fase6Icon(meta.id), size: 16),
@@ -969,70 +1813,268 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                       }
                       final active = idx == _selectedIdx;
                       return ChoiceChip(
-                        label: Text('Slide ${idx + 1}'),
+                        label: Text('Slide ${idx + 1}/${_panels.length}'),
                         selected: active,
-                        onSelected: (_) => setState(() => _selectedIdx = idx),
+                        onSelected: (_) {
+                          setState(() => _selectedIdx = idx);
+                          _syncInspectorControllersFromPanel(_panels[idx]);
+                        },
                       );
                     },
                   ),
                 ),
+                if (curErr != null) ...[
+                  const SizedBox(height: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.redAccent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(
+                        color: Colors.redAccent.withValues(alpha: 0.5),
+                      ),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(
+                          Icons.error_outline,
+                          color: Colors.redAccent,
+                          size: 18,
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            curErr,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: _saving ? null : _syncAndRenderDirty,
+                          child: const Text('Coba lagi'),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
                 const SizedBox(height: 12),
                 // Live Preview (tap dialog in edit mode to open Edit Blok sheet)
                 if (cur != null)
                   Center(
                     child: FittedBox(
                       child: GestureDetector(
-                        onTap: _isPreviewMode ||
-                                (cur['mode'] != null && cur['mode'] != 'chat')
-                            ? null
-                            : () {
-                                final doc = (cur['doc_json'] as Map?)
-                                        ?.cast<String, dynamic>() ??
-                                    {};
-                                final msgs = (doc['messages'] as List?) ?? const [];
-                                if (msgs.isNotEmpty) {
-                                  _openEditMessageSheet(0);
-                                }
-                              },
+                        onTap: null,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(24),
                           child: ClassicSlideCanvas(
                             mode: (cur['mode'] ?? 'chat').toString(),
                             skin: (cur['skin'] ?? 'imessage_glass').toString(),
                             theme: (cur['theme'] ?? 'light').toString(),
-                            aspectRatio:
-                                (cur['aspect_ratio'] ?? _aspectRatio).toString(),
+                            aspectRatio: (cur['aspect_ratio'] ?? _aspectRatio)
+                                .toString(),
                             watermarkText: _watermarkCtrl.text,
                             slideNumber: _selectedIdx + 1,
                             cast: _cast,
-                            docJson:
-                                (cur['doc_json'] as Map).cast<String, dynamic>(),
+                            docJson: (cur['doc_json'] as Map)
+                                .cast<String, dynamic>(),
+                            onMessageSelect: _isPreviewMode
+                                ? null
+                                : _openEditMessageSheet,
                           ),
                         ),
                       ),
                     ),
                   ),
-                if (!_isPreviewMode && cur != null) ...[
+                if (!_isPreviewMode &&
+                    cur != null &&
+                    (cur['mode'] == null || cur['mode'] == 'chat')) ...[
                   const SizedBox(height: 10),
-                  if (cur['mode'] != 'post')
-                    for (var mIdx = 0;
-                        mIdx <
-                            (((cur['doc_json'] as Map?)?['messages'] as List?)
-                                    ?.length ??
-                                0);
-                        mIdx++)
-                      ListTile(
-                        dense: true,
-                        tileColor: Colors.white.withValues(alpha: 0.04),
-                        title: Text(
-                          '#${mIdx + 1} · ${((((cur['doc_json'] as Map)['messages'] as List)[mIdx] as Map)['text'] ?? '').toString()}',
-                          style: const TextStyle(color: Colors.white, fontSize: 13),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        trailing: const Icon(Icons.edit_outlined, size: 16, color: Colors.white60),
-                        onTap: () => _openEditMessageSheet(mIdx),
-                      ),
+                  Builder(
+                    builder: (_) {
+                      final doc =
+                          (cur['doc_json'] as Map?)?.cast<String, dynamic>() ??
+                          const {};
+                      final msgs = ((doc['messages'] as List?) ?? const [])
+                          .whereType<Map>()
+                          .map((m) => m.cast<String, dynamic>())
+                          .toList();
+                      final overridesRaw =
+                          (doc['participantNameOverrides'] as Map?) ?? const {};
+                      final overrides = {
+                        for (final e in overridesRaw.entries)
+                          e.key.toString(): e.value.toString(),
+                      };
+                      if (msgs.isEmpty) {
+                        return Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.04),
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.08),
+                            ),
+                          ),
+                          child: const Text(
+                            'Slide masih kosong. Ketik dialog pertamamu di kolom bawah, lalu ketuk Kirim.',
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 12,
+                            ),
+                          ),
+                        );
+                      }
+                      return Column(
+                        children: [
+                          for (var mIdx = 0; mIdx < msgs.length; mIdx++)
+                            Builder(
+                              builder: (_) {
+                                final m = msgs[mIdx];
+                                final isMe =
+                                    m['isMe'] == true || m['is_me'] == true;
+                                final liveName = isMe
+                                    ? 'Kamu'
+                                    : ClassicStudioLogic.resolveParticipant(
+                                        _cast,
+                                        (m['senderId'] ??
+                                                m['sender'] ??
+                                                doc['contactId'] ??
+                                                '')
+                                            .toString(),
+                                        overrides: overrides,
+                                      ).displayName;
+                                return Container(
+                                  margin: const EdgeInsets.only(bottom: 6),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 6,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.04),
+                                    borderRadius: BorderRadius.circular(10),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.08,
+                                      ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: InkWell(
+                                          onTap: () =>
+                                              _openEditMessageSheet(mIdx),
+                                          child: Text(
+                                            '#${mIdx + 1} $liveName: ${(m['text'] ?? '').toString()}',
+                                            style: const TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 12.5,
+                                            ),
+                                            maxLines: 2,
+                                            overflow: TextOverflow.ellipsis,
+                                          ),
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 28,
+                                          minHeight: 28,
+                                        ),
+                                        tooltip: 'Naikkan',
+                                        onPressed: mIdx == 0
+                                            ? null
+                                            : () => _moveMessage(mIdx, -1),
+                                        icon: const Icon(
+                                          Icons.arrow_upward,
+                                          size: 15,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 28,
+                                          minHeight: 28,
+                                        ),
+                                        tooltip: 'Turunkan',
+                                        onPressed: mIdx == msgs.length - 1
+                                            ? null
+                                            : () => _moveMessage(mIdx, 1),
+                                        icon: const Icon(
+                                          Icons.arrow_downward,
+                                          size: 15,
+                                          color: Colors.white70,
+                                        ),
+                                      ),
+                                      IconButton(
+                                        visualDensity: VisualDensity.compact,
+                                        padding: EdgeInsets.zero,
+                                        constraints: const BoxConstraints(
+                                          minWidth: 28,
+                                          minHeight: 28,
+                                        ),
+                                        tooltip: 'Edit',
+                                        onPressed: () =>
+                                            _openEditMessageSheet(mIdx),
+                                        icon: const Icon(
+                                          Icons.edit_outlined,
+                                          size: 15,
+                                          color: Colors.lightBlueAccent,
+                                        ),
+                                      ),
+                                      if (mIdx > 0)
+                                        IconButton(
+                                          visualDensity: VisualDensity.compact,
+                                          padding: EdgeInsets.zero,
+                                          constraints: const BoxConstraints(
+                                            minWidth: 28,
+                                            minHeight: 28,
+                                          ),
+                                          tooltip:
+                                              'Pindah ke Slide Baru mulai dari pesan ini',
+                                          onPressed: () =>
+                                              _splitCurrentSlide(mIdx),
+                                          icon: const Icon(
+                                            Icons.content_cut,
+                                            size: 15,
+                                            color: Colors.amberAccent,
+                                          ),
+                                        ),
+                                      TextButton(
+                                        style: TextButton.styleFrom(
+                                          foregroundColor: Colors.redAccent,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                          ),
+                                          minimumSize: const Size(0, 28),
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.shrinkWrap,
+                                        ),
+                                        onPressed: () => _confirmAndDeleteMessage(
+                                          mIdx,
+                                          'Pesan #${mIdx + 1} dari $liveName',
+                                        ),
+                                        child: const Text(
+                                          'Hapus',
+                                          style: TextStyle(fontSize: 11),
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                );
+                              },
+                            ),
+                        ],
+                      );
+                    },
+                  ),
                 ],
                 const SizedBox(height: 14),
                 // 1-Tap Cast Bar
@@ -1044,24 +2086,29 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                       ChoiceChip(
                         label: const Text('Kamu (Kanan)'),
                         selected: _activeSpeakerKey == 'me',
-                        onSelected: (_) => setState(() => _activeSpeakerKey = 'me'),
+                        onSelected: (_) =>
+                            setState(() => _activeSpeakerKey = 'me'),
                       ),
                     for (final c in _cast)
                       InputChip(
                         label: Text(c.displayName),
-                        selected: cur?['mode'] == 'post' || cur?['mode'] == 'call'
-                            ? ((cur?['doc_json'] as Map?)?['contactId'] ?? '') ==
-                                c.charKey
+                        selected:
+                            cur?['mode'] == 'post' || cur?['mode'] == 'call'
+                            ? ((cur?['doc_json'] as Map?)?['contactId'] ??
+                                      '') ==
+                                  c.charKey
                             : _activeSpeakerKey == c.charKey,
                         onSelected: (_) {
                           setState(() => _activeSpeakerKey = c.charKey);
-                          if (cur?['mode'] == 'post' || cur?['mode'] == 'call') {
+                          if (cur?['mode'] == 'post' ||
+                              cur?['mode'] == 'call') {
                             _patchSelectedDoc({'contactId': c.charKey});
                           }
                         },
                         onPressed: () {
                           setState(() => _activeSpeakerKey = c.charKey);
-                          if (cur?['mode'] == 'post' || cur?['mode'] == 'call') {
+                          if (cur?['mode'] == 'post' ||
+                              cur?['mode'] == 'call') {
                             _patchSelectedDoc({'contactId': c.charKey});
                           }
                         },
@@ -1079,7 +2126,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                 if (cur != null && cur['mode'] == 'post')
                   ClassicPostEditorPanel(
                     panelUid:
-                        (cur['panel_uid'] ?? cur['client_uid'] ?? '$_selectedIdx')
+                        (cur['panel_uid'] ??
+                                cur['client_uid'] ??
+                                '$_selectedIdx')
                             .toString(),
                     panel: cur,
                     cast: _cast,
@@ -1091,7 +2140,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                         cur['mode'] == 'call'))
                   ClassicFase3EditorPanel(
                     panelUid:
-                        (cur['panel_uid'] ?? cur['client_uid'] ?? '$_selectedIdx')
+                        (cur['panel_uid'] ??
+                                cur['client_uid'] ??
+                                '$_selectedIdx')
                             .toString(),
                     panel: cur,
                     cast: _cast,
@@ -1102,17 +2153,22 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                     seriesId: widget.seriesId,
                     episodeId: widget.episodeId,
                     panelUid:
-                        (cur['panel_uid'] ?? cur['client_uid'] ?? '$_selectedIdx')
+                        (cur['panel_uid'] ??
+                                cur['client_uid'] ??
+                                '$_selectedIdx')
                             .toString(),
                     panel: cur,
                     onPatchDoc: _patchSelectedDoc,
                     onPanelsAdded: (added) {
                       final mapped = added
-                          .map((raw) => ClassicStudioLogic.fromServerPanel(
-                                raw,
-                                fallbackRatio: _aspectRatio,
-                              ))
+                          .map(
+                            (raw) => ClassicStudioLogic.fromServerPanel(
+                              raw,
+                              fallbackRatio: _aspectRatio,
+                            ),
+                          )
                           .toList();
+                      _knownServerUids.addAll(mapped.map((p)=>'${p['panel_uid']??''}').where((uid)=>uid.isNotEmpty));
                       final next = [..._panels, ...mapped];
                       _commitPanels(next);
                       if (mapped.isNotEmpty) {
@@ -1131,45 +2187,202 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                     onPatchDoc: _patchSelectedDoc,
                     onChangeSkin: (v) => _patchSelected({'skin': v}),
                   )
-                else
-                  Row(
+                else if (!compact)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      DropdownButton<String>(
-                        value: _msgKind,
-                        dropdownColor: const Color(0xFF1C202B),
-                        style: const TextStyle(color: Colors.white, fontSize: 12),
-                        items: const [
-                          DropdownMenuItem(value: 'text', child: Text('Teks')),
-                          DropdownMenuItem(
-                              value: 'separator', child: Text('Pemisah')),
-                          DropdownMenuItem(value: 'voice', child: Text('Voice')),
-                          DropdownMenuItem(
-                              value: 'typing', child: Text('Ketik...')),
-                          DropdownMenuItem(
-                              value: 'call_pill', child: Text('Panggilan')),
-                        ],
-                        onChanged: (v) {
-                          if (v != null) setState(() => _msgKind = v);
-                        },
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: TextField(
-                          controller: _msgCtrl,
-                          style: const TextStyle(color: Colors.white),
-                          decoration: const InputDecoration(
-                            hintText: 'Tulis pesan...',
-                            hintStyle: TextStyle(color: Colors.white54),
-                            border: OutlineInputBorder(),
+                      Row(
+                        children: [
+                          DropdownButton<String>(
+                            value: _msgKind,
+                            dropdownColor: const Color(0xFF1C202B),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'text',
+                                child: Text('Teks'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'separator',
+                                child: Text('Pemisah'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'voice',
+                                child: Text('Voice'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'typing',
+                                child: Text('Ketik...'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'call_pill',
+                                child: Text('Panggilan'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _msgKind = v);
+                            },
                           ),
-                          onSubmitted: (_) => _addMessage(),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _msgCtrl,
+                              style: const TextStyle(color: Colors.white),
+                              decoration: const InputDecoration(
+                                hintText: 'Tulis pesan...',
+                                hintStyle: TextStyle(color: Colors.white54),
+                                border: OutlineInputBorder(),
+                              ),
+                              onSubmitted: (_) => _addMessage(),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          IconButton.filled(
+                            onPressed: _uploadingComposerPhoto
+                                ? null
+                                : _addMessage,
+                            icon: const Icon(Icons.send_rounded),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        children: [
+                          DropdownButton<String>(
+                            value: _bubbleColor,
+                            dropdownColor: const Color(0xFF1C202B),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 11.5,
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: 'auto',
+                                child: Text('Bubble: Auto'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'blue',
+                                child: Text('Bubble: Biru'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'green',
+                                child: Text('Bubble: Hijau'),
+                              ),
+                              DropdownMenuItem(
+                                value: 'gray',
+                                child: Text('Bubble: Abu-abu'),
+                              ),
+                            ],
+                            onChanged: (v) {
+                              if (v != null) setState(() => _bubbleColor = v);
+                            },
+                          ),
+                          const SizedBox(width: 10),
+                          OutlinedButton.icon(
+                            onPressed:
+                                _uploadingComposerPhoto ||
+                                    _composerPhotos.length >= 6
+                                ? null
+                                : () async {
+                                    setState(
+                                      () => _uploadingComposerPhoto = true,
+                                    );
+                                    try {
+                                      final url =
+                                          await ImageService.pickAndUploadToR2();
+                                      if (url != null &&
+                                          url.isNotEmpty &&
+                                          mounted) {
+                                        setState(() {
+                                          if (_composerPhotos.length < 6) {
+                                            _composerPhotos.add(url);
+                                          }
+                                        });
+                                      }
+                                    } finally {
+                                      if (mounted) {
+                                        setState(
+                                          () => _uploadingComposerPhoto = false,
+                                        );
+                                      }
+                                    }
+                                  },
+                            icon: Icon(
+                              _uploadingComposerPhoto
+                                  ? Icons.hourglass_top
+                                  : Icons.add_photo_alternate_outlined,
+                              size: 16,
+                            ),
+                            label: Text(
+                              _uploadingComposerPhoto
+                                  ? 'Mengunggah...'
+                                  : 'Foto (${_composerPhotos.length}/6)',
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (_composerPhotos.isNotEmpty) ...[
+                        const SizedBox(height: 8),
+                        Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (
+                              var pIdx = 0;
+                              pIdx < _composerPhotos.length;
+                              pIdx++
+                            )
+                              Stack(
+                                children: [
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(8),
+                                    child: Image.network(
+                                      ClassicFase6Logic.resolveDisplayMediaUrl(
+                                        _composerPhotos[pIdx],
+                                      ),
+                                      width: 52,
+                                      height: 52,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => const SizedBox(
+                                        width: 52,
+                                        height: 52,
+                                        child: Icon(
+                                          Icons.broken_image_outlined,
+                                          color: Colors.white54,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    top: 2,
+                                    right: 2,
+                                    child: GestureDetector(
+                                      onTap: () => setState(
+                                        () => _composerPhotos.removeAt(pIdx),
+                                      ),
+                                      child: Container(
+                                        padding: const EdgeInsets.all(2),
+                                        decoration: const BoxDecoration(
+                                          color: Colors.black87,
+                                          shape: BoxShape.circle,
+                                        ),
+                                        child: const Icon(
+                                          Icons.close,
+                                          size: 12,
+                                          color: Colors.white,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                          ],
                         ),
-                      ),
-                      const SizedBox(width: 8),
-                      IconButton.filled(
-                        onPressed: _addMessage,
-                        icon: const Icon(Icons.send_rounded),
-                      ),
+                      ],
                     ],
                   ),
                 const SizedBox(height: 12),
@@ -1193,12 +2406,12 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           onSelected: (_) {
                             final switched =
                                 ClassicStudioLogic.switchPanelModeOrSkin(
-                              cur,
-                              mode: m.$1,
-                              skin: cur['mode'] == m.$1
-                                  ? (cur['skin'] ?? m.$3).toString()
-                                  : m.$3,
-                            );
+                                  cur,
+                                  mode: m.$1,
+                                  skin: cur['mode'] == m.$1
+                                      ? (cur['skin'] ?? m.$3).toString()
+                                      : m.$3,
+                                );
                             _patchSelected(switched);
                           },
                         ),
@@ -1208,16 +2421,17 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           selected: (cur['mode'] ?? 'chat') == meta.id,
                           onSelected: (_) {
                             if (cur['mode'] == meta.id) return;
-                            final starter = ClassicFase6Logic.createStarterPanel(
-                              mode: meta.id,
-                              skin: meta.defaultSkin,
-                              cast: _cast,
-                              theme: (cur['theme'] ?? 'light').toString(),
-                              watermarkText: _watermarkCtrl.text,
-                              sortOrder: cur['sort_order'] is int
-                                  ? cur['sort_order'] as int
-                                  : _selectedIdx + 1,
-                            );
+                            final starter =
+                                ClassicFase6Logic.createStarterPanel(
+                                  mode: meta.id,
+                                  skin: meta.defaultSkin,
+                                  cast: _cast,
+                                  theme: (cur['theme'] ?? 'light').toString(),
+                                  watermarkText: _watermarkCtrl.text,
+                                  sortOrder: cur['sort_order'] is int
+                                      ? cur['sort_order'] as int
+                                      : _selectedIdx + 1,
+                                );
                             _patchSelected({
                               'mode': starter['mode'],
                               'skin': starter['skin'],
@@ -1230,31 +2444,34 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                         Builder(
                           builder: (_) {
                             final curMode = (cur['mode'] ?? 'chat').toString();
-                            final skinOptions = ClassicFase6Logic.isFase6Mode(curMode)
+                            final skinOptions =
+                                ClassicFase6Logic.isFase6Mode(curMode)
                                 ? ClassicFase6Logic.skinOptionsForMode(curMode)
                                 : curMode == 'post'
-                                    ? ClassicStudioLogic.postSkins
-                                    : curMode == 'narration'
-                                        ? ClassicStudioLogic.narrationSkins
-                                        : curMode == 'call'
-                                            ? ClassicStudioLogic.callSkins
-                                            : curMode == 'image'
-                                                ? ClassicStudioLogic.imageSkins
-                                                : _chatSkins;
+                                ? ClassicStudioLogic.postSkins
+                                : curMode == 'narration'
+                                ? ClassicStudioLogic.narrationSkins
+                                : curMode == 'call'
+                                ? ClassicStudioLogic.callSkins
+                                : curMode == 'image'
+                                ? ClassicStudioLogic.imageSkins
+                                : _chatSkins;
                             final curSkin = (cur['skin'] ?? '').toString();
                             final activeSkin =
                                 skinOptions.any((s) => s['id'] == curSkin)
-                                    ? curSkin
-                                    : skinOptions.first['id']!;
+                                ? curSkin
+                                : skinOptions.first['id']!;
                             return DropdownButton<String>(
                               value: activeSkin,
                               dropdownColor: const Color(0xFF1C202B),
                               style: const TextStyle(color: Colors.white),
                               items: skinOptions
-                                  .map((s) => DropdownMenuItem(
-                                        value: s['id'],
-                                        child: Text(s['label']!),
-                                      ))
+                                  .map(
+                                    (s) => DropdownMenuItem(
+                                      value: s['id'],
+                                      child: Text(s['label']!),
+                                    ),
+                                  )
                                   .toList(),
                               onChanged: (v) {
                                 if (v != null) _patchSelected({'skin': v});
@@ -1264,14 +2481,15 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                         ),
                       ActionChip(
                         label: Text(
-                            cur['theme'] == 'dark' ? 'Mode Gelap' : 'Mode Terang'),
+                          cur['theme'] == 'dark' ? 'Mode Gelap' : 'Mode Terang',
+                        ),
                         onPressed: () => _patchSelected({
                           'theme': cur['theme'] == 'dark' ? 'light' : 'dark',
                         }),
                       ),
                       ActionChip(
                         avatar: const Icon(Icons.content_cut, size: 16),
-                        label: const Text('Potong -> Slide Baru'),
+                        label: const Text('Pindah ke Slide Baru'),
                         onPressed: _splitCurrentSlide,
                       ),
                       ActionChip(
@@ -1292,17 +2510,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                         ActionChip(
                           avatar: const Icon(Icons.delete_outline, size: 16),
                           label: const Text('Hapus Slide'),
-                          onPressed: () {
-                            final next = [
-                              for (var i = 0; i < _panels.length; i++)
-                                if (i != _selectedIdx) _panels[i],
-                            ];
-                            _commitPanels(next);
-                            setState(() {
-                              _selectedIdx =
-                                  _selectedIdx.clamp(0, next.length - 1);
-                            });
-                          },
+                          onPressed: _confirmAndDeleteCurrentSlide,
                         ),
                       if (_selectedIdx > 0)
                         ActionChip(
@@ -1310,7 +2518,8 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           label: const Text('Clone Slide Sebelumnya'),
                           onPressed: () {
                             final prev = _panels[_selectedIdx - 1];
-                            final prevDoc = (prev['doc_json'] as Map?)
+                            final prevDoc =
+                                (prev['doc_json'] as Map?)
                                     ?.cast<String, dynamic>() ??
                                 {};
                             final mergedDoc = ClassicStudioLogic.cloneMap(
@@ -1330,6 +2539,441 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                           },
                         ),
                     ],
+                  ),
+                const SizedBox(height: 10),
+                if (cur != null)
+                  Builder(
+                    builder: (_) {
+                      final doc =
+                          (cur['doc_json'] as Map?)?.cast<String, dynamic>() ??
+                          const {};
+                      final sb =
+                          (doc['statusBar'] as Map?)?.cast<String, dynamic>() ??
+                          ClassicStudioLogic.statusBarPresets['malam_2115']!;
+                      void patchSB(Map<String, dynamic> sbPatch) {
+                        _patchSelectedDoc({
+                          'statusBar': {...sb, ...sbPatch},
+                        });
+                      }
+
+                      final isGroup = doc['isGroup'] == true;
+                      final signalBars =
+                          ((sb['signalBars'] as num?)?.toInt() ?? 4).clamp(
+                            0,
+                            4,
+                          );
+                      final network = (sb['network'] ?? 'Wi-Fi').toString();
+                      final messageArea = (doc['messageArea'] ?? 'imessage')
+                          .toString();
+                      return Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.03),
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                const Text(
+                                  'Rasio Episode & Status Bar',
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w600,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () {
+                                    final synced = [
+                                      for (final p in _panels)
+                                        {
+                                          ...p,
+                                          'needs_rerender': true,
+                                          'doc_json': {
+                                            ...((p['doc_json'] as Map?)
+                                                    ?.cast<String, dynamic>() ??
+                                                {}),
+                                            'statusBar':
+                                                Map<String, dynamic>.from(sb),
+                                          },
+                                        },
+                                    ];
+                                    _commitPanels(synced);
+                                    ScaffoldMessenger.of(context).showSnackBar(
+                                      SnackBar(
+                                        content: Text(
+                                          'Status bar (${sb['time'] ?? '21:15'}) disinkronkan ke seluruh slide.',
+                                        ),
+                                      ),
+                                    );
+                                  },
+                                  child: const Text(
+                                    'Sinkron Semua Slide',
+                                    style: TextStyle(fontSize: 11.5),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: _aspectRatio,
+                                    dropdownColor: const Color(0xFF1C202B),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Kunci Rasio Episode',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: [
+                                      for (final entry
+                                          in ClassicPanelTokens
+                                              .aspectRatios
+                                              .entries)
+                                        DropdownMenuItem(
+                                          value: entry.key,
+                                          child: Text(entry.value.label),
+                                        ),
+                                    ],
+                                    onChanged: (r) {
+                                      if (r == null) return;
+                                      setState(() => _aspectRatio = r);
+                                      final locked = [
+                                        for (final p in _panels)
+                                          {
+                                            ...p,
+                                            'aspect_ratio': r,
+                                            'needs_rerender': true,
+                                          },
+                                      ];
+                                      _commitPanels(locked);
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
+                                        SnackBar(
+                                          content: Text(
+                                            'Rasio episode dikunci seragam ($r) ke semua slide.',
+                                          ),
+                                        ),
+                                      );
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue: messageArea == 'sms'
+                                        ? 'sms'
+                                        : 'imessage',
+                                    dropdownColor: const Color(0xFF1C202B),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Area Pesan',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: 'imessage',
+                                        child: Text('iMessage (Biru)'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'sms',
+                                        child: Text(
+                                          'Text Message / SMS (Hijau)',
+                                        ),
+                                      ),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) {
+                                        _patchSelectedDoc({'messageArea': v});
+                                      }
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Wrap(
+                              spacing: 6,
+                              children: [
+                                for (final p in const [
+                                  ('pagi_0941', '09:41'),
+                                  ('malam_2115', '21:15'),
+                                  ('tengah_malam_2359', '23:59'),
+                                  ('lowbat_07', '01:42'),
+                                ])
+                                  ActionChip(
+                                    label: Text(
+                                      'Preset ${p.$2}',
+                                      style: const TextStyle(fontSize: 11),
+                                    ),
+                                    onPressed: () {
+                                      final preset = Map<String, dynamic>.from(
+                                        ClassicStudioLogic.statusBarPresets[p
+                                            .$1]!,
+                                      );
+                                      _sbTimeCtrl.text =
+                                          (preset['time'] ?? '21:15')
+                                              .toString();
+                                      _sbCarrierCtrl.text =
+                                          (preset['carrier'] ?? '').toString();
+                                      _sbBatteryCtrl.text =
+                                          ((preset['battery'] as num?)
+                                                      ?.toInt() ??
+                                                  80)
+                                              .toString();
+                                      patchSB(preset);
+                                    },
+                                  ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _sbTimeCtrl,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Jam (21:47)',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onChanged: (v) => patchSB({
+                                      'time': v.trim().isEmpty
+                                          ? '21:15'
+                                          : v.trim(),
+                                    }),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Expanded(
+                                  child: TextField(
+                                    controller: _sbCarrierCtrl,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Operator',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onChanged: (v) => patchSB({'carrier': v}),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                SizedBox(
+                                  width: 78,
+                                  child: TextField(
+                                    controller: _sbBatteryCtrl,
+                                    keyboardType: TextInputType.number,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Bat %',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    onChanged: (v) {
+                                      final n = (int.tryParse(v) ?? 80).clamp(
+                                        0,
+                                        100,
+                                      );
+                                      patchSB({'battery': n});
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: DropdownButtonFormField<String>(
+                                    initialValue:
+                                        network == '5G' ||
+                                            network == 'LTE' ||
+                                            network == 'Wi-Fi'
+                                        ? network
+                                        : 'Wi-Fi',
+                                    dropdownColor: const Color(0xFF1C202B),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Jaringan',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: '5G',
+                                        child: Text('5G'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'LTE',
+                                        child: Text('LTE / 4G'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 'Wi-Fi',
+                                        child: Text('Wi-Fi'),
+                                      ),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) patchSB({'network': v});
+                                    },
+                                  ),
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: DropdownButtonFormField<int>(
+                                    initialValue: signalBars,
+                                    dropdownColor: const Color(0xFF1C202B),
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 12,
+                                    ),
+                                    decoration: const InputDecoration(
+                                      labelText: 'Sinyal',
+                                      labelStyle: TextStyle(
+                                        color: Colors.white70,
+                                      ),
+                                      border: OutlineInputBorder(),
+                                    ),
+                                    items: const [
+                                      DropdownMenuItem(
+                                        value: 4,
+                                        child: Text('Sinyal 4/4'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 3,
+                                        child: Text('Sinyal 3/4'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 2,
+                                        child: Text('Sinyal 2/4'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 1,
+                                        child: Text('Sinyal 1/4'),
+                                      ),
+                                      DropdownMenuItem(
+                                        value: 0,
+                                        child: Text('Tanpa Sinyal'),
+                                      ),
+                                    ],
+                                    onChanged: (v) {
+                                      if (v != null) patchSB({'signalBars': v});
+                                    },
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Wrap(
+                              spacing: 8,
+                              children: [
+                                FilterChip(
+                                  label: const Text(
+                                    'Tampil % Baterai',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                  selected: sb['showBatteryPercent'] != false,
+                                  onSelected: (v) =>
+                                      patchSB({'showBatteryPercent': v}),
+                                ),
+                                FilterChip(
+                                  label: const Text(
+                                    'Mode Pesawat',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                  selected: sb['airplaneMode'] == true,
+                                  onSelected: (v) =>
+                                      patchSB({'airplaneMode': v}),
+                                ),
+                                FilterChip(
+                                  label: const Text(
+                                    'Bluetooth',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                  selected: sb['bluetooth'] == true,
+                                  onSelected: (v) => patchSB({'bluetooth': v}),
+                                ),
+                                FilterChip(
+                                  label: const Text(
+                                    'Mode Grup Chat',
+                                    style: TextStyle(fontSize: 11),
+                                  ),
+                                  selected: isGroup,
+                                  onSelected: (v) => _patchSelectedDoc({
+                                    'isGroup': v,
+                                    if (v &&
+                                        (doc['groupName'] ?? '')
+                                            .toString()
+                                            .trim()
+                                            .isEmpty)
+                                      'groupName': 'Grup Chat',
+                                  }),
+                                ),
+                              ],
+                            ),
+                            if (isGroup) ...[
+                              const SizedBox(height: 8),
+                              TextField(
+                                controller: _groupNameCtrl,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
+                                decoration: const InputDecoration(
+                                  labelText: 'Nama Grup Chat',
+                                  labelStyle: TextStyle(color: Colors.white70),
+                                  border: OutlineInputBorder(),
+                                ),
+                                onChanged: (v) => _patchSelectedDoc({
+                                  'groupName': v.trim().isEmpty
+                                      ? 'Grup Chat'
+                                      : v,
+                                }),
+                              ),
+                            ],
+                          ],
+                        ),
+                      );
+                    },
                   ),
                 const SizedBox(height: 10),
                 TextField(
@@ -1358,7 +3002,10 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                     ),
                     if (cur != null)
                       ActionChip(
-                        avatar: const Icon(Icons.bookmark_add_outlined, size: 16),
+                        avatar: const Icon(
+                          Icons.bookmark_add_outlined,
+                          size: 16,
+                        ),
                         label: const Text('Simpan Slide ke Template'),
                         onPressed: _saveCurrentAsTemplate,
                       ),
@@ -1396,8 +3043,9 @@ class _SaveTemplateDialog extends StatefulWidget {
 }
 
 class _SaveTemplateDialogState extends State<_SaveTemplateDialog> {
-  late final TextEditingController _ctrl =
-      TextEditingController(text: widget.defaultName);
+  late final TextEditingController _ctrl = TextEditingController(
+    text: widget.defaultName,
+  );
 
   @override
   void dispose() {

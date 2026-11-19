@@ -69,11 +69,13 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
     if (!seriesId) return;
     setLoadingAssets(true);
     try {
-      const qs = assetFilter ? `?asset_type=${encodeURIComponent(assetFilter)}` : "";
+      const qs = assetFilter
+        ? `?asset_type=${encodeURIComponent(assetFilter)}`
+        : "";
       const res = await apiGet<{ assets: ClassicSeriesAssetRecord[] }>(
         `author/series/${seriesId}/classic-assets${qs}`,
         undefined,
-        { forceRefresh: true }
+        { forceRefresh: true },
       );
       if (res.success && Array.isArray(res.data?.assets)) {
         setAssets(res.data.assets);
@@ -106,7 +108,7 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
 
   const handleUploadSingleOrCollage = async (
     file: File | undefined,
-    slotIndex?: number
+    slotIndex?: number,
   ) => {
     if (!file) return;
     const res = await apiUploadMedia(file, "page");
@@ -154,15 +156,17 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
       if (items.length === 0) return;
       const attach = await apiPost<{ panels: any[] }>(
         `author/episodes/${episodeId}/panels/upload-slides`,
-        { items }
+        { items },
       );
       if (!attach.success || !attach.data?.panels) {
-        toast.error(attach.message || "Gagal menyinkronkan foto menjadi slide.");
+        toast.error(
+          attach.message || "Gagal menyinkronkan foto menjadi slide.",
+        );
         return;
       }
       onPanelsAdded?.(attach.data.panels);
       toast.success(
-        `${attach.data.panels.length} foto ditambahkan ke Studio & Carousel Pembaca!`
+        `${attach.data.panels.length} foto ditambahkan ke Studio & Carousel Pembaca!`,
       );
     } finally {
       setUploadingBatch(false);
@@ -178,7 +182,7 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
 
     const res = await apiPost<{ asset: ClassicSeriesAssetRecord }>(
       `author/series/${seriesId}/classic-assets`,
-      form
+      form,
     );
     if (!res.success || !res.data?.asset) {
       toast.error(res.message || "Gagal menyimpan aset ke Bank Seri.");
@@ -192,7 +196,7 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
   const handleDeleteAsset = async (assetId: number) => {
     if (!seriesId) return;
     const res = await apiDelete(
-      `author/series/${seriesId}/classic-assets/${assetId}`
+      `author/series/${seriesId}/classic-assets/${assetId}`,
     );
     if (res.success) {
       setAssets((prev) => prev.filter((a) => a.id !== assetId));
@@ -281,8 +285,8 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
                     doc.collageLayout === "4_grid"
                       ? 4
                       : doc.collageLayout === "3_grid"
-                      ? 3
-                      : 2,
+                        ? 3
+                        : 2,
                 },
                 (_, idx) => (
                   <label
@@ -290,7 +294,9 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
                     className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-white/10 bg-black/25 px-2.5 py-2 text-[11px] text-slate-200 hover:border-white/25"
                   >
                     <ImagePlus className="h-3.5 w-3.5" />
-                    {doc.photos[idx] ? `Ganti Foto #${idx + 1}` : `Foto #${idx + 1}`}
+                    {doc.photos[idx]
+                      ? `Ganti Foto #${idx + 1}`
+                      : `Foto #${idx + 1}`}
                     <input
                       type="file"
                       accept="image/*"
@@ -300,7 +306,7 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
                       }
                     />
                   </label>
-                )
+                ),
               )}
             </div>
           </div>
@@ -313,7 +319,9 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
                 type="file"
                 accept="image/*"
                 className="hidden"
-                onChange={(e) => handleUploadSingleOrCollage(e.target.files?.[0])}
+                onChange={(e) =>
+                  handleUploadSingleOrCollage(e.target.files?.[0])
+                }
               />
             </label>
           </div>
@@ -338,7 +346,9 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
               <button
                 key={fx.id}
                 type="button"
-                onClick={() => onPatchDoc({ effect: fx.id as ClassicPhotoEffect })}
+                onClick={() =>
+                  onPatchDoc({ effect: fx.id as ClassicPhotoEffect })
+                }
                 className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold ${
                   doc.effect === fx.id
                     ? "border-amber-400 bg-amber-500/20 text-amber-200"
@@ -525,4 +535,3 @@ export const ClassicFase4Inspector: React.FC<ClassicFase4InspectorProps> = ({
     </div>
   );
 };
-

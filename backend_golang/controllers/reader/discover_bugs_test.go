@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"bytes"
 	"aureader/backend/models"
 	"aureader/backend/repositories"
 	"aureader/backend/services"
@@ -71,5 +72,102 @@ func TestBuildContinueReadingItemIncludesNavigationFields(t *testing.T) {
 	}
 	if item["last_episode"] != "Episode 5" {
 		t.Fatalf("expected last_episode='Episode 5', got %v", item["last_episode"])
+	}
+}
+
+type episodeListFakeSvc struct {
+	services.EpisodeService
+	items []models.Episode
+}
+
+func (f *episodeListFakeSvc) ListBySeries(seriesID uint64, onlyPublished bool, page, perPage int) ([]models.Episode, int64, error) {
+	out := make([]models.Episode, len(f.items))
+	copy(out, f.items)
+	return out, int64(len(out)), nil
+}
+
+type seriesByIDFakeSvc struct {
+	services.SeriesService
+	series *models.Series
+}
+
+func (f *seriesByIDFakeSvc) GetByID(id uint64) (*models.Series, error) {
+	return f.series, nil
+}
+
+func TestApplyEpisodeUnlockState(t *testing.T) {
+	base := []models.Episode{
+		{ID: 1, PriceCoins: 0},
+		{ID: 2, PriceCoins: 10},
+		{ID: 3, PriceCoins: 15},
+	}
+
+	// Reader with episode 2 unlocked
+	readerEps := append([]models.Episode(nil), base...)
+	applyEpisodeUnlockState(readerEps, 99, 42, func(ids []uint64) (map[uint64]bool, error) {
+		return map[uint64]bool{2: true}, nil
+	})
+	if !readerEps[0].IsUnlocked || readerEps[0].IsLocked {
+		t.Fatalf("free episode should be unlocked: %+v", readerEps[0])
+	}
+	if !readerEps[1].IsUnlocked || readerEps[1].IsLocked {
+		t.Fatalf("purchased episode should be unlocked: %+v", readerEps[1])
+	}
+	if readerEps[2].IsUnlocked || !readerEps[2].IsLocked {
+		t.Fatalf("unpurchased paid episode should be locked: %+v", readerEps[2])
+	}
+
+	// Series author unlocks all paid episodes automatically
+	authorEps := append([]models.Episode(nil), base...)
+	applyEpisodeUnlockState(authorEps, 42, 42, nil)
+	for _, ep := range authorEps {
+		if !ep.IsUnlocked || ep.IsLocked {
+			t.Fatalf("author should see all episodes unlocked: %+v", ep)
+		}
+	}
+
+	// Guest sees free unlocked, paid locked
+	guestEps := append([]models.Episode(nil), base...)
+	applyEpisodeUnlockState(guestEps, 0, 42, nil)
+	if !guestEps[0].IsUnlocked || guestEps[1].IsUnlocked || guestEps[2].IsUnlocked {
+		t.Fatalf("unexpected guest unlock state: %+v", guestEps)
+	}
+}
+
+func TestDiscoverListEpisodesPopulatesUnlockStateForAuthorAndGuest(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	seriesSvc := &seriesByIDFakeSvc{
+		series: &models.Series{ID: 1, AuthorID: 42, Status: "ongoing"},
+	}
+	epSvc := &episodeListFakeSvc{
+		items: []models.Episode{
+			{ID: 10, SeriesID: 1, PriceCoins: 0},
+			{ID: 11, SeriesID: 1, PriceCoins: 20},
+		},
+	}
+	ctrl := NewDiscoverController(seriesSvc, epSvc, nil, nil, nil, nil, nil)
+
+	// Author request
+	w := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(w)
+	c.Set("user_id", uint64(42))
+	c.Params = gin.Params{{Key: "id", Value: "1"}}
+	c.Request = httptest.NewRequest(http.MethodGet, "/reader/series/1/episodes", nil)
+	ctrl.ListEpisodes(c)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d (%s)", w.Code, w.Body.String())
+	}
+	if !bytes.Contains(w.Body.Bytes(), []byte(`"is_unlocked":true,"is_locked":false`)) {
+		t.Fatalf("expected author unlock flags in response: %s", w.Body.String())
+	}
+
+	// Guest request: episode 11 must have is_locked:true
+	w2 := httptest.NewRecorder()
+	c2, _ := gin.CreateTestContext(w2)
+	c2.Params = gin.Params{{Key: "id", Value: "1"}}
+	c2.Request = httptest.NewRequest(http.MethodGet, "/reader/series/1/episodes", nil)
+	ctrl.ListEpisodes(c2)
+	if !bytes.Contains(w2.Body.Bytes(), []byte(`"is_unlocked":false,"is_locked":true`)) {
+		t.Fatalf("expected guest locked flag on paid episode: %s", w2.Body.String())
 	}
 }

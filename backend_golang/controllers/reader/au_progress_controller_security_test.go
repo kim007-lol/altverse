@@ -34,6 +34,34 @@ type fakeProgressEpisodeSvc struct {
 	err    error
 }
 
+type progressCollisionEpisodeSvc struct {
+	fakeProgressEpisodeSvc
+}
+
+func (*progressCollisionEpisodeSvc) GetBySeriesAndIdentifier(seriesID uint64, identifier string) (*models.Episode, error) {
+	return &models.Episode{ID: 99, SeriesID: seriesID, EpisodeNumber: 12}, nil
+}
+
+func TestCanonicalProgressUsesExplicitEpisodeIDInsteadOfCollidingEpisodeNumber(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	for _, tc := range []struct {
+		query string
+		want  uint64
+	}{
+		{"", 99},
+		{"?by=id", 12},
+	} {
+		c, _ := gin.CreateTestContext(httptest.NewRecorder())
+		c.Params = gin.Params{{Key: "id", Value: "5"}, {Key: "episodeId", Value: "12"}}
+		c.Request = httptest.NewRequest("GET", "/series/5/episodes/12/au-progress"+tc.query, nil)
+		ctrl := NewAuProgressController(nil, nil, &progressCollisionEpisodeSvc{})
+		series, episode, err := ctrl.resolveTargets(c)
+		if err != nil || series != 5 || episode != tc.want {
+			t.Fatalf("query %q: series=%d episode=%d err=%v", tc.query, series, episode, err)
+		}
+	}
+}
+
 func (f *fakeProgressEpisodeSvc) GetSeriesByID(id uint64) (*models.Series, error) {
 	if f.err != nil {
 		return nil, f.err

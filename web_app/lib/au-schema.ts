@@ -37,6 +37,7 @@ export const AU_SCENE_TYPES = [
   "shopee",
   "note_unlock",
   "blackout",
+  "mail",
 ] as const;
 
 export type AuSceneType = (typeof AU_SCENE_TYPES)[number];
@@ -49,6 +50,8 @@ export const AU_APPS: Record<string, string> = {
   kakao: "KakaoTalk",
   imessage: "Messages",
   mail: "Mail",
+  voice: "Voice Memo",
+  journal: "Journal",
   maps: "Maps",
   clock: "Clock",
   music: "Music",
@@ -93,12 +96,14 @@ export interface AuAtmosphere {
 }
 
 export interface AuLine {
+  [key: string]: unknown;
   text: string;
   sender: "me" | "them" | string;
   drafts?: string[];
 }
 
 export interface AuChoice {
+  [key: string]: unknown;
   text: string;
   to: string;
   point?: number;
@@ -106,6 +111,7 @@ export interface AuChoice {
 }
 
 export interface AuScene {
+  [key: string]: unknown;
   id: string;
   type: string;
   title?: string;
@@ -317,7 +323,7 @@ export function minuteToClock(minute: number): string {
 function normalizeLines(v: unknown): AuLine[] {
   return asArray(v).map((raw) => {
     const m = asRecord(raw);
-    const line: AuLine = { text: asString(m.text), sender: asString(m.sender) };
+    const line: AuLine = { ...m, text: asString(m.text), sender: asString(m.sender) };
     const rawDrafts = asStringArray(m.drafts);
     if (rawDrafts.length) line.drafts = rawDrafts;
     return line;
@@ -326,8 +332,8 @@ function normalizeLines(v: unknown): AuLine[] {
 
 function normalizeScene(v: unknown): AuScene {
   const m = asRecord(v);
-  const type = asString(m.type) || "chat";
-  const scene: AuScene = { id: asString(m.id), type };
+  const type = asString(m.type) || asString(m.scene_type) || "chat";
+  const scene: AuScene = { ...m, id: asString(m.id), type };
   const title = asString(m.title);
   const contact = asString(m.contact);
   const next = asString(m.next);
@@ -361,7 +367,7 @@ function normalizeScene(v: unknown): AuScene {
   if (rawChoices.length) {
     scene.choices = rawChoices.map((c) => {
       const cm = asRecord(c);
-      const choice: AuChoice = { text: asString(cm.text), to: asString(cm.to) };
+      const choice: AuChoice = { ...cm, text: asString(cm.text), to: asString(cm.to) };
       const point = asInt(cm.point);
       if (point) choice.point = point;
       const responses = normalizeLines(cm.responses);
@@ -729,8 +735,9 @@ export function validateScriptDoc(doc: ScriptDoc): string[] {
     return errors;
   }
 
+  const targets = new Set([...ids, ...Object.keys(flow.endings || {})]);
   for (const sc of flow.scenes) {
-    if (sc.next && !ids.has(sc.next)) {
+    if (sc.next && !targets.has(sc.next)) {
       errors.push(`Adegan "${sc.id}" mengarah ke "${sc.next}" yang tidak ada.`);
       return errors;
     }
@@ -743,7 +750,7 @@ export function validateScriptDoc(doc: ScriptDoc): string[] {
         errors.push(`Pilihan di adegan "${sc.id}" tidak boleh kosong.`);
         return errors;
       }
-      if (!ids.has(ch.to)) {
+      if (!targets.has(ch.to)) {
         errors.push(`Pilihan "${ch.text}" di adegan "${sc.id}" mengarah ke adegan yang tidak ada.`);
         return errors;
       }

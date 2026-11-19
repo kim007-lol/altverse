@@ -45,6 +45,7 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   int _episodePage = 1;
   int _episodeTabIndex = 0; // 0 = Episode List, 1 = Masterlist & Cast
   ClassicMasterlistData? _masterlist;
+  Set<int>? _unlockedIdsFallback;
 
   // Action guards
   final ActionGuard _likeGuard = ActionGuard();
@@ -150,8 +151,14 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
         final data = res.data;
         final List items = data['data'] ?? [];
         final int lastPage = (data['meta'] as Map?)?['last_page'] ?? 1;
+        final mapped = items
+            .whereType<Map>()
+            .map((e) => Map<String, dynamic>.from(e))
+            .toList();
+        await _ensureUnlockFallbackFlags(mapped);
+        if (!mounted) return;
         setState(() {
-          _episodes.addAll(items.map((e) => Map<String, dynamic>.from(e)).toList());
+          _episodes.addAll(mapped);
           _hasMoreEpisodes = _episodePage < lastPage;
           _episodePage++;
           _isLoadingEpisodes = false;
@@ -161,6 +168,51 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
       }
     } catch (e) {
       if (mounted) setState(() => _isLoadingEpisodes = false);
+    }
+  }
+
+  Future<void> _ensureUnlockFallbackFlags(List<Map<String, dynamic>> eps) async {
+    final needsFallback = eps.any(
+      (ep) => !ep.containsKey('is_unlocked') && (num.tryParse('${ep['price_coins'] ?? 0}') ?? 0) > 0,
+    );
+    if (!needsFallback) {
+      for (final ep in eps) {
+        if (!ep.containsKey('is_unlocked')) {
+          ep['is_unlocked'] = true;
+        }
+      }
+      return;
+    }
+    if (_unlockedIdsFallback == null) {
+      final fetched = <int>{};
+      try {
+        final res = await ApiService.get(
+          ApiEndpoints.unlockedEpisodes,
+          queryParams: const {'per_page': '100'},
+        );
+        if (res.success && res.data is Map) {
+          final rawList = (res.data as Map)['data'];
+          if (rawList is List) {
+            for (final item in rawList) {
+              if (item is Map) {
+                final epId = int.tryParse('${item['episode_id'] ?? item['id'] ?? ''}');
+                if (epId != null && epId > 0) fetched.add(epId);
+              }
+            }
+          }
+        }
+      } catch (_) {}
+      _unlockedIdsFallback = fetched;
+    }
+    final unlockedSet = _unlockedIdsFallback!;
+    for (final ep in eps) {
+      if (!ep.containsKey('is_unlocked')) {
+        final price = num.tryParse('${ep['price_coins'] ?? 0}') ?? 0;
+        final epId = int.tryParse('${ep['id'] ?? ''}');
+        final unlocked = price <= 0 || (epId != null && unlockedSet.contains(epId));
+        ep['is_unlocked'] = unlocked;
+        ep['is_locked'] = !unlocked;
+      }
     }
   }
 

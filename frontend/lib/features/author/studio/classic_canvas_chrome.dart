@@ -29,21 +29,27 @@ class ClassicCanvasStatusBar extends StatelessWidget {
     final netStr = (statusBar['network'] ?? '5G').toString();
     final carrier = (statusBar['carrier'] ?? '').toString();
     final battery = (statusBar['battery'] as num?)?.toInt() ?? 80;
+    final showBatteryPercent = statusBar['showBatteryPercent'] != false;
+    final airplaneMode = statusBar['airplaneMode'] == true;
+    final bluetooth = statusBar['bluetooth'] == true;
+    final signalBars = ((statusBar['signalBars'] as num?)?.toInt() ?? 4).clamp(0, 4);
 
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(
-          timeStr,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: textColor,
-          ),
-        ),
         Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
+            Text(
+              timeStr,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: textColor,
+              ),
+            ),
             if (carrier.isNotEmpty) ...[
+              const SizedBox(width: 5),
               Text(
                 carrier,
                 style: TextStyle(
@@ -51,16 +57,47 @@ class ClassicCanvasStatusBar extends StatelessWidget {
                   color: textColor.withValues(alpha: 0.72),
                 ),
               ),
-              const SizedBox(width: 4),
             ],
-            Text(
-              netStr,
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w700,
-                color: textColor,
+          ],
+        ),
+        Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (bluetooth) ...[
+              Icon(Icons.bluetooth, size: 12, color: textColor.withValues(alpha: 0.85)),
+              const SizedBox(width: 3),
+            ],
+            if (airplaneMode)
+              Icon(Icons.airplanemode_active, size: 13, color: textColor)
+            else ...[
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (var b = 1; b <= 4; b++)
+                    Container(
+                      width: 2.2,
+                      height: 3.0 + b * 1.8,
+                      margin: const EdgeInsets.only(right: 1.5),
+                      decoration: BoxDecoration(
+                        color: b <= signalBars
+                            ? textColor
+                            : textColor.withValues(alpha: 0.25),
+                        borderRadius: BorderRadius.circular(1),
+                      ),
+                    ),
+                ],
               ),
-            ),
+              const SizedBox(width: 4),
+              Text(
+                netStr,
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: textColor,
+                ),
+              ),
+            ],
             const SizedBox(width: 6),
             Container(
               width: 24,
@@ -81,15 +118,17 @@ class ClassicCanvasStatusBar extends StatelessWidget {
                 ),
               ),
             ),
-            const SizedBox(width: 3),
-            Text(
-              '$battery%',
-              style: TextStyle(
-                fontSize: 10,
-                fontWeight: FontWeight.w700,
-                color: textColor,
+            if (showBatteryPercent) ...[
+              const SizedBox(width: 3),
+              Text(
+                '$battery%',
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w700,
+                  color: textColor,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ],

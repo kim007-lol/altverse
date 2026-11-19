@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
@@ -40,6 +41,7 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
   Future<void> _continue() async {
     if (_selected == null) return;
     final auth = Provider.of<AuthProvider>(context, listen: false);
+    final route = GoRouterState.of(context).uri;
 
     if (_selected == 'reader') {
       setState(() => _isLoading = true);
@@ -47,7 +49,9 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
       if (mounted) {
         setState(() => _isLoading = false);
         if (ok) {
-          context.go('/home');
+          context.go(
+            returnsToClassicPlayground(route) ? classicPlaygroundPath : '/home',
+          );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
@@ -59,7 +63,9 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
       }
     } else {
       // Author → masuk ke layar onboarding author
-      if (mounted) context.go('/author-onboarding');
+      if (mounted) {
+        context.go(keepClassicPlaygroundReturn('/author-onboarding', route));
+      }
     }
   }
 

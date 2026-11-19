@@ -20,7 +20,7 @@ import { QrisPaymentModal } from "@/components/shared/qris-payment-modal";
 import { apiGet, apiPost } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
-import { formatRupiah } from "@/lib/qris-helper";
+import { formatRupiah, isUploadedProofUrl } from "@/lib/qris-helper";
 
 interface ProPackage {
   id: string;
@@ -78,13 +78,16 @@ export default function AuthorProPage() {
   const [status, setStatus] = useState<any>(null);
   const [selectedPackageId, setSelectedPackageId] = useState<string>("pro_3m");
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [confirmPurchase, setConfirmPurchase] = useState(false);
   const [qrisModalOpen, setQrisModalOpen] = useState(false);
   const [activeOrder, setActiveOrder] = useState<{
     order_id: string;
     package_name: string;
     total_transfer_idr: number;
+    proof_url?: string | null;
   } | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState(false);
+  const [proofUploadMessage, setProofUploadMessage] = useState('');
   const creatingOrder = useRef(false);
   const uploadingProof = useRef(false);
 
@@ -130,6 +133,7 @@ export default function AuthorProPage() {
         order_id: orderId,
         package_name: res.data.package_name || selectedPackage.name,
         total_transfer_idr: amount,
+        proof_url: res.data?.proof_url,
       });
       setQrisModalOpen(true);
     } catch {
@@ -148,20 +152,25 @@ export default function AuthorProPage() {
     }
     uploadingProof.current = true;
     setIsUploadingProof(true);
+    setProofUploadMessage('');
     try {
       const form = new FormData();
       form.append("file", file);
       const res = await apiPost(`topup/${encodeURIComponent(activeOrder.order_id)}/proof`, form);
       if (!res.success) {
+        setProofUploadMessage(res.message || 'Bukti belum terkirim. Coba lagi.');
         toast.error(res.message || "Gagal mengunggah bukti transfer");
         return false;
       }
       toast.success("Bukti transfer berhasil dikirim ke Admin!");
-      setQrisModalOpen(false);
+      if (isUploadedProofUrl(res.data?.proof_url)) {
+        setActiveOrder((order) => order ? { ...order, proof_url: res.data.proof_url } : order);
+      }
       // Refresh failures must not turn an accepted proof into a retryable upload.
       await Promise.allSettled([fetchStatus(), refreshProfile()]);
       return true;
     } catch {
+      setProofUploadMessage('Bukti gagal dikirim. Periksa koneksi lalu coba lagi.');
       toast.error("Gagal mengunggah bukti transfer. Coba lagi.");
       return false;
     } finally {
@@ -183,6 +192,23 @@ export default function AuthorProPage() {
   return (
     <AppShell>
       <div className="max-w-4xl mx-auto space-y-6">
+        {status?.pending_order?.order_id && Number(status.pending_order.amount_idr) > 0 && (
+          <section className="pop-card flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+              <p className="text-sm font-bold">Pembayaran Author Pro</p>
+              <p className="text-xs" style={{ color: tokens.textSecondary }}>
+                {isUploadedProofUrl(status.pending_order.proof_url) ? "Bukti terkirim. Menunggu verifikasi." : "Lanjutkan pembayaran atau kirim bukti transfer."}
+              </p>
+            </div>
+            <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => {
+              const pending = status.pending_order;
+              setActiveOrder({ order_id: String(pending.order_id),
+                package_name: pending.package_name || `Author Pro (${pending.duration_days} hari)`,
+                total_transfer_idr: Number(pending.amount_idr), proof_url: pending.proof_url });
+              setQrisModalOpen(true);
+            }}>Lanjutkan pembayaran</button>
+          </section>
+        )}
         {/* Top Header Card */}
         <div className="pop-card p-6 sm:p-8 space-y-6">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -386,7 +412,7 @@ export default function AuthorProPage() {
             </div>
 
             <button
-              onClick={handleOpenPayment}
+              onClick={() => setConfirmPurchase(true)}
               disabled={isSubmitting}
               className="pop-btn-primary w-full sm:w-auto px-7 py-3 text-sm flex items-center justify-center gap-2 cursor-pointer shadow-[3px_3px_0px_rgba(29,22,17,0.35)]"
             >
@@ -465,6 +491,28 @@ export default function AuthorProPage() {
         </div>
       </div>
 
+      {confirmPurchase && selectedPackage && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
+          <div role="dialog" aria-modal="true" aria-labelledby="pro-confirm-title" className="pop-card w-full max-w-sm p-6 space-y-5">
+            <div className="space-y-1">
+              <h2 id="pro-confirm-title" className="font-display font-extrabold text-base">Konfirmasi Paket Author Pro</h2>
+              <p style={{ color: tokens.textSecondary }} className="text-xs">Periksa paket dan total pembayaran sebelum membuat pesanan.</p>
+            </div>
+            <div className="rounded-xl border p-4 space-y-2 text-xs" style={{ borderColor: tokens.border, backgroundColor: tokens.surfaceAlt }}>
+              <div className="flex items-start justify-between gap-3"><span style={{ color: tokens.textSecondary }}>Paket</span><strong className="text-right">{selectedPackage.name}</strong></div>
+              <div className="flex justify-between gap-3"><span style={{ color: tokens.textSecondary }}>Masa akses</span><strong>{selectedPackage.is_lifetime ? "Selamanya" : `${selectedPackage.duration_days} hari`}</strong></div>
+              <div className="flex justify-between gap-3 border-t pt-2 text-sm" style={{ borderColor: tokens.border }}><strong>Total pembayaran</strong><strong className="text-amber-500">Rp {formatRupiah(selectedPackage.price_idr)}</strong></div>
+            </div>
+            <div className="flex gap-3">
+              <button type="button" onClick={() => setConfirmPurchase(false)} disabled={isSubmitting} className="pop-btn-outline flex-1 py-2.5 text-xs">Batal</button>
+              <button type="button" onClick={async () => { setConfirmPurchase(false); await handleOpenPayment(); }} disabled={isSubmitting} className="pop-btn-primary flex-1 py-2.5 text-xs font-bold">
+                {isSubmitting ? "Memproses..." : "Lanjut Bayar QRIS"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Dynamic QRIS Modal */}
       <QrisPaymentModal
         key={activeOrder?.order_id ?? "no-order"}
@@ -475,8 +523,10 @@ export default function AuthorProPage() {
         amountIdr={activeOrder?.total_transfer_idr ?? 0}
         userName={user?.display_name || user?.name || user?.username || "Author"}
         orderId={activeOrder?.order_id}
+        initialProofUrl={activeOrder?.proof_url}
         onUploadProof={handleUploadProof}
         isUploadingProof={isUploadingProof}
+        proofUploadMessage={proofUploadMessage}
       />
     </AppShell>
   );

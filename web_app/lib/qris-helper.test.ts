@@ -5,9 +5,17 @@ import {
   crc16Ccitt,
   generateDynamicQris,
   formatRupiah,
+  isUploadedProofUrl,
 } from "./qris-helper.ts";
 
 test("QRIS Helper Parity with Flutter", async (t) => {
+  await t.test("receipt namespace excludes checkout links and traversal", () => {
+    assert.equal(isUploadedProofUrl("proofs/receipt.png"), true);
+    assert.equal(isUploadedProofUrl("https://img.altverse.web.id/proofs/receipt.png"), true);
+    assert.equal(isUploadedProofUrl("https://app.midtrans.com/snap/order"), false);
+    assert.equal(isUploadedProofUrl("proofs/../secret.png"), false);
+    assert.equal(isUploadedProofUrl(""), false);
+  });
   await t.test("static payload CRC matches ECD0", () => {
     const withoutCrc = STATIC_QRIS_PAYLOAD.substring(0, STATIC_QRIS_PAYLOAD.length - 4);
     const crc = crc16Ccitt(withoutCrc);

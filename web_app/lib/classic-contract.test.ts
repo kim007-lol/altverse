@@ -1,6 +1,8 @@
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { classicSkinFallback, classicSkinOptions } from "./classic-skin-catalog.ts";
+import { CLASSIC_SKINS } from "./au-classic-schema.ts";
 
 import {
   CLASSIC_LOGICAL_WIDTH,
@@ -28,6 +30,7 @@ const SCHEMA_CONTRACT = JSON.parse(
   format_version: number;
   default_watermark: string;
   banned_skins: string[];
+  skins: { id: string; mode: string; label: string }[];
   aspect_ratios: Record<string, { width: number; height: number; logical_width: number; logical_height: number }>;
 };
 
@@ -42,6 +45,20 @@ const TOKENS_CONTRACT = JSON.parse(
 };
 
 describe("classic contract & render engine foundation (Task 0.3)", () => {
+  test("offline skin picker covers every contract mode; server labels take precedence", () => {
+    const keys = (skins: { mode: string; id: string }[]) =>
+      skins.map(({ mode, id }) => mode + ":" + id).sort();
+    assert.deepEqual(keys([...classicSkinFallback]), keys(SCHEMA_CONTRACT.skins));
+    assert.deepEqual(
+      CLASSIC_SKINS.map((skin) => skin.id).sort(),
+      SCHEMA_CONTRACT.skins.map((skin) => skin.id).sort(),
+    );
+    assert.deepEqual(
+      classicSkinOptions("chat", SCHEMA_CONTRACT.skins).map(({ label }) => label),
+      classicSkinOptions("chat").map(({ id }) => SCHEMA_CONTRACT.skins.find((skin) => skin.id === id)?.label),
+    );
+    assert.ok(classicSkinOptions("image").some((skin) => skin.id === "cover_title"));
+  });
   test("render dimensions & design tokens match shared JSON contracts", () => {
     assert.equal(CLASSIC_LOGICAL_WIDTH, TOKENS_CONTRACT.logical_width);
     assert.equal(CLASSIC_PIXEL_RATIO, TOKENS_CONTRACT.pixel_ratio);

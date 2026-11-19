@@ -114,6 +114,7 @@ func (r *episodeRepository) FindPublishedBySeriesID(seriesID uint64, page, perPa
 	var eps []models.Episode
 	q := r.db.Model(&models.Episode{}).
 		Where("series_id = ? AND status = 'published' AND deleted_at IS NULL", seriesID)
+	q = q.Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')")
 	offset := (page - 1) * perPage
 	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
 		return nil, 0, err
@@ -289,11 +290,27 @@ func (r *episodeRepository) UpdateFields(id, seriesID uint64, fields map[string]
 		if fields["status"] == "published" {
 			fields["published_at"] = gorm.Expr("CASE WHEN status <> 'published' OR published_at IS NULL THEN NOW() ELSE published_at END")
 		}
-		result := tx.Model(&models.Episode{}).Where("id = ? AND series_id = ? AND deleted_at IS NULL", id, seriesID).Updates(fields)
+		query := tx.Model(&models.Episode{}).Where("id = ? AND series_id = ? AND deleted_at IS NULL", id, seriesID)
+		_, externalWrite := fields["_external_expected_revision"]
+		if expected, ok := fields["_external_expected_revision"]; ok {
+			query = query.Where("external_revision = ?", expected)
+			delete(fields, "_external_expected_revision")
+			// A source round-trip back to native must also invalidate native
+			// editors opened before the switch. Increment the current DB value
+			// so a concurrent native save cannot be overwritten with a stale one.
+			fields["modern_revision"] = gorm.Expr("modern_revision + 1")
+		}
+		if fields["status"] == "published" {
+			query = query.Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')")
+		}
+		result := query.Updates(fields)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
+			if externalWrite {
+				return ErrExternalRevisionConflict
+			}
 			return gorm.ErrRecordNotFound
 		}
 		if pages != nil {

@@ -31,7 +31,9 @@ type CacheEntry = {
 const FRESH_TTL_MS = 45_000;
 const freshCache = new BoundedLRUMap<CacheEntry>(200);
 const staleCache = new BoundedLRUMap<CacheEntry>(400);
-const inflightGets = new Map<string, Promise<ApiResponse<any>>>();
+let cacheEpoch = 0;
+let sessionEpoch = 0;
+const inflightGets = new Map<string, { epoch: number; requestId: object; promise: Promise<ApiResponse<any>> }>();
 
 function buildCacheKey(
   endpoint: string,
@@ -78,6 +80,7 @@ export function getCached<T = any>(
 }
 
 export function invalidateApiCache(prefix?: string) {
+  cacheEpoch++;
   if (!prefix) {
     freshCache.clear();
     return;
@@ -91,6 +94,8 @@ export function invalidateApiCache(prefix?: string) {
 }
 
 export function clearAllApiCaches() {
+  sessionEpoch++;
+  cacheEpoch++;
   freshCache.clear();
   staleCache.clear();
   inflightGets.clear();
@@ -132,6 +137,8 @@ export async function apiGet<T = any>(
   options?: { forceRefresh?: boolean }
 ): Promise<ApiResponse<T>> {
   const key = buildCacheKey(endpoint, params);
+  const session = sessionEpoch;
+  const epoch = cacheEpoch;
   const now = Date.now();
 
   if (!options?.forceRefresh) {
@@ -142,10 +149,11 @@ export async function apiGet<T = any>(
   }
 
   const existing = inflightGets.get(key);
-  if (existing) {
-    return existing as Promise<ApiResponse<T>>;
+  if (existing?.epoch === epoch) {
+    return existing.promise as Promise<ApiResponse<T>>;
   }
 
+  const requestId = {};
   const promise = (async () => {
     try {
       const url = buildProxyUrl(endpoint, params);
@@ -154,13 +162,15 @@ export async function apiGet<T = any>(
         credentials: "same-origin",
       });
       const parsed = await parseFetchResponse<T>(resp);
-      if (parsed.success) {
+      if (session !== sessionEpoch) return changedSession<T>();
+      if (parsed.success && epoch === cacheEpoch) {
         const entry: CacheEntry = { response: parsed, storedAt: Date.now() };
         freshCache.set(key, entry);
         staleCache.set(key, entry);
       }
       return parsed;
     } catch {
+      if (session !== sessionEpoch) return changedSession<T>();
       const fallback = staleCache.get(key);
       if (fallback) return fallback.response as ApiResponse<T>;
       return {
@@ -170,12 +180,20 @@ export async function apiGet<T = any>(
         data: null as unknown as T,
       };
     } finally {
-      inflightGets.delete(key);
+      if (inflightGets.get(key)?.requestId === requestId) inflightGets.delete(key);
     }
   })();
 
-  inflightGets.set(key, promise);
+  inflightGets.set(key, { epoch, requestId, promise });
   return promise;
+}
+
+function changedSession<T>(): ApiResponse<T> {
+  return {
+    success: false, statusCode: 401,
+    message: "Sesi telah berubah. Muat ulang dengan akun yang sedang aktif.",
+    data: null as T,
+  };
 }
 
 export async function apiMutate<T = any>(
@@ -183,6 +201,7 @@ export async function apiMutate<T = any>(
   endpoint: string,
   body?: any
 ): Promise<ApiResponse<T>> {
+  const session = sessionEpoch;
   try {
     const url = buildProxyUrl(endpoint);
     const isFormData = typeof FormData !== "undefined" && body instanceof FormData;
@@ -202,7 +221,9 @@ export async function apiMutate<T = any>(
           : JSON.stringify(body),
     });
     const parsed = await parseFetchResponse<T>(resp);
+    if (session !== sessionEpoch) return changedSession<T>();
     if (parsed.success) {
+      cacheEpoch++;
       freshCache.clear();
       staleCache.clear();
     }

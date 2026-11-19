@@ -150,7 +150,10 @@ function QuoteCard({
         <ClassicAvatar participant={author} size={20} />
         <span className="font-bold truncate">{author.display_name}</span>
         <ClassicVerifiedBadge tier={author.verified_tier} size={13} />
-        <span style={{ color: palette.subText }} className="truncate text-[11.5px]">
+        <span
+          style={{ color: palette.subText }}
+          className="truncate text-[11.5px]"
+        >
           @{author.handle || author.char_key} · {time || "18m"}
         </span>
       </div>
@@ -210,7 +213,9 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
       )}
       <div className="relative z-10 flex items-center justify-between px-4 pt-3 text-[12px] font-semibold text-white/85">
         <span>Mengikuti</span>
-        <span className="border-b-2 border-white pb-0.5 text-white">Untuk Anda</span>
+        <span className="border-b-2 border-white pb-0.5 text-white">
+          Untuk Anda
+        </span>
         <Play className="h-4 w-4 opacity-80" />
       </div>
 
@@ -218,7 +223,11 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
       {post.replies.length > 0 ? (
         <div className="relative z-10 mx-4 my-auto max-w-[330px] space-y-1.5 rounded-2xl bg-black/55 p-3 backdrop-blur-md">
           {post.replies.slice(0, 3).map((rep) => {
-            const repAuthor = resolvePanelParticipant(cast, rep.authorId, overrides);
+            const repAuthor = resolvePanelParticipant(
+              cast,
+              rep.authorId,
+              overrides,
+            );
             return (
               <div key={rep.id} className="flex items-start gap-2 text-[12px]">
                 <ClassicAvatar participant={repAuthor} size={22} />
@@ -288,7 +297,9 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
           <ClassicAvatar participant={author} size={34} ringGradient />
           <div className="min-w-0">
             <div className="flex items-center gap-1 text-[13.5px] font-bold leading-4">
-              <span className="truncate">{author.handle || author.display_name}</span>
+              <span className="truncate">
+                {author.handle || author.display_name}
+              </span>
               <ClassicVerifiedBadge tier={author.verified_tier} size={13} />
             </div>
             {post.location ? (
@@ -330,20 +341,33 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
           <span className="mr-1.5 font-bold">
             {author.handle || author.display_name}
           </span>
-          <HighlightedSocialText text={post.text} accentColor={palette.accent} />
+          <HighlightedSocialText
+            text={post.text}
+            accentColor={palette.accent}
+          />
         </p>
       ) : null}
 
       {post.replies.length > 0 ? (
-        <div className="mt-2 space-y-1 border-t pt-1.5" style={{ borderColor: palette.border }}>
+        <div
+          className="mt-2 space-y-1 border-t pt-1.5"
+          style={{ borderColor: palette.border }}
+        >
           {post.replies.slice(0, 3).map((rep) => {
-            const repAuthor = resolvePanelParticipant(cast, rep.authorId, overrides);
+            const repAuthor = resolvePanelParticipant(
+              cast,
+              rep.authorId,
+              overrides,
+            );
             return (
               <p key={rep.id} className="truncate text-[12px]">
                 <span className="mr-1 font-bold">
                   {repAuthor.handle || repAuthor.display_name}
                 </span>
-                <HighlightedSocialText text={rep.text} accentColor={palette.accent} />
+                <HighlightedSocialText
+                  text={rep.text}
+                  accentColor={palette.accent}
+                />
               </p>
             );
           })}
@@ -370,7 +394,9 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                 style={{ color: palette.subText }}
                 className="flex items-center gap-1 text-[11.5px]"
               >
-                <span>{post.date ? `${post.time} · ${post.date}` : post.time}</span>
+                <span>
+                  {post.date ? `${post.time} · ${post.date}` : post.time}
+                </span>
                 <span>·</span>
                 <Globe className="h-3 w-3" />
               </div>
@@ -381,7 +407,10 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
 
         {post.text ? (
           <p className="mt-2.5 whitespace-pre-line text-[15px] leading-[20.5px]">
-            <HighlightedSocialText text={post.text} accentColor={palette.accent} />
+            <HighlightedSocialText
+              text={post.text}
+              accentColor={palette.accent}
+            />
           </p>
         ) : null}
 
@@ -412,7 +441,11 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
         </div>
 
         {post.replies.slice(0, 3).map((rep) => {
-          const repAuthor = resolvePanelParticipant(cast, rep.authorId, overrides);
+          const repAuthor = resolvePanelParticipant(
+            cast,
+            rep.authorId,
+            overrides,
+          );
           return (
             <div key={rep.id} className="mt-2.5 flex items-start gap-2">
               <ClassicAvatar participant={repAuthor} size={28} />
@@ -424,7 +457,10 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
               >
                 <span className="font-bold">{repAuthor.display_name}</span>
                 <p className="leading-[17px]">
-                  <HighlightedSocialText text={rep.text} accentColor={palette.accent} />
+                  <HighlightedSocialText
+                    text={rep.text}
+                    accentColor={palette.accent}
+                  />
                 </p>
               </div>
             </div>
@@ -455,10 +491,17 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
                 <div className="min-w-0">
                   <div className="flex items-center gap-1 text-[15px] font-bold leading-5">
                     <span className="truncate">{author.display_name}</span>
-                    <ClassicVerifiedBadge tier={author.verified_tier} size={14} />
+                    <ClassicVerifiedBadge
+                      tier={author.verified_tier}
+                      size={14}
+                    />
                   </div>
-                  <p style={{ color: palette.subText }} className="truncate text-[12.5px]">
-                    @{author.handle || author.char_key} · {post.date ? `${post.time} · ${post.date}` : post.time}
+                  <p
+                    style={{ color: palette.subText }}
+                    className="truncate text-[12.5px]"
+                  >
+                    @{author.handle || author.char_key} ·{" "}
+                    {post.date ? `${post.time} · ${post.date}` : post.time}
                   </p>
                 </div>
                 <span className="text-[14px] font-black opacity-75">
@@ -468,11 +511,17 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
 
               {post.text ? (
                 <p className="mt-2 whitespace-pre-line text-[15.5px] leading-[21.5px]">
-                  <HighlightedSocialText text={post.text} accentColor={palette.accent} />
+                  <HighlightedSocialText
+                    text={post.text}
+                    accentColor={palette.accent}
+                  />
                 </p>
               ) : null}
 
-              <PostMediaGrid photos={post.photos} borderColor={palette.border} />
+              <PostMediaGrid
+                photos={post.photos}
+                borderColor={palette.border}
+              />
 
               {quoteAuthor && post.quotePost ? (
                 <QuoteCard
@@ -515,7 +564,11 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
 
         {/* Stacked Thread Replies with vertical spine */}
         {post.replies.slice(0, 4).map((rep, idx) => {
-          const repAuthor = resolvePanelParticipant(cast, rep.authorId, overrides);
+          const repAuthor = resolvePanelParticipant(
+            cast,
+            rep.authorId,
+            overrides,
+          );
           const isLast = idx === Math.min(3, post.replies.length - 1);
           return (
             <div key={rep.id} className="mt-1 flex items-stretch gap-3">
@@ -530,14 +583,26 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
               </div>
               <div className="min-w-0 flex-1 pb-2.5">
                 <div className="flex items-center gap-1 text-[13.5px]">
-                  <span className="font-bold truncate">{repAuthor.display_name}</span>
-                  <ClassicVerifiedBadge tier={repAuthor.verified_tier} size={13} />
-                  <span style={{ color: palette.subText }} className="truncate text-[12px]">
-                    @{repAuthor.handle || repAuthor.char_key} · {rep.time || "2m"}
+                  <span className="font-bold truncate">
+                    {repAuthor.display_name}
+                  </span>
+                  <ClassicVerifiedBadge
+                    tier={repAuthor.verified_tier}
+                    size={13}
+                  />
+                  <span
+                    style={{ color: palette.subText }}
+                    className="truncate text-[12px]"
+                  >
+                    @{repAuthor.handle || repAuthor.char_key} ·{" "}
+                    {rep.time || "2m"}
                   </span>
                 </div>
                 <p className="mt-0.5 whitespace-pre-line text-[14px] leading-[19px]">
-                  <HighlightedSocialText text={rep.text} accentColor={palette.accent} />
+                  <HighlightedSocialText
+                    text={rep.text}
+                    accentColor={palette.accent}
+                  />
                 </p>
               </div>
             </div>
@@ -570,13 +635,16 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
         {skinKey === "tiktok_post"
           ? renderTikTok()
           : skinKey === "instagram"
-          ? renderInstagram()
-          : skinKey === "facebook"
-          ? renderFacebook()
-          : renderTwitterOrThreads()}
+            ? renderInstagram()
+            : skinKey === "facebook"
+              ? renderFacebook()
+              : renderTwitterOrThreads()}
       </div>
 
-      <ClassicSlideWatermark watermarkText={finalWatermark} slideNumber={slideNumber} />
+      <ClassicSlideWatermark
+        watermarkText={finalWatermark}
+        slideNumber={slideNumber}
+      />
     </div>
   );
 
@@ -590,4 +658,3 @@ export const ClassicPostSlideCanvas: React.FC<ClassicPostSlideCanvasProps> = ({
     </ScaledSlideWrapper>
   );
 };
-

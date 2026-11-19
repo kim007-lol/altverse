@@ -1,0 +1,323 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: 24px;
+  max-width: 1180px;
+  margin: auto;
+  padding: 18px 18px 100px;
+  align-items: start;
+}
+.workspace > * {
+  min-width: 0;
+}
+.workspaceToolbar {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: #0d0f14;
+  padding: 10px;
+  border: 1px solid #ffffff18;
+  border-radius: 14px;
+}
+.toolbarButton {
+  background: #ffffff0c;
+  border: 1px solid #ffffff20;
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  color: #f1f5f9;
+  cursor: pointer;
+  font-size: 12px;
+}
+.toolbarButton[aria-pressed="true"] {
+  background: #4338ca;
+}
+.previewArea {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: sticky;
+  top: 90px;
+  width: 100%;
+  gap: 14px;
+}
+.composerArea {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.drawer {
+  position: fixed;
+  inset: 80px auto 20px 16px;
+  width: min(380px, calc(100vw - 32px));
+  background: #151822;
+  border: 1px solid #ffffff25;
+  border-radius: 18px;
+  padding: 18px;
+  overflow: auto;
+  z-index: 45;
+  box-shadow: 0 15px 80px #0009;
+}
+.drawer[hidden] {
+  display: none;
+}
+.drawerHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: -18px;
+  padding: 12px 0;
+  background: #151822;
+  z-index: 2;
+  color: white;
+  font-size: 14px;
+  font-weight: 700;
+}
+.settingsDrawer {
+  left: auto;
+  right: 16px;
+  width: min(440px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.messageDrawer {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 32px));
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: #0007;
+  border: 0;
+  z-index: 40;
+  cursor: default;
+}
+.recovery {
+  padding: 18px;
+  margin: 16px;
+  border: 1px solid #f59e0b66;
+  background: #422a16;
+  color: #ffedd5;
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.recovery button {
+  min-height: 44px;
+  margin: 8px 8px 0 0;
+  padding: 10px 14px;
+  background: #ffffff12;
+  border: 1px solid #ffffff33;
+  border-radius: 10px;
+  color: inherit;
+  cursor: pointer;
+}
+.messageTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.composerForm {
+  scroll-margin-top: 90px;
+}
+.composerForm textarea {
+  min-height: 70px;
+  font-size: 14px !important;
+}
+.composerForm button,
+.composerArea select {
+  min-height: 38px;
+}
+.compactCast {
+  max-height: 140px;
+  overflow: auto;
+}
+.settingsDrawer section {
+  flex: none;
+}
+.progressError {
+  font-size: 12px;
+  color: #fda4af;
+  margin: 8px 18px;
+}
+.previewCaption {
+  color: #94a3b8;
+  font-size: 11px;
+  text-align: center;
+}
+.workspaceToolbar strong {
+  margin-right: auto;
+  font-size: 12px;
+}
+.pending {
+  border: 1px solid #f59e0b66;
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: #fcd34d;
+}
+@media (max-width: 800px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 10px 100px;
+  }
+  .previewArea {
+    position: static;
+  }
+  .composerArea {
+    position: static;
+    z-index: auto;
+    background: #12151e;
+    border: 1px solid #ffffff25;
+    border-radius: 18px;
+    padding: 10px;
+    box-shadow: 0 -8px 35px #0005;
+  }
+  .composerArea > section {
+    padding: 10px !important;
+  }
+  .composerArea > section > div:first-child {
+    margin-bottom: 6px;
+  }
+  .composerArea > section > div:nth-child(2) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 5px;
+  }
+  .composerArea > section > div:nth-child(2) > * {
+    flex: none;
+  }
+  .composerArea > section > div:nth-child(3) {
+    display: none;
+  }
+  .composerForm {
+    padding: 10px !important;
+  }
+  .composerForm textarea {
+    min-height: 58px;
+  }
+  .workspaceToolbar {
+    top: 0;
+    gap: 6px;
+  }
+  .toolbarButton {
+    padding: 9px 12px;
+  }
+  .drawer {
+    inset: 60px 10px 70px 10px;
+    width: auto;
+    transform: none;
+  }
+  .settingsDrawer {
+    left: 10px;
+    right: 10px;
+  }
+  .messageDrawer {
+    left: 10px;
+  }
+  .compactCast {
+    max-height: 95px;
+  }
+  .previewArea > div {
+    padding: 8px !important;
+  }
+  .composerArea:has(> div[data-nonchat="true"]) {
+    position: static;
+  }
+  .workspaceToolbar strong {
+    width: 100%;
+    margin: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace * {
+    scroll-behavior: auto !important;
+  }
+}
+
+.previewArea:has(.messageDrawer),
+.composerArea:has(.settingsDrawer) {
+  z-index: 45;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.moreTools {
+  position: relative;
+}
+.moreTools summary {
+  list-style: none;
+  cursor: pointer;
+}
+.moreTools > div {
+  position: absolute;
+  right: 0;
+  top: 50px;
+  width: 260px;
+  padding: 12px;
+  border: 1px solid #ffffff25;
+  background: #151822;
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  box-shadow: 0 10px 35px #0008;
+  z-index: 50;
+}
+@media (max-width: 800px) {
+  .headerActions {
+    gap: 5px;
+  }
+  .headerActions > button {
+    padding: 8px !important;
+    min-height: 36px;
+    font-size: 10px !important;
+  }
+  .headerActions summary {
+    padding: 8px;
+    font-size: 10px;
+    min-height: 36px;
+  }
+  .workspaceToolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .workspaceToolbar strong {
+    width: auto;
+    flex: none;
+  }
+  .workspaceToolbar button {
+    flex: none;
+    min-height: 40px;
+    font-size: 10px;
+  }
+  .composerArea {
+    gap: 7px;
+  }
+  .composerArea > section {
+    max-height: 180px;
+    overflow: auto;
+  }
+  .composerForm textarea {
+    height: 58px;
+  }
+  .composerForm {
+    max-height: min(42dvh, 340px);
+    overflow: auto;
+  }
+}

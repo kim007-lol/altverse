@@ -185,6 +185,7 @@ func (ClassicSeriesAsset) TableName() string { return "classic_series_assets" }
 // ClassicPanel represents one studio slide or uploaded carousel photo belonging to an episode.
 type ClassicPanel struct {
 	ID              uint64             `gorm:"primaryKey;autoIncrement"                         json:"id"`
+	ClientUID       *string            `gorm:"column:client_uid;type:varchar(128)" json:"client_uid,omitempty"`
 	PanelUID        string             `gorm:"column:panel_uid;type:varchar(36);uniqueIndex"    json:"panel_uid"`
 	EpisodeID       uint64             `gorm:"column:episode_id;not null;index"                 json:"episode_id"`
 	Position        int                `gorm:"column:position;not null"                         json:"position"`
@@ -244,4 +245,3 @@ type ClassicRenderJob struct {
 }
 
 func (ClassicRenderJob) TableName() string { return "classic_render_jobs" }
-

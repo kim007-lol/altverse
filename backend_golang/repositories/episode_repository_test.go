@@ -233,7 +233,7 @@ func TestEpisodeLegacyUpdateDoesNotSaveAssociationsOrCounters(t *testing.T) {
 }
 func TestEpisodePublishTimestampUsesDatabaseTransition(t *testing.T) {
 	db := episodeTestDB(t, episodeSQLStep{pattern: "^BEGIN$"}, episodeParentLock(),
-		episodeSQLStep{pattern: `^UPDATE "cnt_episodes" SET "published_at"=CASE WHEN status <> 'published' OR published_at IS NULL THEN NOW\(\) ELSE published_at END,"status"=\$1,"updated_at"=\$2 WHERE id = \$3 AND series_id = \$4 AND deleted_at IS NULL$`}, episodeSQLStep{pattern: "^COMMIT$"})
+		episodeSQLStep{pattern: `^UPDATE "cnt_episodes" SET "published_at"=CASE WHEN status <> 'published' OR published_at IS NULL THEN NOW\(\) ELSE published_at END,"status"=\$1,"updated_at"=\$2 WHERE \(id = \$3 AND series_id = \$4 AND deleted_at IS NULL\) AND \(\(modern_source_type <> 'external_link' OR external_review_status = 'approved'\)\)$`}, episodeSQLStep{pattern: "^COMMIT$"})
 	if err := requireEpisodeWriter(t, NewEpisodeRepository(db)).UpdateFields(11, 5, map[string]interface{}{"status": "published"}, nil); err != nil {
 		t.Fatal(err)
 	}

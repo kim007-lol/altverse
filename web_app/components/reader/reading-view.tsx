@@ -9,10 +9,6 @@ import {
   MessageSquare,
   Lock,
   Coins,
-  Volume2,
-  VolumeX,
-  Play,
-  Pause,
   Sun,
   Moon,
   ChevronLeft,
@@ -26,6 +22,8 @@ import { toast } from "sonner";
 import { ClassicAuRenderer } from "@/components/reader/classic-au-renderer";
 import { ClassicCarouselReader } from "@/components/reader/ClassicCarouselReader";
 import { ModernPhonePlayer } from "@/components/reader/modern-phone-player";
+import { ModernExternalWrapper } from "@/components/reader/modern-external-wrapper";
+import { EpisodeBackgroundMusic } from "@/components/reader/episode-background-music";
 import { UserNameplate } from "@/components/shared/user-nameplate";
 import {
   apiDelete,
@@ -39,9 +37,11 @@ import {
 import {
   buildEpisodeReadHref,
   findEpisodeIndex,
+  readerFormatLabel,
   shouldRenderModernPlayer,
 } from "@/lib/reader-logic";
 import { useAuthStore } from "@/lib/auth-store";
+import { characterList } from "@/lib/modern-document";
 import { useThemeStore } from "@/lib/theme-store";
 
 interface ReadingViewProps {
@@ -73,6 +73,7 @@ export function ReadingView({
   const [auType, setAuType] = useState<string>("classic");
   const [phoneConfig, setPhoneConfig] = useState<any>({});
   const [auScript, setAuScript] = useState<any>(null);
+  const [modernPasscodeRequired, setModernPasscodeRequired] = useState(false);
   const [characters, setCharacters] = useState<any[]>([]);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [isUnlocking, setIsUnlocking] = useState<boolean>(false);
@@ -92,9 +93,10 @@ export function ReadingView({
   const [showClassicRestartModal, setShowClassicRestartModal] = useState(false);
 
   // Music Player state
-  const audioRef = useRef<HTMLAudioElement | null>(null);
-  const [isPlayingMusic, setIsPlayingMusic] = useState(false);
-  const [isMuted, setIsMuted] = useState(false);
+  const [isBookmarked, setIsBookmarked] = useState(false);
+  const externalReadBusy = useRef<string | null>(null);
+  const externalReadRefreshes = useRef(0);
+  const externalReadContext = useRef("");
 
   // Comment Drawer state
   const [showComments, setShowComments] = useState(false);
@@ -112,6 +114,18 @@ export function ReadingView({
 
   const classicScrollKey = `au_classic_state_${actualSeriesId || seriesParam}_${actualEpisodeId || episodeParam}`;
 
+  const externalReaderKey = `${user?.id ?? "guest"}:${seriesParam}:${episodeParam}`;
+  const externalRequestKey = `${externalReaderKey}:${episode?.external_read_token ?? ""}`;
+  externalReadContext.current = externalRequestKey;
+  useEffect(() => { externalReadRefreshes.current = 0; }, [externalReaderKey]);
+  useEffect(() => {
+    let cancelled = false;
+    if (user && actualSeriesId) void apiGet<any>(`reader/bookmarks/${actualSeriesId}/check`).then((response) => {
+      if (!cancelled && response.success) setIsBookmarked(Boolean(response.data?.bookmarked));
+    });
+    return () => { cancelled = true; };
+  }, [user?.id, actualSeriesId]);
+
   useEffect(() => {
     if (!seriesParam || !episodeParam || !isInitialized) return;
     let mounted = true;
@@ -125,6 +139,7 @@ export function ReadingView({
       setPreviewPages([]);
       setAuScript(null);
       setPhoneConfig({});
+      setModernPasscodeRequired(false);
       setCharacters([]);
       setSavedCarouselPage(null);
       const readEpEndpoint = `reader/series/${seriesParam}/episodes/${episodeParam}`;
@@ -186,7 +201,18 @@ export function ReadingView({
             epObj.locked ??
             epObj.is_locked
         );
-        setEpisode(epObj);
+        const isExternal = (payload.modern_source_type ?? epObj.modern_source_type) === "external_link";
+        setEpisode({ ...epObj,
+          music_path: payload.music_path ?? epObj.music_path ?? epObj.music_url,
+          music_title: payload.music_title ?? epObj.music_title,
+          modern_source_type: payload.modern_source_type ?? epObj.modern_source_type,
+          external_url: payload.external_url,
+          external_domain: payload.external_domain,
+          external_embeddable: payload.external_embeddable,
+          external_review_status: payload.external_review_status ?? epObj.external_review_status,
+          external_revision: payload.external_revision ?? epObj.external_revision,
+          external_read_token: payload.external_read_token,
+        });
         if (payload.series_slug || payload.series?.slug || epObj?.series?.slug) {
           setSeriesSlugMeta(
             String(payload.series_slug || payload.series?.slug || epObj?.series?.slug)
@@ -198,11 +224,11 @@ export function ReadingView({
             ? payload.preview_pages
             : []
         );
-        const epPages = Array.isArray(payload.pages)
-          ? payload.pages
-          : Array.isArray(epObj.pages)
-          ? epObj.pages
-          : [];
+        const requiresPin = payload.modern_passcode_required === true;
+        setModernPasscodeRequired(requiresPin);
+        const payloadPages = Array.isArray(payload.pages) ? payload.pages : [];
+        const epObjPages = Array.isArray(epObj.pages) ? epObj.pages : [];
+        const epPages = requiresPin ? [] : payloadPages.length > 0 ? payloadPages : epObjPages;
         setPages(epPages);
         setAuType(
           String(
@@ -212,10 +238,9 @@ export function ReadingView({
               "classic"
           ).toLowerCase()
         );
-        setPhoneConfig(
-          parseJsonSafe(payload.phone_config ?? epObj.phone_config, {})
-        );
-        setAuScript(parseJsonSafe(payload.au_script ?? epObj.au_script, {}));
+        const modernDocument = parseJsonSafe<any>(payload.modern_document ?? epObj.modern_document, null);
+        setPhoneConfig(parseJsonSafe(modernDocument?.phone ?? payload.phone_config ?? epObj.phone_config, {}));
+        setAuScript(requiresPin ? {} : parseJsonSafe(modernDocument?.script ?? payload.au_script ?? epObj.au_script, {}));
         setCharacters(
           parseJsonSafe(
             payload.characters ??
@@ -255,7 +280,7 @@ export function ReadingView({
           } catch {}
         }
 
-        if (user && !lockedFlag && epPages.length === 0) {
+        if (user && !lockedFlag && !requiresPin && !isExternal && epPages.length === 0) {
           apiPost(
             `reader/series/${seriesParam}/episodes/${episodeParam}/progress`,
             {
@@ -527,15 +552,15 @@ export function ReadingView({
     }
   };
 
-  const musicUrl = resolveMediaUrl(
-    episode?.music_path || episode?.music_url || episode?.audio_url
-  );
+  const isExternal = episode?.modern_source_type === "external_link";
+  const musicSource = episode?.music_path || episode?.music_url || episode?.audio_url;
+  const musicUrl = resolveMediaUrl(musicSource);
   const blocks: any[] = Array.isArray(auScript)
     ? auScript
     : Array.isArray(auScript?.blocks)
     ? auScript.blocks
     : [];
-  const hasModernCheckpoints = shouldRenderModernPlayer({
+  const hasModernCheckpoints = modernPasscodeRequired || shouldRenderModernPlayer({
     auType,
     auScript,
     phoneConfig,
@@ -543,16 +568,27 @@ export function ReadingView({
   });
 
   // Fullscreen Edge-to-Edge Mode for AU Modern
-  if (!isLoading && !isLocked && hasModernCheckpoints) {
+  if (!isLoading && !isLocked && !isExternal && hasModernCheckpoints) {
     return (
-      <ModernPhonePlayer
-        seriesId={actualSeriesId}
-        episodeId={actualEpisodeId}
-        phoneConfig={phoneConfig}
-        auScript={auScript}
-        fullScreen={true}
-        onBack={() => router.push(`/series/${seriesSlug}`)}
-      />
+      <>
+        <EpisodeBackgroundMusic source={musicSource} title={episode?.music_title} episodeKey={String(actualEpisodeId)} floating />
+        <ModernPhonePlayer
+          key={`${user?.id ?? 'guest'}:${actualSeriesId}:${actualEpisodeId}`}
+          seriesId={actualSeriesId}
+          episodeId={actualEpisodeId}
+          episodeTitle={episode?.title}
+          phoneConfig={phoneConfig}
+          auScript={auScript}
+          modernPasscodeRequired={modernPasscodeRequired}
+          onReaderDocumentLoaded={(document) => {
+            setPhoneConfig(document.phone);
+            setAuScript(document.script);
+            setCharacters(characterList(document.phone));
+          }}
+          fullScreen={true}
+          onBack={() => router.push(`/series/${seriesSlug}`)}
+        />
+      </>
     );
   }
 
@@ -613,6 +649,10 @@ export function ReadingView({
             >
               {isLoading
                 ? "Memuat konten..."
+                : isLocked
+                ? readerFormatLabel(auType, true)
+                : auType === "modern"
+                ? readerFormatLabel(auType)
                 : blocks.length > 0
                 ? "Mode Cerita AU Classic (Auto-Save)"
                 : pages.length > 0
@@ -637,60 +677,6 @@ export function ReadingView({
           >
             <RotateCcw className="w-4 h-4" />
           </button>
-
-          {musicUrl && (
-            <>
-              <audio ref={audioRef} src={musicUrl} loop />
-              <button
-                onClick={() => {
-                  if (!audioRef.current) return;
-                  if (isPlayingMusic) {
-                    audioRef.current.pause();
-                    setIsPlayingMusic(false);
-                  } else {
-                    audioRef.current.play().catch(() => null);
-                    setIsPlayingMusic(true);
-                  }
-                }}
-                style={{
-                  backgroundColor: tokens.surfaceAlt,
-                  borderColor: tokens.border,
-                }}
-                className="p-2 rounded-xl border flex items-center gap-1.5 text-xs font-bold"
-                title={isPlayingMusic ? "Jeda Musik Latar" : "Putar Musik Latar"}
-              >
-                {isPlayingMusic ? (
-                  <Pause className="w-4 h-4 text-emerald-500 fill-current" />
-                ) : (
-                  <Play className="w-4 h-4" />
-                )}
-                <span className="hidden sm:inline">
-                  {isPlayingMusic ? "BGM Aktif" : "BGM"}
-                </span>
-              </button>
-              {isPlayingMusic && (
-                <button
-                  onClick={() => {
-                    if (!audioRef.current) return;
-                    audioRef.current.muted = !isMuted;
-                    setIsMuted(!isMuted);
-                  }}
-                  style={{
-                    backgroundColor: tokens.surfaceAlt,
-                    borderColor: tokens.border,
-                  }}
-                  className="p-2 rounded-xl border"
-                  title={isMuted ? "Bunyikan Suara" : "Bisukan Suara"}
-                >
-                  {isMuted ? (
-                    <VolumeX className="w-4 h-4 text-rose-500" />
-                  ) : (
-                    <Volume2 className="w-4 h-4" />
-                  )}
-                </button>
-              )}
-            </>
-          )}
 
           {/* Reader Theme Switcher */}
           <button
@@ -732,6 +718,7 @@ export function ReadingView({
       </header>
 
       {/* ─── Main Content Canvas ─── */}
+      {!isLoading && !isLocked && musicUrl && <div className="mx-auto flex w-full max-w-3xl justify-end px-4 pt-3"><EpisodeBackgroundMusic source={musicSource} title={episode?.music_title} episodeKey={String(actualEpisodeId)} external={isExternal} /></div>}
       <main className="flex-1 max-w-3xl w-full mx-auto px-4 py-6">
         {isLoading ? (
           <div className="space-y-4 animate-pulse">
@@ -932,6 +919,46 @@ export function ReadingView({
               </div>
             </div>
           </div>
+        ) : isExternal ? (
+          <ModernExternalWrapper key={externalRequestKey + ":" + String(episode.external_revision || "")}
+            source={episode} title={episode.title || "AU Modern"}
+            onQualifiedRead={() => {
+              if (!episode.external_read_token || externalReadBusy.current === externalRequestKey) return;
+              externalReadBusy.current = externalRequestKey;
+              void apiPost<any>(`reader/series/${actualSeriesId}/episodes/${actualEpisodeId}/external-read`, { token: episode.external_read_token })
+                .then((response) => {
+                  if (externalReadContext.current !== externalRequestKey) return;
+                  if ([401, 402, 403, 404, 409, 410].includes(response.statusCode) && externalReadRefreshes.current < 1) {
+                    externalReadRefreshes.current++;
+                    setReloadNonce((value) => value + 1);
+                  }
+                  // Early 425/network errors do not trigger a polling loop or instant XP.
+                }).catch(() => null).finally(() => {
+                  if (externalReadBusy.current === externalRequestKey) externalReadBusy.current = null;
+                });
+            }}
+            onReport={async (reason, description) => {
+              if (!user) return "Silakan masuk untuk mengirim laporan.";
+              const response = await apiPost("reports", { reportable_type: "episode",
+                reportable_id: actualEpisodeId, reason, description });
+              if (!response.success) return response.message || "Laporan belum terkirim.";
+              toast.success("Laporan terkirim untuk ditinjau.");
+              return null;
+            }}
+            actions={<div className="flex flex-wrap gap-2">
+              <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={async () => {
+                if (!user) { toast.info("Silakan masuk untuk menyimpan cerita."); return; }
+                const response = await apiPost<any>(`reader/bookmarks/${actualSeriesId}/toggle`, {});
+                if (response.success) setIsBookmarked(Boolean(response.data?.bookmarked));
+              }}>{isBookmarked ? "Tersimpan" : "Simpan cerita"}</button>
+              <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={async () => {
+                try {
+                  if (navigator.share) await navigator.share({ title: episode.title, url: window.location.href });
+                  else { await navigator.clipboard.writeText(window.location.href); toast.success("Tautan episode disalin."); }
+                } catch {}
+              }}>Bagikan episode</button>
+            </div>}
+          />
         ) : pages.length > 0 ? (
           /* Unified Horizontal Swipe Carousel (covers both Studio & Upload slides 1:1) */
           <ClassicCarouselReader
@@ -986,7 +1013,7 @@ export function ReadingView({
         }}
         className="border-t px-4 py-4"
       >
-        <div className="max-w-3xl mx-auto flex items-center justify-between gap-4">
+        <div className="max-w-3xl mx-auto flex flex-wrap items-center justify-between gap-3">
           {prevEp ? (
             <Link
               href={buildEpisodeReadHref({
@@ -1046,6 +1073,7 @@ export function ReadingView({
           }}
           className="w-11 h-11 rounded-2xl border shadow-md flex flex-col items-center justify-center cursor-pointer transition-transform active:scale-95"
           title={isLiked ? "Batal Suka" : "Sukai Episode"}
+          aria-label={isLiked ? "Batal Suka" : "Sukai Episode"}
         >
           <Heart className={`w-4 h-4 ${isLiked ? "fill-current" : ""}`} />
           {likeCount > 0 && (

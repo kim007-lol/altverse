@@ -70,8 +70,12 @@ type Settings struct {
 	MediaCompress *bool `json:"media_compress"`
 
 	// Dynamic packages configurable by admin in /dashboard/settings.
-	CoinPackages      []CoinPackage      `json:"coin_packages"`
-	AuthorProPackages []AuthorProPackage `json:"author_pro_packages"`
+	CoinPackages               []CoinPackage      `json:"coin_packages"`
+	AuthorProPackages          []AuthorProPackage `json:"author_pro_packages"`
+	ExternalTrustedDomains     []string           `json:"external_trusted_domains"`
+	ExternalBlockedDomains     []string           `json:"external_blocked_domains"`
+	ExternalShortenerDomains   []string           `json:"external_shortener_domains"`
+	ExternalAllowCustomDomains bool               `json:"external_allow_custom_domains"`
 }
 
 func boolPtr(v bool) *bool { return &v }
@@ -92,11 +96,15 @@ func (s Settings) CompressEnabled() bool {
 // already fits is never re-encoded (see pkg/media).
 func Defaults() Settings {
 	return Settings{
-		MinWithdrawalIDR:   80000,
-		PlatformFeePercent: 20,
-		MaxTipsPerDay:      20,
-		MaintenanceMode:    false,
-		CoinToIDRRate:      80,
+		MinWithdrawalIDR:           80000,
+		PlatformFeePercent:         20,
+		MaxTipsPerDay:              20,
+		MaintenanceMode:            false,
+		CoinToIDRRate:              80,
+		ExternalTrustedDomains:     []string{"pages.dev", "workers.dev", "vercel.app", "netlify.app", "github.io", "gitlab.io", "web.app", "firebaseapp.com", "au.jeanverseis.com", "carrd.co", "itch.io", "neocities.org"},
+		ExternalBlockedDomains:     []string{},
+		ExternalShortenerDomains:   []string{"bit.ly", "tinyurl.com", "t.co", "s.id", "shorturl.at", "cutt.ly", "rb.gy", "is.gd"},
+		ExternalAllowCustomDomains: true,
 
 		MaxImageMB:       8,
 		MaxAudioMB:       12,
@@ -332,6 +340,9 @@ func RoyaltyPercent() int { return Current().RoyaltyPercent() }
 // before the media fields existed deserialize to zeros, so every media value
 // falls back to its default instead of disabling the pipeline.
 func (s Settings) normalized() Settings {
+	s.ExternalTrustedDomains = NormalizeExternalDomains(s.ExternalTrustedDomains)
+	s.ExternalBlockedDomains = NormalizeExternalDomains(s.ExternalBlockedDomains)
+	s.ExternalShortenerDomains = NormalizeExternalDomains(s.ExternalShortenerDomains)
 	d := Defaults()
 	if s.CoinToIDRRate <= 0 {
 		s.CoinToIDRRate = d.CoinToIDRRate

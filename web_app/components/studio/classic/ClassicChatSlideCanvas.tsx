@@ -1,7 +1,16 @@
 "use client";
 
 import React from "react";
-import { CheckCheck, ChevronLeft, ChevronRight, Lock, Phone, Play, Video } from "lucide-react";
+import { safeCssUrl } from "@/lib/api-client";
+import {
+  CheckCheck,
+  ChevronLeft,
+  ChevronRight,
+  Lock,
+  Phone,
+  Play,
+  Video,
+} from "lucide-react";
 import {
   CLASSIC_CHAT_PALETTES,
   CLASSIC_FONT_FAMILY,
@@ -35,6 +44,7 @@ export interface ClassicChatSlideCanvasProps {
   docJson: ClassicPanelDocJson;
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
+  onMessageSelect?: (index: number) => void;
 }
 
 function BubbleTailSvg({
@@ -60,10 +70,7 @@ function BubbleTailSvg({
         isMe ? "-right-[6px]" : "-left-[6px] -scale-x-100"
       }`}
     >
-      <path
-        d="M0 0 C0 8 3 13 12 15.5 C5.5 15.5 1.5 12.5 0 10 Z"
-        fill={color}
-      />
+      <path d="M0 0 C0 8 3 13 12 15.5 C5.5 15.5 1.5 12.5 0 10 Z" fill={color} />
     </svg>
   );
 }
@@ -78,6 +85,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
   docJson,
   canvasRef,
   scale = 1,
+  onMessageSelect,
 }) => {
   const dims = getClassicCanvasDimensions(aspectRatio);
   const dark = theme === "dark";
@@ -91,7 +99,8 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
   const isIg = paletteKey === "ig_dm";
   const isDiscord = paletteKey === "discord";
   const isKakao = paletteKey === "kakao";
-  const isSmsMode = (isGlass || paletteKey === "imessage") && docJson.messageArea === "sms";
+  const isSmsMode =
+    (isGlass || paletteKey === "imessage") && docJson.messageArea === "sms";
 
   const statusBar = docJson.statusBar ?? STATUS_BAR_PRESETS.malam_2115;
   const overrides = docJson.participantNameOverrides;
@@ -118,12 +127,12 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
   const composerAccent = isSmsMode
     ? "#34C759"
     : isWhatsApp
-    ? "#00A884"
-    : isLine
-    ? "#06C755"
-    : isIg
-    ? "#7C3AED"
-    : "#007AFF";
+      ? "#00A884"
+      : isLine
+        ? "#06C755"
+        : isIg
+          ? "#7C3AED"
+          : "#007AFF";
 
   const rootNode = (
     <div
@@ -142,6 +151,13 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   : "linear-gradient(180deg, #F8FAFC 0%, #EFF3F8 100%)",
               }
             : {})),
+        ...(docJson.wallpaperUrl
+          ? {
+              backgroundImage: safeCssUrl(String(docJson.wallpaperUrl)),
+              backgroundSize: "cover",
+              backgroundPosition: "center",
+            }
+          : {}),
       }}
       className="relative flex flex-col justify-between overflow-hidden select-none"
     >
@@ -158,10 +174,14 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   ? "rgba(28,28,30,0.78)"
                   : "rgba(248,250,252,0.88)"
                 : palette.headerBg,
-              borderColor: dark ? "rgba(255,255,255,0.1)" : "rgba(15,23,42,0.07)",
+              borderColor: dark
+                ? "rgba(255,255,255,0.1)"
+                : "rgba(15,23,42,0.07)",
             }}
             className={`flex items-center justify-between border px-3.5 py-2.5 ${
-              isGlass ? "rounded-[24px] shadow-sm backdrop-blur-md" : "rounded-2xl"
+              isGlass
+                ? "rounded-[24px] shadow-sm backdrop-blur-md"
+                : "rounded-2xl"
             }`}
           >
             <div className="flex items-center gap-1 text-[#007AFF]">
@@ -199,7 +219,9 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
               <ClassicAvatar participant={primary} size={36} />
               <div>
                 <p className="text-[16px] font-semibold leading-[20px]">
-                  {isDiscord ? `#${(docJson.groupName || "general-chat").replace(/^#/, "")}` : headerName}
+                  {isDiscord
+                    ? `#${(docJson.groupName || "general-chat").replace(/^#/, "")}`
+                    : headerName}
                 </p>
                 <p
                   style={{
@@ -213,10 +235,10 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   {isDiscord
                     ? `${Math.max(2, docJson.participantKeys?.length || 4)} online`
                     : docJson.isGroup
-                    ? `${Math.max(2, docJson.participantKeys?.length || 3)} anggota`
-                    : isTelegram
-                      ? "last seen just now"
-                      : "online"}
+                      ? `${Math.max(2, docJson.participantKeys?.length || 3)} anggota`
+                      : isTelegram
+                        ? "last seen just now"
+                        : "online"}
                 </p>
               </div>
             </div>
@@ -245,7 +267,22 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
           const shape = shapes[idx];
           if (msg.kind === "separator") {
             return (
-              <div key={msg.id || idx} className="my-2 flex justify-center">
+              <div
+                key={msg.id || idx}
+                role={onMessageSelect ? "button" : undefined}
+                tabIndex={onMessageSelect ? 0 : undefined}
+                aria-label={
+                  onMessageSelect ? "Edit pesan " + (idx + 1) : undefined
+                }
+                onClick={() => onMessageSelect?.(idx)}
+                onKeyDown={(e) => {
+                  if (onMessageSelect && (e.key === "Enter" || e.key === " ")) {
+                    e.preventDefault();
+                    onMessageSelect(idx);
+                  }
+                }}
+                className="my-2 flex justify-center"
+              >
                 <span
                   style={{
                     backgroundColor: dark
@@ -281,7 +318,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
           const senderChar = resolvePanelParticipant(
             cast,
             msg.senderId || msg.sender || docJson.contactId,
-            overrides
+            overrides,
           );
           let bubbleBg = msg.isMe
             ? isSmsMode
@@ -315,6 +352,18 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
           return (
             <div
               key={msg.id || idx}
+              role={onMessageSelect ? "button" : undefined}
+              tabIndex={onMessageSelect ? 0 : undefined}
+              aria-label={
+                onMessageSelect ? "Edit pesan " + (idx + 1) : undefined
+              }
+              onClick={() => onMessageSelect?.(idx)}
+              onKeyDown={(e) => {
+                if (onMessageSelect && (e.key === "Enter" || e.key === " ")) {
+                  e.preventDefault();
+                  onMessageSelect(idx);
+                }
+              }}
               className={`flex items-end gap-2 ${
                 msg.isMe ? "justify-end" : "justify-start"
               } ${msg.reaction ? "mb-3" : ""}`}
@@ -330,7 +379,9 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
               {/* LINE & KakaoTalk side Read/Time outside left of me bubble */}
               {msg.isMe && (isLine || isKakao) ? (
                 <div
-                  style={{ color: isKakao ? "#334155" : "rgba(255,255,255,0.9)" }}
+                  style={{
+                    color: isKakao ? "#334155" : "rgba(255,255,255,0.9)",
+                  }}
                   className="mb-0.5 flex flex-col items-end text-[10px] leading-[12px]"
                 >
                   {isLine && msg.status === "read" ? <span>Read</span> : null}
@@ -368,7 +419,11 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   className="relative px-3.5 py-2 text-[15.5px] leading-[21px] shadow-[0_1px_1px_rgba(0,0,0,0.06)]"
                 >
                   {shape.showTail ? (
-                    <BubbleTailSvg color={bubbleBg} isMe={msg.isMe} skin={paletteKey} />
+                    <BubbleTailSvg
+                      color={bubbleBg}
+                      isMe={msg.isMe}
+                      skin={paletteKey}
+                    />
                   ) : null}
 
                   {msg.replyToText ? (
@@ -376,7 +431,9 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                       <p className="font-semibold opacity-85">
                         {msg.replyToSender || senderChar.display_name}
                       </p>
-                      <p className="line-clamp-1 opacity-75">{msg.replyToText}</p>
+                      <p className="line-clamp-1 opacity-75">
+                        {msg.replyToText}
+                      </p>
                     </div>
                   ) : null}
 
@@ -416,7 +473,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                               style={{ height: `${h}px` }}
                               className="w-[3px] rounded-full bg-current opacity-75"
                             />
-                          )
+                          ),
                         )}
                       </div>
                       <span className="text-[11.5px] font-medium opacity-80">
@@ -428,17 +485,25 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                       {msg.text || "Pesan telah ditarik"}
                     </p>
                   ) : (
-                    <p className="whitespace-pre-wrap break-words">{msg.text}</p>
+                    <p className="whitespace-pre-wrap break-words">
+                      {msg.text}
+                    </p>
                   )}
 
-                  {!isLine && !isKakao && !isGlass && paletteKey !== "imessage" && msg.kind !== "typing" ? (
+                  {!isLine &&
+                  !isKakao &&
+                  !isGlass &&
+                  paletteKey !== "imessage" &&
+                  msg.kind !== "typing" ? (
                     <div className="mt-1 flex items-center justify-end gap-1 text-[10.5px] leading-[13px] opacity-70">
                       {msg.edited ? <span>diedit</span> : null}
                       <span>{msg.time || "21:15"}</span>
                       {msg.isMe && (isWhatsApp || isTelegram) ? (
                         <CheckCheck
                           className={`h-3.5 w-3.5 ${
-                            msg.status === "read" && isWhatsApp ? "text-[#34B7F1]" : ""
+                            msg.status === "read" && isWhatsApp
+                              ? "text-[#34B7F1]"
+                              : ""
                           }`}
                         />
                       ) : null}
@@ -467,7 +532,13 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                     style={{ color: palette.subText }}
                     className="mt-0.5 text-right text-[10.5px] font-medium"
                   >
-                    {msg.status === "read" ? `Dibaca ${msg.time || ""}` : "Terkirim"}
+                    {msg.status === "read"
+                      ? `Dibaca ${msg.time || ""}`
+                      : msg.status === "sending"
+                        ? "Mengirim..."
+                        : msg.status === "delivered"
+                          ? "Diterima"
+                          : "Terkirim"}
                   </p>
                 ) : null}
 
@@ -489,7 +560,9 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
       >
         <div
           style={{
-            backgroundColor: dark ? "rgba(255,255,255,0.08)" : "rgba(255,255,255,0.9)",
+            backgroundColor: dark
+              ? "rgba(255,255,255,0.08)"
+              : "rgba(255,255,255,0.9)",
             borderColor: dark ? "rgba(255,255,255,0.12)" : "rgba(15,23,42,0.1)",
             color: palette.subText,
           }}
@@ -499,10 +572,10 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
             {isSmsMode
               ? "Text Message"
               : isWhatsApp
-              ? "Ketik pesan..."
-              : isDiscord
-              ? `Kirim ke #${(docJson.groupName || "general-chat").replace(/^#/, "")}`
-              : "iMessage"}
+                ? "Ketik pesan..."
+                : isDiscord
+                  ? `Kirim ke #${(docJson.groupName || "general-chat").replace(/^#/, "")}`
+                  : "iMessage"}
           </span>
           <span
             style={{
@@ -515,7 +588,10 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
         </div>
       </div>
 
-      <ClassicSlideWatermark watermarkText={rawWatermark} slideNumber={slideNumber} />
+      <ClassicSlideWatermark
+        watermarkText={rawWatermark}
+        slideNumber={slideNumber}
+      />
     </div>
   );
 

@@ -13,12 +13,14 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 import { AU_APPS, AU_FORMAT_VERSION, AU_LIMITS, AU_SCENE_TYPES } from "./au-schema.ts";
+import { modernAuthorSceneTypes } from "./modern-scene-types.ts";
 
 const CONTRACT = JSON.parse(
   readFileSync(new URL("../../contracts/au-modern-contract.json", import.meta.url), "utf8")
 ) as {
   format_version: number;
   scene_types: string[];
+  author_scene_types: string[];
   apps: Record<string, string>;
   document_limits: Record<string, number>;
 };
@@ -30,6 +32,13 @@ describe("kontrak AU Modern", () => {
 
   test("scene_types kontrak sama persis dengan AU_SCENE_TYPES", () => {
     assert.deepEqual(CONTRACT.scene_types, [...AU_SCENE_TYPES]);
+  });
+
+  test("palet author modern sama persis dengan katalog scene editor", () => {
+    assert.deepEqual(
+      CONTRACT.author_scene_types,
+      modernAuthorSceneTypes.map((scene) => scene.value),
+    );
   });
 
   test("setiap id aplikasi kontrak punya nama tampilan di AU_APPS", () => {

@@ -9,10 +9,12 @@ import {
 } from "./proxy-security.ts";
 import {
   shouldRenderModernPlayer,
+  readerFormatLabel,
   findEpisodeIndex,
   buildEpisodeReadHref,
   extractContinueReadingTarget,
 } from "./reader-logic.ts";
+import { panelBookmarkMap } from "./classic-bookmarks.ts";
 
 describe("media resolution & image proxy guards", () => {
   it("normalizes dev_storage /aureader/ and external /images/ URLs through /api/images/", () => {
@@ -58,6 +60,17 @@ describe("media resolution & image proxy guards", () => {
 });
 
 describe("reader episode rendering, matching, and Continue Reading navigation", () => {
+  it("shows the true series format in locked and open reader labels", () => {
+    assert.equal(readerFormatLabel("modern", true), "AU Modern · Simulasi HP");
+    assert.equal(readerFormatLabel("modern"), "AU Modern · Simulasi HP interaktif");
+    assert.equal(readerFormatLabel("classic", true), "AU Classic · Cerita visual");
+  });
+
+  it("hydrates initial Classic carousel bookmarks from the API envelope", () => {
+    assert.deepEqual(panelBookmarkMap({ bookmarks: [{ panel_uid: "panel-1" }] }), {
+      "panel-1": true,
+    });
+  });
   it("falls back to uploaded image pages instead of empty modern phone when no scenes/checkpoints exist", () => {
     assert.equal(
       shouldRenderModernPlayer({
@@ -94,6 +107,18 @@ describe("reader episode rendering, matching, and Continue Reading navigation", 
         pages: [],
       }),
       true
+    );
+  });
+
+  it("uses the Modern phone reader when a flow-v2 graph exists alongside legacy pages", () => {
+    assert.equal(
+      shouldRenderModernPlayer({
+        auType: "modern",
+        auScript: { flow: { start: "s1", scenes: [{ id: "s1", type: "chat" }] } },
+        phoneConfig: {},
+        pages: [{ id: 1, image_url: "pages/legacy.webp" }],
+      }),
+      true,
     );
   });
 

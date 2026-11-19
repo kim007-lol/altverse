@@ -27,22 +27,34 @@ class ClassicCastMember {
   final bool isProtagonist;
 
   factory ClassicCastMember.fromJson(Map<String, dynamic> json) {
-    final name = (json['display_name'] ?? json['name'] ?? 'Karakter').toString();
+    final name = (json['display_name'] ?? json['name'] ?? 'Karakter')
+        .toString();
     final key = (json['char_key'] ?? json['id'] ?? name).toString();
     return ClassicCastMember(
       charKey: key,
       displayName: name,
-      handle: (json['handle'] ?? name).toString().replaceFirst(RegExp(r'^@'), ''),
+      handle: (json['handle'] ?? name).toString().replaceFirst(
+        RegExp(r'^@'),
+        '',
+      ),
       avatarUrl: (json['avatar_url'] ?? json['avatarUrl'] ?? '').toString(),
-      avatarColor: (json['avatar_color'] ?? json['avatarColor'] ?? '#6366F1').toString(),
-      verifiedTier: (json['verified_tier'] ?? json['verifiedTier'] ?? 'none').toString(),
-      roleColor: (json['role_color'] ?? json['roleColor'] ?? '#38BDF8').toString(),
+      avatarColor: (json['avatar_color'] ?? json['avatarColor'] ?? '#6366F1')
+          .toString(),
+      verifiedTier: (json['verified_tier'] ?? json['verifiedTier'] ?? 'none')
+          .toString(),
+      roleColor: (json['role_color'] ?? json['roleColor'] ?? '#38BDF8')
+          .toString(),
       roleTag: (json['role_tag'] ?? json['roleTag'] ?? '').toString(),
-      isProtagonist: json['is_protagonist'] == true || json['isProtagonist'] == true,
+      isProtagonist:
+          json['is_protagonist'] == true || json['isProtagonist'] == true,
     );
   }
 
-  ClassicCastMember copyWith({String? displayName, String? handle, String? avatarUrl}) {
+  ClassicCastMember copyWith({
+    String? displayName,
+    String? handle,
+    String? avatarUrl,
+  }) {
     return ClassicCastMember(
       charKey: charKey,
       displayName: displayName ?? this.displayName,
@@ -66,6 +78,7 @@ class ClassicChatMessage {
     required this.text,
     this.time = '',
     required this.isMe,
+    this.bubbleColor = 'auto',
     this.status = 'read',
     this.edited = false,
     this.photos = const [],
@@ -82,6 +95,7 @@ class ClassicChatMessage {
   final String text;
   final String time;
   final bool isMe;
+  final String bubbleColor;
   final String status;
   final bool edited;
   final List<String> photos;
@@ -92,6 +106,13 @@ class ClassicChatMessage {
 
   factory ClassicChatMessage.fromMap(Map<String, dynamic> map) {
     final rawPhotos = map['photos'];
+    final rawBubbleColor = (map['bubbleColor'] ?? 'auto').toString();
+    final safeBubbleColor =
+        rawBubbleColor == 'blue' ||
+            rawBubbleColor == 'green' ||
+            rawBubbleColor == 'gray'
+        ? rawBubbleColor
+        : 'auto';
     return ClassicChatMessage(
       id: (map['id'] ?? '').toString(),
       kind: (map['kind'] ?? 'text').toString(),
@@ -100,6 +121,7 @@ class ClassicChatMessage {
       text: (map['text'] ?? '').toString(),
       time: (map['time'] ?? '').toString(),
       isMe: map['isMe'] == true || map['is_me'] == true,
+      bubbleColor: safeBubbleColor,
       status: (map['status'] ?? 'read').toString(),
       edited: map['edited'] == true,
       photos: rawPhotos is List
@@ -113,21 +135,22 @@ class ClassicChatMessage {
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'kind': kind,
-        if (senderId.isNotEmpty) 'senderId': senderId,
-        if (sender.isNotEmpty) 'sender': sender,
-        'text': text,
-        if (time.isNotEmpty) 'time': time,
-        'isMe': isMe,
-        'status': status,
-        if (edited) 'edited': true,
-        if (photos.isNotEmpty) 'photos': photos,
-        if (voiceDuration.isNotEmpty) 'voiceDuration': voiceDuration,
-        if (replyToSender.isNotEmpty) 'replyToSender': replyToSender,
-        if (replyToText.isNotEmpty) 'replyToText': replyToText,
-        if (reaction.isNotEmpty) 'reaction': reaction,
-      };
+    'id': id,
+    'kind': kind,
+    if (senderId.isNotEmpty) 'senderId': senderId,
+    if (sender.isNotEmpty) 'sender': sender,
+    'text': text,
+    if (time.isNotEmpty) 'time': time,
+    'isMe': isMe,
+    if (bubbleColor != 'auto') 'bubbleColor': bubbleColor,
+    'status': status,
+    if (edited) 'edited': true,
+    if (photos.isNotEmpty) 'photos': photos,
+    if (voiceDuration.isNotEmpty) 'voiceDuration': voiceDuration,
+    if (replyToSender.isNotEmpty) 'replyToSender': replyToSender,
+    if (replyToText.isNotEmpty) 'replyToText': replyToText,
+    if (reaction.isNotEmpty) 'reaction': reaction,
+  };
 }
 
 class SocialTextToken {
@@ -169,8 +192,8 @@ class ClassicUndoStack<T> {
     this.maxSteps = 25,
     List<T>? past,
     List<T>? future,
-  })  : past = past ?? const [],
-        future = future ?? const [];
+  }) : past = past ?? const [],
+       future = future ?? const [];
 
   final List<T> past;
   final T present;
@@ -180,9 +203,15 @@ class ClassicUndoStack<T> {
   ClassicUndoStack<T> push(T next) {
     final cap = max(20, maxSteps);
     final combined = [...past, present];
-    final trimmed =
-        combined.length > cap ? combined.sublist(combined.length - cap) : combined;
-    return ClassicUndoStack<T>(next, maxSteps: cap, past: trimmed, future: const []);
+    final trimmed = combined.length > cap
+        ? combined.sublist(combined.length - cap)
+        : combined;
+    return ClassicUndoStack<T>(
+      next,
+      maxSteps: cap,
+      past: trimmed,
+      future: const [],
+    );
   }
 
   ClassicUndoStack<T> undo() {
@@ -206,7 +235,9 @@ class ClassicUndoStack<T> {
     return ClassicUndoStack<T>(
       next,
       maxSteps: cap,
-      past: combined.length > cap ? combined.sublist(combined.length - cap) : combined,
+      past: combined.length > cap
+          ? combined.sublist(combined.length - cap)
+          : combined,
       future: future.sublist(1),
     );
   }
@@ -218,10 +249,30 @@ class ClassicStudioLogic {
   static final Random _rng = Random();
 
   static const Map<String, Map<String, dynamic>> statusBarPresets = {
-    'pagi_0941': {'time': '09:41', 'network': '5G', 'battery': 100, 'carrier': ''},
-    'malam_2115': {'time': '21:15', 'network': 'Wi-Fi', 'battery': 78, 'carrier': ''},
-    'tengah_malam_2359': {'time': '23:59', 'network': 'LTE', 'battery': 34, 'carrier': ''},
-    'lowbat_07': {'time': '01:42', 'network': '5G', 'battery': 7, 'carrier': 'Hemat Daya'},
+    'pagi_0941': {
+      'time': '09:41',
+      'network': '5G',
+      'battery': 100,
+      'carrier': '',
+    },
+    'malam_2115': {
+      'time': '21:15',
+      'network': 'Wi-Fi',
+      'battery': 78,
+      'carrier': '',
+    },
+    'tengah_malam_2359': {
+      'time': '23:59',
+      'network': 'LTE',
+      'battery': 34,
+      'carrier': '',
+    },
+    'lowbat_07': {
+      'time': '01:42',
+      'network': '5G',
+      'battery': 7,
+      'carrier': 'Hemat Daya',
+    },
   };
 
   static const Set<String> _meAliases = {
@@ -249,21 +300,25 @@ class ClassicStudioLogic {
     ClassicCastMember? matched;
     for (final c in cast) {
       if (c.charKey == key ||
-          (key.isNotEmpty && c.displayName.toLowerCase() == key.toLowerCase())) {
+          (key.isNotEmpty &&
+              c.displayName.toLowerCase() == key.toLowerCase())) {
         matched = c;
         break;
       }
     }
 
     final map = overrides ?? const <String, String>{};
-    final override = (matched != null ? map[matched.charKey]?.trim() : null) ??
+    final override =
+        (matched != null ? map[matched.charKey]?.trim() : null) ??
         (key.isNotEmpty ? map[key]?.trim() : null) ??
         '';
 
     if (matched == null) {
       return ClassicCastMember(
         charKey: key.isEmpty ? 'c_unknown' : key,
-        displayName: override.isNotEmpty ? override : (key.isEmpty ? 'Karakter' : key),
+        displayName: override.isNotEmpty
+            ? override
+            : (key.isEmpty ? 'Karakter' : key),
       );
     }
 
@@ -315,14 +370,21 @@ class ClassicStudioLogic {
     int splitAtIndex, {
     bool carryLastContext = true,
   }) {
-    final doc = cloneMap((panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? {});
+    final doc = cloneMap(
+      (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? {},
+    );
     final rawMsgs = (doc['messages'] as List?) ?? const [];
-    final msgs = rawMsgs.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    final msgs = rawMsgs
+        .whereType<Map>()
+        .map((m) => m.cast<String, dynamic>())
+        .toList();
 
     final upper = max(1, msgs.length - 1);
     final idx = splitAtIndex.clamp(1, upper);
     final head = msgs.sublist(0, min(idx, msgs.length));
-    final tail = idx < msgs.length ? msgs.sublist(idx) : <Map<String, dynamic>>[];
+    final tail = idx < msgs.length
+        ? msgs.sublist(idx)
+        : <Map<String, dynamic>>[];
 
     final carried = <Map<String, dynamic>>[];
     if (carryLastContext && head.isNotEmpty) {
@@ -333,9 +395,27 @@ class ClassicStudioLogic {
 
     final currentDoc = cloneMap(doc)..['messages'] = head;
     final nextDoc = cloneMap(doc)..['messages'] = [...carried, ...tail];
+    final status = (nextDoc['statusBar'] as Map?)?.cast<String, dynamic>();
+    if (status != null) {
+      final parts = '${status['time'] ?? '21:15'}'.split(':');
+      if (parts.length == 2) {
+        final minute =
+            ((int.tryParse(parts[0]) ?? 0) * 60 +
+                (int.tryParse(parts[1]) ?? 0) +
+                1) %
+            1440;
+        nextDoc['statusBar'] = {
+          ...status,
+          'time':
+              '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}',
+        };
+      }
+    }
 
     final rawSkin = (panel['skin'] ?? 'imessage_glass').toString();
-    final safeSkin = ClassicPanelTokens.isBannedSkin(rawSkin) ? 'imessage_glass' : rawSkin;
+    final safeSkin = ClassicPanelTokens.isBannedSkin(rawSkin)
+        ? 'imessage_glass'
+        : rawSkin;
 
     final currentUpdated = {
       ...cloneMap(panel),
@@ -370,7 +450,9 @@ class ClassicStudioLogic {
     String defaultTime = '21:15',
     String? watermarkText,
   }) {
-    final safe = rawOutline.length > 5000 ? rawOutline.substring(0, 5000) : rawOutline;
+    final safe = rawOutline.length > 5000
+        ? rawOutline.substring(0, 5000)
+        : rawOutline;
     final lines = safe
         .split(RegExp(r'\r?\n'))
         .map((e) => e.trim())
@@ -428,7 +510,8 @@ class ClassicStudioLogic {
           break;
         }
       }
-      final senderId = found?.charKey ??
+      final senderId =
+          found?.charKey ??
           'ext_${speaker.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_')}';
       nonMeSet.add(senderId);
 
@@ -481,11 +564,13 @@ class ClassicStudioLogic {
     final Map<String, dynamic> docObj = docRaw is Map
         ? cloneMap(docRaw.cast<String, dynamic>())
         : (docRaw is String && docRaw.isNotEmpty
-            ? (jsonDecode(docRaw) as Map).cast<String, dynamic>()
-            : <String, dynamic>{});
-    final uid = (raw['panel_uid'] ?? raw['client_uid'] ?? makeUid('p')).toString();
+              ? (jsonDecode(docRaw) as Map).cast<String, dynamic>()
+              : <String, dynamic>{});
+    final uid = (raw['panel_uid'] ?? raw['client_uid'] ?? makeUid('p'))
+        .toString();
     final ratio = ClassicPanelTokens.ratioSpec(
-      (docObj['aspectRatio'] ?? raw['aspect_ratio'] ?? fallbackRatio).toString(),
+      (docObj['aspectRatio'] ?? raw['aspect_ratio'] ?? fallbackRatio)
+          .toString(),
     ).ratio;
     final theme = (docObj['theme'] == 'dark' || raw['theme'] == 'dark')
         ? 'dark'
@@ -496,7 +581,7 @@ class ClassicStudioLogic {
     return {
       'id': raw['id'],
       'panel_uid': uid,
-      'client_uid': uid,
+      'client_uid': raw['client_uid']??uid,
       'sort_order': (raw['position'] as num?)?.toInt() ?? 1,
       'source_kind': (raw['source_kind'] ?? 'studio').toString(),
       'mode': (raw['mode'] ?? 'chat').toString(),
@@ -508,11 +593,7 @@ class ClassicStudioLogic {
       'render_r2_key': r2Key,
       'render_status': status,
       'needs_rerender': status != 'rendered' || r2Key.isEmpty,
-      'doc_json': {
-        ...docObj,
-        'theme': theme,
-        'aspectRatio': ratio,
-      },
+      'doc_json': {...docObj, 'theme': theme, 'aspectRatio': ratio},
     };
   }
 
@@ -523,10 +604,10 @@ class ClassicStudioLogic {
       if (p['needs_rerender'] == true) return true;
       final status = (p['render_status'] ?? '').toString();
       if (status.isNotEmpty && status != 'rendered') return true;
-      final imgUrl =
-          (p['render_r2_key'] ?? p['rendered_image_url'] ?? '').toString();
-      final rHash =
-          (p['rendered_doc_hash'] ?? p['rendered_hash'] ?? '').toString();
+      final imgUrl = (p['render_r2_key'] ?? p['rendered_image_url'] ?? '')
+          .toString();
+      final rHash = (p['rendered_doc_hash'] ?? p['rendered_hash'] ?? '')
+          .toString();
       final dHash = (p['doc_hash'] ?? '').toString();
       if (imgUrl.isEmpty || rHash.isEmpty) return true;
       if (dHash.isNotEmpty && dHash != rHash) return true;
@@ -594,7 +675,12 @@ class ClassicStudioLogic {
     var cursor = 0;
     for (final m in regex.allMatches(text)) {
       if (m.start > cursor) {
-        out.add(SocialTextToken(text: text.substring(cursor, m.start), highlight: false));
+        out.add(
+          SocialTextToken(
+            text: text.substring(cursor, m.start),
+            highlight: false,
+          ),
+        );
       }
       out.add(SocialTextToken(text: m.group(0) ?? '', highlight: true));
       cursor = m.end;
@@ -626,13 +712,16 @@ class ClassicStudioLogic {
         'statusBar': statusBarPresets['malam_2115']!,
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'postText': 'Ada yang lihat dia jalan sendirian tadi malam? #AULokal',
-        'time': '21:15 · Hari ini',
+        'time': '21:15',
+        'date': 'Hari ini',
         'location': safeSkin == 'instagram' ? 'Senopati, Jakarta' : '',
-        'musicTitle': safeSkin == 'tiktok_post' ? 'Original Sound - Cast OST' : '',
+        'musicTitle': safeSkin == 'tiktok_post'
+            ? 'Original Sound - Cast OST'
+            : '',
         'metrics': {
           'likes': 12400,
           'reposts': 3200,
-          'comments': 418,
+          'comments': 42,
           'views': 185000,
           'bookmarks': 890,
         },
@@ -662,10 +751,7 @@ class ClassicStudioLogic {
     } else if (existing.length < 20) {
       existing.add(rep);
     }
-    return {
-      ...cloneMap(docJson),
-      'replies': existing,
-    };
+    return {...cloneMap(docJson), 'replies': existing};
   }
 
   static const int maxNotificationsPerPanel = 8;
@@ -755,26 +841,33 @@ class ClassicStudioLogic {
     return '';
   }
 
-  static Map<String, dynamic> extractNarrationDoc(Map<String, dynamic>? docJson) {
+  static Map<String, dynamic> extractNarrationDoc(
+    Map<String, dynamic>? docJson,
+  ) {
     final d = docJson ?? const <String, dynamic>{};
     final rawStyle = (d['fontStyle'] ?? 'sans').toString();
-    final fontStyle =
-        rawStyle == 'serif' || rawStyle == 'mono' ? rawStyle : 'sans';
+    final fontStyle = rawStyle == 'serif' || rawStyle == 'mono'
+        ? rawStyle
+        : 'sans';
     final rawSize = (d['fontSize'] ?? 'md').toString();
-    final fontSizeTier =
-        rawSize == 'sm' || rawSize == 'lg' || rawSize == 'xl' ? rawSize : 'md';
+    final fontSizeTier = rawSize == 'sm' || rawSize == 'lg' || rawSize == 'xl'
+        ? rawSize
+        : 'md';
     final fontSizePx = fontSizeTier == 'sm'
         ? 14.0
         : fontSizeTier == 'lg'
-            ? 20.0
-            : fontSizeTier == 'xl'
-                ? 24.0
-                : 17.0;
+        ? 20.0
+        : fontSizeTier == 'xl'
+        ? 24.0
+        : 17.0;
     final rawAlign = (d['textAlign'] ?? 'center').toString();
-    final textAlign =
-        rawAlign == 'left' || rawAlign == 'right' ? rawAlign : 'center';
+    final textAlign = rawAlign == 'left' || rawAlign == 'right'
+        ? rawAlign
+        : 'center';
     final rawParas = d['paragraphs'] is List
-        ? (d['paragraphs'] as List).map((e) => (e ?? '').toString()).join('\n\n')
+        ? (d['paragraphs'] as List)
+              .map((e) => (e ?? '').toString())
+              .join('\n\n')
         : (d['paragraphs'] ?? d['text'] ?? d['body'] ?? '').toString();
     final photosRaw = d['photos'] is List ? (d['photos'] as List) : const [];
     final photos = photosRaw
@@ -798,15 +891,20 @@ class ClassicStudioLogic {
     };
   }
 
-  static Map<String, dynamic> extractLockscreenDoc(Map<String, dynamic>? docJson) {
+  static Map<String, dynamic> extractLockscreenDoc(
+    Map<String, dynamic>? docJson,
+  ) {
     final d = docJson ?? const <String, dynamic>{};
-    final rawNotifs = d['notifications'] is List ? (d['notifications'] as List) : const [];
+    final rawNotifs = d['notifications'] is List
+        ? (d['notifications'] as List)
+        : const [];
     final notifications = <Map<String, dynamic>>[];
     for (final item in rawNotifs) {
       if (item is! Map) continue;
       if (notifications.length >= maxNotificationsPerPanel) break;
       final appRaw = (item['app'] ?? 'imessage').toString().toLowerCase();
-      final app = (appRaw == 'whatsapp' ||
+      final app =
+          (appRaw == 'whatsapp' ||
               appRaw == 'instagram' ||
               appRaw == 'x' ||
               appRaw == 'tiktok')
@@ -816,8 +914,9 @@ class ClassicStudioLogic {
       notifications.add({
         'id': (item['id'] ?? 'n_${notifications.length + 1}').toString(),
         'app': app,
-        'senderId': (item['senderId'] ?? item['sender'] ?? d['contactId'] ?? 'c_lead')
-            .toString(),
+        'senderId':
+            (item['senderId'] ?? item['sender'] ?? d['contactId'] ?? 'c_lead')
+                .toString(),
         'text': rawText.length > 2000 ? rawText.substring(0, 2000) : rawText,
         'time': (item['time'] ?? 'sekarang').toString(),
       });
@@ -825,7 +924,10 @@ class ClassicStudioLogic {
     final mp = (d['musicPlayer'] is Map)
         ? (d['musicPlayer'] as Map).cast<String, dynamic>()
         : const <String, dynamic>{};
-    final progress = ((mp['progress'] as num?)?.toDouble() ?? 0.65).clamp(0.1, 1.0);
+    final progress = ((mp['progress'] as num?)?.toDouble() ?? 0.65).clamp(
+      0.1,
+      1.0,
+    );
     return {
       'wallpaperPreset': (d['wallpaperPreset'] ?? 'midnight').toString(),
       'wallpaperUrl': sanitizeSafeMediaUrl(d['wallpaperUrl']?.toString()),
@@ -845,7 +947,9 @@ class ClassicStudioLogic {
 
   static Map<String, dynamic> extractCallDoc(Map<String, dynamic>? docJson) {
     final d = docJson ?? const <String, dynamic>{};
-    final rawKeys = d['participantKeys'] is List ? (d['participantKeys'] as List) : const [];
+    final rawKeys = d['participantKeys'] is List
+        ? (d['participantKeys'] as List)
+        : const [];
     final participantKeys = rawKeys
         .map((e) => (e ?? '').toString().trim())
         .where((s) => s.isNotEmpty)
@@ -853,14 +957,19 @@ class ClassicStudioLogic {
         .toList();
     final rawCaption = (d['caption'] ?? d['text'] ?? '').toString();
     return {
-      'contactId': (d['contactId'] ??
-              (participantKeys.isNotEmpty ? participantKeys.first : 'c_lead'))
-          .toString(),
+      'contactId':
+          (d['contactId'] ??
+                  (participantKeys.isNotEmpty
+                      ? participantKeys.first
+                      : 'c_lead'))
+              .toString(),
       'participantKeys': participantKeys,
       'callStatus': (d['callStatus'] ?? 'Terhubung').toString(),
       'callDuration': (d['callDuration'] ?? '04:12').toString(),
       'channelName': (d['channelName'] ?? '#voice-lounge').toString(),
-      'caption': rawCaption.length > 2000 ? rawCaption.substring(0, 2000) : rawCaption,
+      'caption': rawCaption.length > 2000
+          ? rawCaption.substring(0, 2000)
+          : rawCaption,
       'micMuted': d['micMuted'] == true,
       'speakerOn': d['speakerOn'] != false,
     };
@@ -877,7 +986,9 @@ class ClassicStudioLogic {
       'sort_order': 1,
       'mode': 'narration',
       'skin': safeSkin,
-      'theme': (safeSkin == 'dark' || safeSkin == 'creative_bg') ? 'dark' : 'light',
+      'theme': (safeSkin == 'dark' || safeSkin == 'creative_bg')
+          ? 'dark'
+          : 'light',
       'aspect_ratio': ClassicPanelTokens.ratioSpec(aspectRatio).ratio,
       'needs_rerender': true,
       'doc_json': {
@@ -986,10 +1097,7 @@ class ClassicStudioLogic {
     } else if (existing.length < maxNotificationsPerPanel) {
       existing.add(item);
     }
-    return {
-      ...cloneMap(docJson),
-      'notifications': existing,
-    };
+    return {...cloneMap(docJson), 'notifications': existing};
   }
 
   static Map<String, dynamic> reorderLockscreenNotification(
@@ -1011,10 +1119,7 @@ class ClassicStudioLogic {
     }
     final item = list.removeAt(fromIdx);
     list.insert(toIdx, item);
-    return {
-      ...cloneMap(docJson),
-      'notifications': list,
-    };
+    return {...cloneMap(docJson), 'notifications': list};
   }
 
   static const int maxCollagePhotos = 4;
@@ -1045,9 +1150,7 @@ class ClassicStudioLogic {
 
   static String normalizePhotoEffect(String? raw) {
     final key = (raw ?? 'none').trim().toLowerCase();
-    if (key == 'flashback_sepia' ||
-        key == 'film_grain' ||
-        key == 'cold_blue') {
+    if (key == 'flashback_sepia' || key == 'film_grain' || key == 'cold_blue') {
       return key;
     }
     return 'none';
@@ -1089,12 +1192,12 @@ class ClassicStudioLogic {
   }
 
   static Map<String, dynamic> extractImageSlideDoc(
-      Map<String, dynamic>? docJson) {
+    Map<String, dynamic>? docJson,
+  ) {
     final d = docJson ?? const <String, dynamic>{};
     final layoutRaw = (d['collageLayout'] ?? '2_h').toString().toLowerCase();
-    final collageLayout = (layoutRaw == '2_v' ||
-            layoutRaw == '3_grid' ||
-            layoutRaw == '4_grid')
+    final collageLayout =
+        (layoutRaw == '2_v' || layoutRaw == '3_grid' || layoutRaw == '4_grid')
         ? layoutRaw
         : '2_h';
 
@@ -1123,7 +1226,9 @@ class ClassicStudioLogic {
       'crop': clampCropTransform(
         d['crop'] is Map ? (d['crop'] as Map).cast<String, dynamic>() : null,
       ),
-      'partLabel': partLabel.length > 60 ? partLabel.substring(0, 60) : partLabel,
+      'partLabel': partLabel.length > 60
+          ? partLabel.substring(0, 60)
+          : partLabel,
       'title': title.length > 140 ? title.substring(0, 140) : title,
       'subtitle': subtitle.length > 300 ? subtitle.substring(0, 300) : subtitle,
       'caption': caption.length > 500 ? caption.substring(0, 500) : caption,
@@ -1147,9 +1252,7 @@ class ClassicStudioLogic {
       'aspect_ratio': spec.ratio,
       'needs_rerender': true,
       'doc_json': {
-        'statusBar': Map<String, dynamic>.from(
-          statusBarPresets['malam_2115']!,
-        ),
+        'statusBar': Map<String, dynamic>.from(statusBarPresets['malam_2115']!),
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'imageUrl': _sanitizeImagePathOrUrl(imageUrl),
         'caption': '',
@@ -1175,9 +1278,7 @@ class ClassicStudioLogic {
       'aspect_ratio': spec.ratio,
       'needs_rerender': true,
       'doc_json': {
-        'statusBar': Map<String, dynamic>.from(
-          statusBarPresets['malam_2115']!,
-        ),
+        'statusBar': Map<String, dynamic>.from(statusBarPresets['malam_2115']!),
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'collageLayout': collageLayout,
         'photos': <String>[],
@@ -1204,9 +1305,7 @@ class ClassicStudioLogic {
       'aspect_ratio': spec.ratio,
       'needs_rerender': true,
       'doc_json': {
-        'statusBar': Map<String, dynamic>.from(
-          statusBarPresets['malam_2115']!,
-        ),
+        'statusBar': Map<String, dynamic>.from(statusBarPresets['malam_2115']!),
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'partLabel': partLabel,
         'title': title,
@@ -1239,7 +1338,9 @@ class ClassicStudioLogic {
     } else if (normMode == 'image') {
       safeSkin = normalizeImageSkin(skin);
     } else {
-      safeSkin = ClassicPanelTokens.isBannedSkin(skin) ? 'imessage_glass' : skin;
+      safeSkin = ClassicPanelTokens.isBannedSkin(skin)
+          ? 'imessage_glass'
+          : skin;
     }
 
     if (normMode == 'post' &&
@@ -1263,10 +1364,11 @@ class ClassicStudioLogic {
           'kind': 'text',
           'senderId': (doc['contactId'] ?? 'c_lead').toString(),
           'sender': 'Karakter',
-          'text': (doc['postText'] ?? doc['paragraphs'] ?? 'Pesan baru...').toString(),
+          'text': (doc['postText'] ?? doc['paragraphs'] ?? 'Pesan baru...')
+              .toString(),
           'time': '21:15',
           'isMe': false,
-        }
+        },
       ];
     }
 
@@ -1277,5 +1379,27 @@ class ClassicStudioLogic {
       'needs_rerender': true,
       'doc_json': doc,
     };
+  }
+
+  static Map<String, dynamic> moveChatMessage(
+    Map<String, dynamic> docJson,
+    int fromIdx,
+    int toIdx,
+  ) {
+    final rawMsgs = (docJson['messages'] as List?) ?? const [];
+    final list = rawMsgs
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m.cast<String, dynamic>()))
+        .toList();
+    if (fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= list.length ||
+        toIdx >= list.length ||
+        fromIdx == toIdx) {
+      return cloneMap(docJson);
+    }
+    final moved = list.removeAt(fromIdx);
+    list.insert(toIdx, moved);
+    return {...cloneMap(docJson), 'messages': list};
   }
 }

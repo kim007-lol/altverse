@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
@@ -115,7 +116,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
     } else if (context.canPop()) {
       context.pop();
     } else {
-      context.go('/login');
+      _goToLogin();
     }
   }
 
@@ -189,14 +190,21 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void _goToRoleHome(AuthProvider authProvider) {
     final role = authProvider.role;
+    final route = GoRouterState.of(context);
     final target = authProvider.lastGoogleNewAccount
-        ? '/role-choice'
+        ? keepClassicPlaygroundReturn('/role-choice', route.uri)
+        : returnsToClassicPlayground(route.uri)
+        ? classicPlaygroundPath
         : ((role == 'admin' || role == 'author') ? '/author-home' : '/home');
-    final current = GoRouterState.of(context).matchedLocation;
+    final current = route.uri.toString();
     if (current != target) {
       context.go(target);
     }
   }
+
+  void _goToLogin() => context.go(
+    keepClassicPlaygroundReturn('/login', GoRouterState.of(context).uri),
+  );
 
   Future<void> _handleGoogleSignIn() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -264,7 +272,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Join the AU Reader community',
+                'Join the AltVerse community',
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFontFamily,
                   fontSize: 14,
@@ -382,7 +390,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     ),
                   ),
                   GestureDetector(
-                    onTap: () => context.go('/login'),
+                    onTap: _goToLogin,
                     child: Text(
                       'Sign In',
                       style: TextStyle(
@@ -432,7 +440,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
               const SizedBox(height: 6),
               Text(
-                'Select how you want to use AU Reader',
+                'Select how you want to use AltVerse',
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFontFamily,
                   fontSize: 14,

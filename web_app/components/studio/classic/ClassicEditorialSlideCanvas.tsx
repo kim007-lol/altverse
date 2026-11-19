@@ -92,19 +92,19 @@ export const ClassicEditorialSlideCanvas: React.FC<
       nar.fontStyle === "serif"
         ? "Georgia, Cambria, 'Times New Roman', serif"
         : nar.fontStyle === "mono"
-        ? "'Courier New', ui-monospace, SFMono-Regular, monospace"
-        : CLASSIC_FONT_FAMILY;
+          ? "'Courier New', ui-monospace, SFMono-Regular, monospace"
+          : CLASSIC_FONT_FAMILY;
 
     const highlightBg =
       nar.highlightColor === "yellow"
         ? "rgba(253, 224, 71, 0.55)"
         : nar.highlightColor === "pink"
-        ? "rgba(249, 168, 212, 0.55)"
-        : nar.highlightColor === "green"
-        ? "rgba(110, 231, 183, 0.55)"
-        : nar.highlightColor === "blue"
-        ? "rgba(125, 211, 252, 0.55)"
-        : "transparent";
+          ? "rgba(249, 168, 212, 0.55)"
+          : nar.highlightColor === "green"
+            ? "rgba(110, 231, 183, 0.55)"
+            : nar.highlightColor === "blue"
+              ? "rgba(125, 211, 252, 0.55)"
+              : "transparent";
 
     const paperBgStyle: React.CSSProperties =
       narSkin === "ruled_paper"
@@ -113,12 +113,12 @@ export const ClassicEditorialSlideCanvas: React.FC<
             backgroundImage: `linear-gradient(90deg, transparent 42px, rgba(239,68,68,0.35) 42px, rgba(239,68,68,0.35) 43px, transparent 43px), repeating-linear-gradient(180deg, transparent 0px, transparent 27px, ${pal.line} 27px, ${pal.line} 28px)`,
           }
         : narSkin === "crumpled_paper"
-        ? {
-            backgroundColor: pal.bg,
-            backgroundImage:
-              "linear-gradient(135deg, rgba(15,23,42,0.03) 25%, transparent 25%), linear-gradient(225deg, rgba(15,23,42,0.04) 25%, transparent 25%), linear-gradient(45deg, rgba(15,23,42,0.03) 25%, transparent 25%)",
-          }
-        : { backgroundColor: pal.bg };
+          ? {
+              backgroundColor: pal.bg,
+              backgroundImage:
+                "linear-gradient(135deg, rgba(15,23,42,0.03) 25%, transparent 25%), linear-gradient(225deg, rgba(15,23,42,0.04) 25%, transparent 25%), linear-gradient(45deg, rgba(15,23,42,0.03) 25%, transparent 25%)",
+            }
+          : { backgroundColor: pal.bg };
 
     return (
       <div
@@ -287,13 +287,17 @@ export const ClassicEditorialSlideCanvas: React.FC<
                 <Music2 className="h-5 w-5 text-sky-200" />
               </div>
               <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-bold">{lock.musicPlayer.title}</p>
+                <p className="truncate text-[13px] font-bold">
+                  {lock.musicPlayer.title}
+                </p>
                 <p className="truncate text-[11px] text-white/75">
                   {lock.musicPlayer.artist}
                 </p>
                 <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-white/25">
                   <div
-                    style={{ width: `${Math.round(lock.musicPlayer.progress * 100)}%` }}
+                    style={{
+                      width: `${Math.round(lock.musicPlayer.progress * 100)}%`,
+                    }}
                     className="h-full rounded-full bg-white"
                   />
                 </div>
@@ -304,7 +308,11 @@ export const ClassicEditorialSlideCanvas: React.FC<
 
           <div className="space-y-1.5">
             {lock.notifications.map((n) => {
-              const sender = resolvePanelParticipant(cast, n.senderId, overrides);
+              const sender = resolvePanelParticipant(
+                cast,
+                n.senderId,
+                overrides,
+              );
               const badge = APP_BADGE_MAP[n.app] ?? APP_BADGE_MAP.imessage;
               return (
                 <div
@@ -323,7 +331,9 @@ export const ClassicEditorialSlideCanvas: React.FC<
                           {badge.label}
                         </span>
                       </div>
-                      <span className="text-[10.5px] text-white/65">{n.time}</span>
+                      <span className="text-[10.5px] text-white/65">
+                        {n.time}
+                      </span>
                     </div>
                     <p className="mt-0.5 line-clamp-2 text-[13px] leading-[17px] text-white/95">
                       {n.text}
@@ -361,10 +371,12 @@ export const ClassicEditorialSlideCanvas: React.FC<
     const primary = resolvePanelParticipant(cast, call.contactId, overrides);
     const participants =
       call.participantKeys.length > 0
-        ? call.participantKeys.map((k) => resolvePanelParticipant(cast, k, overrides))
+        ? call.participantKeys.map((k) =>
+            resolvePanelParticipant(cast, k, overrides),
+          )
         : cast.length > 0
-        ? cast.slice(0, 6)
-        : [primary];
+          ? cast.slice(0, 6)
+          : [primary];
 
     const isDiscordVc = callSkin === "discord_call";
     const isGroup = callSkin === "group_facetime" || isDiscordVc;
@@ -395,7 +407,9 @@ export const ClassicEditorialSlideCanvas: React.FC<
             <div className="flex flex-1 flex-col justify-center gap-3">
               <div className="flex items-center justify-between text-[13px] font-semibold text-white/80">
                 <span>
-                  {isDiscordVc ? `Discord · ${call.channelName}` : "Group FaceTime"}
+                  {isDiscordVc
+                    ? `Discord · ${call.channelName}`
+                    : "Group FaceTime"}
                 </span>
                 <span className="text-emerald-400">{call.callDuration}</span>
               </div>
@@ -414,7 +428,9 @@ export const ClassicEditorialSlideCanvas: React.FC<
                     }`}
                   >
                     <ClassicAvatar participant={p} size={52} />
-                    <span className="text-[13px] font-semibold">{p.display_name}</span>
+                    <span className="text-[13px] font-semibold">
+                      {p.display_name}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -430,7 +446,9 @@ export const ClassicEditorialSlideCanvas: React.FC<
                 <Disc3 className="mb-2 h-4 w-4 text-white/40" />
               )}
               <ClassicAvatar participant={primary} size={108} />
-              <h2 className="mt-4 text-[26px] font-bold">{primary.display_name}</h2>
+              <h2 className="mt-4 text-[26px] font-bold">
+                {primary.display_name}
+              </h2>
               <p className="mt-1 text-[14px] font-semibold text-emerald-400">
                 {call.callStatus} · {call.callDuration}
               </p>
@@ -444,7 +462,11 @@ export const ClassicEditorialSlideCanvas: React.FC<
 
           <div className="flex items-center justify-center gap-5 pb-2">
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15">
-              {call.micMuted ? <MicOff className="h-5 w-5" /> : <Mic className="h-5 w-5" />}
+              {call.micMuted ? (
+                <MicOff className="h-5 w-5" />
+              ) : (
+                <Mic className="h-5 w-5" />
+              )}
             </span>
             <span className="flex h-12 w-12 items-center justify-center rounded-full bg-white/15">
               <Video className="h-5 w-5" />
@@ -470,8 +492,8 @@ export const ClassicEditorialSlideCanvas: React.FC<
     normMode === "lockscreen"
       ? renderLockscreen()
       : normMode === "call"
-      ? renderCall()
-      : renderNarration();
+        ? renderCall()
+        : renderNarration();
 
   return (
     <ScaledSlideWrapper
@@ -483,4 +505,3 @@ export const ClassicEditorialSlideCanvas: React.FC<
     </ScaledSlideWrapper>
   );
 };
-

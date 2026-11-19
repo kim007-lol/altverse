@@ -71,6 +71,15 @@ func (g *GormInspector) IsKeyStillReferenced(ctx context.Context, r2Key string) 
 		return false, nil
 	}
 	key := strings.TrimSpace(r2Key)
+	if strings.HasPrefix(key, "proofs/") {
+		// Proofs are private evidence. Keep references from every transaction
+		// status, including approved/rejected orders, and tolerate legacy URL
+		// host changes while comparing the exact escaped object-key suffix.
+		pattern := "%/" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(key)
+		var count int64
+		err := g.db.WithContext(ctx).Table("trx_top_ups").Where("payment_url = ? OR payment_url = ? OR payment_url LIKE ? ESCAPE '\\'", key, "r2://"+key, pattern).Count(&count).Error
+		return count > 0, err
+	}
 	r2Prefixed := "r2://" + key
 	jsonPat := jsonPointerLikePattern(key)
 	var exists bool

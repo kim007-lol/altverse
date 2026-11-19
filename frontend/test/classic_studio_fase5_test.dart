@@ -17,6 +17,21 @@ void main() {
       expect(resolveClassicCarouselStartIndex(pages, savedPageIndex: -2), 0);
     });
 
+    test('panel deep-link is a valid resume position without stored progress', () {
+      expect(
+        shouldRestoreClassicPosition(hasSavedState: false, hasPanelTarget: true),
+        isTrue,
+      );
+      expect(
+        shouldRestoreClassicPosition(hasSavedState: false, hasPanelTarget: false),
+        isFalse,
+      );
+      expect(
+        shouldRestoreClassicPosition(hasSavedState: true, hasPanelTarget: false),
+        isTrue,
+      );
+    });
+
     test('validates qualified carousel read rule and sanitizes panel comments', () {
       expect(isQualifiedCarouselRead(dwellMs: 4900, slidesViewed: 3, reachedEnd: false), isFalse);
       expect(isQualifiedCarouselRead(dwellMs: 5500, slidesViewed: 2, reachedEnd: false), isFalse);

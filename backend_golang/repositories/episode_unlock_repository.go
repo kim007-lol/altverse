@@ -8,12 +8,15 @@ import (
 	"aureader/backend/pkg/platformsettings"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 // Repo-level sentinel errors the service maps to HTTP responses.
 var (
-	ErrInsufficientCoins = errors.New("insufficient coins")
-	ErrAlreadyUnlocked   = errors.New("episode already unlocked")
+	ErrInsufficientCoins   = errors.New("insufficient coins")
+	ErrAlreadyUnlocked     = errors.New("episode already unlocked")
+	ErrEpisodeUnavailable  = errors.New("episode unavailable for purchase")
+	ErrEpisodePriceChanged = errors.New("episode price changed")
 )
 
 type EpisodeUnlockRepository interface {
@@ -21,7 +24,7 @@ type EpisodeUnlockRepository interface {
 	ListByUser(userID uint64, page, perPage int) ([]models.EpisodeUnlock, int64, error)
 	// Unlock atomically debits the reader, credits the author their royalty,
 	// records the unlock, and writes both ledger entries in one transaction.
-	Unlock(userID, episodeID, authorID uint64, priceCoins int) error
+	Unlock(userID, episodeID, seriesID, authorID uint64, priceCoins int) error
 }
 
 type episodeUnlockRepository struct{ db *gorm.DB }
@@ -52,8 +55,34 @@ func (r *episodeUnlockRepository) ListByUser(userID uint64, page, perPage int) (
 	return unlocks, total, err
 }
 
-func (r *episodeUnlockRepository) Unlock(userID, episodeID, authorID uint64, priceCoins int) error {
+func (r *episodeUnlockRepository) Unlock(userID, episodeID, seriesID, authorID uint64, priceCoins int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
+		// Use the same series -> episode lock order as editor writes. A
+		// purchase cannot outlive a concurrent unpublish or use a stale price.
+		lock := clause.Locking{Strength: "SHARE"}
+		var series models.Series
+		if err := tx.Select("id").Clauses(lock).
+			Where("id = ? AND author_id = ? AND status <> ? AND deleted_at IS NULL", seriesID, authorID, "draft").
+			First(&series).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrEpisodeUnavailable
+			}
+			return err
+		}
+		var episode models.Episode
+		if err := tx.Select("id", "price_coins").Clauses(lock).
+			Where("id = ? AND series_id = ? AND status = ? AND deleted_at IS NULL", episodeID, seriesID, "published").
+			Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')").
+			First(&episode).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrEpisodeUnavailable
+			}
+			return err
+		}
+		if priceCoins <= 0 || episode.PriceCoins != priceCoins {
+			return ErrEpisodePriceChanged
+		}
+
 		// 1. Record the unlock first - the unique constraint fails fast on a
 		//    double-purchase before any coins move.
 		unlock := &models.EpisodeUnlock{UserID: userID, EpisodeID: episodeID, CoinsSpent: priceCoins}

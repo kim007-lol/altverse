@@ -1,87 +1,49 @@
-/**
- * error-helper.ts - Helper penanganan error terpusat untuk Altverse Web.
- * 
- * Memastikan pesan validasi 422 (termasuk field errors berbentuk objek atau array)
- * dan pesan kegagalan API diekstrak menjadi kalimat Bahasa Indonesia yang ramah,
- * jelas, dan tidak pernah membalas pesan kosong atau sekadar "Validation failed".
- */
-
+/** User-facing API feedback. Preserve useful field messages and hide transport internals. */
+const genericMessages = new Set(["Validation failed", "Bad Request", "Internal Server Error", "Network Error", "Failed to fetch", "fetch failed", "Simpan belum berhasil."]);
+function usableMessage(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const message = value.trim();
+  if (!message || genericMessages.has(message) || /^HTTP \d{3}/i.test(message)) return null;
+  if (message.length > 800 || /(?:SQLSTATE|gorm\.|pq:|ECONN|ENOTFOUND|ETIMEDOUT|TypeError:|SyntaxError:|Unexpected token|<!doctype|<html|<script|stack trace|\bat [\w$.]+ \()/i.test(message)) return null;
+  return message;
+}
+function validationMessages(value: unknown, depth = 0): string[] {
+  if (depth > 3 || value == null) return [];
+  const direct = usableMessage(value);
+  if (direct) return [direct];
+  if (Array.isArray(value)) return value.flatMap(item => validationMessages(item, depth + 1));
+  if (typeof value === "object") return Object.entries(value).filter(([key]) => !["code", "field", "path", "type", "status", "statusCode", "retry_after_seconds"].includes(key)).flatMap(([, item]) => validationMessages(item, depth + 1));
+  return [];
+}
 export function formatApiErrorMessage(
   resOrError: any,
-  fallbackMessage = "Terjadi kesalahan. Silakan periksa kembali formulir atau coba lagi."
+  fallbackMessage = "Perubahan belum berhasil. Periksa isian yang ditandai, lalu coba lagi.",
 ): string {
   if (!resOrError) return fallbackMessage;
-
-  // Jika string langsung
-  if (typeof resOrError === "string") {
-    const trimmed = resOrError.trim();
-    if (trimmed && trimmed !== "Validation failed" && trimmed !== "Bad Request") {
-      return trimmed;
-    }
-    return fallbackMessage;
-  }
-
-  // Jika error instance JavaScript standar
-  if (resOrError instanceof Error && resOrError.message) {
-    const msg = resOrError.message.trim();
-    if (msg && msg !== "Validation failed") return msg;
-  }
-
-  // Ekstraksi dari struktur ApiResponse atau envelope server
+  if (typeof resOrError === "string") return usableMessage(resOrError) || fallbackMessage;
   const raw = resOrError.raw ?? resOrError;
+  const status = Number(resOrError.statusCode ?? resOrError.status ?? raw?.statusCode ?? raw?.status ?? 0);
   const data = resOrError.data ?? raw?.data;
-  const message = resOrError.message || raw?.message || raw?.error;
-
-  // 1. Periksa apakah 'data' memuat rincian field validation errors
-  // Contoh: { "image_path": "Path gambar tidak valid." }
-  // Contoh: { "title": ["Judul wajib diisi"], "status": ["Status tidak valid"] }
-  if (data && typeof data === "object" && !Array.isArray(data)) {
-    const collected: string[] = [];
-    for (const [key, val] of Object.entries(data)) {
-      if (typeof val === "string" && val.trim()) {
-        collected.push(val.trim());
-      } else if (Array.isArray(val)) {
-        const textArr = val
-          .filter((item) => typeof item === "string" && item.trim().length > 0)
-          .map((item) => String(item).trim());
-        if (textArr.length > 0) {
-          collected.push(textArr.join(", "));
-        }
-      }
-    }
-    if (collected.length > 0) {
-      return collected.join(". ");
-    }
+  if (status === 422 || raw?.errors || data?.errors) {
+    const fieldErrors = validationMessages(raw?.errors ?? data?.errors ?? data?.details ?? data);
+    if (fieldErrors.length) return [...new Set(fieldErrors)].slice(0, 4).join(" ");
   }
-
-  // 2. Jika pesan server sudah spesifik dan bukan sekadar generic fallback
-  if (
-    message &&
-    typeof message === "string" &&
-    message.trim().length > 0 &&
-    message !== "Validation failed" &&
-    message !== "Bad Request" &&
-    !message.startsWith("HTTP 4") &&
-    !message.startsWith("HTTP 5")
-  ) {
-    return message.trim();
-  }
-
-  // 3. Fallback jika status code mengindikasikan jenis error tertentu
-  const status = resOrError.statusCode || resOrError.status || raw?.statusCode || raw?.status;
-  if (status === 401) {
-    return "Sesi kamu telah berakhir. Silakan masuk kembali.";
-  }
-  if (status === 403) {
-    return "Kamu tidak memiliki izin untuk melakukan tindakan ini.";
-  }
-  if (status === 404) {
-    return "Data atau halaman yang kamu cari tidak ditemukan.";
-  }
+  const candidate = usableMessage(resOrError.message || raw?.message || raw?.error);
+  // Specific server messages explain limits and failed fields better than a generic status label.
+  if (candidate) return candidate;
+  if (status === 400 || status === 422) return "Ada isian yang belum sesuai. Periksa bagian yang ditandai, lalu coba lagi.";
+  if (status === 401) return "Sesi kamu berakhir. Masuk kembali, lalu lanjutkan pekerjaanmu.";
+  if (status === 403) return "Tindakan ini belum tersedia untuk akunmu. Periksa peran akun atau batas paket yang digunakan.";
+  if (status === 404) return "Karya atau halaman ini tidak ditemukan. Kembali ke daftar karya dan buka lagi.";
+  if (status === 409) return "Versi yang lebih baru ditemukan. Bandingkan perubahanmu sebelum memilih versi yang akan disimpan.";
+  if (status === 413) return "Berkas atau isi yang dikirim terlalu besar. Pilih berkas yang lebih kecil, lalu coba lagi.";
   if (status === 429) {
-    return "Terlalu banyak permintaan. Silakan tunggu beberapa saat.";
+    const seconds = Number(raw?.retry_after_seconds ?? data?.retry_after_seconds);
+    return Number.isFinite(seconds) && seconds > 0
+      ? "Permintaan terlalu cepat. Tunggu " + Math.ceil(seconds) + " detik, lalu coba lagi."
+      : "Permintaan terlalu cepat. Tunggu sebentar, lalu coba lagi.";
   }
-
+  if (status >= 500) return "Layanan sedang mengalami gangguan. Tunggu sebentar, lalu coba lagi.";
+  if (resOrError instanceof Error || status === 0) return "Koneksi terputus atau server belum dapat dijangkau. Periksa internetmu, lalu coba lagi.";
   return fallbackMessage;
 }
-

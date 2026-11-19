@@ -90,7 +90,7 @@ func TestKnownAppsCatalog(t *testing.T) {
 		"chat", "mail", "maps", "clock", "music", "notes", "phone", "camera",
 		"photos", "social", "browser", "weather", "calendar", "instagram",
 		"whatsapp", "line", "kakao", "imessage", "tiktok", "youtube", "shopee",
-		"bank", "facetime", "wallet",
+		"bank", "facetime", "wallet", "voice", "journal",
 	}
 	if len(KnownApps) != len(want) {
 		t.Fatalf("KnownApps has %d entries, want %d", len(KnownApps), len(want))

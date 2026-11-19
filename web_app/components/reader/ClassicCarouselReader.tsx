@@ -14,6 +14,7 @@ import {
   X,
 } from "lucide-react";
 import { toast } from "sonner";
+import { panelBookmarkMap } from "@/lib/classic-bookmarks";
 import {
   apiDelete,
   apiGet,
@@ -208,11 +209,8 @@ export function ClassicCarouselReader({
     if (!user || !seriesId || seriesId <= 0) return;
     let cancelled = false;
     apiGet<any>(`reader/bookmarks/panels?series_id=${seriesId}&limit=50`).then((res) => {
-      if (cancelled || !res.success || !Array.isArray(res.data)) return;
-      const next: Record<string, boolean> = {};
-      for (const row of res.data) {
-        if (row?.panel_uid) next[String(row.panel_uid)] = true;
-      }
+      if (cancelled || !res.success) return;
+      const next = panelBookmarkMap(res.data);
       if (Object.keys(next).length > 0) {
         setBookmarkedByUid((prev) => ({ ...next, ...prev }));
       }

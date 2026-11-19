@@ -3,6 +3,7 @@ import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
+import '../widgets/edit_series_sheet.dart';
 import 'episode_management_screen.dart';
 
 class SeriesManagementScreen extends StatefulWidget {
@@ -13,7 +14,9 @@ class SeriesManagementScreen extends StatefulWidget {
 }
 
 class SeriesManagementScreenState extends State<SeriesManagementScreen>
-    with SingleTickerProviderStateMixin, AutomaticKeepAliveClientMixin<SeriesManagementScreen> {
+    with
+        SingleTickerProviderStateMixin,
+        AutomaticKeepAliveClientMixin<SeriesManagementScreen> {
   @override
   bool get wantKeepAlive => true;
 
@@ -83,12 +86,32 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
 
   Future<void> _fetchSeries() => fetchSeries();
 
+  Future<void> _editSeries(Map<String, dynamic> series) async {
+    final updated = await showModalBottomSheet<bool>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: false,
+      backgroundColor: AppTheme.tokensOf(context).surface,
+      builder: (_) => EditSeriesSheet(series: series),
+    );
+    if (updated == true && mounted) await fetchSeries(silent: true);
+  }
+
   List<dynamic> _filteredByTab() {
     final tabStatus = _tabLabels[_tabController.index].toLowerCase();
-    var list = _allSeries.where((s) => _matchesStatus(s['status'] as String?, tabStatus)).toList();
+    var list = _allSeries
+        .where((s) => _matchesStatus(s['status'] as String?, tabStatus))
+        .toList();
 
     if (_selectedFormat != 'all') {
-      list = list.where((s) => (s['au_type'] ?? 'classic').toString().toLowerCase() == _selectedFormat).toList();
+      list = list
+          .where(
+            (s) =>
+                (s['au_type'] ?? 'classic').toString().toLowerCase() ==
+                _selectedFormat,
+          )
+          .toList();
     }
 
     // Apply search filter
@@ -123,7 +146,13 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(response.message.isNotEmpty ? response.message : 'Gagal mengubah status series')),
+            SnackBar(
+              content: Text(
+                response.message.isNotEmpty
+                    ? response.message
+                    : 'Gagal mengubah status series',
+              ),
+            ),
           );
         }
       }
@@ -183,15 +212,18 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
           children: [
             // ─── Header ───
             PopPageHeader(
-                title: 'My Series',
-                subtitle: 'Kelola seluruh karya cerita AU kamu',
-              ),
+              title: 'My Series',
+              subtitle: 'Kelola seluruh karya cerita AU kamu',
+            ),
 
             // ─── Search Bar ───
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 6),
               child: PopPanel(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 2,
+                ),
                 borderRadius: tokens.inputRadius,
                 shadowOffset: const Offset(2, 2),
                 backgroundColor: tokens.surface,
@@ -210,7 +242,11 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                       color: tokens.textSecondary,
                       fontSize: 13,
                     ),
-                    prefixIcon: Icon(Icons.search, color: tokens.textSecondary, size: 20),
+                    prefixIcon: Icon(
+                      Icons.search,
+                      color: tokens.textSecondary,
+                      size: 20,
+                    ),
                     suffixIcon: _searchCtrl.text.isNotEmpty
                         ? IconButton(
                             icon: const Icon(Icons.clear, size: 18),
@@ -234,14 +270,28 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
               child: Row(
                 children: [
                   for (final fmt in const [
-                    {'key': 'all', 'label': 'Semua', 'icon': Icons.apps_rounded},
-                    {'key': 'modern', 'label': 'AU Modern', 'icon': Icons.smartphone_rounded},
-                    {'key': 'classic', 'label': 'AU Classic', 'icon': Icons.forum_outlined},
+                    {
+                      'key': 'all',
+                      'label': 'Semua',
+                      'icon': Icons.apps_rounded,
+                    },
+                    {
+                      'key': 'modern',
+                      'label': 'AU Modern',
+                      'icon': Icons.smartphone_rounded,
+                    },
+                    {
+                      'key': 'classic',
+                      'label': 'AU Classic',
+                      'icon': Icons.forum_outlined,
+                    },
                   ])
                     Padding(
                       padding: const EdgeInsets.only(right: 8),
                       child: GestureDetector(
-                        onTap: () => setState(() => _selectedFormat = fmt['key'] as String),
+                        onTap: () => setState(
+                          () => _selectedFormat = fmt['key'] as String,
+                        ),
                         child: PopTag(
                           label: fmt['label'] as String,
                           icon: fmt['icon'] as IconData,
@@ -252,7 +302,10 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                               ? Colors.white
                               : tokens.textPrimary,
                           fontSize: 10.5,
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 5,
+                          ),
                         ),
                       ),
                     ),
@@ -279,7 +332,9 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                   indicatorSize: TabBarIndicatorSize.tab,
                   indicator: BoxDecoration(
                     color: tokens.accent,
-                    borderRadius: BorderRadius.circular(tokens.buttonRadius - 3),
+                    borderRadius: BorderRadius.circular(
+                      tokens.buttonRadius - 3,
+                    ),
                     border: Border.all(color: tokens.border, width: 1.5),
                   ),
                   labelColor: Colors.white,
@@ -297,7 +352,9 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                   ),
                   tabs: _tabLabels.map((label) {
                     final count = _allSeries
-                        .where((s) => _matchesStatus(s['status'] as String?, label))
+                        .where(
+                          (s) => _matchesStatus(s['status'] as String?, label),
+                        )
                         .length;
                     return Tab(child: Text('$label ($count)'));
                   }).toList(),
@@ -309,21 +366,25 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
             // ─── Series List ───
             Expanded(
               child: _isLoading
-                  ? Center(child: CircularProgressIndicator(color: tokens.accent))
+                  ? Center(
+                      child: CircularProgressIndicator(color: tokens.accent),
+                    )
                   : RefreshIndicator(
                       color: tokens.accent,
                       onRefresh: fetchSeries,
                       child: _filteredByTab().isEmpty
                           ? LayoutBuilder(
-                              builder: (ctx, constraints) => SingleChildScrollView(
-                                physics: const AlwaysScrollableScrollPhysics(),
-                                child: ConstrainedBox(
-                                  constraints: BoxConstraints(
-                                    minHeight: constraints.maxHeight,
+                              builder: (ctx, constraints) =>
+                                  SingleChildScrollView(
+                                    physics:
+                                        const AlwaysScrollableScrollPhysics(),
+                                    child: ConstrainedBox(
+                                      constraints: BoxConstraints(
+                                        minHeight: constraints.maxHeight,
+                                      ),
+                                      child: _buildEmptyState(tokens),
+                                    ),
                                   ),
-                                  child: _buildEmptyState(tokens),
-                                ),
-                              ),
                             )
                           : ListView.builder(
                               padding: const EdgeInsets.symmetric(
@@ -333,12 +394,25 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                               itemCount: _filteredByTab().length,
                               itemBuilder: (ctx, i) {
                                 final series = _filteredByTab()[i];
+                                final rawGenres = series['genres'];
+                                final genreLabel = rawGenres is List
+                                    ? rawGenres
+                                          .whereType<Map>()
+                                          .map(
+                                            (g) => (g['name'] ?? '')
+                                                .toString()
+                                                .trim(),
+                                          )
+                                          .where((name) => name.isNotEmpty)
+                                          .join(' · ')
+                                    : (series['genre'] ?? '').toString();
                                 return _SeriesWorkCard(
                                   id: series['id'],
                                   title: series['title'] ?? 'No Title',
                                   coverUrl: series['cover_url'],
-                                  genre: series['genre'] ?? '',
-                                  auType: (series['au_type'] ?? 'classic').toString(),
+                                  genre: genreLabel,
+                                  auType: (series['au_type'] ?? 'classic')
+                                      .toString(),
                                   episodes: (series['episodes_count'] ?? 0)
                                       .toString(),
                                   views: _formatNumber(
@@ -354,13 +428,17 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                                         newStatus,
                                       ),
                                   onDelete: () => _deleteSeries(series['id']),
+                                  onEdit: () => _editSeries(
+                                    Map<String, dynamic>.from(series as Map),
+                                  ),
                                   onQuickWrite: () async {
                                     await Navigator.push(
                                       context,
                                       MaterialPageRoute(
                                         builder: (_) => EpisodeManagementScreen(
                                           seriesId: series['id'],
-                                          seriesTitle: series['title'] ?? 'Series',
+                                          seriesTitle:
+                                              series['title'] ?? 'Series',
                                           autoCreateNextEpisode: true,
                                         ),
                                       ),
@@ -460,6 +538,7 @@ class _SeriesWorkCard extends StatelessWidget {
   final VoidCallback onDelete;
   final VoidCallback onQuickWrite;
   final VoidCallback onTap;
+  final VoidCallback onEdit;
 
   const _SeriesWorkCard({
     required this.id,
@@ -476,6 +555,7 @@ class _SeriesWorkCard extends StatelessWidget {
     required this.onDelete,
     required this.onQuickWrite,
     required this.onTap,
+    required this.onEdit,
   });
 
   @override
@@ -488,18 +568,18 @@ class _SeriesWorkCard extends StatelessWidget {
     final statusColor = isPublished
         ? Colors.green[700]!
         : isDraft
-            ? Colors.orange[800]!
-            : isArchived
-                ? Colors.red[700]!
-                : Colors.blueGrey;
+        ? Colors.orange[800]!
+        : isArchived
+        ? Colors.red[700]!
+        : Colors.blueGrey;
 
     final displayStatus = isPublished
         ? 'Published'
         : isDraft
-            ? 'Draft'
-            : isArchived
-                ? 'Archived'
-                : '${status[0].toUpperCase()}${status.substring(1)}';
+        ? 'Draft'
+        : isArchived
+        ? 'Archived'
+        : '${status[0].toUpperCase()}${status.substring(1)}';
 
     final resolvedCoverUrl = ApiService.getImageUrl(coverUrl);
 
@@ -582,11 +662,7 @@ class _SeriesWorkCard extends StatelessWidget {
                         fontSize: 9.5,
                       ),
                       if (genre.isNotEmpty)
-                        PopTag(
-                          label: genre,
-                          isAccent: false,
-                          fontSize: 10,
-                        ),
+                        PopTag(label: genre, isAccent: false, fontSize: 10),
                     ],
                   ),
                   const SizedBox(height: 6),
@@ -600,7 +676,10 @@ class _SeriesWorkCard extends StatelessWidget {
                       const SizedBox(width: 3),
                       Text(
                         '$episodes ep',
-                        style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textSecondary,
+                        ),
                       ),
                       const SizedBox(width: 12),
                       Icon(
@@ -611,7 +690,10 @@ class _SeriesWorkCard extends StatelessWidget {
                       const SizedBox(width: 3),
                       Text(
                         '$views views',
-                        style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: tokens.textSecondary,
+                        ),
                       ),
                     ],
                   ),
@@ -619,7 +701,10 @@ class _SeriesWorkCard extends StatelessWidget {
                   GestureDetector(
                     onTap: onQuickWrite,
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
                         color: tokens.accent.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(8),
@@ -628,7 +713,11 @@ class _SeriesWorkCard extends StatelessWidget {
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(Icons.add_circle_outline_rounded, size: 13, color: tokens.accent),
+                          Icon(
+                            Icons.add_circle_outline_rounded,
+                            size: 13,
+                            color: tokens.accent,
+                          ),
                           const SizedBox(width: 4),
                           Text(
                             'Tulis Episode ${(int.tryParse(episodes) ?? 0) + 1}',
@@ -651,13 +740,16 @@ class _SeriesWorkCard extends StatelessWidget {
             PopupMenuButton<String>(
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: BorderSide(color: tokens.border, width: tokens.borderWidth),
+                side: BorderSide(
+                  color: tokens.border,
+                  width: tokens.borderWidth,
+                ),
               ),
               color: tokens.surface,
               onSelected: (action) {
                 switch (action) {
                   case 'edit':
-                    onTap();
+                    onEdit();
                     break;
                   case 'draft':
                   case 'published':
@@ -727,17 +819,11 @@ class _SeriesWorkCard extends StatelessWidget {
                 ),
               ],
               child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 8,
-                  vertical: 5,
-                ),
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
                 decoration: BoxDecoration(
                   color: statusColor.withValues(alpha: 0.15),
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(
-                    color: tokens.border,
-                    width: 1.5,
-                  ),
+                  border: Border.all(color: tokens.border, width: 1.5),
                 ),
                 child: Row(
                   children: [

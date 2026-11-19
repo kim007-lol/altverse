@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import {
@@ -23,12 +23,17 @@ import {
   getCached,
 } from "@/lib/api-client";
 import { useThemeStore } from "@/lib/theme-store";
+import { AuthorEpisodeEditor } from "@/components/shared/author-episode-editor";
+import { externalReviewLabel } from "@/lib/external-link-reader";
+import { useAuthStore } from "@/lib/auth-store";
 
 export default function AuthorEpisodeManagementPage() {
   const params = useParams();
   const router = useRouter();
   const seriesId = Number(params?.id);
   const tokens = useThemeStore((s) => s.tokens);
+  const { user, isInitialized } = useAuthStore();
+  const loadVersion = useRef(0);
 
   const extractEpisodes = (d: any): any[] => {
     if (!d) return [];
@@ -38,78 +43,55 @@ export default function AuthorEpisodeManagementPage() {
     return [];
   };
 
-  const cachedEps = getCached(`author/series/${seriesId}/episodes`);
+  const cachedEps = user && isInitialized ? getCached(`author/series/${seriesId}/episodes`) : null;
   const [episodes, setEpisodes] = useState<any[]>(() =>
     extractEpisodes(cachedEps?.data)
   );
   const [series, setSeries] = useState<any>(null);
   const [isLoading, setIsLoading] = useState<boolean>(!cachedEps?.data);
+  const [loadError, setLoadError] = useState("");
 
   // Create Episode Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
-  const [title, setTitle] = useState("");
-  const [episodeNumber, setEpisodeNumber] = useState<number>(1);
-  const [coinPrice, setCoinPrice] = useState<number>(0);
-  const [openStudioOnCreate, setOpenStudioOnCreate] = useState<boolean>(true);
-  const [isCreating, setIsCreating] = useState(false);
+  const [editingEpisode, setEditingEpisode] = useState<any>(null);
+  const hasSeriesFormat = Boolean(user && isInitialized) && (series?.au_type === "classic" || series?.au_type === "modern");
+  const isModernSeries = series?.au_type === "modern";
 
   const loadData = async (force = false) => {
+    if (!isInitialized || !user || !seriesId) return;
+    const version = ++loadVersion.current;
+    setLoadError("");
+    if (force) setIsLoading(true);
     const [epRes, sRes] = await Promise.all([
       apiGet(`author/series/${seriesId}/episodes`, undefined, {
         forceRefresh: force,
       }),
-      apiGet(`author/series/${seriesId}`),
+      apiGet(`author/series/${seriesId}`, undefined, { forceRefresh: force }),
     ]);
+    if (version !== loadVersion.current) return;
     if (epRes.success) {
       const list = extractEpisodes(epRes.data);
       setEpisodes(list);
-      setEpisodeNumber(list.length + 1);
+
     }
     if (sRes.success && sRes.data) {
-      setSeries(sRes.data.series ?? sRes.data);
-    }
+      const loadedSeries = sRes.data.series ?? sRes.data;
+      setSeries(loadedSeries);
+      if (!["classic", "modern"].includes(loadedSeries.au_type)) setLoadError("Format karya belum terbaca. Muat ulang sebelum memilih Studio.");
+    } else setLoadError(sRes.message || "Karya belum dapat dimuat. Periksa koneksi lalu coba lagi.");
+    if (!epRes.success) setLoadError(epRes.message || "Daftar episode belum dapat dimuat. Coba lagi.");
     setIsLoading(false);
   };
 
   useEffect(() => {
-    if (!seriesId) return;
-    loadData();
-  }, [seriesId]);
-
-  const handleCreateEpisode = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!title.trim()) {
-      toast.error("Judul episode wajib diisi");
-      return;
-    }
-    setIsCreating(true);
-    try {
-      const res = await apiPost(`author/series/${seriesId}/episodes`, {
-        title: title.trim(),
-        episode_number: Number(episodeNumber),
-        coin_price: Number(coinPrice),
-        price: Number(coinPrice),
-      });
-      if (res.success) {
-        toast.success("Episode baru berhasil dibuat!");
-        setShowCreateModal(false);
-        setTitle("");
-        const createdEp = res.data?.episode ?? res.data;
-        const createdEpId = Number(createdEp?.id ?? 0);
-        if (openStudioOnCreate && createdEpId > 0) {
-          const isModern = String(series?.au_type || "classic").toLowerCase() === "modern";
-          const targetStudio = isModern ? "modern-studio" : "classic-studio";
-          router.push(`/author/episodes/${createdEpId}/${targetStudio}?seriesId=${seriesId}`);
-          return;
-        }
-        await loadData(true);
-      } else {
-        toast.error(res.message || "Gagal membuat episode");
-      }
-    } finally {
-      setIsCreating(false);
-    }
-  };
+    setSeries(null);
+    setEpisodes([]);
+    setIsLoading(true);
+    setLoadError("");
+    if (!seriesId || !isInitialized || !user) return;
+    void loadData(true);
+    return () => { loadVersion.current++; };
+  }, [seriesId, user?.id, isInitialized]);
 
   const handlePublishEpisode = async (epId: number) => {
     const res = await apiPost(`author/episodes/${epId}/publish`, {});
@@ -149,18 +131,28 @@ export default function AuthorEpisodeManagementPage() {
               Episode: {series?.title || `Karya #${seriesId}`}
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Pilih studio di bawah tiap episode untuk mengedit halaman visual, skrip AU Classic, atau simulasi HP Modern
+              {!hasSeriesFormat
+                ? "Format karya sedang dimuat. Pilihan Studio tersedia setelah format berhasil dibaca."
+                : isModernSeries
+                ? "Karya ini memakai AU Modern. Buka Studio Modern untuk mengatur simulasi ponsel, adegan, pilihan, dan pratinjau pembaca."
+                : "Karya ini memakai AU Classic. Buka Studio Classic untuk menyusun panel, chat, narasi, media, dan pratinjau carousel."}
             </p>
           </div>
 
           <button
-            onClick={() => setShowCreateModal(true)}
+            onClick={() => { setEditingEpisode(null); setShowCreateModal(true); }}
+            disabled={!hasSeriesFormat}
             className="pop-btn-primary px-5 py-2.5 text-xs flex items-center gap-2 cursor-pointer"
           >
             <Plus className="w-4 h-4" />
             <span>Tambah Episode Baru</span>
           </button>
         </div>
+
+        {loadError && <div role="alert" className="pop-card space-y-3 p-4 text-sm">
+          <p className="text-pretty">{loadError}</p>
+          <button type="button" disabled={isLoading} className="pop-btn-outline min-h-10 px-3 py-2 text-xs" onClick={() => void loadData(true)}>Muat ulang karya</button>
+        </div>}
 
         {/* Episodes List */}
         {isLoading ? (
@@ -179,7 +171,7 @@ export default function AuthorEpisodeManagementPage() {
               Belum ada episode di karya ini
             </div>
             <button
-              onClick={() => setShowCreateModal(true)}
+              onClick={() => { setEditingEpisode(null); setShowCreateModal(true); }}
               className="pop-btn-primary px-5 py-2 text-xs cursor-pointer"
             >
               + Buat Episode Pertama
@@ -231,51 +223,64 @@ export default function AuthorEpisodeManagementPage() {
 
                   {/* Direct Studio Launchers */}
                   <div className="flex flex-wrap items-center gap-2">
-                    <Link
-                      href={`/author/episodes/${ep.id}/classic-studio?seriesId=${seriesId}`}
-                      style={{
-                        backgroundColor: tokens.surfaceAlt,
-                        borderColor: tokens.border,
-                      }}
-                      className="px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
-                    >
-                      <MessageSquare
-                        style={{ color: tokens.accent }}
-                        className="w-3.5 h-3.5"
-                      />
-                      <span>Classic AU Studio</span>
-                    </Link>
+                    {!hasSeriesFormat ? (
+                      <span className="px-3.5 py-2 rounded-xl border text-xs" style={{ borderColor: tokens.border, color: tokens.textSecondary }}>
+                        Memuat format karya...
+                      </span>
+                    ) : isModernSeries && ep.modern_source_type === "external_link" ? (
+                      <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>Edit tautan · {externalReviewLabel(ep.external_review_status)}</button>
+                    ) : isModernSeries ? (
+                      <Link
+                        href={`/author/episodes/${ep.id}/modern-studio?seriesId=${seriesId}`}
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                        }}
+                        className="px-3.5 py-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
+                      >
+                        <Smartphone
+                          style={{ color: tokens.accent }}
+                          className="w-3.5 h-3.5"
+                        />
+                        <span>Buka Studio AU Modern</span>
+                      </Link>
+                    ) : (
+                      <Link
+                        href={`/author/episodes/${ep.id}/classic-studio?seriesId=${seriesId}`}
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                        }}
+                        className="px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
+                      >
+                        <MessageSquare
+                          style={{ color: tokens.accent }}
+                          className="w-3.5 h-3.5"
+                        />
+                        <span>Buka Studio AU Classic</span>
+                      </Link>
+                    )}
 
-                    <Link
-                      href={`/author/episodes/${ep.id}/modern-studio?seriesId=${seriesId}`}
-                      style={{
-                        backgroundColor: tokens.surfaceAlt,
-                        borderColor: tokens.border,
-                      }}
-                      className="px-3.5 py-2 rounded-lg border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
-                    >
-                      <Smartphone
-                        style={{ color: tokens.accent }}
-                        className="w-3.5 h-3.5"
-                      />
-                      <span>AU Modern Studio</span>
-                    </Link>
+                    {!isModernSeries && (
+                      <Link
+                        href={`/author/episodes/${ep.id}/pages?seriesId=${seriesId}`}
+                        style={{
+                          backgroundColor: tokens.surfaceAlt,
+                          borderColor: tokens.border,
+                        }}
+                        className="px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
+                      >
+                        <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
+                        <span>Halaman & BGM</span>
+                      </Link>
+                    )}
 
-                    <Link
-                      href={`/author/episodes/${ep.id}/pages?seriesId=${seriesId}`}
-                      style={{
-                        backgroundColor: tokens.surfaceAlt,
-                        borderColor: tokens.border,
-                      }}
-                      className="px-3.5 py-2 rounded-xl border text-xs font-bold inline-flex items-center gap-1.5 hover:opacity-85"
-                    >
-                      <ImageIcon className="w-3.5 h-3.5 text-sky-400" />
-                      <span>Upload Halaman & BGM</span>
-                    </Link>
+                    <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>Edit episode & musik</button>
 
                     {status !== "published" && (
                       <button
                         onClick={() => handlePublishEpisode(ep.id)}
+                        disabled={ep.modern_source_type === "external_link" && ep.external_review_status !== "approved"}
                         className="pop-btn-primary px-3.5 py-2 text-xs inline-flex items-center gap-1.5 cursor-pointer"
                       >
                         <Send className="w-3.5 h-3.5" />
@@ -299,87 +304,17 @@ export default function AuthorEpisodeManagementPage() {
           </div>
         )}
 
-        {/* Modal: Create Episode */}
-        {showCreateModal && (
-          <div className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4">
-            <form
-              onSubmit={handleCreateEpisode}
-              className="pop-card w-full max-w-md p-6 space-y-4"
-            >
-              <div className="flex items-center justify-between">
-                <h3 className="font-display font-extrabold text-base">
-                  Tambah Episode Baru
-                </h3>
-                <button
-                  type="button"
-                  onClick={() => setShowCreateModal(false)}
-                  className="p-1 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold">Judul Episode</label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Contoh: Pesan Tengah Malam"
-                  className="pop-input w-full text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold">
-                    Nomor Episode
-                  </label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={episodeNumber}
-                    onChange={(e) => setEpisodeNumber(Number(e.target.value))}
-                    className="pop-input w-full text-xs"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <label className="block text-xs font-bold">
-                    Harga Koin (0 = Gratis)
-                  </label>
-                  <input
-                    type="number"
-                    min={0}
-                    value={coinPrice}
-                    onChange={(e) => setCoinPrice(Number(e.target.value))}
-                    className="pop-input w-full text-xs"
-                  />
-                </div>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs font-bold cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  checked={openStudioOnCreate}
-                  onChange={(e) => setOpenStudioOnCreate(e.target.checked)}
-                  className="w-4 h-4 accent-amber-500 rounded"
-                />
-                <span>
-                  Langsung buka {String(series?.au_type || "classic").toLowerCase() === "modern" ? "AU Modern Studio" : "Classic AU Studio"} setelah dibuat
-                </span>
-              </label>
-
-              <button
-                type="submit"
-                disabled={isCreating}
-                className="pop-btn-primary w-full py-2.5 text-xs cursor-pointer"
-              >
-                {isCreating ? "Membuat..." : openStudioOnCreate ? "Buat & Buka Studio" : "Buat Episode"}
-              </button>
-            </form>
-          </div>
-        )}
+        {showCreateModal && <AuthorEpisodeEditor
+          key={editingEpisode?.id || "new"}
+          seriesId={seriesId} auType={series?.au_type || "classic"}
+          episode={editingEpisode} nextNumber={episodes.length + 1}
+          onClose={() => setShowCreateModal(false)}
+          onSaved={(saved, openStudio) => {
+            setShowCreateModal(false);
+            if (openStudio && saved?.id) router.push(`/author/episodes/${saved.id}/${isModernSeries ? "modern-studio" : "classic-studio"}?seriesId=${seriesId}`);
+            else void loadData(true);
+          }}
+        />}
       </div>
     </AppShell>
   );

@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:au_reader/core/constants/api_endpoints.dart';
 import 'package:au_reader/features/author/models/au_modern_schema.dart';
+import 'package:au_reader/features/author/modern/modern_editors.dart';
 import 'package:au_reader/features/reader/widgets/modern_phone_player.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -27,11 +28,13 @@ Map<String, dynamic> _loadContract() {
 void main() {
   late Map<String, dynamic> contract;
   late List<String> sceneTypes;
+  late List<String> authorSceneTypes;
   late Map<String, dynamic> apps;
 
   setUpAll(() {
     contract = _loadContract();
     sceneTypes = (contract['scene_types'] as List).cast<String>();
+    authorSceneTypes = (contract['author_scene_types'] as List).cast<String>();
     apps = Map<String, dynamic>.from(contract['apps'] as Map);
   });
 
@@ -46,6 +49,11 @@ void main() {
     for (final t in renderedByPlayer) {
       expect(sceneTypes, contains(t), reason: 'player merender $t tapi kontrak tidak memuatnya');
     }
+  });
+
+  test('palet author Flutter sama persis dengan tipe author canonical kontrak', () {
+    expect(modernSceneNames.keys.toSet(), authorSceneTypes.toSet());
+    expect(modernSceneNames.length, authorSceneTypes.length);
   });
 
   test('setiap id aplikasi kontrak dikenali resolver ikon Flutter', () {

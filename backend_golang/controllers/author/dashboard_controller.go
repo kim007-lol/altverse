@@ -419,7 +419,7 @@ func (h *DashboardController) ExportAnalytics(c *gin.Context) {
 
 	writeRow := func(cells ...string) { _ = w.Write(cells) }
 
-	writeRow("Laporan Analitik AU Reader")
+	writeRow("Laporan Analitik AltVerse")
 	writeRow("Periode", fmt.Sprintf("%d hari terakhir", days))
 	writeRow("Dibuat", time.Now().Format("02 January 2006 15:04"))
 	writeRow()
@@ -520,6 +520,10 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
+	if strings.TrimSpace(req.ProofURL) != "" {
+		helper.UnprocessableEntity(c, gin.H{"proof_url": "Buat pesanan terlebih dahulu, lalu unggah screenshot bukti pembayaran melalui pesanan tersebut."})
+		return
+	}
 
 	pkgs := platformsettings.Current().AuthorProPackages
 	var selected *platformsettings.AuthorProPackage
@@ -540,7 +544,7 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 
 	basePrice := selected.PriceIDR
 	refCode := fmt.Sprintf("PRO-%d-%dd-%d", authorID, selected.DurationDays, time.Now().Unix())
-	proofURL := strings.TrimSpace(req.ProofURL)
+	proofURL := ""
 
 	if h.db == nil {
 		helper.ServiceUnavailable(c, "Pemesanan Author Pro belum tersedia. Coba lagi nanti.")

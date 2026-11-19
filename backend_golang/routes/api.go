@@ -138,6 +138,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		optAuthed.GET("/reader/series/:id", ctrl.Discover.GetSeries)
 		optAuthed.GET("/reader/series/:id/episodes", ctrl.Discover.ListEpisodes)
 		optAuthed.GET("/reader/series/:id/episodes/:episodeId", ctrl.Reading.ReadEpisodeNested)
+		optAuthed.POST("/reader/series/:id/episodes/:episodeId/external-read", middleware.Limit(middleware.BucketTrack), ctrl.Reading.ExternalReadHandler(ctrl.DB))
 
 		// Komentar episode bersifat publik (tamu boleh membaca), tetapi login
 		// opsional penting: tanpa itu viewerID selalu 0 dan status is_liked
@@ -367,8 +368,12 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		authorGroup.GET("/series/:id/episodes", ctrl.AuthEp.ListEpisodes)
 		authorGroup.POST("/series/:id/episodes", ctrl.AuthEp.CreateEpisode)
 		authorGroup.GET("/episodes/:id", ctrl.AuthEp.GetEpisode)
+		authorGroup.POST("/episodes/check-external-url", middleware.Limit(middleware.BucketUpload), ctrl.AuthEp.CheckExternalURL)
 		authorGroup.PUT("/episodes/:id", ctrl.AuthEp.UpdateEpisode)
 		authorGroup.PATCH("/episodes/:id", ctrl.AuthEp.UpdateEpisode)
+		authorGroup.POST("/episodes/:id/modern-studio/duplicate", ctrl.AuthEp.DuplicateModernStudio)
+		authorGroup.GET("/episodes/:id/modern-studio", ctrl.AuthEp.GetModernStudio)
+		authorGroup.PUT("/episodes/:id/modern-studio", ctrl.AuthEp.SaveModernStudio)
 		authorGroup.POST("/episodes/:id/publish", ctrl.AuthEp.PublishEpisode)
 		authorGroup.DELETE("/episodes/:id", ctrl.AuthEp.DeleteEpisode)
 
@@ -399,6 +404,8 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		// ── AU Classic Studio (Live-Linked Cast, Panels, Render Sync, ZIP) ────
 		if ctrl.ClassicStudio != nil {
 			authorGroup.GET("/classic/schema", ctrl.ClassicStudio.GetSchema)
+			authorGroup.GET("/series/:id/classic-templates", ctrl.ClassicStudio.GetClassicTemplates)
+			authorGroup.PUT("/series/:id/classic-templates", writeLim, ctrl.ClassicStudio.SaveClassicTemplates)
 			authorGroup.GET("/series/:id/classic-characters", ctrl.ClassicStudio.ListCharacters)
 			authorGroup.POST("/series/:id/classic-characters", writeLim, ctrl.ClassicStudio.UpsertCharacter)
 			authorGroup.PUT("/series/:id/classic-characters/:charKey", writeLim, ctrl.ClassicStudio.UpdateCharacter)

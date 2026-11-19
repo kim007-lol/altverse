@@ -28,11 +28,27 @@ func contractPath(t *testing.T) string {
 }
 
 type sharedContract struct {
-	Note           string            `json:"note"`
-	FormatVersion  int               `json:"format_version"`
-	SceneTypes     []string          `json:"scene_types"`
-	Apps           map[string]string `json:"apps"`
-	DocumentLimits map[string]int    `json:"document_limits"`
+	Note             string            `json:"note"`
+	FormatVersion    int               `json:"format_version"`
+	SceneTypes       []string          `json:"scene_types"`
+	AuthorSceneTypes []string          `json:"author_scene_types"`
+	Apps             map[string]string `json:"apps"`
+	DocumentLimits   map[string]int    `json:"document_limits"`
+}
+
+func TestContractAuthorSceneTypesMatchGo(t *testing.T) {
+	c := loadContract(t)
+	if !reflect.DeepEqual(c.AuthorSceneTypes, AuthorSceneTypes) {
+		t.Fatalf("author_scene_types kontrak != AuthorSceneTypes\nkontrak: %v\nGo     : %v", c.AuthorSceneTypes, AuthorSceneTypes)
+	}
+	for _, sceneType := range AuthorSceneTypes {
+		if !IsKnownSceneType(sceneType) {
+			t.Errorf("author scene type %q is not accepted by the backend", sceneType)
+		}
+		if CanonicalSceneType(sceneType) != sceneType {
+			t.Errorf("author scene type %q is a legacy alias, expected a canonical type", sceneType)
+		}
+	}
 }
 
 func loadContract(t *testing.T) sharedContract {

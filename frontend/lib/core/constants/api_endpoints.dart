@@ -102,6 +102,8 @@ class ApiEndpoints {
   /// jalur utama; endpoint ini jaring pengamannya.
   static String auProgress(int seriesId, int episodeId) =>
       'reader/series/$seriesId/episodes/$episodeId/au-progress';
+  static String modernProgressById(int seriesId, int episodeId) =>
+      '${auProgress(seriesId, episodeId)}?by=id';
   static String readerSeriesMasterlist(dynamic seriesIdOrSlug) =>
       'reader/series/$seriesIdOrSlug/masterlist';
   static String readerPanelBookmark(String panelUid) =>
@@ -110,6 +112,7 @@ class ApiEndpoints {
     final base = 'reader/bookmarks/panels?limit=$limit';
     return seriesId != null ? '$base&series_id=$seriesId' : base;
   }
+
   static String readerPanelComments(
     String panelUid, {
     int cursor = 0,
@@ -135,8 +138,11 @@ class ApiEndpoints {
   static const String deleteBanner = 'author/banner';
   static const String authorDashboard = 'author/dashboard';
   static const String authorProStatus = 'author/pro/status';
+
   /// Kontrak skema AU Modern. Diambil dari server supaya Studio app dan web
   /// memakai katalog adegan, aplikasi, dan batas kuota yang sama persis.
+  static String authorModernStudio(int episodeId) =>
+      'author/episodes/$episodeId/modern-studio';
   static const String authorAuSchema = 'author/au/schema';
   static const String auSchema = authorAuSchema;
   static const String authorProSubscribe = 'author/pro/subscribe';
@@ -247,5 +253,4 @@ class ApiEndpoints {
 
   // ─── Withdrawal (Author) ───
   static const String withdrawals = 'author/withdrawals';
-
 }

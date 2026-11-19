@@ -50,7 +50,10 @@ import {
   normalizeFase6Skin,
   type ClassicFase6Mode,
 } from "@/lib/classic-fase6-logic";
-import type { ClassicCastMember, ClassicPanelDocJson } from "@/lib/classic-studio-logic";
+import type {
+  ClassicCastMember,
+  ClassicPanelDocJson,
+} from "@/lib/classic-studio-logic";
 import {
   ClassicSlideWatermark,
   ClassicStatusBar,
@@ -105,7 +108,9 @@ function AvatarCircle({
         className={`shrink-0 rounded-full bg-gradient-to-tr from-amber-400 via-pink-500 to-purple-600 p-[2.5px] ${className}`}
         style={{ width: size + 5, height: size + 5 }}
       >
-        <div className="h-full w-full rounded-full bg-white p-[2px] dark:bg-black">{inner}</div>
+        <div className="h-full w-full rounded-full bg-white p-[2px] dark:bg-black">
+          {inner}
+        </div>
       </div>
     );
   }
@@ -113,7 +118,11 @@ function AvatarCircle({
   return (
     <div
       className={`shrink-0 overflow-hidden rounded-full ${className}`}
-      style={{ width: size, height: size, fontSize: Math.max(12, Math.round(size * 0.4)) }}
+      style={{
+        width: size,
+        height: size,
+        fontSize: Math.max(12, Math.round(size * 0.4)),
+      }}
     >
       {inner}
     </div>
@@ -141,7 +150,12 @@ function ProfileCanvasBody({
         {/* X Banner */}
         <div className="relative h-[132px] w-full shrink-0 bg-gradient-to-r from-sky-700 via-indigo-700 to-slate-900">
           {bannerSrc && (
-            <img src={bannerSrc} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />
+            <img
+              src={bannerSrc}
+              alt=""
+              crossOrigin="anonymous"
+              className="h-full w-full object-cover"
+            />
           )}
           <div className="absolute left-3.5 top-3 flex h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white">
             <ChevronLeft className="h-4 w-4" />
@@ -151,11 +165,15 @@ function ProfileCanvasBody({
         {/* Avatar + Follow row */}
         <div className="px-4 pb-3">
           <div className="flex items-end justify-between">
-            <div className={`-mt-10 rounded-full border-4 ${dark ? "border-black" : "border-white"}`}>
+            <div
+              className={`-mt-10 rounded-full border-4 ${dark ? "border-black" : "border-white"}`}
+            >
               <AvatarCircle src={d.avatarUrl} name={d.displayName} size={76} />
             </div>
             <div className="mt-2.5 flex items-center gap-2">
-              <div className={`flex h-8 w-8 items-center justify-center rounded-full border ${border}`}>
+              <div
+                className={`flex h-8 w-8 items-center justify-center rounded-full border ${border}`}
+              >
                 <MoreHorizontal className="h-4 w-4" />
               </div>
               <div
@@ -173,14 +191,20 @@ function ProfileCanvasBody({
           </div>
 
           <div className="mt-2 flex items-center gap-1.5">
-            <span className="text-[19px] font-extrabold leading-tight">{d.displayName}</span>
+            <span className="text-[19px] font-extrabold leading-tight">
+              {d.displayName}
+            </span>
             <ClassicVerifiedBadge tier={d.verifiedTier} size={16} />
           </div>
           <div className={`text-[13px] ${sub}`}>{d.handle}</div>
 
-          <p className="mt-2.5 whitespace-pre-line text-[13.5px] leading-snug">{d.bio}</p>
+          <p className="mt-2.5 whitespace-pre-line text-[13.5px] leading-snug">
+            {d.bio}
+          </p>
 
-          <div className={`mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[12px] ${sub}`}>
+          <div
+            className={`mt-2.5 flex flex-wrap gap-x-3 gap-y-1 text-[12px] ${sub}`}
+          >
             {d.locationText && (
               <span className="inline-flex items-center gap-1">
                 <MapPin className="h-3.5 w-3.5" />
@@ -209,7 +233,9 @@ function ProfileCanvasBody({
         </div>
 
         {/* Tabs */}
-        <div className={`grid grid-cols-4 border-b text-center text-[12.5px] font-semibold ${border}`}>
+        <div
+          className={`grid grid-cols-4 border-b text-center text-[12.5px] font-semibold ${border}`}
+        >
           <div className="border-b-2 border-sky-500 py-2.5">Posts</div>
           <div className={`py-2.5 ${sub}`}>Replies</div>
           <div className={`py-2.5 ${sub}`}>Media</div>
@@ -218,7 +244,9 @@ function ProfileCanvasBody({
 
         {/* Pinned Post Preview */}
         <div className={`flex-1 px-4 py-3`}>
-          <div className={`mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold ${sub}`}>
+          <div
+            className={`mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold ${sub}`}
+          >
             <Pin className="h-3 w-3" />
             <span>Pinned</span>
           </div>
@@ -233,11 +261,21 @@ function ProfileCanvasBody({
               <p className="mt-1 whitespace-pre-line text-[13.5px] leading-snug">
                 {d.pinnedText || d.bio}
               </p>
-              <div className={`mt-2.5 flex items-center justify-between pr-6 text-[11.5px] ${sub}`}>
-                <span className="inline-flex items-center gap-1"><MessageCircle className="h-3.5 w-3.5" /> 42</span>
-                <span className="inline-flex items-center gap-1"><Share2 className="h-3.5 w-3.5" /> 128</span>
-                <span className="inline-flex items-center gap-1"><Heart className="h-3.5 w-3.5" /> 1.9K</span>
-                <span className="inline-flex items-center gap-1"><Bookmark className="h-3.5 w-3.5" /></span>
+              <div
+                className={`mt-2.5 flex items-center justify-between pr-6 text-[11.5px] ${sub}`}
+              >
+                <span className="inline-flex items-center gap-1">
+                  <MessageCircle className="h-3.5 w-3.5" /> 42
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Share2 className="h-3.5 w-3.5" /> 128
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Heart className="h-3.5 w-3.5" /> 1.9K
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <Bookmark className="h-3.5 w-3.5" />
+                </span>
               </div>
             </div>
           </div>
@@ -264,15 +302,21 @@ function ProfileCanvasBody({
 
           <div className="mt-3.5 grid w-full max-w-[320px] grid-cols-3 text-center">
             <div>
-              <div className="text-[16px] font-extrabold">{d.followingCount}</div>
+              <div className="text-[16px] font-extrabold">
+                {d.followingCount}
+              </div>
               <div className={`text-[11.5px] ${sub}`}>Following</div>
             </div>
             <div>
-              <div className="text-[16px] font-extrabold">{d.followersCount}</div>
+              <div className="text-[16px] font-extrabold">
+                {d.followersCount}
+              </div>
               <div className={`text-[11.5px] ${sub}`}>Followers</div>
             </div>
             <div>
-              <div className="text-[16px] font-extrabold">{d.postsOrLikesCount}</div>
+              <div className="text-[16px] font-extrabold">
+                {d.postsOrLikesCount}
+              </div>
               <div className={`text-[11.5px] ${sub}`}>Likes</div>
             </div>
           </div>
@@ -281,41 +325,61 @@ function ProfileCanvasBody({
             <div className="rounded-md bg-[#FE2C55] px-8 py-2 text-[13px] font-semibold text-white">
               {d.isFollowing ? "Following" : "Follow"}
             </div>
-            <div className={`rounded-md border px-4 py-2 text-[13px] font-semibold ${border}`}>
+            <div
+              className={`rounded-md border px-4 py-2 text-[13px] font-semibold ${border}`}
+            >
               Message
             </div>
           </div>
 
-          <p className="mt-3 whitespace-pre-line text-center text-[12.5px] leading-snug">{d.bio}</p>
+          <p className="mt-3 whitespace-pre-line text-center text-[12.5px] leading-snug">
+            {d.bio}
+          </p>
         </div>
 
-        <div className={`mt-4 grid grid-cols-3 gap-0.5 border-t pt-0.5 ${border} flex-1 overflow-hidden`}>
-          {(d.gridPhotos.length > 0 ? d.gridPhotos : [{ id: "1", url: "", caption: "Part 1", viewsText: "14.2K" }, { id: "2", url: "", caption: "Part 2", viewsText: "9.8K" }, { id: "3", url: "", caption: "Part 3", viewsText: "21.5K" }]).slice(0, 6).map((item, idx) => {
-            const img = rewriteMediaForSameOriginCapture(item.url);
-            return (
-              <div
-                key={item.id || idx}
-                className="relative aspect-[3/4] overflow-hidden bg-gradient-to-br from-zinc-700 to-zinc-900"
-              >
-                {img ? (
-                  <img src={img} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full w-full items-center justify-center p-2 text-center text-[11px] font-medium text-white/80">
-                    {item.caption || `Video ${idx + 1}`}
+        <div
+          className={`mt-4 grid grid-cols-3 gap-0.5 border-t pt-0.5 ${border} flex-1 overflow-hidden`}
+        >
+          {(d.gridPhotos.length > 0
+            ? d.gridPhotos
+            : [
+                { id: "1", url: "", caption: "Part 1", viewsText: "14.2K" },
+                { id: "2", url: "", caption: "Part 2", viewsText: "9.8K" },
+                { id: "3", url: "", caption: "Part 3", viewsText: "21.5K" },
+              ]
+          )
+            .slice(0, 6)
+            .map((item, idx) => {
+              const img = rewriteMediaForSameOriginCapture(item.url);
+              return (
+                <div
+                  key={item.id || idx}
+                  className="relative aspect-[3/4] overflow-hidden bg-gradient-to-br from-zinc-700 to-zinc-900"
+                >
+                  {img ? (
+                    <img
+                      src={img}
+                      alt=""
+                      crossOrigin="anonymous"
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    <div className="flex h-full w-full items-center justify-center p-2 text-center text-[11px] font-medium text-white/80">
+                      {item.caption || `Video ${idx + 1}`}
+                    </div>
+                  )}
+                  {item.isPinned && (
+                    <span className="absolute left-1.5 top-1.5 rounded bg-[#FE2C55] px-1.5 py-0.5 text-[9.5px] font-bold text-white">
+                      Pinned
+                    </span>
+                  )}
+                  <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 text-[11px] font-semibold text-white drop-shadow">
+                    <Play className="h-3 w-3 fill-white" />
+                    <span>{item.viewsText || "12K"}</span>
                   </div>
-                )}
-                {item.isPinned && (
-                  <span className="absolute left-1.5 top-1.5 rounded bg-[#FE2C55] px-1.5 py-0.5 text-[9.5px] font-bold text-white">
-                    Pinned
-                  </span>
-                )}
-                <div className="absolute bottom-1.5 left-1.5 flex items-center gap-1 text-[11px] font-semibold text-white drop-shadow">
-                  <Play className="h-3 w-3 fill-white" />
-                  <span>{item.viewsText || "12K"}</span>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
         </div>
       </div>
     );
@@ -340,7 +404,9 @@ function ProfileCanvasBody({
           <AvatarCircle src={d.avatarUrl} name={d.displayName} size={74} ring />
           <div className="grid flex-1 grid-cols-3 text-center">
             <div>
-              <div className="text-[15.5px] font-bold">{d.postsOrLikesCount || "48"}</div>
+              <div className="text-[15.5px] font-bold">
+                {d.postsOrLikesCount || "48"}
+              </div>
               <div className="text-[11.5px]">posts</div>
             </div>
             <div>
@@ -355,7 +421,9 @@ function ProfileCanvasBody({
         </div>
 
         <div className="mt-2.5 text-[13px] font-semibold">{d.displayName}</div>
-        <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-snug">{d.bio}</p>
+        <p className="mt-0.5 whitespace-pre-line text-[12.5px] leading-snug">
+          {d.bio}
+        </p>
         {d.linkText && (
           <div className="mt-1 flex items-center gap-1 text-[12px] font-medium text-sky-500">
             <Link2 className="h-3 w-3" />
@@ -390,15 +458,27 @@ function ProfileCanvasBody({
             {d.highlights.slice(0, 4).map((hl) => {
               const hlSrc = rewriteMediaForSameOriginCapture(hl.coverUrl);
               return (
-                <div key={hl.id} className="flex w-14 shrink-0 flex-col items-center gap-1">
-                  <div className={`flex h-14 w-14 items-center justify-center rounded-full border p-0.5 ${border}`}>
+                <div
+                  key={hl.id}
+                  className="flex w-14 shrink-0 flex-col items-center gap-1"
+                >
+                  <div
+                    className={`flex h-14 w-14 items-center justify-center rounded-full border p-0.5 ${border}`}
+                  >
                     <div className="h-full w-full overflow-hidden rounded-full bg-gradient-to-br from-slate-300 to-slate-500 dark:from-zinc-700 dark:to-zinc-900">
                       {hlSrc && (
-                        <img src={hlSrc} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />
+                        <img
+                          src={hlSrc}
+                          alt=""
+                          crossOrigin="anonymous"
+                          className="h-full w-full object-cover"
+                        />
                       )}
                     </div>
                   </div>
-                  <span className="max-w-full truncate text-[10.5px]">{hl.title}</span>
+                  <span className="max-w-full truncate text-[10.5px]">
+                    {hl.title}
+                  </span>
                 </div>
               );
             })}
@@ -407,24 +487,40 @@ function ProfileCanvasBody({
       </div>
 
       {/* IG 3-Column Photo Grid */}
-      <div className={`mt-3 grid flex-1 grid-cols-3 gap-0.5 border-t pt-0.5 ${border} overflow-hidden`}>
-        {(d.gridPhotos.length > 0 ? d.gridPhotos : [{ id: "1", url: "", caption: "Foto 1" }, { id: "2", url: "", caption: "Foto 2" }, { id: "3", url: "", caption: "Foto 3" }]).slice(0, 6).map((item, idx) => {
-          const img = rewriteMediaForSameOriginCapture(item.url);
-          return (
-            <div
-              key={item.id || idx}
-              className="aspect-square overflow-hidden bg-gradient-to-br from-indigo-900/40 via-slate-700 to-zinc-800"
-            >
-              {img ? (
-                <img src={img} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />
-              ) : (
-                <div className="flex h-full w-full items-center justify-center p-2 text-center text-[11px] font-medium text-white/80">
-                  {item.caption || `Post ${idx + 1}`}
-                </div>
-              )}
-            </div>
-          );
-        })}
+      <div
+        className={`mt-3 grid flex-1 grid-cols-3 gap-0.5 border-t pt-0.5 ${border} overflow-hidden`}
+      >
+        {(d.gridPhotos.length > 0
+          ? d.gridPhotos
+          : [
+              { id: "1", url: "", caption: "Foto 1" },
+              { id: "2", url: "", caption: "Foto 2" },
+              { id: "3", url: "", caption: "Foto 3" },
+            ]
+        )
+          .slice(0, 6)
+          .map((item, idx) => {
+            const img = rewriteMediaForSameOriginCapture(item.url);
+            return (
+              <div
+                key={item.id || idx}
+                className="aspect-square overflow-hidden bg-gradient-to-br from-indigo-900/40 via-slate-700 to-zinc-800"
+              >
+                {img ? (
+                  <img
+                    src={img}
+                    alt=""
+                    crossOrigin="anonymous"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full w-full items-center justify-center p-2 text-center text-[11px] font-medium text-white/80">
+                    {item.caption || `Post ${idx + 1}`}
+                  </div>
+                )}
+              </div>
+            );
+          })}
       </div>
     </div>
   );
@@ -457,7 +553,12 @@ function StoryCanvasBody({
 
         <div className="relative flex-1 overflow-hidden rounded-2xl bg-gradient-to-br from-slate-800 via-zinc-900 to-black">
           {mainImg ? (
-            <img src={mainImg} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />
+            <img
+              src={mainImg}
+              alt=""
+              crossOrigin="anonymous"
+              className="h-full w-full object-cover"
+            />
           ) : (
             <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-zinc-400">
               <Camera className="h-10 w-10 opacity-50" />
@@ -468,7 +569,12 @@ function StoryCanvasBody({
           {/* Front Dual PiP */}
           <div className="absolute left-3.5 top-3.5 h-[132px] w-[100px] overflow-hidden rounded-xl border-2 border-black bg-zinc-800 shadow-xl ring-1 ring-white/25">
             {frontImg ? (
-              <img src={frontImg} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />
+              <img
+                src={frontImg}
+                alt=""
+                crossOrigin="anonymous"
+                className="h-full w-full object-cover"
+              />
             ) : (
               <div className="flex h-full w-full flex-col items-center justify-center text-zinc-400">
                 <Camera className="h-5 w-5 opacity-60" />
@@ -499,11 +605,22 @@ function StoryCanvasBody({
         {/* Mini story preview strip */}
         <div className="flex items-center justify-center gap-3 border-b border-zinc-800 bg-black py-4">
           <div className="h-24 w-14 overflow-hidden rounded-lg border-2 border-white bg-gradient-to-br from-indigo-700 to-purple-800">
-            {mainImg && <img src={mainImg} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />}
+            {mainImg && (
+              <img
+                src={mainImg}
+                alt=""
+                crossOrigin="anonymous"
+                className="h-full w-full object-cover"
+              />
+            )}
           </div>
           <div className="max-w-[260px]">
-            <div className="text-[12px] font-semibold text-zinc-400">Story Aktif · {d.timeAgo}</div>
-            <div className="mt-1 line-clamp-2 text-[13px] font-medium text-zinc-100">{d.caption}</div>
+            <div className="text-[12px] font-semibold text-zinc-400">
+              Story Aktif · {d.timeAgo}
+            </div>
+            <div className="mt-1 line-clamp-2 text-[13px] font-medium text-zinc-100">
+              {d.caption}
+            </div>
           </div>
         </div>
 
@@ -513,20 +630,42 @@ function StoryCanvasBody({
             <Eye className="h-4 w-4 text-zinc-300" />
             <span>{d.viewCount}</span>
           </div>
-          <div className="text-[12px] font-medium text-zinc-400">Penonton Story</div>
+          <div className="text-[12px] font-medium text-zinc-400">
+            Penonton Story
+          </div>
         </div>
 
         {/* Viewer Rows */}
         <div className="flex-1 divide-y divide-zinc-900 overflow-hidden px-4 py-2">
-          {(d.viewers.length > 0 ? d.viewers : [{ id: "1", name: "Sena Kirana", handle: "@senakirana", avatarUrl: "", likedStory: true }]).map((v) => (
+          {(d.viewers.length > 0
+            ? d.viewers
+            : [
+                {
+                  id: "1",
+                  name: "Sena Kirana",
+                  handle: "@senakirana",
+                  avatarUrl: "",
+                  likedStory: true,
+                },
+              ]
+          ).map((v) => (
             <div key={v.id} className="flex items-center gap-3 py-2.5">
-              <AvatarCircle src={v.avatarUrl} name={v.name} size={42} ring={Boolean(v.likedStory)} />
+              <AvatarCircle
+                src={v.avatarUrl}
+                name={v.name}
+                size={42}
+                ring={Boolean(v.likedStory)}
+              />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 text-[13.5px] font-semibold">
                   <span className="truncate">{v.name}</span>
-                  {v.likedStory && <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" />}
+                  {v.likedStory && (
+                    <Heart className="h-3.5 w-3.5 fill-rose-500 text-rose-500" />
+                  )}
                 </div>
-                <div className="truncate text-[12px] text-zinc-400">{v.handle}</div>
+                <div className="truncate text-[12px] text-zinc-400">
+                  {v.handle}
+                </div>
                 {v.repliedText && (
                   <div className="mt-0.5 truncate text-[12px] text-sky-400">
                     Membalas: &ldquo;{v.repliedText}&rdquo;
@@ -635,7 +774,9 @@ function StoryNotesCanvasBody({
 }) {
   const d = extractStoryNotesDoc(docJson);
   const bg = dark ? "bg-black text-white" : "bg-white text-zinc-900";
-  const bubbleBg = dark ? "bg-zinc-800 text-zinc-100" : "bg-white text-zinc-900 shadow-md border border-zinc-200";
+  const bubbleBg = dark
+    ? "bg-zinc-800 text-zinc-100"
+    : "bg-white text-zinc-900 shadow-md border border-zinc-200";
   const sub = dark ? "text-zinc-400" : "text-zinc-500";
 
   return (
@@ -652,8 +793,13 @@ function StoryNotesCanvasBody({
       <div className="px-4 pb-3 pt-2">
         <div className="flex items-end gap-4 overflow-hidden">
           {d.notes.slice(0, 4).map((n) => (
-            <div key={n.id} className="relative flex w-[108px] shrink-0 flex-col items-center pt-10">
-              <div className={`absolute top-0 z-10 max-w-[114px] rounded-2xl px-3 py-1.5 text-center text-[11px] font-medium leading-tight ${bubbleBg}`}>
+            <div
+              key={n.id}
+              className="relative flex w-[108px] shrink-0 flex-col items-center pt-10"
+            >
+              <div
+                className={`absolute top-0 z-10 max-w-[114px] rounded-2xl px-3 py-1.5 text-center text-[11px] font-medium leading-tight ${bubbleBg}`}
+              >
                 <div className="line-clamp-2">{n.note}</div>
                 {n.musicTitle && (
                   <div className="mt-0.5 flex items-center justify-center gap-1 truncate text-[9.5px] font-semibold text-emerald-500">
@@ -663,7 +809,9 @@ function StoryNotesCanvasBody({
                 )}
               </div>
               <AvatarCircle src={n.avatarUrl} name={n.name} size={62} />
-              <span className={`mt-1.5 max-w-full truncate text-[11.5px] ${sub}`}>
+              <span
+                className={`mt-1.5 max-w-full truncate text-[11.5px] ${sub}`}
+              >
                 {n.isMe ? "Your note" : n.name}
               </span>
             </div>
@@ -673,36 +821,55 @@ function StoryNotesCanvasBody({
 
       {skin === "ig_note_reply" ? (
         <div className="relative flex flex-1 flex-col justify-end bg-black/50 p-4">
-          <div className={`rounded-2xl p-4 shadow-2xl ${dark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}`}>
+          <div
+            className={`rounded-2xl p-4 shadow-2xl ${dark ? "bg-zinc-900 text-white" : "bg-white text-zinc-900"}`}
+          >
             <div className="flex items-center gap-3">
-              <AvatarCircle src={d.targetAvatarUrl} name={d.targetName} size={44} />
+              <AvatarCircle
+                src={d.targetAvatarUrl}
+                name={d.targetName}
+                size={44}
+              />
               <div>
                 <div className="text-[14px] font-bold">{d.targetName}</div>
-                <div className={`text-[12px] ${sub}`}>Shared a note · {d.replyTime}</div>
+                <div className={`text-[12px] ${sub}`}>
+                  Shared a note · {d.replyTime}
+                </div>
               </div>
             </div>
-            <div className={`mt-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium ${dark ? "bg-zinc-800" : "bg-zinc-100"}`}>
+            <div
+              className={`mt-3 rounded-xl px-3.5 py-2.5 text-[14px] font-medium ${dark ? "bg-zinc-800" : "bg-zinc-100"}`}
+            >
               &ldquo;{d.targetNote}&rdquo;
             </div>
             <div className="mt-4 flex items-center gap-2 rounded-full border border-zinc-300/60 px-4 py-2.5 text-[13.5px]">
               <span className="flex-1 font-medium">{d.replyText}</span>
-              <span className="text-[12.5px] font-bold text-[#0095F6]">Send</span>
+              <span className="text-[12.5px] font-bold text-[#0095F6]">
+                Send
+              </span>
             </div>
           </div>
         </div>
       ) : (
-        <div className={`flex-1 space-y-3 border-t px-4 py-4 ${dark ? "border-zinc-800" : "border-zinc-100"}`}>
+        <div
+          className={`flex-1 space-y-3 border-t px-4 py-4 ${dark ? "border-zinc-800" : "border-zinc-100"}`}
+        >
           <div className="text-[13px] font-bold">Messages</div>
-          {d.notes.filter((n) => !n.isMe).slice(0, 3).map((n) => (
-            <div key={n.id} className="flex items-center gap-3">
-              <AvatarCircle src={n.avatarUrl} name={n.name} size={46} />
-              <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-semibold">{n.name}</div>
-                <div className={`truncate text-[12px] ${sub}`}>Aktif baru saja · {n.note}</div>
+          {d.notes
+            .filter((n) => !n.isMe)
+            .slice(0, 3)
+            .map((n) => (
+              <div key={n.id} className="flex items-center gap-3">
+                <AvatarCircle src={n.avatarUrl} name={n.name} size={46} />
+                <div className="min-w-0 flex-1">
+                  <div className="text-[13.5px] font-semibold">{n.name}</div>
+                  <div className={`truncate text-[12px] ${sub}`}>
+                    Aktif baru saja · {n.note}
+                  </div>
+                </div>
+                <Camera className={`h-5 w-5 ${sub}`} />
               </div>
-              <Camera className={`h-5 w-5 ${sub}`} />
-            </div>
-          ))}
+            ))}
         </div>
       )}
     </div>
@@ -727,13 +894,27 @@ function LiveCanvasBody({
       {hasCoHost ? (
         <div className="absolute inset-0 grid grid-rows-2 gap-0.5 bg-black">
           <div className="relative overflow-hidden bg-gradient-to-br from-slate-800 to-zinc-900">
-            {mainImg && <img src={mainImg} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />}
+            {mainImg && (
+              <img
+                src={mainImg}
+                alt=""
+                crossOrigin="anonymous"
+                className="h-full w-full object-cover"
+              />
+            )}
             <span className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] font-semibold">
               Host · {d.hostName}
             </span>
           </div>
           <div className="relative overflow-hidden bg-gradient-to-br from-indigo-900 to-zinc-900">
-            {coHostImg && <img src={coHostImg} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />}
+            {coHostImg && (
+              <img
+                src={coHostImg}
+                alt=""
+                crossOrigin="anonymous"
+                className="h-full w-full object-cover"
+              />
+            )}
             <span className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[11px] font-semibold">
               Co-Host · {d.coHostName}
             </span>
@@ -741,7 +922,14 @@ function LiveCanvasBody({
         </div>
       ) : (
         <div className="absolute inset-0 bg-gradient-to-b from-slate-800 via-zinc-900 to-black">
-          {mainImg && <img src={mainImg} alt="" crossOrigin="anonymous" className="h-full w-full object-cover" />}
+          {mainImg && (
+            <img
+              src={mainImg}
+              alt=""
+              crossOrigin="anonymous"
+              className="h-full w-full object-cover"
+            />
+          )}
         </div>
       )}
       <div className="absolute inset-0 bg-gradient-to-b from-black/55 via-transparent to-black/80" />
@@ -751,8 +939,12 @@ function LiveCanvasBody({
         <div className="flex items-center gap-2 rounded-full bg-black/55 py-1 pl-1 pr-3 backdrop-blur-sm">
           <AvatarCircle src={d.hostAvatarUrl} name={d.hostName} size={32} />
           <div>
-            <div className="text-[12px] font-bold leading-none">{d.hostName}</div>
-            <div className="mt-0.5 text-[10px] text-zinc-300">{d.likeCount} likes</div>
+            <div className="text-[12px] font-bold leading-none">
+              {d.hostName}
+            </div>
+            <div className="mt-0.5 text-[10px] text-zinc-300">
+              {d.likeCount} likes
+            </div>
           </div>
           <span className="ml-1 rounded-full bg-[#FE2C55] px-2.5 py-0.5 text-[10.5px] font-bold">
             Follow
@@ -847,7 +1039,9 @@ function InboxCanvasBody({
         </div>
 
         <div className="px-4 pb-3">
-          <div className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] ${dark ? "bg-zinc-900 text-zinc-400" : "bg-zinc-100 text-zinc-500"}`}>
+          <div
+            className={`flex items-center gap-2 rounded-xl px-3 py-2 text-[13px] ${dark ? "bg-zinc-900 text-zinc-400" : "bg-zinc-100 text-zinc-500"}`}
+          >
             <Search className="h-4 w-4" />
             <span>{d.searchQuery || "Cari pesan atau username"}</span>
           </div>
@@ -855,22 +1049,35 @@ function InboxCanvasBody({
 
         <div className="flex items-center justify-between px-4 pb-2 text-[13px] font-bold">
           <span>Messages</span>
-          <span className="text-[#0095F6]">Requests ({d.unreadTotal || "1"})</span>
+          <span className="text-[#0095F6]">
+            Requests ({d.unreadTotal || "1"})
+          </span>
         </div>
 
         <div className="flex-1 divide-y divide-transparent overflow-hidden px-4 py-1">
           {d.inboxRows.map((row) => (
             <div key={row.id} className="flex items-center gap-3 py-2.5">
-              <AvatarCircle src={row.avatarUrl} name={row.name} size={50} ring={row.unreadCount > 0} />
+              <AvatarCircle
+                src={row.avatarUrl}
+                name={row.name}
+                size={50}
+                ring={row.unreadCount > 0}
+              />
               <div className="min-w-0 flex-1">
-                <div className={`truncate text-[13.5px] ${row.unreadCount > 0 ? "font-bold" : "font-medium"}`}>
+                <div
+                  className={`truncate text-[13.5px] ${row.unreadCount > 0 ? "font-bold" : "font-medium"}`}
+                >
                   {row.name}
                 </div>
-                <div className={`truncate text-[12.5px] ${row.unreadCount > 0 ? (dark ? "text-white font-semibold" : "text-zinc-900 font-semibold") : sub}`}>
+                <div
+                  className={`truncate text-[12.5px] ${row.unreadCount > 0 ? (dark ? "text-white font-semibold" : "text-zinc-900 font-semibold") : sub}`}
+                >
                   {row.preview} · {row.timeText}
                 </div>
               </div>
-              {row.unreadCount > 0 && <span className="h-2.5 w-2.5 rounded-full bg-[#0095F6]" />}
+              {row.unreadCount > 0 && (
+                <span className="h-2.5 w-2.5 rounded-full bg-[#0095F6]" />
+              )}
               <Camera className={`h-5 w-5 ${sub}`} />
             </div>
           ))}
@@ -891,7 +1098,9 @@ function InboxCanvasBody({
       </div>
 
       <div className="px-4 py-2.5">
-        <div className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-[13px] ${dark ? "bg-zinc-900 text-zinc-400" : "bg-zinc-100 text-zinc-500"}`}>
+        <div
+          className={`flex items-center gap-2 rounded-xl px-3 py-1.5 text-[13px] ${dark ? "bg-zinc-900 text-zinc-400" : "bg-zinc-100 text-zinc-500"}`}
+        >
           <Search className="h-4 w-4" />
           <span>{d.searchQuery || "Search"}</span>
         </div>
@@ -901,18 +1110,26 @@ function InboxCanvasBody({
         {d.inboxRows.map((row) => (
           <div key={row.id} className="flex items-center gap-2.5 px-3 py-2.5">
             <div className="flex w-3 justify-center">
-              {row.unreadCount > 0 && <span className="h-2.5 w-2.5 rounded-full bg-[#007AFF]" />}
+              {row.unreadCount > 0 && (
+                <span className="h-2.5 w-2.5 rounded-full bg-[#007AFF]" />
+              )}
             </div>
             <AvatarCircle src={row.avatarUrl} name={row.name} size={46} />
             <div className="min-w-0 flex-1">
               <div className="flex items-center justify-between gap-2">
-                <span className="truncate text-[14.5px] font-bold">{row.name}</span>
-                <span className={`flex shrink-0 items-center gap-0.5 text-[12px] ${sub}`}>
+                <span className="truncate text-[14.5px] font-bold">
+                  {row.name}
+                </span>
+                <span
+                  className={`flex shrink-0 items-center gap-0.5 text-[12px] ${sub}`}
+                >
                   {row.timeText}
                   <ChevronRight className="h-3.5 w-3.5" />
                 </span>
               </div>
-              <p className={`line-clamp-2 text-[12.5px] leading-snug ${sub}`}>{row.preview}</p>
+              <p className={`line-clamp-2 text-[12.5px] leading-snug ${sub}`}>
+                {row.preview}
+              </p>
             </div>
           </div>
         ))}
@@ -942,21 +1159,32 @@ function CorpoCanvasBody({
           <div className="flex items-center gap-2.5">
             <Users className="h-5 w-5" />
             <div>
-              <div className="text-[14px] font-bold leading-none">{d.channelTitle}</div>
-              <div className="mt-0.5 text-[11px] text-white/80">{d.teamName}</div>
+              <div className="text-[14px] font-bold leading-none">
+                {d.channelTitle}
+              </div>
+              <div className="mt-0.5 text-[11px] text-white/80">
+                {d.teamName}
+              </div>
             </div>
           </div>
           <MoreHorizontal className="h-5 w-5" />
         </div>
 
-        <div className={`flex border-b px-4 text-[12.5px] font-semibold ${border}`}>
-          <div className="border-b-2 border-[#464EB8] py-2 pr-4 text-[#5B62D6]">Posts</div>
+        <div
+          className={`flex border-b px-4 text-[12.5px] font-semibold ${border}`}
+        >
+          <div className="border-b-2 border-[#464EB8] py-2 pr-4 text-[#5B62D6]">
+            Posts
+          </div>
           <div className={`py-2 px-3 ${sub}`}>Files</div>
         </div>
 
         <div className="flex-1 space-y-3 overflow-hidden p-4">
           {d.emails.map((msg) => (
-            <div key={msg.id} className={`rounded-xl border p-3.5 ${border} ${dark ? "bg-zinc-900" : "bg-slate-50"}`}>
+            <div
+              key={msg.id}
+              className={`rounded-xl border p-3.5 ${border} ${dark ? "bg-zinc-900" : "bg-slate-50"}`}
+            >
               <div className="flex items-center gap-2.5">
                 <AvatarCircle name={msg.senderName} size={32} />
                 <div className="min-w-0 flex-1">
@@ -967,9 +1195,13 @@ function CorpoCanvasBody({
                   <div className={`text-[11px] ${sub}`}>{msg.senderEmail}</div>
                 </div>
               </div>
-              <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed">{msg.body}</p>
+              <p className="mt-2 whitespace-pre-line text-[13px] leading-relaxed">
+                {msg.body}
+              </p>
               {msg.attachmentName && (
-                <div className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium ${border}`}>
+                <div
+                  className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium ${border}`}
+                >
                   <Paperclip className="h-3.5 w-3.5 text-[#5B62D6]" />
                   <span>{msg.attachmentName}</span>
                 </div>
@@ -984,7 +1216,9 @@ function CorpoCanvasBody({
   // Default: gmail_thread
   return (
     <div className={`flex flex-1 flex-col overflow-hidden ${bg}`}>
-      <div className={`flex items-center justify-between border-b px-4 py-2.5 ${border}`}>
+      <div
+        className={`flex items-center justify-between border-b px-4 py-2.5 ${border}`}
+      >
         <ChevronLeft className="h-5 w-5" />
         <div className={`flex items-center gap-4 ${sub}`}>
           <Archive className="h-4 w-4" />
@@ -1000,7 +1234,9 @@ function CorpoCanvasBody({
           <Star className={`mt-1 h-4 w-4 shrink-0 ${sub}`} />
         </div>
         {d.labelTag && (
-          <span className={`mt-1.5 inline-block rounded px-2 py-0.5 text-[10.5px] font-semibold ${dark ? "bg-zinc-800 text-zinc-300" : "bg-zinc-100 text-zinc-700"}`}>
+          <span
+            className={`mt-1.5 inline-block rounded px-2 py-0.5 text-[10.5px] font-semibold ${dark ? "bg-zinc-800 text-zinc-300" : "bg-zinc-100 text-zinc-700"}`}
+          >
             {d.labelTag}
           </span>
         )}
@@ -1013,17 +1249,25 @@ function CorpoCanvasBody({
               <AvatarCircle name={em.senderName} size={36} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-[13.5px] font-bold">{em.senderName}</span>
-                  <span className={`shrink-0 text-[11px] ${sub}`}>{em.timeText}</span>
+                  <span className="truncate text-[13.5px] font-bold">
+                    {em.senderName}
+                  </span>
+                  <span className={`shrink-0 text-[11px] ${sub}`}>
+                    {em.timeText}
+                  </span>
                 </div>
                 <div className={`truncate text-[11.5px] ${sub}`}>
                   {em.recipientLine} · {em.senderEmail}
                 </div>
               </div>
             </div>
-            <p className="mt-2.5 whitespace-pre-line text-[13px] leading-relaxed">{em.body}</p>
+            <p className="mt-2.5 whitespace-pre-line text-[13px] leading-relaxed">
+              {em.body}
+            </p>
             {em.attachmentName && (
-              <div className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium ${border}`}>
+              <div
+                className={`mt-2 inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[11.5px] font-medium ${border}`}
+              >
                 <Paperclip className="h-3.5 w-3.5 text-rose-500" />
                 <span>{em.attachmentName}</span>
               </div>
@@ -1033,11 +1277,15 @@ function CorpoCanvasBody({
       </div>
 
       <div className={`flex items-center gap-2 border-t px-4 py-3 ${border}`}>
-        <div className={`flex flex-1 items-center justify-center gap-1.5 rounded-full border py-1.5 text-[12px] font-semibold ${border}`}>
+        <div
+          className={`flex flex-1 items-center justify-center gap-1.5 rounded-full border py-1.5 text-[12px] font-semibold ${border}`}
+        >
           <Reply className="h-3.5 w-3.5" />
           Balas
         </div>
-        <div className={`flex flex-1 items-center justify-center gap-1.5 rounded-full border py-1.5 text-[12px] font-semibold ${border}`}>
+        <div
+          className={`flex flex-1 items-center justify-center gap-1.5 rounded-full border py-1.5 text-[12px] font-semibold ${border}`}
+        >
           <Share2 className="h-3.5 w-3.5" />
           Teruskan
         </div>
@@ -1046,7 +1294,9 @@ function CorpoCanvasBody({
   );
 }
 
-export const ClassicFase6SlideCanvas: React.FC<ClassicFase6SlideCanvasProps> = ({
+export const ClassicFase6SlideCanvas: React.FC<
+  ClassicFase6SlideCanvasProps
+> = ({
   mode,
   skin,
   theme = "light",
@@ -1057,9 +1307,16 @@ export const ClassicFase6SlideCanvas: React.FC<ClassicFase6SlideCanvasProps> = (
   canvasRef,
   scale = 1,
 }) => {
-  const inferredMode = (defaultModeForFase6Skin(skin) || mode || "profile") as ClassicFase6Mode;
+  const inferredMode = (defaultModeForFase6Skin(skin) ||
+    mode ||
+    "profile") as ClassicFase6Mode;
   const safeSkin = normalizeFase6Skin(skin, inferredMode);
-  const dark = theme === "dark" || safeSkin === "tiktok_live" || safeSkin === "ig_live" || safeSkin === "bereal_dual" || safeSkin === "story_views";
+  const dark =
+    theme === "dark" ||
+    safeSkin === "tiktok_live" ||
+    safeSkin === "ig_live" ||
+    safeSkin === "bereal_dual" ||
+    safeSkin === "story_views";
   const ratio: ClassicAspectRatio =
     aspectRatio ||
     (inferredMode === "story" || inferredMode === "live" ? "9:16" : "4:5");
@@ -1093,33 +1350,53 @@ export const ClassicFase6SlideCanvas: React.FC<ClassicFase6SlideCanvasProps> = (
               battery: docJson?.statusBar?.battery ?? 84,
               network: (docJson?.statusBar?.network as any) || "5G",
             }}
-            className={dark ? "bg-black/80 text-white" : "bg-white/95 text-zinc-900"}
+            className={
+              dark ? "bg-black/80 text-white" : "bg-white/95 text-zinc-900"
+            }
           />
         )}
 
         {inferredMode === "profile" && (
-          <ProfileCanvasBody skin={safeSkin} dark={dark} docJson={docJson || {}} />
+          <ProfileCanvasBody
+            skin={safeSkin}
+            dark={dark}
+            docJson={docJson || {}}
+          />
         )}
         {inferredMode === "story" && (
           <StoryCanvasBody skin={safeSkin} docJson={docJson || {}} />
         )}
         {inferredMode === "story_notes" && (
-          <StoryNotesCanvasBody skin={safeSkin} dark={dark} docJson={docJson || {}} />
+          <StoryNotesCanvasBody
+            skin={safeSkin}
+            dark={dark}
+            docJson={docJson || {}}
+          />
         )}
         {inferredMode === "live" && (
           <LiveCanvasBody skin={safeSkin} docJson={docJson || {}} />
         )}
         {inferredMode === "inbox" && (
-          <InboxCanvasBody skin={safeSkin} dark={dark} docJson={docJson || {}} />
+          <InboxCanvasBody
+            skin={safeSkin}
+            dark={dark}
+            docJson={docJson || {}}
+          />
         )}
         {inferredMode === "corpo" && (
-          <CorpoCanvasBody skin={safeSkin} dark={dark} docJson={docJson || {}} />
+          <CorpoCanvasBody
+            skin={safeSkin}
+            dark={dark}
+            docJson={docJson || {}}
+          />
         )}
 
         <ClassicSlideWatermark
           watermarkText={docJson?.watermarkText || watermarkText}
           slideNumber={slideNumber}
-          className={dark ? "bg-black/75 text-zinc-400" : "bg-zinc-50/90 text-zinc-500"}
+          className={
+            dark ? "bg-black/75 text-zinc-400" : "bg-zinc-50/90 text-zinc-500"
+          }
         />
       </div>
     </div>

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ExternalLinkReviewPanel } from "@/components/shared/external-link-review-panel";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
@@ -150,6 +151,7 @@ export default function ContentPage() {
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Content Moderation</h1>
+      <ExternalLinkReviewPanel />
 
       <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-48">

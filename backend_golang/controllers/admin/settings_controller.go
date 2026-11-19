@@ -70,6 +70,10 @@ func (h *SettingsController) UpdateSettings(c *gin.Context) {
 		"media_compress",
 		"coin_packages",
 		"author_pro_packages",
+		"external_trusted_domains",
+		"external_blocked_domains",
+		"external_shortener_domains",
+		"external_allow_custom_domains",
 	} {
 		if v, ok := incoming[key]; ok {
 			merged[key] = v

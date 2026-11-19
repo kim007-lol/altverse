@@ -7,6 +7,7 @@ import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/money_rules.dart';
+import '../../../core/utils/user_message.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 import 'author_pro_screen.dart';
 
@@ -23,6 +24,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   bool get wantKeepAlive => true;
 
   bool _isLoading = true;
+  String _serverProMessage = '';
   String _selectedRange = '7d';
   final List<String> _ranges = ['7d', '30d', '90d'];
 
@@ -88,8 +90,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
       final trendResp = results[1];
       final topSeriesResp = results[2];
       final topEpisodesResp = results[3];
+      final proDenied = [overviewResp, trendResp].where(
+        (response) => response.statusCode == 403 &&
+            response.message.toLowerCase().contains('author pro'),
+      );
 
       setState(() {
+        _serverProMessage = proDenied.isEmpty ? '' : userMessage(proDenied.first);
         if (overviewResp.success && overviewResp.payload is Map) {
           _overview = Map<String, dynamic>.from(overviewResp.payload as Map);
         }
@@ -162,7 +169,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export berhasil, namun URL tidak ditemukan')));
         }
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal mengekspor analitik')));
+        if (res.statusCode == 403 && res.message.toLowerCase().contains('author pro')) {
+          setState(() => _serverProMessage = userMessage(res));
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(userMessage(res, fallback: 'Gagal mengekspor analitik.'))),
+          );
+        }
       }
     } catch (_) {
       if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Terjadi kesalahan saat mengekspor')));
@@ -256,6 +269,27 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
             ],
           ),
           const SizedBox(height: 20),
+
+          if (_serverProMessage.isNotEmpty) ...[
+            MaterialBanner(
+              content: Text(_serverProMessage),
+              leading: const Icon(Icons.workspace_premium_rounded),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AuthorProScreen()),
+                  ),
+                  child: const Text('Lihat paket Author Pro'),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _serverProMessage = ''),
+                  child: const Text('Tutup'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
 
           // ─── Section 1: Key Metrics ───
           Row(

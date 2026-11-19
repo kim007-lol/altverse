@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -29,10 +29,15 @@ import {
   resolveMediaUrl,
 } from "@/lib/api-client";
 import { useThemeStore } from "@/lib/theme-store";
+import { useAuthStore } from "@/lib/auth-store";
+import { loadLocalClassicDraft, type LocalClassicDraft } from "@/lib/classic-local-draft";
+import { prepareClassicPlaygroundSync } from "@/lib/classic-playground-sync";
+import { formatApiErrorMessage } from "@/lib/error-helper";
 
 export default function AuthorSeriesManagementPage() {
   const router = useRouter();
   const tokens = useThemeStore((s) => s.tokens);
+  const user = useAuthStore((s) => s.user);
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
@@ -78,6 +83,56 @@ export default function AuthorSeriesManagementPage() {
   );
   const [isUploadingCover, setIsUploadingCover] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [playgroundDraft, setPlaygroundDraft] = useState<LocalClassicDraft | null>(null);
+  const [syncingPlayground, setSyncingPlayground] = useState(false);
+  const [playgroundError, setPlaygroundError] = useState("");
+  const playgroundSyncActive = useRef(false);
+  useEffect(() => {
+    const draft = loadLocalClassicDraft();
+    if (draft?.panels.length) setPlaygroundDraft(draft);
+  }, []);
+
+  const continuePlayground = async () => {
+    if (!playgroundDraft || !user || playgroundSyncActive.current) return;
+    const accountId = user.id;
+    const checkAccount = () => {
+      if (useAuthStore.getState().user?.id !== accountId) {
+        throw new Error("Akun berubah. Masuk ke akun yang sama untuk melanjutkan draf.");
+      }
+    };
+    playgroundSyncActive.current = true;
+    setSyncingPlayground(true);
+    setPlaygroundError("");
+    try {
+      const target = await prepareClassicPlaygroundSync(playgroundDraft, accountId, {
+        series: async (payload) => {
+          checkAccount();
+          const r = await apiPost<{ id?: number; series?: { id?: number } }>("author/series", payload);
+          if (!r.success) throw new Error(formatApiErrorMessage(r));
+          return Number((r.data?.series ?? r.data)?.id);
+        },
+        episode: async (seriesId, payload) => {
+          checkAccount();
+          const r = await apiPost<{ id?: number; episode?: { id?: number } }>("author/series/" + seriesId + "/episodes", payload);
+          if (!r.success) throw new Error(formatApiErrorMessage(r));
+          return Number((r.data?.episode ?? r.data)?.id);
+        },
+        character: async (seriesId, payload) => {
+          checkAccount();
+          const r = await apiPost("author/series/" + seriesId + "/classic-characters", payload);
+          if (!r.success) throw new Error(formatApiErrorMessage(r));
+        },
+      });
+      checkAccount();
+      router.push("/author/episodes/" + target.episodeId + "/classic-studio?seriesId=" + target.seriesId + "&import=classic-playground");
+    } catch (error) {
+      setPlaygroundError(error instanceof Error ? error.message : "Draf belum dipindahkan. Coba lagi.");
+      setPlaygroundDraft(loadLocalClassicDraft());
+    } finally {
+      playgroundSyncActive.current = false;
+      setSyncingPlayground(false);
+    }
+  };
 
   const loadSeries = async (force = false) => {
     const [sRes, gRes] = await Promise.all([
@@ -114,7 +169,12 @@ export default function AuthorSeriesManagementPage() {
         ? "modern"
         : "classic"
     );
-    setAgeRating(s.age_rating || "13+");
+    const rawAge = (s.age_rating || "").trim();
+    const normalizedAge =
+      rawAge.toUpperCase() === "SU" || rawAge.toLowerCase() === "all"
+        ? "all"
+        : rawAge || "13+";
+    setAgeRating(normalizedAge);
     setCoverUrl(s.cover_url || s.cover_image || "");
     setSourceUrl(s.source_url || "");
     const gIds = Array.isArray(s.genres)
@@ -233,6 +293,19 @@ export default function AuthorSeriesManagementPage() {
 
   return (
     <AppShell>
+      {playgroundDraft && user && (
+        <section className="mb-5 rounded-2xl border p-5" style={{ background: tokens.surface, borderColor: tokens.border }}>
+          <h2 className="font-display text-lg font-extrabold">Lanjutkan draf Playground</h2>
+          <p className="mt-2 text-sm" style={{ color: tokens.textSecondary }}>
+            {playgroundDraft.title} ({playgroundDraft.panels.length} slide). Draf tersimpan di browser sampai slide selesai dirender di Studio.
+          </p>
+          <button className="pop-btn-primary mt-4 px-4 py-3 text-sm" disabled={syncingPlayground} onClick={() => void continuePlayground()}>
+            {syncingPlayground ? "Menyiapkan episode..." : "Lanjutkan ke Studio"}
+          </button>
+          {playgroundError && <p role="alert" className="mt-3 text-sm text-red-500">{playgroundError}</p>}
+        </section>
+      )}
+
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
           <div>
@@ -481,14 +554,20 @@ export default function AuthorSeriesManagementPage() {
                   </label>
                   <select
                     value={auType}
+                    disabled={Boolean(editingSeries)}
                     onChange={(e) =>
                       setAuType(e.target.value as "classic" | "modern")
                     }
-                    className="pop-input w-full text-xs font-bold"
+                    className="pop-input w-full text-xs font-bold disabled:cursor-not-allowed disabled:opacity-70"
                   >
                     <option value="classic">AU Classic (Visual & Narasi)</option>
                     <option value="modern">AU Modern (Simulasi HP)</option>
                   </select>
+                  {editingSeries && (
+                    <p className="text-[10px]" style={{ color: tokens.textSecondary }}>
+                      Format studio dikunci saat karya dibuat agar data dan episode tetap cocok dengan reader.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-1.5">
@@ -498,7 +577,7 @@ export default function AuthorSeriesManagementPage() {
                     onChange={(e) => setAgeRating(e.target.value)}
                     className="pop-input w-full text-xs font-bold"
                   >
-                    <option value="SU">Semua Umur (SU)</option>
+                    <option value="all">Semua Umur (SU)</option>
                     <option value="13+">Remaja (13+)</option>
                     <option value="17+">Dewasa Muda (17+)</option>
                   </select>

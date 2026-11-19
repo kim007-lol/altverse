@@ -53,7 +53,7 @@ class AuthorGuideScreen extends StatelessWidget {
                   ),
                   const SizedBox(height: 12),
                   const Text(
-                    'Pelajari sistem tier, benefit, dan cara memaksimalkan potensi Anda sebagai author di AU Reader',
+                    'Pelajari sistem tier, benefit, dan cara memaksimalkan potensi Anda sebagai author di AltVerse',
                     style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
                   ),
                 ],

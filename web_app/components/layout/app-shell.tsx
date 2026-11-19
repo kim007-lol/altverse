@@ -448,11 +448,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           backgroundColor: tokens.surface,
           borderColor: tokens.border,
         }}
-        className="lg:hidden sticky top-0 z-30 border-b px-4 py-2.5 flex items-center justify-between"
+        className="lg:hidden sticky top-0 z-30 border-b px-3 py-2 flex items-center justify-between gap-2"
       >
         <Link
           href={effectiveMode === "author" ? "/author/dashboard" : "/"}
-          className="flex items-center gap-2"
+          className="flex shrink-0 items-center gap-2"
+          aria-label="Beranda Altverse"
         >
           <div
             style={{ backgroundColor: tokens.accent }}
@@ -460,45 +461,50 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           >
             A
           </div>
-          <span className="font-display font-extrabold text-base tracking-tight">
+          <span className="hidden min-[480px]:inline font-display font-extrabold text-base tracking-tight">
             ALTVERSE
           </span>
         </Link>
 
-        <div className="flex items-center gap-1.5">
+        <div className="flex min-w-0 items-center gap-1">
           <button
             onClick={handleToggleMode}
             disabled={isSwitchingRole}
+            aria-label={effectiveMode === "author" ? "Beralih ke mode Reader" : "Beralih ke mode Studio"}
             style={{
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
               color: tokens.accent,
             }}
-            className="px-2.5 py-1.5 rounded-lg border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
+            className="min-h-11 min-w-11 justify-center px-2 rounded-lg border text-[11px] font-extrabold flex items-center gap-1 cursor-pointer"
           >
             <ArrowLeftRight className="w-3.5 h-3.5" />
-            <span>{effectiveMode === "author" ? "Studio" : "Reader"}</span>
+            <span className="hidden min-[360px]:inline">{effectiveMode === "author" ? "Studio" : "Reader"}</span>
           </button>
 
           <Link
             href="/wallet"
+            aria-label={`Dompet, saldo ${coins} koin`}
             style={{
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
             }}
-            className="px-2.5 py-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1"
+            className="min-h-11 min-w-11 justify-center px-1.5 rounded-lg border text-[11px] font-bold flex items-center gap-1"
           >
             <Wallet className="w-3.5 h-3.5 text-amber-400" />
-            <span>{coins}</span>
+            <span className="max-w-8 truncate tabular-nums" title={`${coins} koin`}>
+              {new Intl.NumberFormat("id-ID", { notation: "compact", maximumFractionDigits: 1 }).format(Number(coins) || 0)}
+            </span>
           </Link>
 
           <Link
             href="/notifications"
+            aria-label={unreadCount > 0 ? `Notifikasi, ${unreadCount} belum dibaca` : "Notifikasi"}
             style={{
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
             }}
-            className="relative p-1.5 rounded-lg border"
+            className="relative flex min-h-11 min-w-11 items-center justify-center rounded-lg border"
           >
             <Bell className="w-4 h-4" />
             {unreadCount > 0 && (
@@ -513,11 +519,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <button
             onClick={toggleBrightness}
+            aria-label={brightness === "dark" ? "Gunakan tema terang" : "Gunakan tema gelap"}
             style={{
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
             }}
-            className="p-1.5 rounded-lg border cursor-pointer"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border cursor-pointer"
           >
             {brightness === "dark" ? (
               <Sun className="w-4 h-4 text-amber-400" />
@@ -528,11 +535,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
           <Link
             href="/settings"
+            aria-label="Pengaturan"
             style={{
               backgroundColor: tokens.surfaceAlt,
               borderColor: tokens.border,
             }}
-            className="p-1.5 rounded-lg border"
+            className="flex min-h-11 min-w-11 items-center justify-center rounded-lg border"
           >
             <Settings className="w-4 h-4" />
           </Link>

@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"aureader/backend/errorhandler"
 	"aureader/backend/models"
 	"aureader/backend/repositories"
 )
@@ -83,11 +84,13 @@ func (f *epFakeNotifSvc) expectSilence(t *testing.T) {
 
 type epFakeEpisodeRepo struct {
 	repositories.EpisodeRepository
-	mu          sync.Mutex
-	eps         map[uint64]*models.Episode
-	listErr     error
-	listTotal   int64
-	createCalls int
+	mu              sync.Mutex
+	eps             map[uint64]*models.Episode
+	listErr         error
+	listTotal       int64
+	createCalls     int
+	modernQuotaErr  error
+	modernQuotaFree *bool
 }
 
 func (f *epFakeEpisodeRepo) FindByID(id uint64) (*models.Episode, error) {
@@ -124,6 +127,14 @@ func (f *epFakeEpisodeRepo) CreateWithNumber(ep *models.Episode, number *float64
 	stored := *ep
 	f.eps[ep.ID] = &stored
 	return nil
+}
+
+func (f *epFakeEpisodeRepo) CreateModernEpisodeWithQuota(ep *models.Episode, number *float64, free bool) error {
+	f.modernQuotaFree = &free
+	if f.modernQuotaErr != nil {
+		return f.modernQuotaErr
+	}
+	return f.CreateWithNumber(ep, number)
 }
 
 func (f *epFakeEpisodeRepo) Update(ep *models.Episode) error {
@@ -175,6 +186,56 @@ func TestModernEpisodeQuotaFailsClosedWhenCountUnavailable(t *testing.T) {
 	}
 	if repo.createCalls != 0 {
 		t.Fatalf("episode created despite quota count failure: calls=%d", repo.createCalls)
+	}
+}
+
+func TestModernEpisodeCreateAtomicQuotaRejectsRaceAndUsesExpiredProAsFree(t *testing.T) {
+	repo := &epFakeEpisodeRepo{
+		eps:            map[uint64]*models.Episode{},
+		listTotal:      2, // preflight passes; the locked write catches a concurrent third episode.
+		modernQuotaErr: repositories.ErrModernEpisodeQuota,
+	}
+	seriesRepo := &epFakeSeriesRepo{series: &models.Series{ID: 5, AuthorID: 42, AuType: "modern"}}
+	svc := NewEpisodeService(repo, seriesRepo, nil, nil)
+	_, err := svc.Create(5, 42, CreateEpisodeInput{Title: "Race"})
+	var appErr *errorhandler.AppError
+	if !errors.As(err, &appErr) || appErr.Code != 403 || !strings.Contains(appErr.Message, "3 episode") || !strings.Contains(appErr.Message, "Author Pro") {
+		t.Fatalf("quota race should return a clear 403 upgrade message, got %v", err)
+	}
+	if repo.createCalls != 0 || repo.modernQuotaFree == nil || !*repo.modernQuotaFree {
+		t.Fatalf("race must not insert, atomic writer free flag=%v creates=%d", repo.modernQuotaFree, repo.createCalls)
+	}
+
+	expired := time.Now().Add(-time.Hour)
+	proRepo := &epFakeEpisodeRepo{eps: map[uint64]*models.Episode{}, listTotal: 2, modernQuotaErr: repositories.ErrModernEpisodeQuota}
+	proSeriesRepo := &epFakeSeriesRepo{series: &models.Series{ID: 5, AuthorID: 42, AuType: "modern", Author: models.User{AuthorProUntil: &expired}}}
+	proSvc := NewEpisodeService(proRepo, proSeriesRepo, nil, nil)
+	if _, err := proSvc.Create(5, 42, CreateEpisodeInput{Title: "Expired Pro"}); err == nil {
+		t.Fatal("expired Author Pro should be treated as Free")
+	}
+	if proRepo.modernQuotaFree == nil || !*proRepo.modernQuotaFree || proRepo.createCalls != 0 {
+		t.Fatalf("expired Pro bypassed Free quota: free=%v creates=%d", proRepo.modernQuotaFree, proRepo.createCalls)
+	}
+}
+
+func TestModernEpisodeRejectsClassicPagePayloads(t *testing.T) {
+	image := "episodes/series-5/page.webp"
+	repo := &epFakeEpisodeRepo{eps: map[uint64]*models.Episode{11: {ID: 11, SeriesID: 5, Status: "draft"}}}
+	seriesRepo := &epFakeSeriesRepo{series: &models.Series{ID: 5, AuthorID: 42, AuType: "modern"}}
+	svc := NewEpisodeService(repo, seriesRepo, nil, nil)
+	if _, err := svc.Create(5, 42, CreateEpisodeInput{Title: "Page-only", ImageURLs: []string{image}}); err == nil {
+		t.Fatal("AU Modern must not accept Classic page payloads")
+	} else {
+		var appErr *errorhandler.AppError
+		if !errors.As(err, &appErr) || appErr.Code != 422 || !strings.Contains(appErr.Message, "AU Classic") {
+			t.Fatalf("expected actionable 422 format error, got %v", err)
+		}
+	}
+	if repo.createCalls != 0 {
+		t.Fatal("Modern page-only episode was created")
+	}
+	if _, err := svc.Update(11, 42, UpdateEpisodeInput{ImageURLs: []string{image}}); err == nil {
+		t.Fatal("AU Modern update must not accept Classic page payloads")
 	}
 }
 

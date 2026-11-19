@@ -4,7 +4,10 @@ import React, { useState } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiUploadMedia } from "@/lib/api-client";
-import { CLASSIC_LIMITS, rewriteMediaForSameOriginCapture } from "@/lib/classic-render-engine";
+import {
+  CLASSIC_LIMITS,
+  rewriteMediaForSameOriginCapture,
+} from "@/lib/classic-render-engine";
 import {
   makeClassicUid,
   type ClassicCastMember,
@@ -32,17 +35,20 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
   cast,
   onPatchDoc,
 }) => {
-  const [notifSenderId, setNotifSenderId] = useState(cast[0]?.char_key || "c_lead");
+  const [notifSenderId, setNotifSenderId] = useState(
+    cast[0]?.char_key || "c_lead",
+  );
   const resolvedNotifSenderId = cast.some((c) => c.char_key === notifSenderId)
     ? notifSenderId
     : cast[0]?.char_key || "c_lead";
-  const [notifApp, setNotifApp] = useState<ClassicLockscreenNotif["app"]>("imessage");
+  const [notifApp, setNotifApp] =
+    useState<ClassicLockscreenNotif["app"]>("imessage");
   const [notifText, setNotifText] = useState("");
   const [notifTime, setNotifTime] = useState("Baru saja");
 
   const handleUploadImageField = async (
     file: File | undefined,
-    field: "backgroundImage" | "wallpaperUrl" | "photoAppend"
+    field: "backgroundImage" | "wallpaperUrl" | "photoAppend",
   ) => {
     if (!file) return;
     const res = await apiUploadMedia(file, "page");
@@ -152,7 +158,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
               onChange={(e) =>
                 handleUploadImageField(
                   e.target.files?.[0],
-                  panel.skin === "creative_bg" ? "backgroundImage" : "photoAppend"
+                  panel.skin === "creative_bg"
+                    ? "backgroundImage"
+                    : "photoAppend",
                 )
               }
             />
@@ -202,7 +210,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                 type="file"
                 accept="image/*"
                 className="hidden"
-                onChange={(e) => handleUploadImageField(e.target.files?.[0], "wallpaperUrl")}
+                onChange={(e) =>
+                  handleUploadImageField(e.target.files?.[0], "wallpaperUrl")
+                }
               />
             </label>
           </div>
@@ -211,7 +221,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
               <input
                 type="checkbox"
                 checked={lock.showDynamicIsland}
-                onChange={(e) => onPatchDoc({ showDynamicIsland: e.target.checked })}
+                onChange={(e) =>
+                  onPatchDoc({ showDynamicIsland: e.target.checked })
+                }
               />
               Dynamic Island
             </label>
@@ -221,7 +233,10 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                 checked={lock.musicPlayer.enabled}
                 onChange={(e) =>
                   onPatchDoc({
-                    musicPlayer: { ...lock.musicPlayer, enabled: e.target.checked },
+                    musicPlayer: {
+                      ...lock.musicPlayer,
+                      enabled: e.target.checked,
+                    },
                   })
                 }
               />
@@ -244,7 +259,10 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                 value={lock.musicPlayer.artist}
                 onChange={(e) =>
                   onPatchDoc({
-                    musicPlayer: { ...lock.musicPlayer, artist: e.target.value },
+                    musicPlayer: {
+                      ...lock.musicPlayer,
+                      artist: e.target.value,
+                    },
                   })
                 }
                 placeholder="Nama Artis"
@@ -274,7 +292,7 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                       notifications: reorderLockscreenNotification(
                         panel.doc_json,
                         idx,
-                        Math.max(0, idx - 1)
+                        Math.max(0, idx - 1),
                       ).notifications,
                     })
                   }
@@ -289,7 +307,7 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                       notifications: reorderLockscreenNotification(
                         panel.doc_json,
                         idx,
-                        Math.min(lock.notifications.length - 1, idx + 1)
+                        Math.min(lock.notifications.length - 1, idx + 1),
                       ).notifications,
                     })
                   }
@@ -301,7 +319,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                   type="button"
                   onClick={() =>
                     onPatchDoc({
-                      notifications: lock.notifications.filter((x) => x.id !== n.id),
+                      notifications: lock.notifications.filter(
+                        (x) => x.id !== n.id,
+                      ),
                     })
                   }
                   className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
@@ -449,4 +469,3 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
     </section>
   );
 };
-

@@ -19,25 +19,26 @@ type Genre struct {
 func (Genre) TableName() string { return "cnt_genres" }
 
 type Series struct {
-	ID         uint64     `gorm:"primaryKey;autoIncrement"                     json:"id"`
-	AuthorID   uint64     `gorm:"not null;index"                               json:"author_id"`
-	Title      string     `gorm:"type:varchar(512);not null"                   json:"title"`
-	Slug       string     `gorm:"type:varchar(512);not null;unique"           json:"slug"`
-	Synopsis   *string    `gorm:"type:text"                                    json:"synopsis"`
-	CoverURL   *string    `gorm:"type:varchar(512)"                            json:"cover_url"`
-	BannerURL  *string    `gorm:"type:varchar(512)"                            json:"banner_url"`
-	SourceURL  *string    `gorm:"column:source_url;type:varchar(1024)"         json:"source_url"`
-	Type       string     `gorm:"type:cnt_series_type;not null;default:manga"            json:"type"`
-	Status     string     `gorm:"type:cnt_series_status;not null;default:draft;index"    json:"status"`
-	AgeRating  string     `gorm:"type:varchar(16);not null;default:all"                  json:"age_rating"`
-	TotalViews int64      `gorm:"not null;default:0;index:idx_series_views,sort:desc"    json:"total_views"`
-	TotalLikes int64      `gorm:"not null;default:0"                                     json:"total_likes"`
+	ID         uint64  `gorm:"primaryKey;autoIncrement"                     json:"id"`
+	AuthorID   uint64  `gorm:"not null;index"                               json:"author_id"`
+	Title      string  `gorm:"type:varchar(512);not null"                   json:"title"`
+	Slug       string  `gorm:"type:varchar(512);not null;unique"           json:"slug"`
+	Synopsis   *string `gorm:"type:text"                                    json:"synopsis"`
+	CoverURL   *string `gorm:"type:varchar(512)"                            json:"cover_url"`
+	BannerURL  *string `gorm:"type:varchar(512)"                            json:"banner_url"`
+	SourceURL  *string `gorm:"column:source_url;type:varchar(1024)"         json:"source_url"`
+	Type       string  `gorm:"type:cnt_series_type;not null;default:manga"            json:"type"`
+	Status     string  `gorm:"type:cnt_series_status;not null;default:draft;index"    json:"status"`
+	AgeRating  string  `gorm:"type:varchar(16);not null;default:all"                  json:"age_rating"`
+	TotalViews int64   `gorm:"not null;default:0;index:idx_series_views,sort:desc"    json:"total_views"`
+	TotalLikes int64   `gorm:"not null;default:0"                                     json:"total_likes"`
 
 	// AuType mengunci format serial sejak dibuat: classic | modern.
 	AuType string `gorm:"type:varchar(20);not null;default:classic;index" json:"au_type"`
 	// PhoneConfig memuat passcode, jadi tidak boleh ikut ke klien pembaca.
-	PhoneConfig *string `gorm:"type:jsonb" json:"-"`
-	Characters  *string `gorm:"type:jsonb" json:"characters,omitempty"`
+	PhoneConfig      *string `gorm:"type:jsonb" json:"-"`
+	ClassicTemplates *string `gorm:"type:jsonb" json:"-"`
+	Characters       *string `gorm:"type:jsonb" json:"characters,omitempty"`
 	// AuSchemaVersion mencatat versi skema PhoneConfig yang tersimpan.
 	// 0 berarti dokumen v1 lama; normalizer di pkg/modernau yang menaikkannya
 	// ke versi terkini saat dibaca.
@@ -66,9 +67,9 @@ type Series struct {
 	IsFollowingAuthor    bool  `gorm:"-" json:"is_following"`
 	AuthorFollowersCount int64 `gorm:"-" json:"followers_count"`
 
-	CreatedAt  time.Time  `gorm:"autoCreateTime"                               json:"created_at"`
-	UpdatedAt  time.Time  `gorm:"autoUpdateTime"                               json:"updated_at"`
-	DeletedAt  *time.Time `gorm:"index"                                        json:"deleted_at,omitempty"`
+	CreatedAt time.Time  `gorm:"autoCreateTime"                               json:"created_at"`
+	UpdatedAt time.Time  `gorm:"autoUpdateTime"                               json:"updated_at"`
+	DeletedAt *time.Time `gorm:"index"                                        json:"deleted_at,omitempty"`
 
 	Author   User      `gorm:"foreignKey:AuthorID"          json:"author,omitempty"`
 	Genres   []Genre   `gorm:"many2many:cnt_series_genres;" json:"genres,omitempty"`
@@ -88,20 +89,36 @@ type Episode struct {
 	// AuScript: blok (classic) atau checkpoint (modern). Dikirim ke pembaca
 	// hanya lewat endpoint yang memotong per checkpoint.
 	AuScript *string `gorm:"type:jsonb" json:"-"`
+	// Modern documents contain only R2 pointers; draft and publication advance independently.
+	ModernDraft             *string `gorm:"type:jsonb" json:"-"`
+	ModernPublished         *string `gorm:"type:jsonb" json:"-"`
+	ModernRevision          int64   `gorm:"not null;default:0" json:"-"`
+	ModernPublishedRevision int64   `gorm:"not null;default:0" json:"-"`
+	ModernSourceType        string  `gorm:"type:varchar(20);not null;default:studio" json:"modern_source_type"`
+	ExternalURL             *string `gorm:"type:varchar(1024)" json:"-"`
+	ExternalURLNormalized   *string `gorm:"type:varchar(1024);index" json:"-"`
+	ExternalEmbeddable      bool    `gorm:"not null;default:false" json:"external_embeddable"`
+	ExternalReviewStatus    string  `gorm:"type:varchar(20);not null;default:approved" json:"external_review_status"`
+	ExternalReviewReason    *string `gorm:"type:varchar(1024)" json:"-"`
+	ExternalRevision        int64   `gorm:"not null;default:0" json:"external_revision"`
 	// AuSchemaVersion mencatat versi skema AuScript yang tersimpan.
-	AuSchemaVersion    int     `gorm:"not null;default:0"                       json:"au_schema_version"`
-	ClassicAspectRatio string  `gorm:"column:classic_aspect_ratio;type:varchar(10);not null;default:'4:5'" json:"classic_aspect_ratio,omitempty"`
-	ClassicSettings    *string `gorm:"column:classic_settings;type:jsonb"       json:"classic_settings,omitempty"`
-	TotalViews         int64   `gorm:"not null;default:0"                       json:"total_views"`
-	MusicURL      *string    `gorm:"type:varchar(512)"                              json:"music_path"`
-	MusicTitle    *string    `gorm:"type:varchar(255)"                              json:"music_title"`
-	CreatedAt     time.Time  `gorm:"autoCreateTime"                                 json:"created_at"`
-	UpdatedAt     time.Time  `gorm:"autoUpdateTime"                                 json:"updated_at"`
-	DeletedAt     *time.Time `gorm:"index"                                          json:"deleted_at,omitempty"`
+	AuSchemaVersion    int        `gorm:"not null;default:0"                       json:"au_schema_version"`
+	ClassicAspectRatio string     `gorm:"column:classic_aspect_ratio;type:varchar(10);not null;default:'4:5'" json:"classic_aspect_ratio,omitempty"`
+	ClassicSettings    *string    `gorm:"column:classic_settings;type:jsonb"       json:"classic_settings,omitempty"`
+	TotalViews         int64      `gorm:"not null;default:0"                       json:"total_views"`
+	MusicURL           *string    `gorm:"type:varchar(512)"                              json:"-"`
+	MusicTitle         *string    `gorm:"type:varchar(255)"                              json:"-"`
+	CreatedAt          time.Time  `gorm:"autoCreateTime"                                 json:"created_at"`
+	UpdatedAt          time.Time  `gorm:"autoUpdateTime"                                 json:"updated_at"`
+	DeletedAt          *time.Time `gorm:"index"                                          json:"deleted_at,omitempty"`
 
 	// IsPremium is derived (not stored): true when the episode costs coins.
 	// Populated automatically after every read via the AfterFind hook.
 	IsPremium bool `gorm:"-" json:"is_premium"`
+
+	// IsUnlocked and IsLocked are populated per viewer on episode listing responses.
+	IsUnlocked bool `gorm:"-" json:"is_unlocked"`
+	IsLocked   bool `gorm:"-" json:"is_locked"`
 
 	// PagesCount juga turunan; diisi repository saat melisting episode supaya
 	// layar author bisa menampilkan jumlah halaman tanpa query per baris.
@@ -118,6 +135,11 @@ type Episode struct {
 }
 
 func (Episode) TableName() string { return "cnt_episodes" }
+
+func (e Episode) IsExternalLink() bool { return e.ModernSourceType == "external_link" }
+func (e Episode) ExternalApproved() bool {
+	return !e.IsExternalLink() || (e.ExternalReviewStatus == "approved" && e.ExternalURL != nil && *e.ExternalURL != "")
+}
 
 // AfterFind derives transient fields the client expects but that aren't columns.
 func (e *Episode) AfterFind(*gorm.DB) error {

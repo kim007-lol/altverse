@@ -366,7 +366,7 @@ func (r *classicReaderRepository) LoadSeriesMasterlist(
 	seriesID uint64,
 	includeDrafts bool,
 ) ([]ClassicMasterlistEpisodeRow, []ClassicMasterlistCastRow, error) {
-	statusFilter := "AND e.status = 'published'"
+	statusFilter := "AND e.status = 'published' AND (e.modern_source_type <> 'external_link' OR e.external_review_status = 'approved')"
 	if includeDrafts {
 		statusFilter = ""
 	}

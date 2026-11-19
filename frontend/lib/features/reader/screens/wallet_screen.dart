@@ -6,7 +6,6 @@ import '../../../core/constants/api_constants.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/qris_helper.dart';
 import '../../../core/widgets/pop_panel.dart';
-import 'payment_webview_screen.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -102,23 +101,23 @@ class _WalletScreenState extends State<WalletScreen> {
       ]);
       if (!mounted) return;
       final pkgList = results[0].success
-          ? _extractListPayload(
-              results[0].payload ?? results[0].data,
-              const ['data', 'packages'],
-            )
+          ? _extractListPayload(results[0].payload ?? results[0].data, const [
+              'data',
+              'packages',
+            ])
           : const <dynamic>[];
       final histList = results[1].success
-          ? _extractListPayload(
-              results[1].payload ?? results[1].data,
-              const ['data', 'orders'],
-            )
+          ? _extractListPayload(results[1].payload ?? results[1].data, const [
+              'data',
+              'orders',
+            ])
           : _history;
       setState(() {
         _packages = pkgList.isNotEmpty ? pkgList : _fallbackPackages;
         if (_packages.isNotEmpty &&
             !_packages.any((p) => p is Map && p['id'] == _selectedPkgId)) {
-          _selectedPkgId =
-              ((_packages.first as Map)['id'] ?? 'pkg_100').toString();
+          _selectedPkgId = ((_packages.first as Map)['id'] ?? 'pkg_100')
+              .toString();
         }
         _history = histList;
       });
@@ -150,6 +149,31 @@ class _WalletScreenState extends State<WalletScreen> {
     final pkgName = (pkg['name'] ?? '$coins Coins').toString();
 
     if (!mounted) return;
+    final shouldContinue = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Konfirmasi top-up'),
+        content: Text(
+          'Paket: $pkgName\n'
+          'Koin diterima: $totalCoins\n'
+          'Total pembayaran: Rp ${_formatNumber(priceIdr)}\n\n'
+          'Order baru akan dibuat setelah kamu memilih Lanjut Bayar. '
+          'Koin masuk setelah pembayaran diverifikasi.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Kembali'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Lanjut Bayar'),
+          ),
+        ],
+      ),
+    );
+    if (shouldContinue != true || !mounted) return;
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -157,13 +181,13 @@ class _WalletScreenState extends State<WalletScreen> {
     );
 
     String? orderId;
-    String? redirectUrl;
     String? errMsg;
+    var confirmedAmountIdr = priceIdr;
 
     try {
       final response = await ApiService.post(
         ApiConstants.topupCreate,
-        body: {'package_id': pkg['id']},
+        body: {'package_id': pkg['id'], 'payment_method': 'manual_qris'},
       );
       if (response.success && response.payload is Map) {
         final data = response.payload as Map;
@@ -171,8 +195,7 @@ class _WalletScreenState extends State<WalletScreen> {
         if (srvOrder != null && srvOrder.isNotEmpty) {
           orderId = srvOrder;
         }
-        redirectUrl =
-            (data['payment_url'] ?? data['snap_url'])?.toString();
+        confirmedAmountIdr = (data['amount_idr'] as num?)?.toInt() ?? priceIdr;
       } else {
         errMsg = response.message.isNotEmpty
             ? response.message
@@ -189,7 +212,9 @@ class _WalletScreenState extends State<WalletScreen> {
     if (confirmedOrderId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(errMsg ?? 'Nomor pemesanan tidak valid dari server. Coba lagi.'),
+          content: Text(
+            errMsg ?? 'Nomor pemesanan tidak valid dari server. Coba lagi.',
+          ),
           backgroundColor: Colors.red,
         ),
       );
@@ -198,24 +223,6 @@ class _WalletScreenState extends State<WalletScreen> {
 
     // Refresh riwayat top-up agar order baru langsung tercatat.
     _loadData();
-
-    if (redirectUrl != null &&
-        redirectUrl.isNotEmpty &&
-        redirectUrl.startsWith('http')) {
-      final didPay = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PaymentWebViewScreen(
-            redirectUrl: redirectUrl!,
-            orderId: confirmedOrderId,
-          ),
-        ),
-      );
-      if (didPay == true && mounted) {
-        _checkPaymentAndRefresh(confirmedOrderId);
-      }
-      return;
-    }
 
     // Tampilkan Sheet QRIS Dinamis himstore (harga otomatis sesuai paket koin)
     await showModalBottomSheet<void>(
@@ -232,7 +239,7 @@ class _WalletScreenState extends State<WalletScreen> {
       builder: (_) => QrisPaymentBottomSheet(
         title: 'Top-Up $totalCoins Coins ($pkgName)',
         itemLabel: '$pkgName ($totalCoins Coins)',
-        amountIdr: priceIdr,
+        amountIdr: confirmedAmountIdr,
         orderOrRefId: confirmedOrderId,
         onDone: () {
           _loadData();
@@ -241,51 +248,11 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  Future<void> _checkPaymentAndRefresh(String? orderId) async {
-    if (orderId == null) return;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-
-    try {
-      final response = await ApiService.get(ApiConstants.topupStatus(orderId));
-
-      if (!mounted) return;
-      Navigator.pop(context);
-
-      final status = response.payload?['status'];
-      if (status == 'paid' || status == 'success') {
-        context.read<AuthProvider>().refreshProfile();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pembayaran berhasil! Coin telah ditambahkan.'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        _loadData();
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Status pembayaran: $status. Jika sudah mengunggah bukti bayar, tunggu verifikasi Admin di panel.',
-            ),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted) Navigator.pop(context);
-    }
-  }
-
   String _formatNumber(dynamic number) {
     return number.toString().replaceAllMapped(
-          RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
   }
 
   @override
@@ -386,7 +353,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'AU Reader Coins',
+                                  'AltVerse Coins',
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: tokens.textSecondary,
@@ -469,8 +436,7 @@ class _WalletScreenState extends State<WalletScreen> {
                         ),
                         const SizedBox(height: 12),
                         PopButton(
-                          label:
-                              'Lanjut Bayar QRIS • Rp ${_formatNumber(selectedPrice)}',
+                          label: 'Lanjut Bayar QRIS',
                           icon: Icons.qr_code_2_rounded,
                           isPrimary: true,
                           onPressed: () => _buyPackage(selectedPkg),
@@ -614,7 +580,7 @@ class _WalletScreenState extends State<WalletScreen> {
         : (status == 'pending' ? 'Menunggu' : status.toUpperCase());
     final orderId = (h['order_id'] ?? '').toString();
     final proofUrl = (h['proof_url'] ?? '').toString();
-    final hasProof = proofUrl.isNotEmpty;
+    final hasProof = QrisHelper.isUploadedProofUrl(proofUrl);
     final coinsVal = h['coins'] ?? h['coins_requested'] ?? 0;
     final amountIdr = (h['amount_idr'] as num?)?.toInt() ?? 0;
     final isProOrder = orderId.startsWith('PRO-');
@@ -632,8 +598,9 @@ class _WalletScreenState extends State<WalletScreen> {
                   isScrollControlled: true,
                   backgroundColor: tokens.surface,
                   shape: RoundedRectangleBorder(
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
                     side: BorderSide(
                       color: tokens.border,
                       width: tokens.borderWidth,
@@ -680,7 +647,10 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                   Text(
                     'Rp ${_formatNumber(amountIdr)}${orderId.isNotEmpty ? " • $orderId" : ""}',
-                    style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: tokens.textSecondary,
+                    ),
                   ),
                   if (status == 'pending') ...[
                     const SizedBox(height: 4),
@@ -691,9 +661,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: hasProof
-                            ? Colors.green.shade700
-                            : tokens.accent,
+                        color: hasProof ? Colors.green.shade700 : tokens.accent,
                       ),
                     ),
                   ],

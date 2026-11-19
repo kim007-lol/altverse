@@ -36,18 +36,22 @@ export const STATUS_BAR_PRESETS: Record<
 > = {
   pagi_0941: { time: "09:41", network: "5G", battery: 100, carrier: "" },
   malam_2115: { time: "21:15", network: "Wi-Fi", battery: 78, carrier: "" },
-  tengah_malam_2359: { time: "23:59", network: "LTE", battery: 34, carrier: "" },
-  lowbat_07: { time: "01:42", network: "5G", battery: 7, carrier: "Hemat Daya" },
+  tengah_malam_2359: {
+    time: "23:59",
+    network: "LTE",
+    battery: 34,
+    carrier: "",
+  },
+  lowbat_07: {
+    time: "01:42",
+    network: "5G",
+    battery: 7,
+    carrier: "Hemat Daya",
+  },
 };
 
 export type ClassicChatBubbleKind =
-  | "text"
-  | "photo"
-  | "voice"
-  | "typing"
-  | "separator"
-  | "call_pill"
-  | "unsent";
+  "text" | "photo" | "voice" | "typing" | "separator" | "call_pill" | "unsent";
 
 export interface ClassicChatMessage {
   id: string;
@@ -58,7 +62,7 @@ export interface ClassicChatMessage {
   time?: string;
   isMe: boolean;
   bubbleColor?: "auto" | "blue" | "green" | "gray";
-  status?: "sent" | "delivered" | "read";
+  status?: "sending" | "sent" | "delivered" | "read";
   edited?: boolean;
   photos?: string[];
   voiceDuration?: string;
@@ -127,7 +131,7 @@ export function makeClassicUid(prefix = "uid"): string {
 export function resolvePanelParticipant(
   cast: ClassicCastMember[],
   charKey?: string,
-  overrides?: Record<string, string>
+  overrides?: Record<string, string>,
 ): ClassicCastMember {
   const cleanKey = (charKey || "").trim();
   const matched =
@@ -135,7 +139,7 @@ export function resolvePanelParticipant(
     cast.find(
       (c) =>
         cleanKey !== "" &&
-        c.display_name.toLowerCase() === cleanKey.toLowerCase()
+        c.display_name.toLowerCase() === cleanKey.toLowerCase(),
     );
 
   const override =
@@ -157,7 +161,10 @@ export function resolvePanelParticipant(
   return {
     ...matched,
     display_name: override || matched.display_name,
-    handle: (matched.handle || matched.display_name || "user").replace(/^@/, ""),
+    handle: (matched.handle || matched.display_name || "user").replace(
+      /^@/,
+      "",
+    ),
     avatar_url: rewriteMediaForSameOriginCapture(matched.avatar_url),
   };
 }
@@ -180,7 +187,7 @@ function messageSenderKey(msg: ClassicChatMessage): string {
 }
 
 export function computeGroupedBubbleShapes(
-  messages: ClassicChatMessage[]
+  messages: ClassicChatMessage[],
 ): BubbleBurstShape[] {
   return messages.map((msg, idx) => {
     const key = messageSenderKey(msg);
@@ -214,13 +221,13 @@ export function computeGroupedBubbleShapes(
 }
 
 export function cloneClassicDocJson(
-  doc: ClassicPanelDocJson
+  doc: ClassicPanelDocJson,
 ): ClassicPanelDocJson {
   return JSON.parse(JSON.stringify(doc ?? {})) as ClassicPanelDocJson;
 }
 
 export function duplicateClassicPanel(
-  panel: ClassicPanelRecord
+  panel: ClassicPanelRecord,
 ): ClassicPanelRecord {
   const safeSkin = isBannedClassicSkin(panel.skin)
     ? "imessage_glass"
@@ -237,10 +244,22 @@ export function duplicateClassicPanel(
   };
 }
 
+export function advanceClassicClock(time?: string, minutes = 1): string {
+  const parts = /^(\d{1,2}):(\d{2})$/.exec(time || "");
+  if (!parts) return time || "00:00";
+  const total =
+    (Number(parts[1]) * 60 + Number(parts[2]) + minutes + 1440) % 1440;
+  return (
+    String(Math.floor(total / 60)).padStart(2, "0") +
+    ":" +
+    String(total % 60).padStart(2, "0")
+  );
+}
+
 export function splitMessagesToNewSlide(
   panel: ClassicPanelRecord,
   splitAtIndex: number,
-  options?: { carryLastContext?: boolean }
+  options?: { carryLastContext?: boolean },
 ): {
   currentUpdated: ClassicPanelRecord;
   nextSlide: ClassicPanelRecord;
@@ -250,14 +269,21 @@ export function splitMessagesToNewSlide(
     : [];
   const boundedIdx = Math.max(
     1,
-    Math.min(Math.max(1, msgs.length - 1), splitAtIndex)
+    Math.min(Math.max(1, msgs.length - 1), splitAtIndex),
   );
   const head = msgs.slice(0, boundedIdx);
   const tail = msgs.slice(boundedIdx);
 
   const carried =
     options?.carryLastContext && head.length > 0
-      ? [{ ...cloneClassicDocJson(head[head.length - 1] as unknown as ClassicPanelDocJson) as unknown as ClassicChatMessage, id: makeClassicUid("ctx") }]
+      ? [
+          {
+            ...(cloneClassicDocJson(
+              head[head.length - 1] as unknown as ClassicPanelDocJson,
+            ) as unknown as ClassicChatMessage),
+            id: makeClassicUid("ctx"),
+          },
+        ]
       : [];
 
   const clonedDoc = cloneClassicDocJson(panel.doc_json);
@@ -282,6 +308,10 @@ export function splitMessagesToNewSlide(
     needs_rerender: true,
     doc_json: {
       ...cloneClassicDocJson(clonedDoc),
+      statusBar: {
+        ...(clonedDoc.statusBar || STATUS_BAR_PRESETS.malam_2115),
+        time: advanceClassicClock(clonedDoc.statusBar?.time),
+      },
       messages: [...carried, ...tail],
     },
   };
@@ -301,7 +331,7 @@ export function parseOutlineDialogueLines(
     aspectRatio?: ClassicAspectRatio;
     defaultTime?: string;
     watermarkText?: string;
-  }
+  },
 ): ClassicPanelRecord[] {
   const safeRaw = (rawOutline || "").slice(0, CLASSIC_LIMITS.maxOutlineLen);
   const lines = safeRaw
@@ -313,7 +343,10 @@ export function parseOutlineDialogueLines(
 
   const chunkSize = Math.max(
     1,
-    Math.min(CLASSIC_LIMITS.maxMessagesPerPanel, options?.messagesPerSlide ?? 6)
+    Math.min(
+      CLASSIC_LIMITS.maxMessagesPerPanel,
+      options?.messagesPerSlide ?? 6,
+    ),
   );
   const skin = isBannedClassicSkin(options?.defaultSkin)
     ? "imessage_glass"
@@ -335,7 +368,9 @@ export function parseOutlineDialogueLines(
     }
 
     const rawSpeaker = colonMatch[1].trim().replace(/^@/, "");
-    const messageText = colonMatch[2].trim().slice(0, CLASSIC_LIMITS.maxTextLen);
+    const messageText = colonMatch[2]
+      .trim()
+      .slice(0, CLASSIC_LIMITS.maxTextLen);
     const isMe = ME_ALIASES.has(rawSpeaker.toLowerCase());
     if (isMe) {
       return {
@@ -354,13 +389,15 @@ export function parseOutlineDialogueLines(
       (c) =>
         c.display_name.toLowerCase() === rawSpeaker.toLowerCase() ||
         (c.handle || "").toLowerCase() === rawSpeaker.toLowerCase() ||
-        c.char_key.toLowerCase() === rawSpeaker.toLowerCase()
+        c.char_key.toLowerCase() === rawSpeaker.toLowerCase(),
     );
 
     return {
       id: makeClassicUid(`ol_${idx}`),
       kind: "text",
-      senderId: matched?.char_key || `ext_${rawSpeaker.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`,
+      senderId:
+        matched?.char_key ||
+        `ext_${rawSpeaker.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`,
       sender: matched?.display_name || rawSpeaker,
       text: messageText,
       time: baseTime,
@@ -372,8 +409,8 @@ export function parseOutlineDialogueLines(
     new Set(
       parsed
         .filter((m) => !m.isMe && m.kind !== "separator" && m.senderId)
-        .map((m) => m.senderId as string)
-    )
+        .map((m) => m.senderId as string),
+    ),
   );
   const primaryContact = nonMeSpeakers[0] || cast[0]?.char_key || "c_lead";
   const isGroup = nonMeSpeakers.length > 1;
@@ -416,7 +453,7 @@ export function createClassicUndoHistory<T>(
   initial: T,
   maxSteps = 25,
   pastInit: T[] = [],
-  futureInit: T[] = []
+  futureInit: T[] = [],
 ): ClassicUndoHistory<T> {
   const cap = Math.max(20, maxSteps);
   return {
@@ -434,7 +471,7 @@ export function createClassicUndoHistory<T>(
         previous,
         cap,
         this.past.slice(0, -1),
-        [this.present, ...this.future].slice(0, cap)
+        [this.present, ...this.future].slice(0, cap),
       );
     },
     redo() {
@@ -444,14 +481,14 @@ export function createClassicUndoHistory<T>(
         next,
         cap,
         [...this.past, this.present].slice(-cap),
-        this.future.slice(1)
+        this.future.slice(1),
       );
     },
   };
 }
 
 export function findDirtyPanels(
-  panels: ClassicPanelRecord[]
+  panels: ClassicPanelRecord[],
 ): ClassicPanelRecord[] {
   return panels.filter((p) => {
     if (p.needs_rerender) return true;
@@ -470,7 +507,7 @@ export function fromServerClassicCharacter(raw: any): ClassicCastMember {
     display_name: String(raw?.display_name || raw?.name || "Karakter"),
     handle: raw?.handle ? String(raw.handle).replace(/^@/, "") : "",
     avatar_url: rewriteMediaForSameOriginCapture(
-      raw?.avatar_r2_key || raw?.avatar_url || raw?.avatarUrl
+      raw?.avatar_r2_key || raw?.avatar_url || raw?.avatarUrl,
     ),
     avatar_color: String(raw?.avatar_color || raw?.avatarColor || "#6366F1"),
     verified_tier:
@@ -487,7 +524,7 @@ export function fromServerClassicCharacter(raw: any): ClassicCastMember {
 
 export function fromServerClassicPanel(
   raw: any,
-  fallbackAspectRatio: ClassicAspectRatio = "4:5"
+  fallbackAspectRatio: ClassicAspectRatio = "4:5",
 ): ClassicPanelRecord {
   let docObj: ClassicPanelDocJson = {};
   if (raw?.doc_json && typeof raw.doc_json === "object") {
@@ -519,10 +556,16 @@ export function fromServerClassicPanel(
     theme: docObj.theme === "dark" || raw?.theme === "dark" ? "dark" : "light",
     aspect_ratio: normalizedRatio,
     doc_hash: raw?.doc_hash ? String(raw.doc_hash) : undefined,
-    rendered_doc_hash: raw?.rendered_doc_hash ? String(raw.rendered_doc_hash) : undefined,
-    rendered_hash: raw?.rendered_doc_hash ? String(raw.rendered_doc_hash) : undefined,
+    rendered_doc_hash: raw?.rendered_doc_hash
+      ? String(raw.rendered_doc_hash)
+      : undefined,
+    rendered_hash: raw?.rendered_doc_hash
+      ? String(raw.rendered_doc_hash)
+      : undefined,
     render_r2_key: r2Key || undefined,
-    rendered_image_url: r2Key ? rewriteMediaForSameOriginCapture(r2Key) : undefined,
+    rendered_image_url: r2Key
+      ? rewriteMediaForSameOriginCapture(r2Key)
+      : undefined,
     render_status: status,
     render_width: Number(raw?.render_width || 0),
     render_height: Number(raw?.render_height || 0),
@@ -530,14 +573,16 @@ export function fromServerClassicPanel(
     doc_json: {
       ...docObj,
       aspectRatio: normalizedRatio,
-      theme: docObj.theme === "dark" || raw?.theme === "dark" ? "dark" : "light",
+      theme:
+        docObj.theme === "dark" || raw?.theme === "dark" ? "dark" : "light",
     },
   };
 }
 
-export function buildSettingsClonePatch(
-  source: ClassicPanelRecord
-): Pick<ClassicPanelRecord, "skin" | "theme" | "aspect_ratio"> & {
+export function buildSettingsClonePatch(source: ClassicPanelRecord): Pick<
+  ClassicPanelRecord,
+  "skin" | "theme" | "aspect_ratio"
+> & {
   statusBar: ClassicStatusBarConfig;
   watermarkText: string;
 } {

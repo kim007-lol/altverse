@@ -4,7 +4,10 @@ import React, { useState } from "react";
 import { ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiUploadMedia } from "@/lib/api-client";
-import { CLASSIC_LIMITS, rewriteMediaForSameOriginCapture } from "@/lib/classic-render-engine";
+import {
+  CLASSIC_LIMITS,
+  rewriteMediaForSameOriginCapture,
+} from "@/lib/classic-render-engine";
 import {
   makeClassicUid,
   type ClassicCastMember,
@@ -30,7 +33,7 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
 }) => {
   const post = extractPostDoc(panel.doc_json);
   const [replyAuthorId, setReplyAuthorId] = useState(
-    cast[1]?.char_key || cast[0]?.char_key || "c_lead"
+    cast[1]?.char_key || cast[0]?.char_key || "c_lead",
   );
   const [replyText, setReplyText] = useState("");
   const [replyTime, setReplyTime] = useState("2m");
@@ -68,7 +71,8 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
     setReplyText("");
   };
 
-  const rawMetrics = (panel.doc_json.metrics as Record<string, any> | undefined) ?? {};
+  const rawMetrics =
+    (panel.doc_json.metrics as Record<string, any> | undefined) ?? {};
 
   return (
     <div className="space-y-4">
@@ -166,7 +170,11 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
                   key={idx}
                   className="relative h-14 w-14 overflow-hidden rounded-lg border border-white/15"
                 >
-                  <img src={src} alt="" className="h-full w-full object-cover" />
+                  <img
+                    src={src}
+                    alt=""
+                    className="h-full w-full object-cover"
+                  />
                   <button
                     type="button"
                     onClick={() =>
@@ -193,7 +201,9 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
             <input
               value={String(rawMetrics.likes ?? "12400")}
               onChange={(e) =>
-                onPatchDoc({ metrics: { ...rawMetrics, likes: e.target.value } })
+                onPatchDoc({
+                  metrics: { ...rawMetrics, likes: e.target.value },
+                })
               }
               className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-white"
             />
@@ -203,7 +213,9 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
             <input
               value={String(rawMetrics.comments ?? "0")}
               onChange={(e) =>
-                onPatchDoc({ metrics: { ...rawMetrics, comments: e.target.value } })
+                onPatchDoc({
+                  metrics: { ...rawMetrics, comments: e.target.value },
+                })
               }
               className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-white"
             />
@@ -213,7 +225,9 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
             <input
               value={String(rawMetrics.reposts ?? "3200")}
               onChange={(e) =>
-                onPatchDoc({ metrics: { ...rawMetrics, reposts: e.target.value } })
+                onPatchDoc({
+                  metrics: { ...rawMetrics, reposts: e.target.value },
+                })
               }
               className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-white"
             />
@@ -223,7 +237,9 @@ export const ClassicPostInspector: React.FC<ClassicPostInspectorProps> = ({
             <input
               value={String(rawMetrics.views ?? "48.2K")}
               onChange={(e) =>
-                onPatchDoc({ metrics: { ...rawMetrics, views: e.target.value } })
+                onPatchDoc({
+                  metrics: { ...rawMetrics, views: e.target.value },
+                })
               }
               className="w-full rounded-lg border border-white/10 bg-black/30 px-2 py-1 text-xs text-white"
             />

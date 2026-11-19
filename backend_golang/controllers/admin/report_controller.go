@@ -236,27 +236,36 @@ func (h *ReportController) GetReportDetail(c *gin.Context) {
 		return
 	}
 	type detailRow struct {
-		ID              uint64    `gorm:"column:id"               json:"id"`
-		ReporterID      uint64    `gorm:"column:reporter_id"      json:"reporter_id"`
-		ReporterName    string    `gorm:"column:reporter_name"    json:"reporter_name"`
-		ReporterEmail   string    `gorm:"column:reporter_email"   json:"reporter_email"`
-		TargetType      string    `gorm:"column:target_type"      json:"target_type"`
-		TargetID        uint64    `gorm:"column:target_id"        json:"target_id"`
-		TargetPreview   string    `gorm:"column:target_preview"   json:"target_preview"`
-		TargetUserID    uint64    `gorm:"column:target_user_id"   json:"target_user_id"`
-		TargetUserName  string    `gorm:"column:target_user_name" json:"target_user_name"`
-		TargetUserEmail string    `gorm:"column:target_user_email" json:"target_user_email"`
-		Reason          string    `gorm:"column:reason"           json:"reason"`
-		Status          string    `gorm:"column:status"           json:"status"`
-		CreatedAt       time.Time `gorm:"column:created_at"       json:"created_at"`
-		UpdatedAt       time.Time `gorm:"column:updated_at"       json:"updated_at"`
+		ID                   uint64    `gorm:"column:id"               json:"id"`
+		ReporterID           uint64    `gorm:"column:reporter_id"      json:"reporter_id"`
+		ReporterName         string    `gorm:"column:reporter_name"    json:"reporter_name"`
+		ReporterEmail        string    `gorm:"column:reporter_email"   json:"reporter_email"`
+		TargetType           string    `gorm:"column:target_type"      json:"target_type"`
+		TargetID             uint64    `gorm:"column:target_id"        json:"target_id"`
+		TargetPreview        string    `gorm:"column:target_preview"   json:"target_preview"`
+		TargetUserID         uint64    `gorm:"column:target_user_id"   json:"target_user_id"`
+		TargetUserName       string    `gorm:"column:target_user_name" json:"target_user_name"`
+		TargetUserEmail      string    `gorm:"column:target_user_email" json:"target_user_email"`
+		Reason               string    `gorm:"column:reason"           json:"reason"`
+		Status               string    `gorm:"column:status"           json:"status"`
+		CreatedAt            time.Time `gorm:"column:created_at"       json:"created_at"`
+		UpdatedAt            time.Time `gorm:"column:updated_at"       json:"updated_at"`
+		ModernSourceType     string    `gorm:"column:modern_source_type" json:"modern_source_type,omitempty"`
+		ExternalURL          *string   `gorm:"column:external_url" json:"external_url,omitempty"`
+		ExternalDomain       string    `gorm:"-" json:"external_domain,omitempty"`
+		ExternalReviewStatus string    `gorm:"column:external_review_status" json:"external_review_status,omitempty"`
+		ExternalRevision     int64     `gorm:"column:external_revision" json:"external_revision,omitempty"`
 	}
 	var row detailRow
 	res := h.db.Table("soc_reports r").
 		Joins("LEFT JOIN usr_users u ON u.id = r.reporter_id").
+		Joins("LEFT JOIN cnt_episodes reported_episode ON r.target_type = 'episode' AND reported_episode.id = r.target_id").
 		Select(`r.id, r.reporter_id, COALESCE(u.name, 'User #' || r.reporter_id) AS reporter_name,
 		        COALESCE(u.email, '') AS reporter_email,
 		        r.target_type, r.target_id, r.reason, r.status, r.created_at, r.updated_at,
+		        reported_episode.modern_source_type,
+		        CASE WHEN reported_episode.modern_source_type = 'external_link' THEN reported_episode.external_url ELSE NULL END AS external_url,
+		        reported_episode.external_review_status,reported_episode.external_revision,
 		        CASE r.target_type
 		          WHEN 'series' THEN COALESCE((SELECT s.title || ' [' || s.status || CASE WHEN s.deleted_at IS NOT NULL THEN ' • TAKEDOWN' ELSE '' END || ']' FROM cnt_series s WHERE s.id = r.target_id), '[Series #' || r.target_id || ' tidak ditemukan]')
 		          WHEN 'episode' THEN COALESCE((SELECT 'Ep ' || e.episode_number || ': ' || e.title || ' (' || COALESCE(s.title, 'Series') || CASE WHEN e.deleted_at IS NOT NULL THEN ' • DIHAPUS' ELSE '' END || ')' FROM cnt_episodes e LEFT JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), '[Episode #' || r.target_id || ' tidak ditemukan]')
@@ -294,6 +303,13 @@ func (h *ReportController) GetReportDetail(c *gin.Context) {
 		}
 		helper.InternalError(c, "failed to load report detail")
 		return
+	}
+	if row.TargetType == "episode" && row.ModernSourceType == "external_link" && row.ExternalURL != nil {
+		if target, err := services.NormalizeExternalURL(*row.ExternalURL); err == nil {
+			row.ExternalDomain = target.Hostname()
+		}
+	} else {
+		row.ExternalURL = nil
 	}
 	helper.OK(c, "Report detail fetched", gin.H{"report": row})
 }

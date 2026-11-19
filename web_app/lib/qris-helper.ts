@@ -78,3 +78,15 @@ export function formatRupiah(value: number): string {
     .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
 }
 
+/** A stored receipt belongs to proofs/, never to a legacy checkout URL. */
+export function isUploadedProofUrl(value: unknown): boolean {
+  if (typeof value !== "string" || !value.trim()) return false;
+  const raw = value.trim();
+  try {
+    const path = /^https?:\/\//i.test(raw) ? new URL(raw).pathname : raw;
+    return !path.includes("..") && /^\/?proofs\//.test(path);
+  } catch {
+    return false;
+  }
+}
+

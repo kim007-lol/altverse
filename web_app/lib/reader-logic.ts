@@ -4,6 +4,7 @@ export interface ModernRenderCheckInput {
     checkpoints?: unknown[];
     scenes?: unknown[];
     nodes?: unknown[];
+    flow?: { scenes?: unknown[] } | null;
   } | null;
   phoneConfig?: Record<string, unknown> | null;
   pages?: unknown[] | null;
@@ -63,7 +64,8 @@ export function shouldRenderModernPlayer({
   const hasScriptContent = Boolean(
     (Array.isArray(auScript?.checkpoints) && auScript.checkpoints.length > 0) ||
       (Array.isArray(auScript?.scenes) && auScript.scenes.length > 0) ||
-      (Array.isArray(auScript?.nodes) && auScript.nodes.length > 0)
+      (Array.isArray(auScript?.nodes) && auScript.nodes.length > 0) ||
+      (Array.isArray(auScript?.flow?.scenes) && auScript.flow.scenes.length > 0)
   );
   const hasPhoneData = hasSubstantiveModernPhoneData(phoneConfig);
   const hasPages = Array.isArray(pages) && pages.length > 0;
@@ -72,6 +74,12 @@ export function shouldRenderModernPlayer({
     return normalizedType === "modern" && (hasScriptContent || hasPhoneData);
   }
   return normalizedType === "modern" || hasScriptContent || hasPhoneData;
+}
+
+export function readerFormatLabel(auType: unknown, locked = false): string {
+  const modern = String(auType ?? "").trim().toLowerCase() === "modern";
+  if (modern) return locked ? "AU Modern · Simulasi HP" : "AU Modern · Simulasi HP interaktif";
+  return locked ? "AU Classic · Cerita visual" : "AU Classic";
 }
 
 export function formatEpisodeNumberSegment(epNum: unknown): string {

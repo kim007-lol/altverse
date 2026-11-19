@@ -6,6 +6,8 @@ import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
+import '../../../core/utils/user_message.dart';
+import '../widgets/series_genre_selector.dart';
 import 'episode_management_screen.dart';
 
 class CreateSeriesScreen extends StatefulWidget {
@@ -20,29 +22,17 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   final _titleCtrl = TextEditingController();
   final _synopsisCtrl = TextEditingController();
   final _sourceCtrl = TextEditingController();
-  String _selectedGenre = '';
+  Set<int> _selectedGenreIds = {};
+  List<SeriesGenreOption> _genres = const [];
   String _selectedAgeRating = 'all';
   String _selectedAuType = 'classic';
   File? _coverFile;
+  String _coverUrl = '';
   bool _isUploading = false;
+  bool _loadingGenres = true;
   String? _errorMessage;
 
   final List<String> _ageRatings = ['all', '13+', '17+', '18+'];
-  final List<String> _genres = [
-    'Action',
-    'Romance',
-    'Fantasy',
-    'Comedy',
-    'Drama',
-    'Horror',
-    'Thriller',
-    'Slice of Life',
-    'Sci-Fi',
-    'Mystery',
-    'Adventure',
-    'Isekai',
-  ];
-
   @override
   void dispose() {
     _titleCtrl.dispose();
@@ -51,20 +41,62 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
     super.dispose();
   }
 
+  @override
+  void initState() {
+    super.initState();
+    _loadGenres();
+  }
+
+  Future<void> _loadGenres() async {
+    setState(() {
+      _loadingGenres = true;
+      _errorMessage = null;
+    });
+    try {
+      final response = await ApiService.get(ApiEndpoints.genres);
+      if (!mounted) return;
+      if (response.success && response.payload is List) {
+        setState(() {
+          _genres = (response.payload as List)
+              .map(SeriesGenreOption.fromJson)
+              .whereType<SeriesGenreOption>()
+              .toList();
+          _loadingGenres = false;
+        });
+      } else {
+        setState(() {
+          _loadingGenres = false;
+          _errorMessage = 'Kategori belum dapat dimuat. Coba lagi.';
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _loadingGenres = false;
+          _errorMessage =
+              'Kategori belum dapat dimuat. Periksa koneksi lalu coba lagi.';
+        });
+      }
+    }
+  }
+
   Future<void> _pickCover() async {
     final file = await ImageService.pickForUpload();
     if (file == null) return;
 
     final limits = UploadLimits.current;
     if (!limits.canSend(false, file.lengthSync())) {
-      setState(() => _errorMessage =
-          'Cover terlalu besar (maks ${ImageService.formatFileSize(limits.ingestImageBytes)}). '
-          'Pilih file lain atau ekspor ulang dengan resolusi lebih kecil.');
+      setState(
+        () => _errorMessage =
+            'Cover terlalu besar (maks ${ImageService.formatFileSize(limits.ingestImageBytes)}). '
+            'Pilih file lain atau ekspor ulang dengan resolusi lebih kecil.',
+      );
       return;
     }
 
     setState(() {
       _coverFile = file;
+      _coverUrl = '';
       _errorMessage = null;
     });
   }
@@ -74,8 +106,15 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
       setState(() => _errorMessage = 'Judul Series wajib diisi');
       return;
     }
-    if (_selectedGenre.isEmpty) {
-      setState(() => _errorMessage = 'Genre wajib diisi');
+    if (_loadingGenres || _genres.isEmpty) {
+      setState(
+        () => _errorMessage =
+            'Daftar kategori belum siap. Muat ulang sebelum membuat series.',
+      );
+      return;
+    }
+    if (_selectedGenreIds.isEmpty) {
+      setState(() => _errorMessage = 'Pilih minimal satu kategori.');
       return;
     }
     if (_synopsisCtrl.text.trim().isEmpty) {
@@ -89,26 +128,45 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
     });
 
     try {
-      final fields = <String, String>{
+      var coverUrl = _coverUrl;
+      if (_coverFile != null) {
+        final file = _coverFile!;
+        final upload = await ApiService.uploadMedia(file);
+        if (!upload.success) {
+          setState(() => _errorMessage = userMessage(upload));
+          return;
+        }
+        final data = upload.payload is Map ? upload.payload as Map : const {};
+        coverUrl = '${data['public_url'] ?? data['path'] ?? data['url'] ?? ''}'
+            .trim();
+        if (coverUrl.isEmpty) {
+          setState(
+            () => _errorMessage =
+                'Cover belum berhasil disimpan. Coba unggah lagi.',
+          );
+          return;
+        }
+        ImageService.cleanupTemp([file]);
+        setState(() {
+          _coverFile = null;
+          _coverUrl = coverUrl;
+        });
+      }
+      final payload = <String, dynamic>{
         'title': _titleCtrl.text.trim(),
+        'synopsis': _synopsisCtrl.text.trim(),
         'description': _synopsisCtrl.text.trim(),
-        'genre': _selectedGenre,
+        'genre_ids': _selectedGenreIds.toList()..sort(),
+        'cover_url': coverUrl,
         'age_rating': _selectedAgeRating,
         'au_type': _selectedAuType,
       };
       if (_sourceCtrl.text.trim().isNotEmpty) {
-        fields['source_url'] = _sourceCtrl.text.trim();
+        payload['source_url'] = _sourceCtrl.text.trim();
       }
-
-      final files = <String, File>{};
-      if (_coverFile != null) {
-        files['cover'] = _coverFile!;
-      }
-
-      final response = await ApiService.multipart(
+      final response = await ApiService.post(
         ApiEndpoints.authorSeries,
-        fields: fields,
-        files: files,
+        body: payload,
       );
 
       final body = response.payload;
@@ -148,7 +206,8 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
         final envelope = response.data;
         final serverMessage = envelope is Map ? envelope['message'] : null;
         setState(() {
-          _errorMessage = (serverMessage is String &&
+          _errorMessage =
+              (serverMessage is String &&
                   serverMessage.isNotEmpty &&
                   serverMessage != 'Success')
               ? serverMessage
@@ -250,7 +309,9 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                       width: 150,
                       decoration: BoxDecoration(
                         color: tokens.surfaceSecondary,
-                        borderRadius: BorderRadius.circular(tokens.cardRadius - 1),
+                        borderRadius: BorderRadius.circular(
+                          tokens.cardRadius - 1,
+                        ),
                         image: _coverFile != null
                             ? DecorationImage(
                                 image: FileImage(_coverFile!),
@@ -258,14 +319,16 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                               )
                             : null,
                       ),
-                      child: _coverFile == null
+                      child: _coverFile == null && _coverUrl.isEmpty
                           ? Column(
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 Container(
                                   padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    color: tokens.accent.withValues(alpha: 0.15),
+                                    color: tokens.accent.withValues(
+                                      alpha: 0.15,
+                                    ),
                                     shape: BoxShape.circle,
                                     border: Border.all(
                                       color: tokens.border,
@@ -299,7 +362,8 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                                 ),
                               ],
                             )
-                          : Align(
+                          : _coverFile != null
+                          ? Align(
                               alignment: Alignment.bottomRight,
                               child: Container(
                                 margin: const EdgeInsets.all(6),
@@ -325,6 +389,47 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                                     fontWeight: FontWeight.w700,
                                   ),
                                 ),
+                              ),
+                            )
+                          : ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                tokens.cardRadius - 1,
+                              ),
+                              child: Stack(
+                                fit: StackFit.expand,
+                                children: [
+                                  Image.network(
+                                    ApiService.getImageUrl(_coverUrl),
+                                    fit: BoxFit.cover,
+                                    errorBuilder:
+                                        (context, error, stackTrace) => Icon(
+                                          Icons.broken_image_outlined,
+                                          color: tokens.textSecondary,
+                                        ),
+                                  ),
+                                  Positioned(
+                                    right: 6,
+                                    bottom: 6,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 8,
+                                        vertical: 5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black87,
+                                        borderRadius: BorderRadius.circular(6),
+                                      ),
+                                      child: const Text(
+                                        'Ubah cover',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
                     ),
@@ -372,53 +477,41 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               const SizedBox(height: 20),
 
               // ─── Genre ───
-              _label('Genre *', tokens),
+              _label('Kategori *', tokens),
               const SizedBox(height: 8),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _genres.map((genre) {
-                  final selected = _selectedGenre == genre.toLowerCase();
-                  return GestureDetector(
-                    onTap: () {
-                      setState(() => _selectedGenre = genre.toLowerCase());
-                    },
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: selected ? tokens.accent : tokens.surface,
-                        borderRadius: BorderRadius.circular(tokens.buttonRadius),
-                        border: Border.all(
-                          color: tokens.border,
-                          width: tokens.borderWidth,
-                        ),
-                        boxShadow: selected
-                            ? [
-                                BoxShadow(
-                                  color: tokens.border,
-                                  offset: const Offset(2, 2),
-                                  blurRadius: 0,
-                                ),
-                              ]
-                            : null,
-                      ),
-                      child: Text(
-                        genre,
-                        style: TextStyle(
-                          fontFamily: tokens.fontFamily,
-                          fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w600,
-                          color: selected ? Colors.white : tokens.textPrimary,
-                        ),
-                      ),
+              if (_loadingGenres)
+                const Center(
+                  child: Padding(
+                    padding: EdgeInsets.all(12),
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(strokeWidth: 2),
                     ),
-                  );
-                }).toList(),
-              ),
+                  ),
+                )
+              else
+                SeriesGenreSelector(
+                  genres: _genres,
+                  selectedIds: _selectedGenreIds,
+                  onChanged: (ids) => setState(() => _selectedGenreIds = ids),
+                ),
+              if (!_loadingGenres && _genres.isEmpty)
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _isUploading ? null : _loadGenres,
+                    icon: const Icon(Icons.refresh_rounded, size: 18),
+                    label: const Text('Coba muat ulang kategori'),
+                  ),
+                ),
+              if (_selectedGenreIds.isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  '${_selectedGenreIds.length} kategori dipilih',
+                  style: TextStyle(color: tokens.textSecondary, fontSize: 11),
+                ),
+              ],
               const SizedBox(height: 20),
 
               // ─── Age Rating ───
@@ -439,7 +532,9 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                       ),
                       decoration: BoxDecoration(
                         color: selected ? tokens.accent : tokens.surface,
-                        borderRadius: BorderRadius.circular(tokens.buttonRadius),
+                        borderRadius: BorderRadius.circular(
+                          tokens.buttonRadius,
+                        ),
                         border: Border.all(
                           color: tokens.border,
                           width: tokens.borderWidth,
@@ -459,8 +554,9 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                         style: TextStyle(
                           fontFamily: tokens.fontFamily,
                           fontSize: 12,
-                          fontWeight:
-                              selected ? FontWeight.w700 : FontWeight.w600,
+                          fontWeight: selected
+                              ? FontWeight.w700
+                              : FontWeight.w600,
                           color: selected ? Colors.white : tokens.textPrimary,
                         ),
                       ),
@@ -474,7 +570,10 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
               _label('Sinopsis *', tokens),
               const SizedBox(height: 8),
               PopPanel(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 8,
+                ),
                 borderRadius: tokens.inputRadius,
                 shadowOffset: const Offset(2, 2),
                 backgroundColor: tokens.surface,
@@ -515,7 +614,9 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                         Container(
                           padding: const EdgeInsets.all(6),
                           decoration: BoxDecoration(
-                            color: const Color(0xFFFF6122).withValues(alpha: 0.14),
+                            color: const Color(
+                              0xFFFF6122,
+                            ).withValues(alpha: 0.14),
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: const Icon(
@@ -578,14 +679,14 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
   }
 
   Widget _label(String text, AppThemeTokens tokens) => Text(
-        text,
-        style: TextStyle(
-          fontFamily: tokens.displayFamily,
-          fontWeight: FontWeight.w700,
-          fontSize: 13,
-          color: tokens.textPrimary,
-        ),
-      );
+    text,
+    style: TextStyle(
+      fontFamily: tokens.displayFamily,
+      fontWeight: FontWeight.w700,
+      fontSize: 13,
+      color: tokens.textPrimary,
+    ),
+  );
 
   Widget _formatOptionCard({
     required String keyName,
@@ -601,8 +702,9 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
         padding: const EdgeInsets.all(12),
         borderRadius: tokens.cardRadius,
         shadowOffset: selected ? const Offset(3, 3) : const Offset(1.5, 1.5),
-        backgroundColor:
-            selected ? tokens.accent.withValues(alpha: 0.14) : tokens.surface,
+        backgroundColor: selected
+            ? tokens.accent.withValues(alpha: 0.14)
+            : tokens.surface,
         borderColor: selected ? tokens.accent : tokens.border,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -627,7 +729,11 @@ class _CreateSeriesScreenState extends State<CreateSeriesScreen> {
                   ),
                 ),
                 if (selected)
-                  Icon(Icons.check_circle_rounded, size: 16, color: tokens.accent),
+                  Icon(
+                    Icons.check_circle_rounded,
+                    size: 16,
+                    color: tokens.accent,
+                  ),
               ],
             ),
             const SizedBox(height: 6),

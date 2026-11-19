@@ -6,7 +6,6 @@ import {
   Coins,
   Sparkles,
   PlusCircle,
-  Upload,
   History,
   CheckCircle2,
   Award,
@@ -17,6 +16,7 @@ import { QrisPaymentModal } from '@/components/shared/qris-payment-modal';
 import { apiGet, apiPost, getCached } from '@/lib/api-client';
 import { useAuthStore } from '@/lib/auth-store';
 import { useThemeStore } from '@/lib/theme-store';
+import { isUploadedProofUrl } from '@/lib/qris-helper';
 
 export default function WalletPage() {
   const { user, refreshProfile } = useAuthStore();
@@ -46,6 +46,7 @@ export default function WalletPage() {
   const [topupHistory, setTopupHistory] = useState<any[]>([]);
   const [isCreatingOrder, setIsCreatingOrder] = useState(false);
   const [isUploadingProof, setIsUploadingProof] = useState(false);
+  const [proofUploadMessage, setProofUploadMessage] = useState('');
   const creatingOrder = useRef(false);
   const uploadingProof = useRef(false);
   const [confirmPackage, setConfirmPackage] = useState<any | null>(null);
@@ -53,6 +54,7 @@ export default function WalletPage() {
     packageName: string;
     amountIdr: number;
     orderId: string;
+    proofUrl?: string | null;
   } | null>(null);
 
   useEffect(() => {
@@ -104,6 +106,7 @@ export default function WalletPage() {
     try {
       const res = await apiPost('reader/topup/create', {
         package_id: pkg.id ?? pkg.code,
+        payment_method: 'manual_qris',
       });
       const orderId = res.data?.order_id;
       const amount = res.data?.amount_idr;
@@ -167,6 +170,7 @@ export default function WalletPage() {
     }
     uploadingProof.current = true;
     setIsUploadingProof(true);
+    setProofUploadMessage('');
     try {
       const form = new FormData();
       form.append('file', file);
@@ -175,6 +179,7 @@ export default function WalletPage() {
         form,
       );
       if (!res.success) {
+        setProofUploadMessage(res.message || 'Bukti belum terkirim. Coba lagi.');
         toast.error(res.message || 'Gagal mengunggah bukti pembayaran');
         return false;
       }
@@ -198,6 +203,7 @@ export default function WalletPage() {
       ]);
       return true;
     } catch {
+      setProofUploadMessage('Bukti gagal dikirim. Periksa koneksi lalu coba lagi.');
       toast.error('Gagal mengunggah bukti pembayaran. Coba lagi.');
       return false;
     } finally {
@@ -353,7 +359,7 @@ export default function WalletPage() {
                       </div>
                       <div style={{ color: tokens.textSecondary }}>
                         Status: <strong className="uppercase">{status}</strong>
-                        {ord.proof_url ? ' • Bukti TF terkirim' : ''}
+                        {isUploadedProofUrl(ord.proof_url) ? ' • Bukti terkirim' : ''}
                       </div>
                     </div>
 
@@ -366,6 +372,7 @@ export default function WalletPage() {
                               packageName: `${ord.coins ?? ord.coins_requested ?? 0} Koin Altverse`,
                               amountIdr: Number(ord.amount_idr ?? 0),
                               orderId: String(orderId),
+                              proofUrl: isUploadedProofUrl(ord.proof_url) ? ord.proof_url : null,
                             })
                           }
                           style={{
@@ -376,37 +383,6 @@ export default function WalletPage() {
                         >
                           <span>Bayar / Upload Bukti</span>
                         </button>
-                        <label
-                          style={{
-                            backgroundColor: tokens.surfaceAlt,
-                            borderColor: tokens.border,
-                          }}
-                          className="px-3 py-1.5 rounded-xl border font-bold inline-flex items-center gap-1.5 cursor-pointer"
-                        >
-                          <Upload className="w-3.5 h-3.5" />
-                          <span>
-                            {ord.proof_url
-                              ? 'Ganti Bukti'
-                              : 'Upload Bukti Bayar'}
-                          </span>
-                          <input
-                            type="file"
-                            accept="image/*"
-                            className="hidden"
-                            disabled={isUploadingProof}
-                            onChange={async (e) => {
-                              const input = e.currentTarget;
-                              if (
-                                await handleUploadProof(
-                                  String(orderId ?? ''),
-                                  input.files?.[0],
-                                )
-                              ) {
-                                input.value = '';
-                              }
-                            }}
-                          />
-                        </label>
                       </div>
                     ) : (
                       <span className="inline-flex items-center gap-1 text-emerald-400 font-bold">
@@ -473,9 +449,9 @@ export default function WalletPage() {
 
       {confirmPackage && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
-          <div className="pop-card w-full max-w-sm p-6 space-y-5 bg-zinc-950 border border-zinc-800 shadow-2xl rounded-2xl">
+          <div role="dialog" aria-modal="true" aria-labelledby="topup-confirm-title" className="pop-card w-full max-w-sm p-6 space-y-5 bg-zinc-950 border border-zinc-800 shadow-2xl rounded-2xl">
             <div className="space-y-1">
-              <h3 className="font-display font-extrabold text-base text-zinc-100">
+              <h3 id="topup-confirm-title" className="font-display font-extrabold text-base text-zinc-100">
                 Konfirmasi Pembelian Koin
               </h3>
               <p className="text-xs text-zinc-400">
@@ -548,6 +524,7 @@ export default function WalletPage() {
           packageName={qrisModalData.packageName}
           amountIdr={qrisModalData.amountIdr}
           orderId={qrisModalData.orderId}
+          initialProofUrl={qrisModalData.proofUrl}
           userName={
             user?.display_name || user?.name || user?.username || 'Reader'
           }
@@ -555,6 +532,7 @@ export default function WalletPage() {
             handleUploadProof(qrisModalData.orderId, file)
           }
           isUploadingProof={isUploadingProof}
+          proofUploadMessage={proofUploadMessage}
         />
       )}
     </AppShell>

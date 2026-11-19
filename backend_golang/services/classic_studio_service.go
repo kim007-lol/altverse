@@ -36,6 +36,7 @@ type ClassicCharacterInput struct {
 }
 
 type ClassicPanelCreateInput struct {
+	ClientUID  string          `json:"client_uid,omitempty"`
 	Mode       string          `json:"mode"`
 	Skin       string          `json:"skin"`
 	SourceKind string          `json:"source_kind"`
@@ -48,12 +49,12 @@ type ClassicEpisodeSettingsInput struct {
 }
 
 type ClassicEpisodeStudioPayload struct {
-	EpisodeID           uint64                    `json:"episode_id"`
-	SeriesID            uint64                    `json:"series_id"`
-	ClassicAspectRatio  string                    `json:"classic_aspect_ratio"`
-	ClassicSettings     json.RawMessage           `json:"classic_settings"`
-	Characters          []models.ClassicCharacter `json:"characters"`
-	Panels              []models.ClassicPanel     `json:"panels"`
+	EpisodeID          uint64                    `json:"episode_id"`
+	SeriesID           uint64                    `json:"series_id"`
+	ClassicAspectRatio string                    `json:"classic_aspect_ratio"`
+	ClassicSettings    json.RawMessage           `json:"classic_settings"`
+	Characters         []models.ClassicCharacter `json:"characters"`
+	Panels             []models.ClassicPanel     `json:"panels"`
 }
 
 type ClassicStudioService interface {
@@ -96,6 +97,7 @@ type classicStudioService struct {
 	epRepo                repositories.EpisodeRepository
 	mediaRepo             repositories.MediaObjectRepository
 	storage               *r2.Client
+	templateStorage       modernDocumentStore
 	masterlistInvalidator func(seriesID uint64)
 }
 
@@ -117,11 +119,12 @@ func NewClassicStudioService(
 	storage *r2.Client,
 ) ClassicStudioService {
 	return &classicStudioService{
-		repo:       repo,
-		seriesRepo: seriesRepo,
-		epRepo:     epRepo,
-		mediaRepo:  mediaRepo,
-		storage:    storage,
+		repo:            repo,
+		seriesRepo:      seriesRepo,
+		epRepo:          epRepo,
+		mediaRepo:       mediaRepo,
+		storage:         storage,
+		templateStorage: storage,
 	}
 }
 
@@ -135,6 +138,9 @@ func (s *classicStudioService) verifySeriesOwner(seriesID, authorID uint64) (*mo
 	}
 	if series.AuthorID != authorID {
 		return nil, errorhandler.NewForbidden("")
+	}
+	if series.AuType != "classic" {
+		return nil, errorhandler.NewValidation("Studio ini hanya tersedia untuk seri AU Classic. Buka AU Modern Studio untuk seri ini.")
 	}
 	return series, nil
 }
@@ -380,6 +386,15 @@ func (s *classicStudioService) ListPanels(ctx context.Context, episodeID, author
 }
 
 func (s *classicStudioService) CreatePanel(ctx context.Context, episodeID, authorID uint64, in ClassicPanelCreateInput) (*models.ClassicPanel, error) {
+	clientUID := strings.TrimSpace(in.ClientUID)
+	if len(clientUID) > 128 {
+		return nil, errorhandler.NewValidation("Identitas panel terlalu panjang.")
+	}
+	for _, ch := range clientUID {
+		if !(ch >= 'a' && ch <= 'z' || ch >= 'A' && ch <= 'Z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '_' || ch == ':') {
+			return nil, errorhandler.NewValidation("Identitas panel tidak valid.")
+		}
+	}
 	ep, _, err := s.verifyEpisodeOwner(episodeID, authorID)
 	if err != nil {
 		return nil, err
@@ -394,6 +409,7 @@ func (s *classicStudioService) CreatePanel(ctx context.Context, episodeID, autho
 		return nil, errorhandler.NewValidation(err.Error())
 	}
 	created, err := s.repo.CreatePanel(ctx, &models.ClassicPanel{
+		ClientUID:     emptyToNil(clientUID),
 		EpisodeID:     episodeID,
 		SourceKind:    norm.SourceKind,
 		Mode:          norm.Mode,
@@ -906,4 +922,3 @@ func (s *classicStudioService) UploadEpisodeSlides(ctx context.Context, episodeI
 	s.invalidateMasterlist(ep.SeriesID)
 	return panels, nil
 }
-

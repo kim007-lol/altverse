@@ -1,0 +1,100 @@
+const { test } = require("node:test");
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const path = require("node:path");
+const vm = require("node:vm");
+const ts = require("typescript");
+
+function deferred() {
+  let resolve, reject;
+  const promise = new Promise((yes, no) => { resolve = yes; reject = no; });
+  return { promise, resolve, reject };
+}
+function response(data) {
+  return { ok: true, status: 200, json: async () => ({ success: true, data }) };
+}
+function modules() {
+  const queue = [];
+  function evaluate(file, imports, extra = {}) {
+    const loaded = { exports: {} };
+    vm.runInNewContext(ts.transpileModule(fs.readFileSync(path.join(__dirname, file), "utf8"), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
+    }).outputText, {
+      module: loaded, exports: loaded.exports,
+      require: (name) => {
+        assert.ok(name in imports, "Unexpected import " + name);
+        return imports[name];
+      },
+      fetch: () => { const item = deferred(); queue.push(item); return item.promise; },
+      URLSearchParams, FormData, console, process: { env: {} }, ...extra,
+    });
+    return loaded.exports;
+  }
+  const api = evaluate("api-client.ts", {
+    "./error-helper": { formatApiErrorMessage: () => "Periksa isian." },
+    "./proxy-security": { BoundedLRUMap: class extends Map { constructor() { super(); } } },
+  });
+  const auth = evaluate("auth-store.ts", {
+    "./api-client": api,
+    zustand: { create: (create) => {
+      let state;
+      state = create((patch) => { state = { ...state, ...patch }; }, () => state);
+      return { getState: () => state };
+    } },
+  }).useAuthStore;
+  return { api, auth, queue };
+}
+
+test("late account A response cannot replace account B cache or its pending request", async () => {
+  const { api, queue } = modules();
+  const old = api.apiGet("author/episodes/8/modern-studio");
+  api.clearAllApiCaches();
+  const current = api.apiGet("author/episodes/8/modern-studio");
+  queue[0].resolve(response({ owner: "A" }));
+  assert.equal((await old).success, false);
+  assert.equal(api.getCached("author/episodes/8/modern-studio"), null);
+  const joined = api.apiGet("author/episodes/8/modern-studio");
+  assert.equal(queue.length, 2);
+  queue[1].resolve(response({ owner: "B" }));
+  assert.equal((await current).data.owner, "B");
+  assert.equal((await joined).data.owner, "B");
+  assert.equal(api.getCached("author/episodes/8/modern-studio").data.owner, "B");
+});
+
+test("a pre-save GET cannot repopulate the cache after a successful save", async () => {
+  const { api, queue } = modules();
+  const old = api.apiGet("author/episodes/8/modern-studio");
+  const save = api.apiPut("author/episodes/8/modern-studio", { expected_revision: 2 });
+  queue[1].resolve(response({ revision: 3 }));
+  await save;
+  const readBack = api.apiGet("author/episodes/8/modern-studio");
+  assert.equal(queue.length, 3);
+  queue[0].resolve(response({ revision: 2 }));
+  await old;
+  assert.equal(api.getCached("author/episodes/8/modern-studio"), null);
+  queue[2].resolve(response({ revision: 3 }));
+  assert.equal((await readBack).data.revision, 3);
+});
+
+test("a profile refresh clears account caches when server identity changed", async () => {
+  const { api, auth, queue } = modules();
+  auth.getState().setUser({ id: 1, role: "author" });
+  const cached = api.apiGet("author/series");
+  queue[0].resolve(response({ owner: 1 }));
+  await cached;
+  const refresh = auth.getState().refreshProfile();
+  queue[1].resolve(response({ user: { id: 2, role: "author" } }));
+  await refresh;
+  assert.equal(auth.getState().user.id, 2);
+  assert.equal(api.getCached("author/series"), null);
+});
+
+test("late profile refresh cannot replace a newly selected account", async () => {
+  const { auth, queue } = modules();
+  auth.getState().setUser({ id: 1, role: "author" });
+  const refresh = auth.getState().refreshProfile();
+  auth.getState().setUser({ id: 2, role: "author" });
+  queue[0].resolve(response({ user: { id: 1, role: "author" } }));
+  await refresh;
+  assert.equal(auth.getState().user.id, 2);
+});

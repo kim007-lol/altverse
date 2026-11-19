@@ -2,6 +2,8 @@ import 'dart:math';
 
 import 'package:flutter/material.dart';
 
+import 'classic_canvas_chrome.dart';
+import 'classic_fase6_logic.dart';
 import 'classic_panel_tokens.dart';
 import 'classic_studio_logic.dart';
 
@@ -15,8 +17,10 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     this.aspectRatio = '4:5',
     this.watermarkText,
     this.slideNumber,
+    this.onMessageSelect,
   });
 
+  final ValueChanged<int>? onMessageSelect;
   final String skin;
   final String theme;
   final String aspectRatio;
@@ -48,15 +52,20 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     final isIg = skin == 'ig_dm';
     final isDiscord = skin == 'discord';
     final isKakao = skin == 'kakao';
+    final isSmsMode = isGlass && docJson['messageArea'] == 'sms';
     final rawChannel = (docJson['channelName'] ?? '').toString().trim();
-    final discordHeader =
-        rawChannel.isNotEmpty ? (rawChannel.startsWith('#') ? rawChannel : '#$rawChannel') : '';
+    final discordHeader = rawChannel.isNotEmpty
+        ? (rawChannel.startsWith('#') ? rawChannel : '#$rawChannel')
+        : '';
 
-    final statusBar = (docJson['statusBar'] as Map?)?.cast<String, dynamic>() ??
+    final statusBar =
+        (docJson['statusBar'] as Map?)?.cast<String, dynamic>() ??
         ClassicStudioLogic.statusBarPresets['malam_2115']!;
-    final overridesRaw = (docJson['participantNameOverrides'] as Map?) ?? const {};
+    final overridesRaw =
+        (docJson['participantNameOverrides'] as Map?) ?? const {};
     final overrides = {
-      for (final e in overridesRaw.entries) e.key.toString(): e.value.toString(),
+      for (final e in overridesRaw.entries)
+        e.key.toString(): e.value.toString(),
     };
 
     final contactId = docJson['contactId']?.toString();
@@ -68,8 +77,8 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     final isGroup = docJson['isGroup'] == true;
     final headerName = isGroup
         ? (docJson['groupName']?.toString().trim().isNotEmpty == true
-            ? docJson['groupName'].toString()
-            : 'Grup Chat')
+              ? docJson['groupName'].toString()
+              : 'Grup Chat')
         : primary.displayName;
 
     final rawMsgs = (docJson['messages'] as List?) ?? const [];
@@ -81,10 +90,6 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     final wm = ClassicPanelTokens.clampWatermarkText(
       docJson['watermarkText']?.toString() ?? watermarkText,
     );
-
-    final battery = (statusBar['battery'] as num?)?.toInt() ?? 80;
-    final timeStr = (statusBar['time'] ?? '21:15').toString();
-    final netStr = (statusBar['network'] ?? '5G').toString();
 
     return Container(
       width: spec.logicalWidth.toDouble(),
@@ -104,36 +109,22 @@ class ClassicChatSlideCanvas extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Status Bar
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    timeStr,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Row(
-                    children: [
-                      Text(
-                        '$netStr · $battery%',
-                        style: const TextStyle(
-                          fontSize: 11,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
+              ClassicCanvasStatusBar(
+                statusBar: statusBar,
+                textColor: palette.otherText,
               ),
               const SizedBox(height: 10),
               // Header
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 10,
+                ),
                 decoration: BoxDecoration(
                   color: palette.headerBg,
-                  borderRadius: BorderRadius.circular(skin == 'imessage_glass' ? 22 : 16),
+                  borderRadius: BorderRadius.circular(
+                    skin == 'imessage_glass' ? 22 : 16,
+                  ),
                   border: skin == 'imessage_glass'
                       ? Border.all(
                           color: dark
@@ -148,26 +139,12 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                       Icons.chevron_left_rounded,
                       color: isGlass
                           ? const Color(0xFF007AFF)
-                          : (isLine || isTelegram ? Colors.white : palette.otherText),
+                          : (isLine || isTelegram
+                                ? Colors.white
+                                : palette.otherText),
                     ),
                     const SizedBox(width: 8),
-                    CircleAvatar(
-                      radius: 17,
-                      backgroundColor: _parseColor(
-                        primary.avatarColor,
-                        const Color(0xFF6366F1),
-                      ),
-                      child: Text(
-                        primary.displayName.isNotEmpty
-                            ? primary.displayName[0].toUpperCase()
-                            : 'K',
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontWeight: FontWeight.w700,
-                          fontSize: 14,
-                        ),
-                      ),
-                    ),
+                    ClassicCanvasAvatar(participant: primary, size: 34),
                     const SizedBox(width: 10),
                     Expanded(
                       child: Column(
@@ -188,11 +165,17 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                           Text(
                             isGroup
                                 ? 'Grup Chat'
-                                : (isTelegram ? 'last seen just now' : 'online'),
+                                : isSmsMode
+                                ? 'Text Message · SMS'
+                                : (isTelegram
+                                      ? 'last seen just now'
+                                      : 'online'),
                             style: TextStyle(
                               fontSize: 12,
                               color: isLine || isTelegram
                                   ? Colors.white.withValues(alpha: 0.8)
+                                  : isSmsMode
+                                  ? const Color(0xFF10B981)
                                   : palette.subText,
                             ),
                           ),
@@ -204,7 +187,9 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                       size: 20,
                       color: isGlass
                           ? const Color(0xFF007AFF)
-                          : (isLine || isTelegram ? Colors.white : palette.otherText),
+                          : (isLine || isTelegram
+                                ? Colors.white
+                                : palette.otherText),
                     ),
                   ],
                 ),
@@ -239,7 +224,10 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                 Center(
                   child: Container(
                     margin: const EdgeInsets.only(bottom: 8),
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.08),
                       borderRadius: BorderRadius.circular(8),
@@ -256,24 +244,91 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     for (var i = 0; i < messages.length; i++)
-                      _buildMessageRow(
-                        msg: messages[i],
-                        shape: shapes[i],
-                        cast: cast,
-                        overrides: overrides,
-                        palette: palette,
-                        dark: dark,
-                        isGroup: isGroup,
-                        isLine: isLine,
-                        isWhatsApp: isWhatsApp,
-                        isTelegram: isTelegram,
-                        isMessenger: isMessenger,
-                        isGlass: isGlass,
-                        isIg: isIg,
-                        isDiscord: isDiscord,
-                        isKakao: isKakao,
-                        primary: primary,
+                      GestureDetector(
+                        key: ValueKey('classic_message_$i'),
+                        behavior: HitTestBehavior.opaque,
+                        onTap: onMessageSelect == null
+                            ? null
+                            : () => onMessageSelect!(i),
+                        child: _buildMessageRow(
+                          msg: messages[i],
+                          shape: shapes[i],
+                          cast: cast,
+                          overrides: overrides,
+                          palette: palette,
+                          dark: dark,
+                          isGroup: isGroup,
+                          isLine: isLine,
+                          isWhatsApp: isWhatsApp,
+                          isTelegram: isTelegram,
+                          isMessenger: isMessenger,
+                          isGlass: isGlass,
+                          isIg: isIg,
+                          isDiscord: isDiscord,
+                          isKakao: isKakao,
+                          isSmsMode: isSmsMode,
+                          primary: primary,
+                        ),
                       ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 8),
+              // Bottom Realistic App Input Bar
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: dark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : Colors.white.withValues(alpha: 0.9),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: dark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : Colors.black.withValues(alpha: 0.08),
+                  ),
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      isSmsMode
+                          ? 'Text Message'
+                          : isWhatsApp
+                          ? 'Ketik pesan...'
+                          : isDiscord
+                          ? 'Kirim ke #${(docJson['groupName'] ?? 'general-chat').toString().replaceFirst('#', '')}'
+                          : 'iMessage',
+                      style: TextStyle(fontSize: 12, color: palette.subText),
+                    ),
+                    Container(
+                      width: 20,
+                      height: 20,
+                      alignment: Alignment.center,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: isSmsMode
+                            ? const Color(0xFF34C759)
+                            : isWhatsApp
+                            ? const Color(0xFF00A884)
+                            : isLine
+                            ? const Color(0xFF06C755)
+                            : isIg
+                            ? const Color(0xFF7C3AED)
+                            : const Color(0xFF007AFF),
+                      ),
+                      child: const Text(
+                        '↑',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          color: Colors.white,
+                        ),
+                      ),
+                    ),
                   ],
                 ),
               ),
@@ -334,6 +389,7 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     required bool isIg,
     required bool isDiscord,
     required bool isKakao,
+    required bool isSmsMode,
     required ClassicCastMember primary,
   }) {
     if (msg.kind == 'separator') {
@@ -381,8 +437,20 @@ class ClassicChatSlideCanvas extends StatelessWidget {
       msg.senderId.isNotEmpty ? msg.senderId : msg.sender,
       overrides: overrides,
     );
-    final bubbleColor = msg.isMe ? palette.meBubble : palette.otherBubble;
-    final textColor = msg.isMe ? palette.meText : palette.otherText;
+    Color bubbleColor = msg.isMe
+        ? (isSmsMode ? const Color(0xFF34C759) : palette.meBubble)
+        : palette.otherBubble;
+    Color textColor = msg.isMe ? palette.meText : palette.otherText;
+    if (msg.bubbleColor == 'blue') {
+      bubbleColor = const Color(0xFF007AFF);
+      textColor = Colors.white;
+    } else if (msg.bubbleColor == 'green') {
+      bubbleColor = const Color(0xFF34C759);
+      textColor = Colors.white;
+    } else if (msg.bubbleColor == 'gray') {
+      bubbleColor = dark ? const Color(0xFF262629) : const Color(0xFFE9E9EB);
+      textColor = dark ? const Color(0xFFF8FAFC) : const Color(0xFF111827);
+    }
 
     final radius = BorderRadius.only(
       topLeft: Radius.circular(!msg.isMe && !shape.isFirstInBurst ? 6 : 18),
@@ -394,26 +462,19 @@ class ClassicChatSlideCanvas extends StatelessWidget {
     return Padding(
       padding: EdgeInsets.only(bottom: msg.reaction.isNotEmpty ? 12 : 4),
       child: Row(
-        mainAxisAlignment:
-            msg.isMe ? MainAxisAlignment.end : MainAxisAlignment.start,
+        mainAxisAlignment: msg.isMe
+            ? MainAxisAlignment.end
+            : MainAxisAlignment.start,
         crossAxisAlignment: CrossAxisAlignment.end,
         children: [
-          if (!msg.isMe && (isGroup || isIg || isMessenger || isDiscord || isKakao))
+          if (!msg.isMe &&
+              (isGroup || isIg || isMessenger || isDiscord || isKakao))
             shape.isLastInBurst
                 ? Padding(
                     padding: const EdgeInsets.only(right: 6),
-                    child: CircleAvatar(
-                      radius: 13,
-                      backgroundColor: _parseColor(
-                        senderChar.avatarColor,
-                        const Color(0xFF6366F1),
-                      ),
-                      child: Text(
-                        senderChar.displayName.isNotEmpty
-                            ? senderChar.displayName[0].toUpperCase()
-                            : 'K',
-                        style: const TextStyle(color: Colors.white, fontSize: 11),
-                      ),
+                    child: ClassicCanvasAvatar(
+                      participant: senderChar,
+                      size: 26,
                     ),
                   )
                 : const SizedBox(width: 32),
@@ -440,8 +501,9 @@ class ClassicChatSlideCanvas extends StatelessWidget {
             ),
           Flexible(
             child: Column(
-              crossAxisAlignment:
-                  msg.isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+              crossAxisAlignment: msg.isMe
+                  ? CrossAxisAlignment.end
+                  : CrossAxisAlignment.start,
               children: [
                 if ((isGroup || isDiscord) && shape.showSenderName)
                   Padding(
@@ -540,17 +602,46 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                                 ),
                               ),
                             ),
+                          if (msg.photos.isNotEmpty) ...[
+                            Wrap(
+                              spacing: 4,
+                              runSpacing: 4,
+                              children: [
+                                for (final p in msg.photos.take(6))
+                                  ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.network(
+                                      ClassicFase6Logic.resolveDisplayMediaUrl(
+                                        p,
+                                      ),
+                                      width: msg.photos.length == 1 ? 210 : 96,
+                                      height: msg.photos.length == 1 ? 150 : 88,
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) =>
+                                          const SizedBox.shrink(),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (msg.text.isNotEmpty) const SizedBox(height: 6),
+                          ],
                           if (msg.kind == 'voice')
                             Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(Icons.play_arrow_rounded, color: textColor),
+                                Icon(
+                                  Icons.play_arrow_rounded,
+                                  color: textColor,
+                                ),
                                 const SizedBox(width: 6),
                                 Text(
                                   msg.voiceDuration.isNotEmpty
                                       ? 'Voice · ${msg.voiceDuration}'
                                       : 'Voice · 0:14',
-                                  style: TextStyle(fontSize: 14, color: textColor),
+                                  style: TextStyle(
+                                    fontSize: 14,
+                                    color: textColor,
+                                  ),
                                 ),
                               ],
                             )
@@ -584,7 +675,8 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                                       color: textColor.withValues(alpha: 0.7),
                                     ),
                                   ),
-                                  if (msg.isMe && (isWhatsApp || isTelegram)) ...[
+                                  if (msg.isMe &&
+                                      (isWhatsApp || isTelegram)) ...[
                                     const SizedBox(width: 3),
                                     Icon(
                                       Icons.done_all_rounded,
@@ -611,7 +703,9 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: dark ? const Color(0xFF27272A) : Colors.white,
+                            color: dark
+                                ? const Color(0xFF27272A)
+                                : Colors.white,
                             borderRadius: BorderRadius.circular(999),
                             border: Border.all(
                               color: Colors.black.withValues(alpha: 0.1),
@@ -657,18 +751,42 @@ class _BubbleTailPainter extends CustomPainter {
     if (isMe) {
       path
         ..moveTo(0, 0)
-        ..cubicTo(0, size.height * 0.5, size.width * 0.25, size.height * 0.8,
-            size.width, size.height * 0.96)
-        ..cubicTo(size.width * 0.45, size.height * 0.96, size.width * 0.12,
-            size.height * 0.78, 0, size.height * 0.62)
+        ..cubicTo(
+          0,
+          size.height * 0.5,
+          size.width * 0.25,
+          size.height * 0.8,
+          size.width,
+          size.height * 0.96,
+        )
+        ..cubicTo(
+          size.width * 0.45,
+          size.height * 0.96,
+          size.width * 0.12,
+          size.height * 0.78,
+          0,
+          size.height * 0.62,
+        )
         ..close();
     } else {
       path
         ..moveTo(size.width, 0)
-        ..cubicTo(size.width, size.height * 0.5, size.width * 0.75,
-            size.height * 0.8, 0, size.height * 0.96)
-        ..cubicTo(size.width * 0.55, size.height * 0.96, size.width * 0.88,
-            size.height * 0.78, size.width, size.height * 0.62)
+        ..cubicTo(
+          size.width,
+          size.height * 0.5,
+          size.width * 0.75,
+          size.height * 0.8,
+          0,
+          size.height * 0.96,
+        )
+        ..cubicTo(
+          size.width * 0.55,
+          size.height * 0.96,
+          size.width * 0.88,
+          size.height * 0.78,
+          size.width,
+          size.height * 0.62,
+        )
         ..close();
     }
     canvas.drawPath(path, paint);

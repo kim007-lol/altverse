@@ -170,6 +170,7 @@ export async function saveClassicPanelToServer(
     aspectRatio: panel.aspect_ratio,
   };
   const body = {
+    client_uid: panel.client_uid,
     mode: panel.mode,
     skin: panel.skin,
     source_kind: panel.source_kind || "studio",
@@ -256,3 +257,6 @@ export function getClassicEpisodeZipUrl(episodeId: number): string {
   return buildProxyUrl(`author/episodes/${episodeId}/export-zip`);
 }
 
+
+export async function loadClassicSeriesTemplates(seriesId:number) { return apiGet<any>("author/series/"+seriesId+"/classic-templates",undefined,{forceRefresh:true}); }
+export async function saveClassicSeriesTemplates(seriesId:number,templates:unknown[]) { return apiPut<any>("author/series/"+seriesId+"/classic-templates",{templates}); }

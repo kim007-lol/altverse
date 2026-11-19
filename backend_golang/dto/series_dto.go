@@ -52,7 +52,7 @@ type UpdateSeriesRequest struct {
 func NormalizeAgeRating(raw string) (string, bool) {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	switch v {
-	case "", "all", "0+", "semua", "semuanya", "semuanya (0+)", "general":
+	case "", "all", "0+", "su", "semua", "semua umur", "semua umur (su)", "semuanya", "semuanya (0+)", "general":
 		return "all", true
 	case "13+", "remaja", "remaja (13+)", "teen":
 		return "13+", true

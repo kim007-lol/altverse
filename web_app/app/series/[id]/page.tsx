@@ -261,6 +261,8 @@ export default function SeriesDetailPage() {
     setIsReporting(true);
     try {
       const res = await apiPost("reports", {
+        reportable_type: "series",
+        reportable_id: seriesId,
         target_type: "series",
         target_id: seriesId,
         reason: reportReason,

@@ -12,6 +12,7 @@ import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import 'modern_player_flow.dart';
+import 'modern_canonical_phone_player.dart';
 import 'app_icons.dart';
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -110,7 +111,10 @@ class SettingsAppPhoneState extends ModernPhoneState {
 class IncomingCallPhoneState extends ModernPhoneState {
   final Map<String, dynamic> callScene;
   final bool accepted;
-  const IncomingCallPhoneState({required this.callScene, this.accepted = false});
+  const IncomingCallPhoneState({
+    required this.callScene,
+    this.accepted = false,
+  });
   @override
   String get id => 'call';
 }
@@ -165,45 +169,46 @@ class IosRealAppIcon extends StatelessWidget {
 
   /// Peta id aplikasi ke nama berkas ikon, tanpa direktori.
   static Map<String, String> _iconFileMap(String prefix) => <String, String>{
-      'messages': '${prefix}messages.png',
-      'chat': '${prefix}messages.png',
-      'imessage': '${prefix}messages.png',
-      'whatsapp': '${prefix}whatsapp.png',
-      'line': '${prefix}messages.png',
-      'kakaotalk': '${prefix}messages.png',
-      'kakao': '${prefix}messages.png',
-      'instagram': '${prefix}instagram.png',
-      'x': '${prefix}twitter.png',
-      'twitter': '${prefix}twitter.png',
-      // 'social' adalah id di kontrak server (knownapps Go), 'x'/'twitter' id
-      // sisi klien. Keduanya harus memetakan ke aset yang sama.
-      'social': '${prefix}twitter.png',
-      'notes': '${prefix}notes.png',
-      'photos': '${prefix}photos.png',
-      'gallery': '${prefix}photos.png',
-      'safari': '${prefix}safari.png',
-      'browser': '${prefix}safari.png',
-      'phone': '${prefix}phone.png',
-      'camera': '${prefix}camera.png',
-      'settings': '${prefix}settings.png',
-      'mail': '${prefix}mail.png',
-      'weather': '${prefix}weather.png',
-      'calendar': '${prefix}calendar.png',
-      'clock': '${prefix}clock.png',
-      'maps': '${prefix}maps.png',
-      'music': '${prefix}music.png',
-      'spotify': '${prefix}spotify.png',
-      'youtube': '${prefix}youtube.png',
-      'tiktok': '${prefix}tiktok.png',
-      'wallet': '${prefix}wallet.png',
-      'bank': '${prefix}wallet.png',
-      // Shopee ada di katalog server; belum punya aset khusus, jadi memakai
-      // ikon dompet agar tidak jatuh ke default messages.png.
-      'shopee': '${prefix}wallet.png',
-      'journal': '${prefix}files.png',
-      'files': '${prefix}files.png',
-      'facetime': '${prefix}facetime.png',
-    };
+    'messages': '${prefix}messages.png',
+    'chat': '${prefix}messages.png',
+    'imessage': '${prefix}messages.png',
+    'whatsapp': '${prefix}whatsapp.png',
+    'line': '${prefix}messages.png',
+    'kakaotalk': '${prefix}messages.png',
+    'kakao': '${prefix}messages.png',
+    'instagram': '${prefix}instagram.png',
+    'x': '${prefix}twitter.png',
+    'twitter': '${prefix}twitter.png',
+    // 'social' adalah id di kontrak server (knownapps Go), 'x'/'twitter' id
+    // sisi klien. Keduanya harus memetakan ke aset yang sama.
+    'social': '${prefix}twitter.png',
+    'notes': '${prefix}notes.png',
+    'photos': '${prefix}photos.png',
+    'gallery': '${prefix}photos.png',
+    'safari': '${prefix}safari.png',
+    'browser': '${prefix}safari.png',
+    'phone': '${prefix}phone.png',
+    'camera': '${prefix}camera.png',
+    'settings': '${prefix}settings.png',
+    'mail': '${prefix}mail.png',
+    'weather': '${prefix}weather.png',
+    'calendar': '${prefix}calendar.png',
+    'clock': '${prefix}clock.png',
+    'maps': '${prefix}maps.png',
+    'music': '${prefix}music.png',
+    'spotify': '${prefix}spotify.png',
+    'youtube': '${prefix}youtube.png',
+    'tiktok': '${prefix}tiktok.png',
+    'wallet': '${prefix}wallet.png',
+    'bank': '${prefix}wallet.png',
+    // Shopee ada di katalog server; belum punya aset khusus, jadi memakai
+    // ikon dompet agar tidak jatuh ke default messages.png.
+    'shopee': '${prefix}wallet.png',
+    'voice': '${prefix}music.png',
+    'journal': '${prefix}files.png',
+    'files': '${prefix}files.png',
+    'facetime': '${prefix}facetime.png',
+  };
 
   @override
   Widget build(BuildContext context) {
@@ -246,10 +251,10 @@ class ClassicAuBlockList extends StatelessWidget {
       if (raw is Map) {
         final id = (raw['id'] ?? '').toString().toLowerCase();
         final n = (raw['name'] ?? '').toString().toLowerCase();
-        final h = (raw['handle'] ?? '')
-            .toString()
-            .toLowerCase()
-            .replaceFirst(RegExp(r'^@'), '');
+        final h = (raw['handle'] ?? '').toString().toLowerCase().replaceFirst(
+          RegExp(r'^@'),
+          '',
+        );
         if (id == key || n == key || h == key) {
           return Map<String, dynamic>.from(raw);
         }
@@ -300,8 +305,11 @@ class ClassicAuBlockList extends StatelessWidget {
       ),
       child: Row(
         children: [
-          const Icon(Icons.notifications_active_rounded,
-              size: 16, color: Colors.lightBlueAccent),
+          const Icon(
+            Icons.notifications_active_rounded,
+            size: 16,
+            color: Colors.lightBlueAccent,
+          ),
           const SizedBox(width: 8),
           Expanded(
             child: Column(
@@ -366,15 +374,19 @@ class ClassicAuBlockList extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final secondaryColor =
-        Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.45);
+    final secondaryColor = Theme.of(
+      context,
+    ).colorScheme.onSurface.withValues(alpha: 0.45);
     return ListView.builder(
       controller: controller,
       padding: const EdgeInsets.fromLTRB(16, 76, 16, 110),
       itemCount: blocks.length + (footer != null ? 1 : 0),
       itemBuilder: (context, index) {
         if (index == blocks.length) {
-          return Padding(padding: const EdgeInsets.only(top: 20), child: footer);
+          return Padding(
+            padding: const EdgeInsets.only(top: 20),
+            child: footer,
+          );
         }
         final raw = blocks[index];
         if (raw is! Map) return const SizedBox.shrink();
@@ -448,7 +460,8 @@ class ClassicAuBlockList extends StatelessWidget {
     final sender = _resolveDisplayName(block, rawSender);
     final text = (block['text'] ?? '').toString();
     final time = (block['time'] ?? '09:41').toString();
-    final skin = (block['skin'] ?? block['callStyle'] ?? 'ios_audio').toString();
+    final skin = (block['skin'] ?? block['callStyle'] ?? 'ios_audio')
+        .toString();
     final isLockscreen =
         skin == 'ios_lockscreen' || block['category'] == 'lockscreen';
 
@@ -499,7 +512,10 @@ class ClassicAuBlockList extends StatelessWidget {
     final rawSender = (block['sender'] ?? 'Karakter').toString();
     final sender = _resolveDisplayName(block, rawSender);
     final charData = _findCharacter(rawSender);
-    final isMe = block['side'] == 'right' || block['is_me'] == true || block['align'] == 'right';
+    final isMe =
+        block['side'] == 'right' ||
+        block['is_me'] == true ||
+        block['align'] == 'right';
     final text = (block['text'] ?? '').toString();
     final time = (block['time'] ?? '21:04').toString();
     final isDeleted = block['deleted'] == true;
@@ -510,12 +526,16 @@ class ClassicAuBlockList extends StatelessWidget {
     final reaction = (block['reaction'] ?? '').toString();
 
     final bubbleColor = isMe ? tokens.accent : tokens.surface;
-    final textColor = isMe ? AppTheme.onColor(tokens.accent) : tokens.textPrimary;
+    final textColor = isMe
+        ? AppTheme.onColor(tokens.accent)
+        : tokens.textPrimary;
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 10),
       child: Column(
-        crossAxisAlignment: isMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
+        crossAxisAlignment: isMe
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start,
         children: [
           _buildTopNotifBanner(block),
           if (timeSeparator.isNotEmpty)
@@ -535,10 +555,15 @@ class ClassicAuBlockList extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.only(left: 4, right: 4, bottom: 3),
             child: Text(
-              charData != null && (charData['handle'] ?? '').toString().isNotEmpty
+              charData != null &&
+                      (charData['handle'] ?? '').toString().isNotEmpty
                   ? '$sender (@${charData['handle']})'
                   : sender,
-              style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: tokens.textSecondary),
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w700,
+                color: tokens.textSecondary,
+              ),
             ),
           ),
           ConstrainedBox(
@@ -554,7 +579,12 @@ class ClassicAuBlockList extends StatelessWidget {
                   bottomRight: Radius.circular(isMe ? 3 : 14),
                 ),
                 border: Border.all(color: tokens.border, width: 1.5),
-                boxShadow: [BoxShadow(color: tokens.border.withValues(alpha: 0.25), offset: const Offset(2, 2))],
+                boxShadow: [
+                  BoxShadow(
+                    color: tokens.border.withValues(alpha: 0.25),
+                    offset: const Offset(2, 2),
+                  ),
+                ],
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.end,
@@ -564,7 +594,9 @@ class ClassicAuBlockList extends StatelessWidget {
                       width: double.infinity,
                       margin: const EdgeInsets.only(bottom: 6),
                       padding: const EdgeInsets.symmetric(
-                          horizontal: 8, vertical: 5),
+                        horizontal: 8,
+                        vertical: 5,
+                      ),
                       decoration: BoxDecoration(
                         color: Colors.black.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(8),
@@ -583,7 +615,11 @@ class ClassicAuBlockList extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.block_rounded, size: 14, color: textColor.withValues(alpha: 0.7)),
+                        Icon(
+                          Icons.block_rounded,
+                          size: 14,
+                          color: textColor.withValues(alpha: 0.7),
+                        ),
                         const SizedBox(width: 6),
                         Text(
                           'Pesan ini telah dihapus',
@@ -599,7 +635,11 @@ class ClassicAuBlockList extends StatelessWidget {
                     Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.play_circle_fill_rounded, size: 24, color: textColor),
+                        Icon(
+                          Icons.play_circle_fill_rounded,
+                          size: 24,
+                          color: textColor,
+                        ),
                         const SizedBox(width: 8),
                         Container(
                           width: 110,
@@ -612,14 +652,25 @@ class ClassicAuBlockList extends StatelessWidget {
                         const SizedBox(width: 8),
                         Text(
                           text.isEmpty ? '0:14' : text,
-                          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: textColor),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: textColor,
+                          ),
                         ),
                       ],
                     )
                   else
                     Align(
                       alignment: Alignment.centerLeft,
-                      child: Text(text, style: TextStyle(fontSize: 13.5, height: 1.4, color: textColor)),
+                      child: Text(
+                        text,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          height: 1.4,
+                          color: textColor,
+                        ),
+                      ),
                     ),
                   const SizedBox(height: 4),
                   Row(
@@ -636,10 +687,20 @@ class ClassicAuBlockList extends StatelessWidget {
                         ),
                         const SizedBox(width: 6),
                       ],
-                      Text(time, style: TextStyle(fontSize: 9.5, color: textColor.withValues(alpha: 0.7))),
+                      Text(
+                        time,
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          color: textColor.withValues(alpha: 0.7),
+                        ),
+                      ),
                       if (isMe) ...[
                         const SizedBox(width: 4),
-                        Icon(Icons.done_all_rounded, size: 13, color: textColor.withValues(alpha: 0.9)),
+                        Icon(
+                          Icons.done_all_rounded,
+                          size: 13,
+                          color: textColor.withValues(alpha: 0.9),
+                        ),
                       ],
                     ],
                   ),
@@ -656,16 +717,22 @@ class ClassicAuBlockList extends StatelessWidget {
     final rawSender = (block['sender'] ?? 'Anonim').toString();
     final sender = _resolveDisplayName(block, rawSender);
     final charData = _findCharacter(rawSender);
-    final handle = (block['handle'] ?? charData?['handle'] ?? sender.toLowerCase().replaceAll(' ', '_')).toString();
+    final handle =
+        (block['handle'] ??
+                charData?['handle'] ??
+                sender.toLowerCase().replaceAll(' ', '_'))
+            .toString();
     final text = (block['text'] ?? '').toString();
     final quotePost = block['quotePost'];
-    final qrtText = (block['qrt_text'] ??
-            (quotePost is Map && quotePost['enabled'] == true
-                ? '${quotePost['authorName'] ?? ''}: ${quotePost['body'] ?? ''}'
-                : ''))
-        .toString();
-    final threadReplies =
-        block['threadReplies'] is List ? block['threadReplies'] as List : const [];
+    final qrtText =
+        (block['qrt_text'] ??
+                (quotePost is Map && quotePost['enabled'] == true
+                    ? '${quotePost['authorName'] ?? ''}: ${quotePost['body'] ?? ''}'
+                    : ''))
+            .toString();
+    final threadReplies = block['threadReplies'] is List
+        ? block['threadReplies'] as List
+        : const [];
     final likes = (block['likes'] ?? '1.2K').toString();
     final retweets = (block['retweets'] ?? '340').toString();
 
@@ -714,10 +781,20 @@ class ClassicAuBlockList extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(width: 4),
-                          Icon(Icons.verified_rounded, size: 14, color: tokens.accent),
+                          Icon(
+                            Icons.verified_rounded,
+                            size: 14,
+                            color: tokens.accent,
+                          ),
                         ],
                       ),
-                      Text('@$handle', style: TextStyle(fontSize: 11.5, color: tokens.textSecondary)),
+                      Text(
+                        '@$handle',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: tokens.textSecondary,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -725,7 +802,14 @@ class ClassicAuBlockList extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(text, style: TextStyle(fontSize: 14, height: 1.45, color: tokens.textPrimary)),
+            Text(
+              text,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.45,
+                color: tokens.textPrimary,
+              ),
+            ),
             if (qrtText.isNotEmpty) ...[
               const SizedBox(height: 10),
               Container(
@@ -736,19 +820,40 @@ class ClassicAuBlockList extends StatelessWidget {
                   borderRadius: BorderRadius.circular(10),
                   border: Border.all(color: tokens.border, width: 1.2),
                 ),
-                child: Text(qrtText, style: TextStyle(fontSize: 12, color: tokens.textSecondary, height: 1.35)),
+                child: Text(
+                  qrtText,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: tokens.textSecondary,
+                    height: 1.35,
+                  ),
+                ),
               ),
             ],
             const SizedBox(height: 10),
             Row(
               children: [
-                Icon(Icons.repeat_rounded, size: 15, color: tokens.textSecondary),
+                Icon(
+                  Icons.repeat_rounded,
+                  size: 15,
+                  color: tokens.textSecondary,
+                ),
                 const SizedBox(width: 4),
-                Text(retweets, style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
+                Text(
+                  retweets,
+                  style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                ),
                 const SizedBox(width: 16),
-                Icon(Icons.favorite_border_rounded, size: 15, color: tokens.textSecondary),
+                Icon(
+                  Icons.favorite_border_rounded,
+                  size: 15,
+                  color: tokens.textSecondary,
+                ),
                 const SizedBox(width: 4),
-                Text(likes, style: TextStyle(fontSize: 11, color: tokens.textSecondary)),
+                Text(
+                  likes,
+                  style: TextStyle(fontSize: 11, color: tokens.textSecondary),
+                ),
               ],
             ),
             if (threadReplies.isNotEmpty) ...[
@@ -789,10 +894,22 @@ class ClassicAuBlockList extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             if (banner.isNotEmpty) ...[
-              PopTag(label: banner.toUpperCase(), icon: Icons.place_outlined, isAccent: true, fontSize: 9.5),
+              PopTag(
+                label: banner.toUpperCase(),
+                icon: Icons.place_outlined,
+                isAccent: true,
+                fontSize: 9.5,
+              ),
               const SizedBox(height: 8),
             ],
-            Text(text, style: TextStyle(fontSize: 14, height: 1.65, color: tokens.textPrimary)),
+            Text(
+              text,
+              style: TextStyle(
+                fontSize: 14,
+                height: 1.65,
+                color: tokens.textPrimary,
+              ),
+            ),
           ],
         ),
       ),
@@ -824,13 +941,18 @@ class ClassicAuBlockList extends StatelessWidget {
                   errorWidget: (_, _, _) => Container(
                     height: 160,
                     color: tokens.surfaceSecondary,
-                    child: const Center(child: Icon(Icons.broken_image_outlined, size: 36)),
+                    child: const Center(
+                      child: Icon(Icons.broken_image_outlined, size: 36),
+                    ),
                   ),
                 ),
               ),
             if (caption.isNotEmpty) ...[
               const SizedBox(height: 8),
-              Text(caption, style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
+              Text(
+                caption,
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+              ),
             ],
           ],
         ),
@@ -857,6 +979,9 @@ class ModernPhonePlayer extends StatefulWidget {
   final ValueChanged<int>? onCheckpointChanged;
   final VoidCallback? onEpisodeFinished;
   final VoidCallback? onBack;
+  final bool modernPasscodeRequired;
+  final String? episodeTitle;
+  final ValueChanged<Map<String, dynamic>>? onReaderDocumentLoaded;
 
   const ModernPhonePlayer({
     super.key,
@@ -873,6 +998,9 @@ class ModernPhonePlayer extends StatefulWidget {
     this.onCheckpointChanged,
     this.onEpisodeFinished,
     this.onBack,
+    this.modernPasscodeRequired = false,
+    this.episodeTitle,
+    this.onReaderDocumentLoaded,
   });
 
   @override
@@ -908,9 +1036,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   String _interpolate(String raw) {
     if (raw.isEmpty) return raw;
     final name = _readerName.trim().isEmpty ? 'Kamu' : _readerName.trim();
-    return raw
-        .replaceAll('{{reader_name}}', name)
-        .replaceAll('{{name}}', name);
+    return raw.replaceAll('{{reader_name}}', name).replaceAll('{{name}}', name);
   }
 
   void _showReaderNameDialog() {
@@ -919,8 +1045,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: const Color(0xFF1E1E24),
-        title: const Text('Nama Karakter Kamu',
-            style: TextStyle(color: Colors.white, fontSize: 16)),
+        title: const Text(
+          'Nama Karakter Kamu',
+          style: TextStyle(color: Colors.white, fontSize: 16),
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -932,11 +1060,18 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
             const SizedBox(height: 12),
             TextField(
               controller: ctrl,
-              style: const TextStyle(color: Colors.white, fontSize: 14, fontWeight: FontWeight.w600),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 14,
+                fontWeight: FontWeight.w600,
+              ),
               decoration: InputDecoration(
                 filled: true,
                 fillColor: const Color(0xFF2A2A34),
-                contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                contentPadding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
                 labelText: 'Nama Panggilan Kamu',
                 labelStyle: const TextStyle(color: Color(0xFF60A5FA)),
                 border: OutlineInputBorder(
@@ -949,7 +1084,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(10),
-                  borderSide: const BorderSide(color: Color(0xFF60A5FA), width: 1.5),
+                  borderSide: const BorderSide(
+                    color: Color(0xFF60A5FA),
+                    width: 1.5,
+                  ),
                 ),
               ),
             ),
@@ -977,11 +1115,21 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   String get _storageKey =>
       'au_modern_state_${widget.seriesId}_${widget.episodeId ?? 0}';
 
+  bool get _usesCanonicalPlayer =>
+      widget.modernPasscodeRequired ||
+      widget.phoneConfig['format_version'] == 2 ||
+      (widget.phoneConfig['has_passcode'] == true && widget.auScript.isEmpty) ||
+      parseJsonMap(widget.auScript['flow'])['scenes'] is List;
+
   @override
   void initState() {
     super.initState();
     _initFlowRuntime();
-    _phoneDark = (widget.phoneConfig['appearance'] ?? 'dark').toString() != 'light';
+    if (_usesCanonicalPlayer) {
+      return;
+    }
+    _phoneDark =
+        (widget.phoneConfig['appearance'] ?? 'dark').toString() != 'light';
     if (widget.initialCheckpointIdx != null) {
       _activeCheckpointIdx = widget.initialCheckpointIdx!;
     }
@@ -996,7 +1144,8 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       if (!mounted) return;
       try {
         final auth = context.read<AuthProvider>();
-        final defaultName = (auth.user?['username'] ?? auth.user?['name'] ?? 'Kamu').toString();
+        final defaultName =
+            (auth.user?['username'] ?? auth.user?['name'] ?? 'Kamu').toString();
         if (defaultName.isNotEmpty) {
           setState(() => _readerName = defaultName);
         }
@@ -1039,8 +1188,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
             ? cpRaw.toInt().clamp(0, (_checkpoints.length - 1).clamp(0, 9999))
             : 0;
         final msgRaw = saved['revealed_messages'];
-        _revealedMessagesCount =
-            msgRaw is num ? msgRaw.toInt().clamp(1, 9999) : 1;
+        _revealedMessagesCount = msgRaw is num
+            ? msgRaw.toInt().clamp(1, 9999)
+            : 1;
         _pinUnlocked = saved['pin_unlocked'] == true;
         if (saved['phone_dark'] is bool) {
           _phoneDark = saved['phone_dark'] as bool;
@@ -1048,7 +1198,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         if (saved['unlocked_notes'] is List) {
           _unlockedNoteIds
             ..clear()
-            ..addAll((saved['unlocked_notes'] as List).map((e) => e.toString()));
+            ..addAll(
+              (saved['unlocked_notes'] as List).map((e) => e.toString()),
+            );
         }
         if (saved['liked_insta'] is List) {
           _likedInstaPosts
@@ -1099,9 +1251,13 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       case 'settings':
         return const SettingsAppPhoneState();
       case 'passcode':
-        return _pinUnlocked ? const HomescreenPhoneState() : const PasscodePhoneState();
+        return _pinUnlocked
+            ? const HomescreenPhoneState()
+            : const PasscodePhoneState();
       default:
-        return _pinUnlocked ? const HomescreenPhoneState() : const LockscreenPhoneState();
+        return _pinUnlocked
+            ? const HomescreenPhoneState()
+            : const LockscreenPhoneState();
     }
   }
 
@@ -1133,7 +1289,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       if (widget.isTestRig || !mounted) return null;
       if (!context.read<AuthProvider>().isLoggedIn) return null;
       final res = await ApiService.get(
-        ApiEndpoints.auProgress(widget.seriesId, widget.episodeId ?? 0),
+        ApiEndpoints.modernProgressById(widget.seriesId, widget.episodeId ?? 0),
       );
       if (!res.success) return null;
       final data = res.data;
@@ -1156,7 +1312,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       if (!mounted) return;
       if (!context.read<AuthProvider>().isLoggedIn) return;
       await ApiService.put(
-        ApiEndpoints.auProgress(widget.seriesId, widget.episodeId ?? 0),
+        ApiEndpoints.modernProgressById(widget.seriesId, widget.episodeId ?? 0),
         body: {
           'mode': 'modern',
           'checkpoint_idx': _activeCheckpointIdx,
@@ -1178,7 +1334,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: const Text(
           'Ulangi dari Awal?',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 17),
+          style: TextStyle(
+            color: Colors.white,
+            fontWeight: FontWeight.w800,
+            fontSize: 17,
+          ),
         ),
         content: const Text(
           'Progres bacaanmu di ponsel ini akan direset dan kembali ke layar kunci awal.',
@@ -1187,7 +1347,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('Batal', style: TextStyle(color: Color(0xFF0A84FF))),
+            child: const Text(
+              'Batal',
+              style: TextStyle(color: Color(0xFF0A84FF)),
+            ),
           ),
           FilledButton(
             style: FilledButton.styleFrom(
@@ -1242,11 +1405,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   String get _chatAppTheme =>
       (widget.phoneConfig['chat_app'] ?? 'imessage').toString().toLowerCase();
 
-  String get _ownerName =>
-      (widget.phoneConfig['owner_name'] ??
-              widget.phoneConfig['phone_owner'] ??
-              'Minji')
-          .toString();
+  String get _ownerName {
+    final device = widget.phoneConfig['device'];
+    final candidates = [
+      widget.phoneConfig['phone_owner'],
+      widget.phoneConfig['owner_name'],
+      if (device is Map) device['owner'],
+    ];
+    for (final raw in candidates) {
+      final s = raw?.toString().trim() ?? '';
+      if (s.isNotEmpty) return s;
+    }
+    return 'Minji';
+  }
 
   String _resolveCharacterName(String rawSender) {
     final trimmed = rawSender.trim();
@@ -1276,7 +1447,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       (widget.phoneConfig['city'] ?? 'Yogyakarta').toString();
 
   BoxDecoration _phoneWallpaperDecoration(List<Color> fallbackColors) {
-    final rawUrl = (widget.phoneConfig['wallpaper_url'] ?? '').toString().trim();
+    final rawUrl = (widget.phoneConfig['wallpaper_url'] ?? '')
+        .toString()
+        .trim();
     final url = ApiService.getImageUrl(rawUrl);
     if (url.isNotEmpty) {
       return BoxDecoration(
@@ -1305,7 +1478,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   List<Map<String, dynamic>> get _checkpoints {
     final raw = widget.auScript['checkpoints'];
     if (raw is List && raw.isNotEmpty) {
-      return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
     }
     final flatScenes = widget.auScript['scenes'];
     if (flatScenes is List) {
@@ -1330,7 +1506,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     final idx = _activeCheckpointIdx.clamp(0, cps.length - 1);
     final raw = cps[idx]['scenes'];
     if (raw is List) {
-      return raw.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      return raw
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
     }
     return [];
   }
@@ -1396,11 +1575,15 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     return rawPin.isNotEmpty ? rawPin.length : 4;
   }
 
-  String get _storyClock => (widget.phoneConfig['story_clock'] ?? '23:15').toString();
+  String get _storyClock =>
+      (widget.phoneConfig['story_clock'] ?? '23:15').toString();
 
-  String get _storyDate => (widget.phoneConfig['story_date'] ?? 'Sabtu, 4 November').toString();
+  String get _storyDate =>
+      (widget.phoneConfig['story_date'] ?? 'Sabtu, 4 November').toString();
 
-  String get _passcodeClue => (widget.phoneConfig['passcode_clue'] ?? 'Cek petunjuk tanggal di cerita').toString();
+  String get _passcodeClue =>
+      (widget.phoneConfig['passcode_clue'] ?? 'Cek petunjuk tanggal di cerita')
+          .toString();
 
   Future<void> _onDigitTap(String digit) async {
     if (_verifyingPin) return;
@@ -1418,8 +1601,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   }
 
   Future<void> _verifyPin(String pin) async {
-    final localExpected = (widget.localPasscodeForTestRig ?? widget.phoneConfig['passcode'] ?? '').toString().trim();
-    if (widget.isTestRig || localExpected.isNotEmpty) {
+    final localExpected =
+        (widget.localPasscodeForTestRig ?? widget.phoneConfig['passcode'] ?? '')
+            .toString()
+            .trim();
+    if (widget.isTestRig) {
       if (localExpected.isEmpty || pin == localExpected) {
         setState(() {
           _enteredPin = '';
@@ -1441,10 +1627,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     try {
       final res = await ApiService.post(
         ApiEndpoints.verifyPasscode(widget.seriesId),
-        body: {'passcode': pin},
+        body: {'passcode': pin, 'episode_id': widget.episodeId},
       );
-      final valid = res.success && res.payload is Map && res.payload['valid'] == true;
+      final valid =
+          res.success && res.payload is Map && res.payload['valid'] == true;
       if (valid) {
+        if (!mounted) return;
+        final document = parseJsonMap(res.payload['reader_document']);
+        if (document.isNotEmpty) {
+          widget.onReaderDocumentLoaded?.call(document);
+        }
         setState(() {
           _enteredPin = '';
           _pinUnlocked = true;
@@ -1452,12 +1644,14 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         });
         unawaited(_saveState());
       } else {
+        if (!mounted) return;
         setState(() {
           _enteredPin = '';
           _pinError = 'PIN tidak cocok. Petunjuk: $_passcodeClue';
         });
       }
     } catch (_) {
+      if (!mounted) return;
       setState(() {
         _enteredPin = '';
         _pinError = 'Gagal memverifikasi PIN. Coba lagi.';
@@ -1473,9 +1667,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     if (_usesFlow) {
       final rt = _flowRuntime!;
       if (rt.isFinished) {
-        setState(() => _state = const EndingBlackoutPhoneState(
-              text: 'Layar ponsel meredup. Episode selesai.',
-            ));
+        setState(
+          () => _state = const EndingBlackoutPhoneState(
+            text: 'Layar ponsel meredup. Episode selesai.',
+          ),
+        );
         return;
       }
       rt.advance();
@@ -1508,7 +1704,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         } else if (type == 'call') {
           _state = IncomingCallPhoneState(callScene: nextScene);
         } else if (type == 'ending') {
-          _state = EndingBlackoutPhoneState(text: (nextScene['text'] ?? 'Episode Selesai.').toString());
+          _state = EndingBlackoutPhoneState(
+            text: (nextScene['text'] ?? 'Episode Selesai.').toString(),
+          );
         }
       });
       unawaited(_saveState());
@@ -1522,7 +1720,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       unawaited(_saveState());
     } else {
       setState(() {
-        _state = const EndingBlackoutPhoneState(text: 'Layar ponsel meredup. Episode selesai.');
+        _state = const EndingBlackoutPhoneState(
+          text: 'Layar ponsel meredup. Episode selesai.',
+        );
       });
       unawaited(_saveState());
     }
@@ -1530,6 +1730,21 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
 
   @override
   Widget build(BuildContext context) {
+    if (_usesCanonicalPlayer) {
+      return ModernCanonicalPhonePlayer(
+        seriesId: widget.seriesId,
+        episodeId: widget.episodeId,
+        phone: widget.phoneConfig,
+        script: widget.auScript,
+        characters: widget.characters,
+        isTestRig: widget.isTestRig,
+        fullScreen: widget.fullScreen,
+        episodeTitle: widget.episodeTitle,
+        onBack: widget.onBack,
+        onReaderDocumentLoaded: widget.onReaderDocumentLoaded,
+      );
+    }
+
     final tokens = AppTheme.tokensOf(context);
     final screenBody = Stack(
       children: [
@@ -1549,7 +1764,15 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         color: Colors.black,
         width: double.infinity,
         height: double.infinity,
-        child: screenBody,
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            children: [
+              _buildReaderToolbar(tokens),
+              Expanded(child: screenBody),
+            ],
+          ),
+        ),
       );
     }
 
@@ -1568,7 +1791,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   borderRadius: BorderRadius.circular(46),
                   border: Border.all(color: const Color(0xFF3A3F4B), width: 5),
                   boxShadow: const [
-                    BoxShadow(color: Colors.black54, blurRadius: 24, offset: Offset(0, 10)),
+                    BoxShadow(
+                      color: Colors.black54,
+                      blurRadius: 24,
+                      offset: Offset(0, 10),
+                    ),
                   ],
                 ),
                 child: ClipRRect(
@@ -1596,10 +1823,20 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         runSpacing: 6,
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
-          PopTag(label: 'LIVE PREVIEW iOS 26', icon: Icons.phone_iphone_rounded, isAccent: true, fontSize: 9.5),
+          PopTag(
+            label: 'LIVE PREVIEW iOS 26',
+            icon: Icons.phone_iphone_rounded,
+            isAccent: true,
+            fontSize: 9.5,
+          ),
           GestureDetector(
             onTap: () => _setPhoneState(const HomescreenPhoneState()),
-            child: PopTag(label: 'Bypass PIN', icon: Icons.lock_open_rounded, isAccent: false, fontSize: 9.5),
+            child: PopTag(
+              label: 'Bypass PIN',
+              icon: Icons.lock_open_rounded,
+              isAccent: false,
+              fontSize: 9.5,
+            ),
           ),
           GestureDetector(
             onTap: () {
@@ -1667,7 +1904,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        const Icon(Icons.chevron_left_rounded, color: Colors.white70, size: 16),
+                        const Icon(
+                          Icons.chevron_left_rounded,
+                          color: Colors.white70,
+                          size: 16,
+                        ),
                         SizedBox(width: isNarrow ? 2 : 3),
                         Text(
                           'Keluar',
@@ -1692,11 +1933,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.smartphone_rounded, color: tokens.accent, size: 12),
+                    Icon(
+                      Icons.smartphone_rounded,
+                      color: tokens.accent,
+                      size: 12,
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       'Simulasi HP',
-                      style: TextStyle(color: tokens.accent, fontSize: 10.5, fontWeight: FontWeight.w800),
+                      style: TextStyle(
+                        color: tokens.accent,
+                        fontSize: 10.5,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                   ],
                 ),
@@ -1705,7 +1954,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 borderRadius: BorderRadius.circular(99),
                 onTap: _promptRestartStory,
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.08),
                     borderRadius: BorderRadius.circular(99),
@@ -1713,12 +1965,20 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.restart_alt_rounded, color: Colors.white70, size: 14),
+                      const Icon(
+                        Icons.restart_alt_rounded,
+                        color: Colors.white70,
+                        size: 14,
+                      ),
                       if (!isNarrow) ...[
                         const SizedBox(width: 4),
                         const Text(
                           'Reset',
-                          style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                            fontWeight: FontWeight.bold,
+                          ),
                         ),
                       ],
                     ],
@@ -1757,7 +2017,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               child: GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: () {
-                  setState(() => _showNotificationCenter = !_showNotificationCenter);
+                  setState(
+                    () => _showNotificationCenter = !_showNotificationCenter,
+                  );
                 },
                 child: Container(
                   height: 28,
@@ -1766,7 +2028,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   decoration: BoxDecoration(
                     color: const Color(0xFF12141A),
                     borderRadius: BorderRadius.circular(99),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.15)),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.15),
+                    ),
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -1803,11 +2067,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
           const Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.signal_cellular_alt_rounded, color: Colors.white, size: 13),
+              Icon(
+                Icons.signal_cellular_alt_rounded,
+                color: Colors.white,
+                size: 13,
+              ),
               SizedBox(width: 2),
               Text(
                 '5G',
-                style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.w900),
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 9.5,
+                  fontWeight: FontWeight.w900,
+                ),
               ),
               SizedBox(width: 4),
               Row(
@@ -1815,10 +2087,18 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 children: [
                   Text(
                     '81%',
-                    style: TextStyle(color: Colors.white, fontSize: 9.5, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                   SizedBox(width: 2),
-                  Icon(CupertinoIcons.battery_75_percent, color: Colors.white, size: 16),
+                  Icon(
+                    CupertinoIcons.battery_75_percent,
+                    color: Colors.white,
+                    size: 16,
+                  ),
                 ],
               ),
             ],
@@ -1852,12 +2132,21 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               // Big Clock & Date
               Text(
                 _storyDate,
-                style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600),
+                style: const TextStyle(
+                  color: Colors.white70,
+                  fontSize: 14,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
               const SizedBox(height: 2),
               Text(
                 _storyClock,
-                style: const TextStyle(color: Colors.white, fontSize: 52, fontWeight: FontWeight.w900, letterSpacing: -1),
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 52,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -1,
+                ),
               ),
               const SizedBox(height: 18),
               // Notification Header
@@ -1868,11 +2157,20 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   children: [
                     const Text(
                       'Pusat Notifikasi',
-                      style: TextStyle(color: Colors.white70, fontSize: 12, fontWeight: FontWeight.bold),
+                      style: TextStyle(
+                        color: Colors.white70,
+                        fontSize: 12,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                     GestureDetector(
-                      onTap: () => setState(() => _showNotificationCenter = false),
-                      child: const Icon(Icons.close_rounded, color: Colors.white70, size: 18),
+                      onTap: () =>
+                          setState(() => _showNotificationCenter = false),
+                      child: const Icon(
+                        Icons.close_rounded,
+                        color: Colors.white70,
+                        size: 18,
+                      ),
                     ),
                   ],
                 ),
@@ -1893,24 +2191,43 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         decoration: BoxDecoration(
                           color: const Color(0xFF1E212B).withValues(alpha: 0.9),
                           borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.12),
+                          ),
                         ),
                         child: Row(
                           children: [
-                            const AppIcon(appKey: 'whatsapp', size: 36, hasShadow: false),
+                            const AppIcon(
+                              appKey: 'whatsapp',
+                              size: 36,
+                              hasShadow: false,
+                            ),
                             const SizedBox(width: 10),
                             Expanded(
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Row(
-                                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                    mainAxisAlignment:
+                                        MainAxisAlignment.spaceBetween,
                                     children: [
                                       Text(
-                                        _ownerName.isNotEmpty ? _ownerName : 'WhatsApp',
-                                        style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.bold),
+                                        _ownerName.isNotEmpty
+                                            ? _ownerName
+                                            : 'WhatsApp',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.bold,
+                                        ),
                                       ),
-                                      const Text('now', style: TextStyle(color: Colors.white54, fontSize: 10)),
+                                      const Text(
+                                        'now',
+                                        style: TextStyle(
+                                          color: Colors.white54,
+                                          fontSize: 10,
+                                        ),
+                                      ),
                                     ],
                                   ),
                                   const SizedBox(height: 3),
@@ -1918,7 +2235,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                     'Pesan baru masuk. Ketuk untuk membuka percakapan.',
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(color: Colors.white70, fontSize: 11.5),
+                                    style: TextStyle(
+                                      color: Colors.white70,
+                                      fontSize: 11.5,
+                                    ),
                                   ),
                                 ],
                               ),
@@ -1932,7 +2252,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               ),
               // Bottom Quick Action Buttons
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 14),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 14,
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
@@ -1943,9 +2266,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         color: Color(0xFF2C2F38),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(Icons.flashlight_on_rounded, color: Colors.white, size: 20),
+                      child: const Icon(
+                        Icons.flashlight_on_rounded,
+                        color: Colors.white,
+                        size: 20,
+                      ),
                     ),
-                    const Text('Ketuk untuk menutup', style: TextStyle(color: Colors.white38, fontSize: 11)),
+                    const Text(
+                      'Ketuk untuk menutup',
+                      style: TextStyle(color: Colors.white38, fontSize: 11),
+                    ),
                     Container(
                       width: 44,
                       height: 44,
@@ -1953,7 +2283,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         color: Color(0xFF2C2F38),
                         shape: BoxShape.circle,
                       ),
-                      child: const Icon(CupertinoIcons.camera_fill, color: Colors.white, size: 19),
+                      child: const Icon(
+                        CupertinoIcons.camera_fill,
+                        color: Colors.white,
+                        size: 19,
+                      ),
                     ),
                   ],
                 ),
@@ -2031,7 +2365,8 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       CalendarAppPhoneState() => _buildCalendarApp(),
       MusicAppPhoneState() => _buildMusicApp(),
       SettingsAppPhoneState() => _buildSettingsApp(),
-      IncomingCallPhoneState(callScene: final sc, accepted: final acc) => _buildIncomingCallOverlay(sc, acc),
+      IncomingCallPhoneState(callScene: final sc, accepted: final acc) =>
+        _buildIncomingCallOverlay(sc, acc),
       EndingBlackoutPhoneState(text: final txt) => _buildEndingBlackout(txt),
     };
   }
@@ -2057,9 +2392,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       },
       child: Container(
         width: double.infinity,
-        decoration: _phoneWallpaperDecoration(
-          const [Color(0xFF0F172A), Color(0xFF1E1B4B)],
-        ),
+        decoration: _phoneWallpaperDecoration(const [
+          Color(0xFF0F172A),
+          Color(0xFF1E1B4B),
+        ]),
         padding: const EdgeInsets.fromLTRB(20, 16, 20, 16),
         child: Column(
           children: [
@@ -2067,7 +2403,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(
-                  _pinUnlocked ? Icons.lock_open_rounded : Icons.lock_outline_rounded,
+                  _pinUnlocked
+                      ? Icons.lock_open_rounded
+                      : Icons.lock_outline_rounded,
                   color: Colors.white70,
                   size: 16,
                 ),
@@ -2116,7 +2454,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   SizedBox(width: 4),
                   Text(
                     'English',
-                    style: TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
@@ -2133,7 +2475,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.18),
                     borderRadius: BorderRadius.circular(22),
-                    border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.28),
+                    ),
                   ),
                   child: Row(
                     children: [
@@ -2165,7 +2509,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                 const SizedBox(width: 8),
                                 const Text(
                                   'sekarang',
-                                  style: TextStyle(color: Colors.white70, fontSize: 11),
+                                  style: TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ],
                             ),
@@ -2218,7 +2565,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 Expanded(
                   child: Container(
                     margin: const EdgeInsets.symmetric(horizontal: 10),
-                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
                     decoration: BoxDecoration(
                       color: Colors.black.withValues(alpha: 0.36),
                       borderRadius: BorderRadius.circular(99),
@@ -2270,9 +2620,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     return Container(
       width: double.infinity,
       height: double.infinity,
-      decoration: _phoneWallpaperDecoration(
-        const [Color(0xFF0F172A), Color(0xFF1E1B4B)],
-      ),
+      decoration: _phoneWallpaperDecoration(const [
+        Color(0xFF0F172A),
+        Color(0xFF1E1B4B),
+      ]),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
         child: Container(
@@ -2282,15 +2633,26 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                const Icon(Icons.lock_outline_rounded, color: Colors.white, size: 22),
+                const Icon(
+                  Icons.lock_outline_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
                 const SizedBox(height: 8),
                 const Text(
                   'Masukkan Kode Sandi',
-                  style: TextStyle(color: Colors.white, fontSize: 17, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 const SizedBox(height: 6),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.white.withValues(alpha: 0.12),
                     borderRadius: BorderRadius.circular(99),
@@ -2298,7 +2660,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   child: Text(
                     'Petunjuk: $_passcodeClue',
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Colors.amberAccent, fontSize: 11, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      color: Colors.amberAccent,
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 16),
@@ -2324,7 +2690,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   Text(
                     _pinError!,
                     textAlign: TextAlign.center,
-                    style: const TextStyle(color: Color(0xFFFF453A), fontSize: 11.5, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      color: Color(0xFFFF453A),
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
                 const SizedBox(height: 20),
@@ -2333,7 +2703,18 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   runSpacing: 12,
                   alignment: WrapAlignment.center,
                   children: [
-                    for (final d in ['1', '2', '3', '4', '5', '6', '7', '8', '9']) _buildPinKey(d),
+                    for (final d in [
+                      '1',
+                      '2',
+                      '3',
+                      '4',
+                      '5',
+                      '6',
+                      '7',
+                      '8',
+                      '9',
+                    ])
+                      _buildPinKey(d),
                     _buildPinKey(
                       'Batal',
                       isAction: true,
@@ -2348,7 +2729,12 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                       isAction: true,
                       onTap: () {
                         if (_enteredPin.isNotEmpty) {
-                          setState(() => _enteredPin = _enteredPin.substring(0, _enteredPin.length - 1));
+                          setState(
+                            () => _enteredPin = _enteredPin.substring(
+                              0,
+                              _enteredPin.length - 1,
+                            ),
+                          );
                         }
                       },
                     ),
@@ -2362,7 +2748,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     );
   }
 
-  Widget _buildPinKey(String label, {bool isAction = false, VoidCallback? onTap}) {
+  Widget _buildPinKey(
+    String label, {
+    bool isAction = false,
+    VoidCallback? onTap,
+  }) {
     const subLabels = {
       '2': 'ABC',
       '3': 'DEF',
@@ -2380,8 +2770,12 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         height: 64,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: isAction ? Colors.transparent : Colors.white.withValues(alpha: 0.16),
-          border: isAction ? null : Border.all(color: Colors.white.withValues(alpha: 0.22)),
+          color: isAction
+              ? Colors.transparent
+              : Colors.white.withValues(alpha: 0.16),
+          border: isAction
+              ? null
+              : Border.all(color: Colors.white.withValues(alpha: 0.22)),
         ),
         child: Column(
           mainAxisAlignment: MainAxisAlignment.center,
@@ -2421,90 +2815,96 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
 
   // ─── 3. iOS 26 HOMESCREEN + WIDGETS + REAL APP ICONS + FROSTED DOCK ───
   Widget _buildHomescreen(AppThemeTokens tokens) {
-    final unreadChatCount = (_activeScenes.length - _revealedMessagesCount + 1).clamp(0, 99);
-    final homeApps = <({String key, String label, String? badge, VoidCallback onTap})>[
-      (
-        key: 'photos',
-        label: 'Photos',
-        badge: null,
-        onTap: () => _setPhoneState(const PhotosAppPhoneState()),
-      ),
-      (
-        key: 'instagram',
-        label: 'Instagram',
-        badge: null,
-        onTap: () => _setPhoneState(const InstagramAppPhoneState()),
-      ),
-      (
-        key: 'x',
-        label: 'X',
-        badge: null,
-        onTap: () => _setPhoneState(const XAppPhoneState()),
-      ),
-      (
-        key: 'notes',
-        label: 'Notes',
-        badge: _unlockedNoteIds.isNotEmpty ? '${_unlockedNoteIds.length}' : null,
-        onTap: () => _setPhoneState(const NotesAppPhoneState()),
-      ),
-      (
-        key: 'weather',
-        label: 'Weather',
-        badge: null,
-        onTap: () => _setPhoneState(const WeatherAppPhoneState()),
-      ),
-      (
-        key: 'calendar',
-        label: 'Calendar',
-        badge: null,
-        onTap: () => _setPhoneState(const CalendarAppPhoneState()),
-      ),
-      (
-        key: 'settings',
-        label: 'Settings',
-        badge: null,
-        onTap: () => _setPhoneState(const SettingsAppPhoneState()),
-      ),
-      (
-        key: 'journal',
-        label: 'Checkpoints',
-        badge: '${_checkpoints.length}',
-        onTap: () => _setPhoneState(const SafariCheckpointPhoneState()),
-      ),
-    ].where((a) => _isAppVisible(a.key)).toList();
+    final unreadChatCount = (_activeScenes.length - _revealedMessagesCount + 1)
+        .clamp(0, 99);
+    final homeApps =
+        <({String key, String label, String? badge, VoidCallback onTap})>[
+          (
+            key: 'photos',
+            label: 'Photos',
+            badge: null,
+            onTap: () => _setPhoneState(const PhotosAppPhoneState()),
+          ),
+          (
+            key: 'instagram',
+            label: 'Instagram',
+            badge: null,
+            onTap: () => _setPhoneState(const InstagramAppPhoneState()),
+          ),
+          (
+            key: 'x',
+            label: 'X',
+            badge: null,
+            onTap: () => _setPhoneState(const XAppPhoneState()),
+          ),
+          (
+            key: 'notes',
+            label: 'Notes',
+            badge: _unlockedNoteIds.isNotEmpty
+                ? '${_unlockedNoteIds.length}'
+                : null,
+            onTap: () => _setPhoneState(const NotesAppPhoneState()),
+          ),
+          (
+            key: 'weather',
+            label: 'Weather',
+            badge: null,
+            onTap: () => _setPhoneState(const WeatherAppPhoneState()),
+          ),
+          (
+            key: 'calendar',
+            label: 'Calendar',
+            badge: null,
+            onTap: () => _setPhoneState(const CalendarAppPhoneState()),
+          ),
+          (
+            key: 'settings',
+            label: 'Settings',
+            badge: null,
+            onTap: () => _setPhoneState(const SettingsAppPhoneState()),
+          ),
+          (
+            key: 'journal',
+            label: 'Checkpoints',
+            badge: '${_checkpoints.length}',
+            onTap: () => _setPhoneState(const SafariCheckpointPhoneState()),
+          ),
+        ].where((a) => _isAppVisible(a.key)).toList();
 
-    final dockApps = <({String key, String label, String? badge, VoidCallback onTap})>[
-      (
-        key: 'phone',
-        label: 'Phone',
-        badge: null,
-        onTap: () => _setPhoneState(const PhoneDialerAppState()),
-      ),
-      (
-        key: 'safari',
-        label: 'Safari',
-        badge: null,
-        onTap: () => _setPhoneState(const SafariCheckpointPhoneState()),
-      ),
-      (
-        key: _chatAppTheme,
-        label: _chatAppTheme == 'whatsapp' ? 'WhatsApp' : 'Messages',
-        badge: unreadChatCount > 0 ? '$unreadChatCount' : null,
-        onTap: () => _setPhoneState(const MessagesAppPhoneState()),
-      ),
-      (
-        key: 'music',
-        label: 'Music',
-        badge: null,
-        onTap: () => _setPhoneState(const MusicAppPhoneState()),
-      ),
-    ];
+    final dockApps =
+        <({String key, String label, String? badge, VoidCallback onTap})>[
+          (
+            key: 'phone',
+            label: 'Phone',
+            badge: null,
+            onTap: () => _setPhoneState(const PhoneDialerAppState()),
+          ),
+          (
+            key: 'safari',
+            label: 'Safari',
+            badge: null,
+            onTap: () => _setPhoneState(const SafariCheckpointPhoneState()),
+          ),
+          (
+            key: _chatAppTheme,
+            label: _chatAppTheme == 'whatsapp' ? 'WhatsApp' : 'Messages',
+            badge: unreadChatCount > 0 ? '$unreadChatCount' : null,
+            onTap: () => _setPhoneState(const MessagesAppPhoneState()),
+          ),
+          (
+            key: 'music',
+            label: 'Music',
+            badge: null,
+            onTap: () => _setPhoneState(const MusicAppPhoneState()),
+          ),
+        ];
 
     return Container(
       width: double.infinity,
-      decoration: _phoneWallpaperDecoration(
-        const [Color(0xFF1E293B), Color(0xFF0F172A)],
-      ),
+      decoration: _phoneWallpaperDecoration(const [
+        Color(0xFF1E293B),
+        Color(0xFF0F172A),
+      ]),
       padding: const EdgeInsets.fromLTRB(18, 14, 18, 12),
       child: Column(
         children: [
@@ -2518,9 +2918,13 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     height: 112,
                     padding: const EdgeInsets.all(12),
                     decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: _phoneDark ? 0.14 : 0.85),
+                      color: Colors.white.withValues(
+                        alpha: _phoneDark ? 0.14 : 0.85,
+                      ),
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.25)),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2538,7 +2942,8 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          (_checkpoints[_activeCheckpointIdx]['title'] ?? 'Checkpoint ${_activeCheckpointIdx + 1}')
+                          (_checkpoints[_activeCheckpointIdx]['title'] ??
+                                  'Checkpoint ${_activeCheckpointIdx + 1}')
                               .toString(),
                           maxLines: 2,
                           overflow: TextOverflow.ellipsis,
@@ -2576,7 +2981,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         colors: [Color(0xFF1D4ED8), Color(0xFF0284C7)],
                       ),
                       borderRadius: BorderRadius.circular(22),
-                      border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.28),
+                      ),
                     ),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -2603,13 +3010,21 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         const Spacer(),
                         const Row(
                           children: [
-                            Icon(Icons.cloud_queue_rounded, color: Colors.white70, size: 13),
+                            Icon(
+                              Icons.cloud_queue_rounded,
+                              color: Colors.white70,
+                              size: 13,
+                            ),
                             SizedBox(width: 4),
                             Expanded(
                               child: Text(
                                 'Cerah Berawan',
                                 overflow: TextOverflow.ellipsis,
-                                style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 10.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
@@ -2657,7 +3072,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                           color: Colors.white,
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
-                          shadows: [Shadow(color: Colors.black54, blurRadius: 4)],
+                          shadows: [
+                            Shadow(color: Colors.black54, blurRadius: 4),
+                          ],
                         ),
                       ),
                     ],
@@ -2680,11 +3097,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               child: const Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.lock_outline_rounded, color: Colors.white, size: 12),
+                  Icon(
+                    Icons.lock_outline_rounded,
+                    color: Colors.white,
+                    size: 12,
+                  ),
                   SizedBox(width: 4),
                   Text(
                     'Kunci Layar',
-                    style: TextStyle(color: Colors.white, fontSize: 10.5, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ],
               ),
@@ -2700,46 +3125,53 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
           SizedBox(
             height: 92,
             child: ClipRRect(
-            borderRadius: BorderRadius.circular(30),
-            child: BackdropFilter(
-              filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-              child: Container(
-                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.2),
-                  borderRadius: BorderRadius.circular(30),
-                  border: Border.all(color: Colors.white.withValues(alpha: 0.28)),
-                ),
-                // Dock dibagi rata dengan Expanded supaya tidak meluap di
-                // layar sempit. Ukuran ikon dihitung dari lebar yang tersedia,
-                // jadi 4 ikon selalu muat berapa pun lebar ponselnya.
-                child: LayoutBuilder(
-                  builder: (context, constraints) {
-                    final perItem = constraints.maxWidth / (dockApps.isEmpty ? 1 : dockApps.length);
-                    final iconSize = perItem.clamp(28.0, 54.0);
-                    return Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceAround,
-                      children: dockApps.map((app) {
-                        return Expanded(
-                          child: Center(
-                            child: GestureDetector(
-                              onTap: app.onTap,
-                              child: IosRealAppIcon(
-                                appKey: app.key,
-                                size: iconSize,
-                                badge: app.badge,
-                                liquidGlass: true,
-                                label: app.label,
+              borderRadius: BorderRadius.circular(30),
+              child: BackdropFilter(
+                filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.white.withValues(alpha: 0.2),
+                    borderRadius: BorderRadius.circular(30),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.28),
+                    ),
+                  ),
+                  // Dock dibagi rata dengan Expanded supaya tidak meluap di
+                  // layar sempit. Ukuran ikon dihitung dari lebar yang tersedia,
+                  // jadi 4 ikon selalu muat berapa pun lebar ponselnya.
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final perItem =
+                          constraints.maxWidth /
+                          (dockApps.isEmpty ? 1 : dockApps.length);
+                      final iconSize = perItem.clamp(28.0, 54.0);
+                      return Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceAround,
+                        children: dockApps.map((app) {
+                          return Expanded(
+                            child: Center(
+                              child: GestureDetector(
+                                onTap: app.onTap,
+                                child: IosRealAppIcon(
+                                  appKey: app.key,
+                                  size: iconSize,
+                                  badge: app.badge,
+                                  liquidGlass: true,
+                                  label: app.label,
+                                ),
                               ),
                             ),
-                          ),
-                        );
-                      }).toList(),
-                    );
-                  },
+                          );
+                        }).toList(),
+                      );
+                    },
+                  ),
                 ),
               ),
-            ),
             ),
           ),
         ],
@@ -2750,7 +3182,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   // ─── 4. MESSAGES / WHATSAPP / LINE / KAKAOTALK APP ───
   Widget _buildMessagesApp(AppThemeTokens tokens) {
     final scenes = _activeScenes;
-    final visibleCount = _fastForward ? scenes.length : _revealedMessagesCount.clamp(0, scenes.length);
+    final visibleCount = _fastForward
+        ? scenes.length
+        : _revealedMessagesCount.clamp(0, scenes.length);
     final visibleScenes = scenes.take(visibleCount).toList();
 
     // Balasan penulis untuk pilihan yang baru diambil, ditampilkan sebagai
@@ -2758,55 +3192,61 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
     // adegan berpindah.
     final responseBubbles = _usesFlow
         ? _flowResponses
-            .map((r) => <String, dynamic>{
+              .map(
+                (r) => <String, dynamic>{
                   'type': 'chat',
                   'sender': (r['sender'] ?? 'them').toString() == 'me'
                       ? (_ownerName)
                       : (r['sender'] ?? 'them').toString(),
-                  'side': (r['sender'] ?? 'them').toString() == 'me' ? 'right' : 'left',
+                  'side': (r['sender'] ?? 'them').toString() == 'me'
+                      ? 'right'
+                      : 'left',
                   'text': (r['text'] ?? '').toString(),
-                })
-            .toList()
+                },
+              )
+              .toList()
         : const <Map<String, dynamic>>[];
     final renderedScenes = <Map<String, dynamic>>[
       ...visibleScenes,
       ...responseBubbles,
     ];
-    final currentSceneApp = (visibleScenes.isNotEmpty && visibleScenes.last['app'] != null)
+    final currentSceneApp =
+        (visibleScenes.isNotEmpty && visibleScenes.last['app'] != null)
         ? visibleScenes.last['app'].toString().toLowerCase().trim()
         : (secondaryChatApp.isNotEmpty ? secondaryChatApp : _chatAppTheme);
     final isWa = currentSceneApp == 'whatsapp';
     final isLine = currentSceneApp == 'line';
-    final isKakao = currentSceneApp == 'kakaotalk' || currentSceneApp == 'kakao';
+    final isKakao =
+        currentSceneApp == 'kakaotalk' || currentSceneApp == 'kakao';
     final isX = currentSceneApp == 'x' || currentSceneApp == 'twitter';
 
     final Color accentBubble = isWa
         ? const Color(0xFF005C4B)
         : isLine
-            ? const Color(0xFF06C755)
-            : isKakao
-                ? const Color(0xFFFEE500)
-                : isX
-                    ? const Color(0xFF1D9BF0)
-                    : const Color(0xFF0A84FF);
+        ? const Color(0xFF06C755)
+        : isKakao
+        ? const Color(0xFFFEE500)
+        : isX
+        ? const Color(0xFF1D9BF0)
+        : const Color(0xFF0A84FF);
 
     final String appDisplayName = isWa
         ? 'WhatsApp'
         : isLine
-            ? 'LINE'
-            : isKakao
-                ? 'KakaoTalk'
-                : isX
-                    ? '𝕏 Direct'
-                    : 'Messages';
+        ? 'LINE'
+        : isKakao
+        ? 'KakaoTalk'
+        : isX
+        ? '𝕏 Direct'
+        : 'Messages';
 
     final Color appBgColor = isLine
         ? const Color(0xFF849EB0)
         : isKakao
-            ? const Color(0xFFB2C7D9)
-            : isX
-                ? Colors.black
-                : (_phoneDark ? const Color(0xFF0B101B) : const Color(0xFFF2F2F7));
+        ? const Color(0xFFB2C7D9)
+        : isX
+        ? Colors.black
+        : (_phoneDark ? const Color(0xFF0B101B) : const Color(0xFFF2F2F7));
 
     Widget messageList = renderedScenes.isEmpty
         ? Center(
@@ -2829,37 +3269,51 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               final isMe = sc['side'] == 'right' || sc['is_me'] == true;
               final text = _interpolate((sc['text'] ?? '').toString());
               final time = (sc['time'] ?? _storyClock).toString();
-              final type =
-                  (sc['type'] ?? sc['scene_type'] ?? 'chat').toString().toLowerCase();
+              final type = (sc['type'] ?? sc['scene_type'] ?? 'chat')
+                  .toString()
+                  .toLowerCase();
               final choiceKey = '$_activeCheckpointIdx:$i';
               final chosenReply = _selectedChoices[choiceKey];
               final rawOpts = sc['options'];
-              final flowChoices = _usesFlow ? _flowRuntime!.currentChoices : const <Map<String, dynamic>>[];
+              final flowChoices = _usesFlow
+                  ? _flowRuntime!.currentChoices
+                  : const <Map<String, dynamic>>[];
               final options = flowChoices.isNotEmpty
                   ? flowChoices
-                      .map((c) => (c['text'] ?? c['label'] ?? '').toString())
-                      .where((e) => e.isNotEmpty)
-                      .toList()
+                        .map((c) => (c['text'] ?? c['label'] ?? '').toString())
+                        .where((e) => e.isNotEmpty)
+                        .toList()
                   : rawOpts is List
-                      ? rawOpts
-                          .map((e) => e is Map
+                  ? rawOpts
+                        .map(
+                          (e) => e is Map
                               ? (e['text'] ?? e['label'] ?? '').toString()
-                              : e.toString())
-                          .where((e) => e.isNotEmpty)
-                          .toList()
-                      : const <String>[];
+                              : e.toString(),
+                        )
+                        .where((e) => e.isNotEmpty)
+                        .toList()
+                  : const <String>[];
 
               // Atmosphere header card if specified
-              final atmos = sc['atmosphere'] is Map ? sc['atmosphere'] as Map : null;
-              final atmosText = atmos != null ? (atmos['transition_text'] ?? '').toString() : '';
+              final atmos = sc['atmosphere'] is Map
+                  ? sc['atmosphere'] as Map
+                  : null;
+              final atmosText = atmos != null
+                  ? (atmos['transition_text'] ?? '').toString()
+                  : '';
 
               // Drafts / Hesitated typing indicator
               final drafts = sc['drafts'] is List
-                  ? (sc['drafts'] as List).map((d) => d.toString()).where((d) => d.isNotEmpty).toList()
+                  ? (sc['drafts'] as List)
+                        .map((d) => d.toString())
+                        .where((d) => d.isNotEmpty)
+                        .toList()
                   : const <String>[];
 
               if (type == 'post_on_x') {
-                final postText = _interpolate((sc['post_text'] ?? sc['text'] ?? '').toString());
+                final postText = _interpolate(
+                  (sc['post_text'] ?? sc['text'] ?? '').toString(),
+                );
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: Container(
@@ -2874,28 +3328,69 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                       children: [
                         Row(
                           children: [
-                            const AppIcon(appKey: 'x', size: 28, hasShadow: false),
+                            const AppIcon(
+                              appKey: 'x',
+                              size: 28,
+                              hasShadow: false,
+                            ),
                             const SizedBox(width: 8),
                             Text(
                               sender,
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 13),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 13,
+                              ),
                             ),
                             const Spacer(),
-                            const Text('Postingan Baru', style: TextStyle(color: Color(0xFF71767B), fontSize: 10.5)),
+                            const Text(
+                              'Postingan Baru',
+                              style: TextStyle(
+                                color: Color(0xFF71767B),
+                                fontSize: 10.5,
+                              ),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 8),
-                        Text(postText, style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.35)),
+                        Text(
+                          postText,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            height: 1.35,
+                          ),
+                        ),
                         const SizedBox(height: 10),
                         const Row(
                           children: [
-                            Icon(Icons.favorite_border_rounded, size: 16, color: Color(0xFFF91880)),
+                            Icon(
+                              Icons.favorite_border_rounded,
+                              size: 16,
+                              color: Color(0xFFF91880),
+                            ),
                             SizedBox(width: 4),
-                            Text('342', style: TextStyle(color: Color(0xFF71767B), fontSize: 11)),
+                            Text(
+                              '342',
+                              style: TextStyle(
+                                color: Color(0xFF71767B),
+                                fontSize: 11,
+                              ),
+                            ),
                             SizedBox(width: 16),
-                            Icon(Icons.repeat_rounded, size: 16, color: Color(0xFF00BA7C)),
+                            Icon(
+                              Icons.repeat_rounded,
+                              size: 16,
+                              color: Color(0xFF00BA7C),
+                            ),
                             SizedBox(width: 4),
-                            Text('89', style: TextStyle(color: Color(0xFF71767B), fontSize: 11)),
+                            Text(
+                              '89',
+                              style: TextStyle(
+                                color: Color(0xFF71767B),
+                                fontSize: 11,
+                              ),
+                            ),
                           ],
                         ),
                       ],
@@ -2905,7 +3400,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               }
 
               if (type == 'bank') {
-                final amount = _interpolate((sc['text'] ?? 'Rp 1.500.000').toString());
+                final amount = _interpolate(
+                  (sc['text'] ?? 'Rp 1.500.000').toString(),
+                );
                 final contact = (sc['contact'] ?? sender).toString();
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -2918,20 +3415,48 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     ),
                     child: Row(
                       children: [
-                        const AppIcon(appKey: 'bank', size: 36, hasShadow: false),
+                        const AppIcon(
+                          appKey: 'bank',
+                          size: 36,
+                          hasShadow: false,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Transfer AltBank Berhasil', style: TextStyle(color: Color(0xFF38BDF8), fontWeight: FontWeight.bold, fontSize: 11.5)),
+                              const Text(
+                                'Transfer AltBank Berhasil',
+                                style: TextStyle(
+                                  color: Color(0xFF38BDF8),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11.5,
+                                ),
+                              ),
                               const SizedBox(height: 2),
-                              Text(amount, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                              Text('Kepada: $contact', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                              Text(
+                                amount,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 16,
+                                ),
+                              ),
+                              Text(
+                                'Kepada: $contact',
+                                style: const TextStyle(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                        const Icon(Icons.check_circle_rounded, color: Color(0xFF30D158), size: 24),
+                        const Icon(
+                          Icons.check_circle_rounded,
+                          color: Color(0xFF30D158),
+                          size: 24,
+                        ),
                       ],
                     ),
                   ),
@@ -2945,7 +3470,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     decoration: BoxDecoration(
                       color: const Color(0xFF18181B),
                       borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: Colors.redAccent.withValues(alpha: 0.4)),
+                      border: Border.all(
+                        color: Colors.redAccent.withValues(alpha: 0.4),
+                      ),
                     ),
                     clipBehavior: Clip.antiAlias,
                     child: Column(
@@ -2955,14 +3482,24 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                           height: 120,
                           color: Colors.black54,
                           child: const Center(
-                            child: Icon(Icons.play_circle_fill_rounded, color: Colors.red, size: 52),
+                            child: Icon(
+                              Icons.play_circle_fill_rounded,
+                              color: Colors.red,
+                              size: 52,
+                            ),
                           ),
                         ),
                         Padding(
                           padding: const EdgeInsets.all(10),
                           child: Text(
-                            _interpolate(text.isNotEmpty ? text : 'Video YouTube Terkait'),
-                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 12),
+                            _interpolate(
+                              text.isNotEmpty ? text : 'Video YouTube Terkait',
+                            ),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.bold,
+                              fontSize: 12,
+                            ),
                           ),
                         ),
                       ],
@@ -2983,14 +3520,35 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     ),
                     child: Row(
                       children: [
-                        const AppIcon(appKey: 'shopee', size: 36, hasShadow: false),
+                        const AppIcon(
+                          appKey: 'shopee',
+                          size: 36,
+                          hasShadow: false,
+                        ),
                         const SizedBox(width: 12),
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Shopee Express Delivery', style: TextStyle(color: Color(0xFFEE4D2D), fontWeight: FontWeight.bold, fontSize: 11.5)),
-                              Text(_interpolate(text.isNotEmpty ? text : 'Paket sedang diantar kurir'), style: const TextStyle(color: Colors.white, fontSize: 12)),
+                              const Text(
+                                'Shopee Express Delivery',
+                                style: TextStyle(
+                                  color: Color(0xFFEE4D2D),
+                                  fontWeight: FontWeight.bold,
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                              Text(
+                                _interpolate(
+                                  text.isNotEmpty
+                                      ? text
+                                      : 'Paket sedang diantar kurir',
+                                ),
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                ),
+                              ),
                             ],
                           ),
                         ),
@@ -3003,11 +3561,13 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               if (type == 'reply_choices') {
                 final rawChoices = sc['choices'] is List
                     ? (sc['choices'] as List)
-                        .map((c) => c is Map
-                            ? (c['text'] ?? c['label'] ?? '').toString()
-                            : c.toString())
-                        .where((e) => e.isNotEmpty)
-                        .toList()
+                          .map(
+                            (c) => c is Map
+                                ? (c['text'] ?? c['label'] ?? '').toString()
+                                : c.toString(),
+                          )
+                          .where((e) => e.isNotEmpty)
+                          .toList()
                     : options;
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
@@ -3023,7 +3583,13 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                             borderRadius: BorderRadius.circular(14),
                             border: Border.all(color: Colors.white12),
                           ),
-                          child: Text(_interpolate(text), style: const TextStyle(color: Colors.white, fontSize: 13)),
+                          child: Text(
+                            _interpolate(text),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 13,
+                            ),
+                          ),
                         ),
                       Wrap(
                         spacing: 8,
@@ -3031,11 +3597,17 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         alignment: WrapAlignment.center,
                         children: rawChoices.map((opt) {
                           return ActionChip(
-                            backgroundColor: const Color(0xFF0A84FF).withValues(alpha: 0.2),
+                            backgroundColor: const Color(
+                              0xFF0A84FF,
+                            ).withValues(alpha: 0.2),
                             side: const BorderSide(color: Color(0xFF0A84FF)),
                             label: Text(
                               opt,
-                              style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.bold),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 12,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             onPressed: () {
                               setState(() => _selectedChoices[choiceKey] = opt);
@@ -3073,7 +3645,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                   ? '$text (Ketuk untuk buka Notes)'
                                   : 'Catatan Rahasia #$noteId terbuka: Ketuk untuk buka Notes',
                               style: TextStyle(
-                                color: _phoneDark ? Colors.white : Colors.black87,
+                                color: _phoneDark
+                                    ? Colors.white
+                                    : Colors.black87,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -3090,7 +3664,8 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 return Padding(
                   padding: const EdgeInsets.symmetric(vertical: 8),
                   child: GestureDetector(
-                    onTap: () => _setPhoneState(IncomingCallPhoneState(callScene: sc)),
+                    onTap: () =>
+                        _setPhoneState(IncomingCallPhoneState(callScene: sc)),
                     child: Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
@@ -3106,7 +3681,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                             child: Text(
                               'Panggilan Masuk dari $sender • Ketuk untuk mengangkat',
                               style: TextStyle(
-                                color: _phoneDark ? Colors.white : Colors.black87,
+                                color: _phoneDark
+                                    ? Colors.white
+                                    : Colors.black87,
                                 fontSize: 12,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -3126,7 +3703,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     Center(
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 12, top: 4),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 7,
+                        ),
                         decoration: BoxDecoration(
                           color: Colors.black.withValues(alpha: 0.72),
                           borderRadius: BorderRadius.circular(20),
@@ -3135,11 +3715,20 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(Icons.movie_creation_outlined, color: Colors.amberAccent, size: 14),
+                            const Icon(
+                              Icons.movie_creation_outlined,
+                              color: Colors.amberAccent,
+                              size: 14,
+                            ),
                             const SizedBox(width: 6),
                             Text(
                               atmosText,
-                              style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.w600, letterSpacing: 0.3),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                letterSpacing: 0.3,
+                              ),
                             ),
                           ],
                         ),
@@ -3149,22 +3738,37 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     Padding(
                       padding: const EdgeInsets.only(bottom: 6),
                       child: Align(
-                        alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                        alignment: isMe
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
                         child: Container(
-                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 10,
+                            vertical: 4,
+                          ),
                           decoration: BoxDecoration(
                             color: Colors.amber.withValues(alpha: 0.15),
                             borderRadius: BorderRadius.circular(8),
-                            border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                            border: Border.all(
+                              color: Colors.amber.withValues(alpha: 0.4),
+                            ),
                           ),
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              const Icon(Icons.history_edu_rounded, size: 13, color: Colors.amber),
+                              const Icon(
+                                Icons.history_edu_rounded,
+                                size: 13,
+                                color: Colors.amber,
+                              ),
                               const SizedBox(width: 5),
                               Text(
                                 'Draf dihapus: "${_interpolate(drafts.first)}"',
-                                style: const TextStyle(color: Colors.amber, fontSize: 10.5, fontStyle: FontStyle.italic),
+                                style: const TextStyle(
+                                  color: Colors.amber,
+                                  fontSize: 10.5,
+                                  fontStyle: FontStyle.italic,
+                                ),
                               ),
                             ],
                           ),
@@ -3172,19 +3776,26 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                       ),
                     ),
                   Align(
-                    alignment: isMe ? Alignment.centerRight : Alignment.centerLeft,
+                    alignment: isMe
+                        ? Alignment.centerRight
+                        : Alignment.centerLeft,
                     child: Container(
                       margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 10,
+                      ),
                       constraints: const BoxConstraints(maxWidth: 265),
                       decoration: BoxDecoration(
                         color: isMe
                             ? accentBubble
                             : isLine
-                                ? Colors.white
-                                : isKakao
-                                    ? Colors.white
-                                    : (_phoneDark ? const Color(0xFF1C1C1E) : Colors.white),
+                            ? Colors.white
+                            : isKakao
+                            ? Colors.white
+                            : (_phoneDark
+                                  ? const Color(0xFF1C1C1E)
+                                  : Colors.white),
                         borderRadius: BorderRadius.only(
                           topLeft: const Radius.circular(18),
                           topRight: const Radius.circular(18),
@@ -3201,7 +3812,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                               child: Text(
                                 sender,
                                 style: TextStyle(
-                                  color: isKakao ? const Color(0xFF3C1E1E) : const Color(0xFF38BDF8),
+                                  color: isKakao
+                                      ? const Color(0xFF3C1E1E)
+                                      : const Color(0xFF38BDF8),
                                   fontSize: 10.5,
                                   fontWeight: FontWeight.w700,
                                 ),
@@ -3211,8 +3824,14 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                             text,
                             style: TextStyle(
                               color: isMe
-                                  ? (isKakao ? const Color(0xFF3C1E1E) : Colors.white)
-                                  : (isKakao || isLine ? Colors.black87 : (_phoneDark ? Colors.white : Colors.black87)),
+                                  ? (isKakao
+                                        ? const Color(0xFF3C1E1E)
+                                        : Colors.white)
+                                  : (isKakao || isLine
+                                        ? Colors.black87
+                                        : (_phoneDark
+                                              ? Colors.white
+                                              : Colors.black87)),
                               fontSize: 13.5,
                               height: 1.35,
                             ),
@@ -3224,8 +3843,14 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                               time,
                               style: TextStyle(
                                 color: isMe
-                                    ? (isKakao ? const Color(0xFF3C1E1E).withValues(alpha: 0.6) : Colors.white70)
-                                    : (_phoneDark ? Colors.white54 : Colors.black45),
+                                    ? (isKakao
+                                          ? const Color(
+                                              0xFF3C1E1E,
+                                            ).withValues(alpha: 0.6)
+                                          : Colors.white70)
+                                    : (_phoneDark
+                                          ? Colors.white54
+                                          : Colors.black45),
                                 fontSize: 9.5,
                               ),
                             ),
@@ -3244,12 +3869,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         children: options.asMap().entries.map((entry) {
                           final opt = entry.value;
                           return ActionChip(
-                            backgroundColor: const Color(0xFF0A84FF).withValues(alpha: 0.2),
+                            backgroundColor: const Color(
+                              0xFF0A84FF,
+                            ).withValues(alpha: 0.2),
                             side: const BorderSide(color: Color(0xFF0A84FF)),
                             label: Text(
                               opt,
                               style: TextStyle(
-                                color: _phoneDark ? Colors.white : Colors.black87,
+                                color: _phoneDark
+                                    ? Colors.white
+                                    : Colors.black87,
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                               ),
@@ -3273,14 +3902,22 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                       alignment: Alignment.centerRight,
                       child: Container(
                         margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 9,
+                        ),
                         decoration: BoxDecoration(
                           color: accentBubble,
                           borderRadius: BorderRadius.circular(18),
                         ),
                         child: Text(
                           chosenReply,
-                          style: TextStyle(color: isKakao ? const Color(0xFF3C1E1E) : Colors.white, fontSize: 13),
+                          style: TextStyle(
+                            color: isKakao
+                                ? const Color(0xFF3C1E1E)
+                                : Colors.white,
+                            fontSize: 13,
+                          ),
                         ),
                       ),
                     ),
@@ -3297,10 +3934,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       color: appBgColor,
       child: Column(
         children: [
-          _buildSubAppHeader(
-            appDisplayName,
-            currentSceneApp,
-          ),
+          _buildSubAppHeader(appDisplayName, currentSceneApp),
           Expanded(child: messageList),
           // Guided QuickType Composer Bar
           GestureDetector(
@@ -3330,9 +3964,14 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   const SizedBox(width: 8),
                   Expanded(
                     child: Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 9,
+                      ),
                       decoration: BoxDecoration(
-                        color: _phoneDark ? Colors.black38 : const Color(0xFFF2F2F7),
+                        color: _phoneDark
+                            ? Colors.black38
+                            : const Color(0xFFF2F2F7),
                         borderRadius: BorderRadius.circular(99),
                         border: Border.all(color: Colors.white24),
                       ),
@@ -3353,8 +3992,15 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   const SizedBox(width: 8),
                   Container(
                     padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(color: accentBubble, shape: BoxShape.circle),
-                    child: const Icon(Icons.arrow_upward_rounded, color: Colors.white, size: 16),
+                    decoration: BoxDecoration(
+                      color: accentBubble,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.arrow_upward_rounded,
+                      color: Colors.white,
+                      size: 16,
+                    ),
                   ),
                 ],
               ),
@@ -3367,7 +4013,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
 
   // ─── 5. INSTAGRAM APP ───
   Widget _buildInstagramApp(AppThemeTokens tokens) {
-    final rawPosts = widget.phoneConfig['instagram_posts'] ?? widget.auScript['instagram_posts'];
+    final rawPosts =
+        widget.phoneConfig['instagram_posts'] ??
+        widget.auScript['instagram_posts'];
     final posts = rawPosts is List ? rawPosts : const [];
 
     return Container(
@@ -3387,18 +4035,24 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     padding: const EdgeInsets.all(12),
                     itemCount: posts.length,
                     itemBuilder: (context, i) {
-                      final p = posts[i] is Map ? Map<String, dynamic>.from(posts[i]) : <String, dynamic>{};
+                      final p = posts[i] is Map
+                          ? Map<String, dynamic>.from(posts[i])
+                          : <String, dynamic>{};
                       final handle = (p['handle'] ?? 'karakter_au').toString();
                       final caption = (p['caption'] ?? '').toString();
                       final rawImg = p['image_url'] ?? p['image'];
-                      final resolvedImg = rawImg != null ? ApiService.getImageUrl(rawImg.toString()) : '';
+                      final resolvedImg = rawImg != null
+                          ? ApiService.getImageUrl(rawImg.toString())
+                          : '';
                       const fallbacks = [
                         'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&w=800&q=80',
                         'https://images.unsplash.com/photo-1517841905240-472988babdf9?auto=format&fit=crop&w=800&q=80',
                         'https://images.unsplash.com/photo-1539571696357-5a69c17a67c6?auto=format&fit=crop&w=800&q=80',
                         'https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=800&q=80',
                       ];
-                      final effectiveImg = resolvedImg.isNotEmpty ? resolvedImg : fallbacks[i % fallbacks.length];
+                      final effectiveImg = resolvedImg.isNotEmpty
+                          ? resolvedImg
+                          : fallbacks[i % fallbacks.length];
                       final liked = _likedInstaPosts.contains(i);
 
                       return Container(
@@ -3417,7 +4071,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                 const CircleAvatar(
                                   radius: 14,
                                   backgroundColor: Color(0xFFE1306C),
-                                  child: Icon(Icons.person, size: 16, color: Colors.white),
+                                  child: Icon(
+                                    Icons.person,
+                                    size: 16,
+                                    color: Colors.white,
+                                  ),
                                 ),
                                 const SizedBox(width: 8),
                                 Text(
@@ -3442,7 +4100,12 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                 errorWidget: (_, _, _) => Container(
                                   height: 140,
                                   color: Colors.black26,
-                                  child: const Center(child: Icon(Icons.image_outlined, color: Colors.white54)),
+                                  child: const Center(
+                                    child: Icon(
+                                      Icons.image_outlined,
+                                      color: Colors.white54,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
@@ -3464,28 +4127,57 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                         unawaited(_saveState());
                                       },
                                       child: Icon(
-                                        liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-                                        color: liked ? Colors.pinkAccent : Colors.white,
+                                        liked
+                                            ? Icons.favorite_rounded
+                                            : Icons.favorite_border_rounded,
+                                        color: liked
+                                            ? Colors.pinkAccent
+                                            : Colors.white,
                                         size: 22,
                                       ),
                                     ),
                                     const SizedBox(width: 14),
-                                    const Icon(CupertinoIcons.chat_bubble, color: Colors.white, size: 21),
+                                    const Icon(
+                                      CupertinoIcons.chat_bubble,
+                                      color: Colors.white,
+                                      size: 21,
+                                    ),
                                     const SizedBox(width: 14),
-                                    const Icon(CupertinoIcons.paperplane, color: Colors.white, size: 20),
+                                    const Icon(
+                                      CupertinoIcons.paperplane,
+                                      color: Colors.white,
+                                      size: 20,
+                                    ),
                                   ],
                                 ),
-                                const Icon(CupertinoIcons.bookmark, color: Colors.white, size: 20),
+                                const Icon(
+                                  CupertinoIcons.bookmark,
+                                  color: Colors.white,
+                                  size: 20,
+                                ),
                               ],
                             ),
                             const SizedBox(height: 8),
                             Text(
-                              liked ? 'Disukai oleh kamu' : 'Disukai oleh 342 lainnya',
-                              style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.bold),
+                              liked
+                                  ? 'Disukai oleh kamu'
+                                  : 'Disukai oleh 342 lainnya',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.bold,
+                              ),
                             ),
                             if (caption.isNotEmpty) ...[
                               const SizedBox(height: 4),
-                              Text(caption, style: const TextStyle(color: Colors.white, fontSize: 12.5, height: 1.35)),
+                              Text(
+                                caption,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  height: 1.35,
+                                ),
+                              ),
                             ],
                           ],
                         ),
@@ -3500,14 +4192,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
 
   // ─── 6. X / TWITTER APP ───
   Widget _buildXApp(AppThemeTokens tokens) {
-    final rawTweets = widget.phoneConfig['x_posts'] ?? widget.auScript['x_posts'];
+    final rawTweets =
+        widget.phoneConfig['x_posts'] ?? widget.auScript['x_posts'];
     final tweets = rawTweets is List && rawTweets.isNotEmpty
         ? rawTweets
         : [
             {
               'name': _ownerName,
               'handle': _ownerName.toLowerCase().replaceAll(' ', '_'),
-              'text': 'Masih di $_citySetting. Malam ini rasanya panjang sekali.',
+              'text':
+                  'Masih di $_citySetting. Malam ini rasanya panjang sekali.',
               'time': _storyClock,
             },
           ];
@@ -3522,7 +4216,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               padding: const EdgeInsets.all(12),
               itemCount: tweets.length,
               itemBuilder: (context, i) {
-                final t = tweets[i] is Map ? Map<String, dynamic>.from(tweets[i]) : <String, dynamic>{};
+                final t = tweets[i] is Map
+                    ? Map<String, dynamic>.from(tweets[i])
+                    : <String, dynamic>{};
                 final name = (t['name'] ?? _ownerName).toString();
                 final handle = (t['handle'] ?? 'au_user').toString();
                 final text = (t['text'] ?? '').toString();
@@ -3546,7 +4242,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                             backgroundColor: const Color(0xFF1D9BF0),
                             child: Text(
                               name.isNotEmpty ? name[0].toUpperCase() : 'X',
-                              style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 10),
@@ -3556,16 +4255,33 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                               children: [
                                 Text(
                                   name,
-                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w700, fontSize: 13),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 13,
+                                  ),
                                 ),
-                                Text('@$handle', style: const TextStyle(color: Colors.white54, fontSize: 11)),
+                                Text(
+                                  '@$handle',
+                                  style: const TextStyle(
+                                    color: Colors.white54,
+                                    fontSize: 11,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
                         ],
                       ),
                       const SizedBox(height: 10),
-                      Text(text, style: const TextStyle(color: Colors.white, fontSize: 13.5, height: 1.4)),
+                      Text(
+                        text,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13.5,
+                          height: 1.4,
+                        ),
+                      ),
                       const SizedBox(height: 10),
                       GestureDetector(
                         onTap: () {
@@ -3581,14 +4297,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         child: Row(
                           children: [
                             Icon(
-                              liked ? Icons.favorite_rounded : Icons.favorite_border_rounded,
+                              liked
+                                  ? Icons.favorite_rounded
+                                  : Icons.favorite_border_rounded,
                               color: liked ? Colors.pinkAccent : Colors.white54,
                               size: 16,
                             ),
                             const SizedBox(width: 6),
                             Text(
                               liked ? 'Disukai' : 'Suka',
-                              style: const TextStyle(color: Colors.white54, fontSize: 11),
+                              style: const TextStyle(
+                                color: Colors.white54,
+                                fontSize: 11,
+                              ),
                             ),
                           ],
                         ),
@@ -3626,10 +4347,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     padding: const EdgeInsets.all(14),
                     itemCount: notes.length,
                     itemBuilder: (context, i) {
-                      final n = notes[i] is Map ? Map<String, dynamic>.from(notes[i]) : <String, dynamic>{};
+                      final n = notes[i] is Map
+                          ? Map<String, dynamic>.from(notes[i])
+                          : <String, dynamic>{};
                       final id = (n['id'] ?? '${i + 1}').toString();
-                      final locked = n['locked'] == true && !_unlockedNoteIds.contains(id) && !widget.isTestRig;
-                      final title = (n['title'] ?? 'Catatan #${i + 1}').toString();
+                      final locked =
+                          n['locked'] == true &&
+                          !_unlockedNoteIds.contains(id) &&
+                          !widget.isTestRig;
+                      final title = (n['title'] ?? 'Catatan #${i + 1}')
+                          .toString();
                       final body = (n['body'] ?? '').toString();
 
                       return Container(
@@ -3638,7 +4365,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         decoration: BoxDecoration(
                           color: const Color(0xFF1C1C1E),
                           borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: Colors.amber.withValues(alpha: 0.4)),
+                          border: Border.all(
+                            color: Colors.amber.withValues(alpha: 0.4),
+                          ),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -3646,7 +4375,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                             Row(
                               children: [
                                 Icon(
-                                  locked ? Icons.lock_rounded : Icons.description_outlined,
+                                  locked
+                                      ? Icons.lock_rounded
+                                      : Icons.description_outlined,
                                   color: Colors.amberAccent,
                                   size: 16,
                                 ),
@@ -3671,7 +4402,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                               style: TextStyle(
                                 color: locked ? Colors.white54 : Colors.white,
                                 fontSize: 12.5,
-                                fontStyle: locked ? FontStyle.italic : FontStyle.normal,
+                                fontStyle: locked
+                                    ? FontStyle.italic
+                                    : FontStyle.normal,
                                 height: 1.4,
                               ),
                             ),
@@ -3699,21 +4432,27 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
           Expanded(
             child: photos.isEmpty
                 ? const Center(
-                    child: Text('Galeri foto masih kosong.', style: TextStyle(color: Colors.white70, fontSize: 13)),
+                    child: Text(
+                      'Galeri foto masih kosong.',
+                      style: TextStyle(color: Colors.white70, fontSize: 13),
+                    ),
                   )
                 : GridView.builder(
                     padding: const EdgeInsets.all(12),
                     itemCount: photos.length,
-                    gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-                      crossAxisCount: 2,
-                      crossAxisSpacing: 10,
-                      mainAxisSpacing: 10,
-                    ),
+                    gridDelegate:
+                        const SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 2,
+                          crossAxisSpacing: 10,
+                          mainAxisSpacing: 10,
+                        ),
                     itemBuilder: (context, i) {
                       final item = photos[i] is Map
                           ? Map<String, dynamic>.from(photos[i])
                           : <String, dynamic>{'caption': photos[i].toString()};
-                      final url = ApiService.getImageUrl(item['image_url']?.toString());
+                      final url = ApiService.getImageUrl(
+                        item['image_url']?.toString(),
+                      );
                       final cap = (item['caption'] ?? '').toString();
                       return Container(
                         decoration: BoxDecoration(
@@ -3733,7 +4472,13 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                       width: double.infinity,
                                       fit: BoxFit.cover,
                                     )
-                                  : const Center(child: Icon(Icons.photo_outlined, color: Colors.white54, size: 32)),
+                                  : const Center(
+                                      child: Icon(
+                                        Icons.photo_outlined,
+                                        color: Colors.white54,
+                                        size: 32,
+                                      ),
+                                    ),
                             ),
                             if (cap.isNotEmpty)
                               Padding(
@@ -3742,7 +4487,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                                   cap,
                                   maxLines: 2,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(color: Colors.white, fontSize: 11),
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 11,
+                                  ),
                                 ),
                               ),
                           ],
@@ -3772,7 +4520,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 final cp = cps[i];
                 final active = i == _activeCheckpointIdx;
                 final title = (cp['title'] ?? 'Checkpoint ${i + 1}').toString();
-                final scenesCount = (cp['scenes'] is List) ? (cp['scenes'] as List).length : 0;
+                final scenesCount = (cp['scenes'] is List)
+                    ? (cp['scenes'] as List).length
+                    : 0;
 
                 return GestureDetector(
                   onTap: () {
@@ -3788,15 +4538,25 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: active ? const Color(0xFF0A84FF).withValues(alpha: 0.25) : const Color(0xFF1C1C1E),
+                      color: active
+                          ? const Color(0xFF0A84FF).withValues(alpha: 0.25)
+                          : const Color(0xFF1C1C1E),
                       borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: active ? const Color(0xFF0A84FF) : Colors.white12),
+                      border: Border.all(
+                        color: active
+                            ? const Color(0xFF0A84FF)
+                            : Colors.white12,
+                      ),
                     ),
                     child: Row(
                       children: [
                         Icon(
-                          active ? Icons.radio_button_checked_rounded : Icons.schedule_rounded,
-                          color: active ? const Color(0xFF38BDF8) : Colors.white70,
+                          active
+                              ? Icons.radio_button_checked_rounded
+                              : Icons.schedule_rounded,
+                          color: active
+                              ? const Color(0xFF38BDF8)
+                              : Colors.white70,
                           size: 18,
                         ),
                         const SizedBox(width: 10),
@@ -3814,7 +4574,10 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                               ),
                               Text(
                                 '$scenesCount adegan cerita • Ketuk untuk buka',
-                                style: const TextStyle(color: Colors.white60, fontSize: 11),
+                                style: const TextStyle(
+                                  color: Colors.white60,
+                                  fontSize: 11,
+                                ),
                               ),
                             ],
                           ),
@@ -3858,7 +4621,20 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     runSpacing: 12,
                     alignment: WrapAlignment.center,
                     children: [
-                      for (final d in ['1', '2', '3', '4', '5', '6', '7', '8', '9', '*', '0', '#'])
+                      for (final d in [
+                        '1',
+                        '2',
+                        '3',
+                        '4',
+                        '5',
+                        '6',
+                        '7',
+                        '8',
+                        '9',
+                        '*',
+                        '0',
+                        '#',
+                      ])
                         _buildPinKey(
                           d,
                           onTap: () => setState(() {
@@ -3876,11 +4652,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                           final callScene = _activeScenes.firstWhere(
                             (s) => (s['type'] ?? '').toString() == 'call',
                             orElse: () => {
-                              'caller': _dialedDigits.isEmpty ? 'Kontak Cerita' : _dialedDigits,
-                              'transcript': 'Nomor yang kamu tuju sedang berada di luar jangkauan.',
+                              'caller': _dialedDigits.isEmpty
+                                  ? 'Kontak Cerita'
+                                  : _dialedDigits,
+                              'transcript':
+                                  'Nomor yang kamu tuju sedang berada di luar jangkauan.',
                             },
                           );
-                          _setPhoneState(IncomingCallPhoneState(callScene: callScene, accepted: true));
+                          _setPhoneState(
+                            IncomingCallPhoneState(
+                              callScene: callScene,
+                              accepted: true,
+                            ),
+                          );
                         },
                         child: Container(
                           width: 58,
@@ -3889,16 +4673,26 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                             color: Color(0xFF30D158),
                             shape: BoxShape.circle,
                           ),
-                          child: const Icon(Icons.call_rounded, color: Colors.white, size: 26),
+                          child: const Icon(
+                            Icons.call_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
                         ),
                       ),
                       if (_dialedDigits.isNotEmpty) ...[
                         const SizedBox(width: 20),
                         IconButton(
                           onPressed: () => setState(() {
-                            _dialedDigits = _dialedDigits.substring(0, _dialedDigits.length - 1);
+                            _dialedDigits = _dialedDigits.substring(
+                              0,
+                              _dialedDigits.length - 1,
+                            );
                           }),
-                          icon: const Icon(Icons.backspace_outlined, color: Colors.white70),
+                          icon: const Icon(
+                            Icons.backspace_outlined,
+                            color: Colors.white70,
+                          ),
                         ),
                       ],
                     ],
@@ -3933,19 +4727,31 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 Center(
                   child: Text(
                     _citySetting,
-                    style: const TextStyle(color: Colors.white, fontSize: 26, fontWeight: FontWeight.w700),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                    ),
                   ),
                 ),
                 const Center(
                   child: Text(
                     '24°',
-                    style: TextStyle(color: Colors.white, fontSize: 64, fontWeight: FontWeight.w200),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 64,
+                      fontWeight: FontWeight.w200,
+                    ),
                   ),
                 ),
                 const Center(
                   child: Text(
                     'Cerah Berawan • H:29° L:21°',
-                    style: TextStyle(color: Colors.white70, fontSize: 13, fontWeight: FontWeight.w600),
+                    style: TextStyle(
+                      color: Colors.white70,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 24),
@@ -3957,7 +4763,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                   ),
                   child: const Text(
                     'Udara malam di lokasi cerita terasa dingin. Periksa pesan dan catatan untuk petunjuk berikutnya.',
-                    style: TextStyle(color: Colors.white, fontSize: 12.5, height: 1.45),
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.5,
+                      height: 1.45,
+                    ),
                   ),
                 ),
               ],
@@ -3990,17 +4800,28 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     children: [
                       const Text(
                         'TANGGAL CERITA AKTIF',
-                        style: TextStyle(color: Color(0xFFFF453A), fontSize: 10.5, fontWeight: FontWeight.w800),
+                        style: TextStyle(
+                          color: Color(0xFFFF453A),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const SizedBox(height: 6),
                       Text(
                         _storyDate,
-                        style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 20,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const SizedBox(height: 4),
                       Text(
                         'Pukul $_storyClock • $_citySetting',
-                        style: const TextStyle(color: Colors.white70, fontSize: 12.5),
+                        style: const TextStyle(
+                          color: Colors.white70,
+                          fontSize: 12.5,
+                        ),
                       ),
                     ],
                   ),
@@ -4031,12 +4852,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     const SizedBox(height: 18),
                     Text(
                       'Playlist $_ownerName',
-                      style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
                     const SizedBox(height: 6),
                     Text(
                       'Late Night Drive • $_citySetting',
-                      style: const TextStyle(color: Colors.white60, fontSize: 12.5),
+                      style: const TextStyle(
+                        color: Colors.white60,
+                        fontSize: 12.5,
+                      ),
                     ),
                   ],
                 ),
@@ -4071,8 +4899,14 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                         radius: 24,
                         backgroundColor: const Color(0xFF0A84FF),
                         child: Text(
-                          _ownerName.isNotEmpty ? _ownerName[0].toUpperCase() : 'M',
-                          style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+                          _ownerName.isNotEmpty
+                              ? _ownerName[0].toUpperCase()
+                              : 'M',
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 18,
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 12),
@@ -4082,11 +4916,18 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                           children: [
                             Text(
                               _ownerName,
-                              style: const TextStyle(color: Colors.white, fontSize: 16, fontWeight: FontWeight.w800),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 16,
+                                fontWeight: FontWeight.w800,
+                              ),
                             ),
                             const Text(
                               'Apple Account, iCloud+, & Story Sync',
-                              style: TextStyle(color: Colors.white60, fontSize: 11.5),
+                              style: TextStyle(
+                                color: Colors.white60,
+                                fontSize: 11.5,
+                              ),
                             ),
                           ],
                         ),
@@ -4105,7 +4946,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                       SwitchListTile(
                         title: const Text(
                           'Mode Gelap (Dark Appearance)',
-                          style: TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w600),
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
                         ),
                         value: _phoneDark,
                         onChanged: (v) {
@@ -4124,17 +4969,25 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                               children: [
                                 const Text(
                                   'Liquid Glass Intensity',
-                                  style: TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
                                 ),
                                 Text(
                                   '${(_glassIntensity * 100).round()}%',
-                                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                                  style: const TextStyle(
+                                    color: Colors.white70,
+                                    fontSize: 12,
+                                  ),
                                 ),
                               ],
                             ),
                             Slider(
                               value: _glassIntensity,
-                              onChanged: (v) => setState(() => _glassIntensity = v),
+                              onChanged: (v) =>
+                                  setState(() => _glassIntensity = v),
                             ),
                           ],
                         ),
@@ -4148,7 +5001,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     backgroundColor: const Color(0xFFFF453A),
                     foregroundColor: Colors.white,
                     padding: const EdgeInsets.symmetric(vertical: 14),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
                   ),
                   onPressed: _promptRestartStory,
                   icon: const Icon(Icons.restart_alt_rounded, size: 18),
@@ -4166,11 +5021,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   }
 
   // ─── 15. INCOMING CALL OVERLAY ───
-  Widget _buildIncomingCallOverlay(Map<String, dynamic> callScene, bool accepted) {
+  Widget _buildIncomingCallOverlay(
+    Map<String, dynamic> callScene,
+    bool accepted,
+  ) {
     final caller = _resolveCharacterName(
-      (callScene['caller'] ?? callScene['sender'] ?? 'Unknown Caller').toString(),
+      (callScene['caller'] ?? callScene['sender'] ?? 'Unknown Caller')
+          .toString(),
     );
-    final transcript = (callScene['transcript'] ?? callScene['text'] ?? '...').toString();
+    final transcript = (callScene['transcript'] ?? callScene['text'] ?? '...')
+        .toString();
 
     return Container(
       width: double.infinity,
@@ -4187,7 +5047,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
           const SizedBox(height: 8),
           Text(
             caller,
-            style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 18,
+              fontWeight: FontWeight.w800,
+            ),
           ),
           const SizedBox(height: 4),
           Text(
@@ -4211,10 +5075,21 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     children: [
                       const Text(
                         'TRANSKRIP SUARA',
-                        style: TextStyle(color: Colors.amberAccent, fontSize: 10, fontWeight: FontWeight.w800),
+                        style: TextStyle(
+                          color: Colors.amberAccent,
+                          fontSize: 10,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
                       const SizedBox(height: 6),
-                      Text(transcript, style: const TextStyle(color: Colors.white, fontSize: 13, height: 1.4)),
+                      Text(
+                        transcript,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          height: 1.4,
+                        ),
+                      ),
                     ],
                   ),
                 ),
@@ -4235,28 +5110,56 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                     Container(
                       width: 54,
                       height: 54,
-                      decoration: const BoxDecoration(color: Color(0xFFFF453A), shape: BoxShape.circle),
-                      child: const Icon(Icons.call_end_rounded, color: Colors.white, size: 26),
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFF453A),
+                        shape: BoxShape.circle,
+                      ),
+                      child: const Icon(
+                        Icons.call_end_rounded,
+                        color: Colors.white,
+                        size: 26,
+                      ),
                     ),
                     const SizedBox(height: 4),
-                    Text(accepted ? 'Tutup' : 'Tolak', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                    Text(
+                      accepted ? 'Tutup' : 'Tolak',
+                      style: const TextStyle(
+                        color: Colors.white70,
+                        fontSize: 11,
+                      ),
+                    ),
                   ],
                 ),
               ),
               if (!accepted)
                 GestureDetector(
-                  onTap: () => _setPhoneState(IncomingCallPhoneState(callScene: callScene, accepted: true)),
+                  onTap: () => _setPhoneState(
+                    IncomingCallPhoneState(
+                      callScene: callScene,
+                      accepted: true,
+                    ),
+                  ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
                       Container(
                         width: 54,
                         height: 54,
-                        decoration: const BoxDecoration(color: Color(0xFF30D158), shape: BoxShape.circle),
-                        child: const Icon(Icons.call_rounded, color: Colors.white, size: 26),
+                        decoration: const BoxDecoration(
+                          color: Color(0xFF30D158),
+                          shape: BoxShape.circle,
+                        ),
+                        child: const Icon(
+                          Icons.call_rounded,
+                          color: Colors.white,
+                          size: 26,
+                        ),
                       ),
                       const SizedBox(height: 4),
-                      const Text('Angkat', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                      const Text(
+                        'Angkat',
+                        style: TextStyle(color: Colors.white70, fontSize: 11),
+                      ),
                     ],
                   ),
                 ),
@@ -4277,12 +5180,21 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          const Icon(Icons.power_settings_new_rounded, color: Colors.white54, size: 36),
+          const Icon(
+            Icons.power_settings_new_rounded,
+            color: Colors.white54,
+            size: 36,
+          ),
           const SizedBox(height: 18),
           Text(
             text,
             textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.white, fontSize: 15, height: 1.6, fontWeight: FontWeight.w600),
+            style: const TextStyle(
+              color: Colors.white,
+              fontSize: 15,
+              height: 1.6,
+              fontWeight: FontWeight.w600,
+            ),
           ),
           const SizedBox(height: 28),
           Wrap(
@@ -4307,7 +5219,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
               ),
               FilledButton.icon(
                 onPressed: _promptRestartStory,
-                style: FilledButton.styleFrom(backgroundColor: const Color(0xFF0A84FF)),
+                style: FilledButton.styleFrom(
+                  backgroundColor: const Color(0xFF0A84FF),
+                ),
                 icon: const Icon(Icons.restart_alt_rounded, size: 16),
                 label: const Text('Ulangi dari Awal'),
               ),
@@ -4338,7 +5252,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 child: const Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Icon(Icons.chevron_left_rounded, color: Color(0xFF0A84FF), size: 22),
+                    Icon(
+                      Icons.chevron_left_rounded,
+                      color: Color(0xFF0A84FF),
+                      size: 22,
+                    ),
                     Text(
                       'Home',
                       style: TextStyle(
@@ -4359,7 +5277,11 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
             child: Text(
               title,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: Colors.white, fontSize: 13.5, fontWeight: FontWeight.w700),
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13.5,
+                fontWeight: FontWeight.w700,
+              ),
             ),
           ),
           const Spacer(),
@@ -4376,11 +5298,19 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(Icons.person_pin_circle_rounded, size: 14, color: Color(0xFF0A84FF)),
+                    const Icon(
+                      Icons.person_pin_circle_rounded,
+                      size: 14,
+                      color: Color(0xFF0A84FF),
+                    ),
                     const SizedBox(width: 4),
                     Text(
                       _readerName,
-                      style: const TextStyle(color: Colors.white, fontSize: 11, fontWeight: FontWeight.bold),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 11,
+                        fontWeight: FontWeight.bold,
+                      ),
                     ),
                   ],
                 ),

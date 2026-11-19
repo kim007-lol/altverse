@@ -5,11 +5,13 @@ import '../../features/auth/screens/register_screen.dart';
 import '../../features/auth/screens/onboarding_screen.dart';
 import '../../features/auth/screens/role_choice_screen.dart';
 import '../../features/auth/screens/author_onboarding_screen.dart';
+import '../../features/author/studio/classic_playground_screen.dart';
 import '../../features/reader/screens/reading_screen.dart';
 import '../../features/reader/screens/design_theme_screen.dart';
 import '../../features/shared/screens/notification_screen.dart';
 import '../../shared/widgets/master_screen.dart';
 import '../services/auth_provider.dart';
+import 'classic_playground_route.dart';
 
 class AppRouter {
   AppRouter._();
@@ -26,7 +28,7 @@ class AppRouter {
       redirect: (context, state) {
         final location = state.matchedLocation;
         final loggedIn = auth.isLoggedIn;
-        final isPublic = location == '/' || location == '/login' || location == '/register' || location == '/onboarding';
+        final isPublic = location == '/' || location == '/login' || location == '/register' || location == '/onboarding' || location == classicPlaygroundPath;
 
         if (!loggedIn) {
           return isPublic ? null : '/login';
@@ -34,7 +36,12 @@ class AppRouter {
 
         final isAuthor = auth.role == 'author' || auth.role == 'admin';
         if (location == '/' || location == '/login' || location == '/register' || location == '/onboarding') {
-          if (auth.lastGoogleNewAccount) return '/role-choice';
+          if (auth.lastGoogleNewAccount) {
+            return keepClassicPlaygroundReturn('/role-choice', state.uri);
+          }
+          if (returnsToClassicPlayground(state.uri)) {
+            return classicPlaygroundPath;
+          }
           return isAuthor ? '/author-home' : '/home';
         }
         // Beranda harus cocok dengan peran; halaman lain memakai Navigator.push
@@ -45,6 +52,10 @@ class AppRouter {
       },
       routes: [
         GoRoute(path: '/', builder: (context, state) => const SplashScreen()),
+        GoRoute(
+          path: classicPlaygroundPath,
+          builder: (context, state) => const ClassicPlaygroundScreen(),
+        ),
         GoRoute(path: '/login', builder: (context, state) => const LoginScreen()),
         GoRoute(
           path: '/register',

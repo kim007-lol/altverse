@@ -2,7 +2,10 @@
 
 import React from "react";
 import type { ClassicAspectRatio } from "@/lib/classic-render-engine";
-import type { ClassicCastMember, ClassicPanelDocJson } from "@/lib/classic-studio-logic";
+import type {
+  ClassicCastMember,
+  ClassicPanelDocJson,
+} from "@/lib/classic-studio-logic";
 import { ClassicChatSlideCanvas } from "./ClassicChatSlideCanvas";
 import { ClassicEditorialSlideCanvas } from "./ClassicEditorialSlideCanvas";
 import { ClassicFase6SlideCanvas } from "./ClassicFase6SlideCanvas";
@@ -21,6 +24,7 @@ export interface ClassicSlideCanvasProps {
   docJson: ClassicPanelDocJson;
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
+  onMessageSelect?: (index: number) => void;
 }
 
 const POST_SKIN_SET = new Set([
@@ -64,7 +68,9 @@ const IMAGE_SKIN_SET = new Set([
   "cover",
 ]);
 
-export const ClassicSlideCanvas: React.FC<ClassicSlideCanvasProps> = (props) => {
+export const ClassicSlideCanvas: React.FC<ClassicSlideCanvasProps> = (
+  props,
+) => {
   const normalizedMode = (props.mode || "chat").trim().toLowerCase();
   const normalizedSkin = (props.skin || "").trim().toLowerCase();
   const fase6Mode = defaultModeForFase6Skin(normalizedSkin);
@@ -119,10 +125,10 @@ export const ClassicSlideCanvas: React.FC<ClassicSlideCanvasProps> = (props) => 
       normalizedSkin === "ios_lockscreen"
         ? "lockscreen"
         : CALL_SKIN_SET.has(normalizedSkin)
-        ? "call"
-        : normalizedMode === "lockscreen" || normalizedMode === "call"
-        ? normalizedMode
-        : "narration";
+          ? "call"
+          : normalizedMode === "lockscreen" || normalizedMode === "call"
+            ? normalizedMode
+            : "narration";
     return (
       <ClassicEditorialSlideCanvas
         mode={editorialMode}
@@ -166,6 +172,7 @@ export const ClassicSlideCanvas: React.FC<ClassicSlideCanvasProps> = (props) => 
       docJson={props.docJson}
       canvasRef={props.canvasRef}
       scale={props.scale}
+      onMessageSelect={props.onMessageSelect}
     />
   );
 };
