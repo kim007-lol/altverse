@@ -134,9 +134,10 @@ async function parseFetchResponse<T = any>(resp: Response): Promise<ApiResponse<
 export async function apiGet<T = any>(
   endpoint: string,
   params?: Record<string, string | number | boolean | undefined | null>,
-  options?: { forceRefresh?: boolean }
+  options?: { forceRefresh?: boolean; allowStaleFallback?: boolean }
 ): Promise<ApiResponse<T>> {
   const key = buildCacheKey(endpoint, params);
+  const inflightKey = options?.allowStaleFallback === false ? `${key}\0strict` : key;
   const session = sessionEpoch;
   const epoch = cacheEpoch;
   const now = Date.now();
@@ -148,7 +149,7 @@ export async function apiGet<T = any>(
     }
   }
 
-  const existing = inflightGets.get(key);
+  const existing = inflightGets.get(inflightKey);
   if (existing?.epoch === epoch) {
     return existing.promise as Promise<ApiResponse<T>>;
   }
@@ -172,7 +173,7 @@ export async function apiGet<T = any>(
     } catch {
       if (session !== sessionEpoch) return changedSession<T>();
       const fallback = staleCache.get(key);
-      if (fallback) return fallback.response as ApiResponse<T>;
+      if (fallback && options?.allowStaleFallback !== false) return fallback.response as ApiResponse<T>;
       return {
         success: false,
         statusCode: 0,
@@ -180,11 +181,11 @@ export async function apiGet<T = any>(
         data: null as unknown as T,
       };
     } finally {
-      if (inflightGets.get(key)?.requestId === requestId) inflightGets.delete(key);
+      if (inflightGets.get(inflightKey)?.requestId === requestId) inflightGets.delete(inflightKey);
     }
   })();
 
-  inflightGets.set(key, { epoch, requestId, promise });
+  inflightGets.set(inflightKey, { epoch, requestId, promise });
   return promise;
 }
 

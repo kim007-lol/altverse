@@ -3,6 +3,7 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
 import '../../reader/widgets/external_link_reader.dart';
 import '../widgets/episode_music_picker.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 
 class ModernExternalEpisodeScreen extends StatefulWidget {
   const ModernExternalEpisodeScreen({
@@ -201,7 +202,22 @@ class _ModernExternalEpisodeScreenState
   });
   @override
   Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: const Text('Tautan AU Modern')),
+    appBar: AppBar(
+      title: const Text('Tautan AU Modern'),
+      actions: [
+        IconButton(
+          tooltip: 'Ingatan dan kelanjutan AI',
+          onPressed: _id != null && !_disabled && !_hasUnsavedChanges
+              ? () => AiStoryPartnerSheet.show(
+                  context,
+                  seriesId: widget.seriesId,
+                  episodeId: _id,
+                )
+              : null,
+          icon: const Icon(Icons.psychology_outlined),
+        ),
+      ],
+    ),
     body: SafeArea(
       child: ListView(
         padding: const EdgeInsets.all(16),

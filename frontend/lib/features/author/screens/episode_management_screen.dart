@@ -10,6 +10,7 @@ import 'classic_studio_screen.dart';
 import 'modern_studio_screen.dart';
 import 'page_editor_screen.dart';
 import 'modern_external_episode_screen.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 
 class EpisodeManagementScreen extends StatefulWidget {
   final int seriesId;
@@ -91,7 +92,8 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           auScript: item['au_script']?.toString(),
           modernSourceType: '${item['modern_source_type'] ?? 'studio'}',
           externalUrl: '${item['external_url'] ?? ''}',
-          externalReviewStatus: '${item['external_review_status'] ?? 'pending_review'}',
+          externalReviewStatus:
+              '${item['external_review_status'] ?? 'pending_review'}',
         ),
       );
     }
@@ -250,6 +252,15 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
+            tooltip: 'Ingatan seri',
+            onPressed: () => AiStoryPartnerSheet.show(
+              context,
+              seriesId: widget.seriesId,
+              initialTab: 2,
+            ),
+            icon: const Icon(Icons.psychology_outlined),
+          ),
+          IconButton(
             icon: Icon(
               Icons.auto_stories_rounded,
               color: _sourceUrl.isNotEmpty
@@ -385,10 +396,21 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                     onTap: () => _openPreview(episode),
                     onEdit: () => _openPageEditor(episode),
                     onSettings: () => _openSettings(episode),
+                    onAi: () => AiStoryPartnerSheet.show(
+                      context,
+                      seriesId: widget.seriesId,
+                      episodeId: episode.id,
+                      onDraftChanged: (_) async {
+                        await _fetchSeriesMetaAndEpisodes();
+                        return mounted;
+                      },
+                    ),
                     onPublish:
                         episode.status == 'draft' &&
                             (episode.pagesCount > 0 ||
-                                (episode.modernSourceType == 'external_link' && episode.externalReviewStatus == 'approved') ||
+                                (episode.modernSourceType == 'external_link' &&
+                                    episode.externalReviewStatus ==
+                                        'approved') ||
                                 (episode.auScript != null &&
                                     episode.auScript!.isNotEmpty))
                         ? () => _publishEpisode(episode)
@@ -521,7 +543,11 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res.message.isNotEmpty ? res.message : 'Gagal menyimpan link referensi.'),
+          content: Text(
+            res.message.isNotEmpty
+                ? res.message
+                : 'Gagal menyimpan link referensi.',
+          ),
           backgroundColor: Colors.red,
         ),
       );
@@ -543,7 +569,13 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     final modernMode = _auType == 'modern' ? await _pickModernMode() : null;
     if (_auType == 'modern' && (modernMode == null || !mounted)) return;
     if (modernMode == 'external_link') {
-      await Navigator.push(context, MaterialPageRoute(builder: (_) => ModernExternalEpisodeScreen(seriesId: widget.seriesId)));
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              ModernExternalEpisodeScreen(seriesId: widget.seriesId),
+        ),
+      );
       if (mounted) _fetchSeriesMetaAndEpisodes();
       return;
     }
@@ -617,7 +649,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     try {
       final response = await ApiService.post(
         ApiEndpoints.authorEpisodes(widget.seriesId),
-        body: {'title': title, if (_auType == 'modern') 'modern_source_type': 'studio'},
+        body: {
+          'title': title,
+          if (_auType == 'modern') 'modern_source_type': 'studio',
+        },
       );
       if (response.success) {
         final payload = response.payload;
@@ -702,16 +737,38 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
 
   Future<String?> _pickModernMode() => showModalBottomSheet<String>(
     context: context,
-    builder: (sheet) => SafeArea(child: Padding(padding: const EdgeInsets.all(16), child: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('Cara membuat AU Modern', style: Theme.of(context).textTheme.titleLarge),
-      const SizedBox(height: 8),
-      ListTile(leading: const Icon(Icons.phone_iphone), title: const Text('Bangun di Modern Studio'),
-        subtitle: const Text('Buat karakter, aplikasi ponsel, dan alur cerita di Altverse.'),
-        onTap: () => Navigator.pop(sheet, 'studio')),
-      ListTile(leading: const Icon(Icons.link), title: const Text('Tempel tautan AU Modern'),
-        subtitle: const Text('Tampilkan cerita publik milikmu dengan interaksi episode Altverse.'),
-        onTap: () => Navigator.pop(sheet, 'external_link')),
-    ]))),
+    builder: (sheet) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              'Cara membuat AU Modern',
+              style: Theme.of(context).textTheme.titleLarge,
+            ),
+            const SizedBox(height: 8),
+            ListTile(
+              leading: const Icon(Icons.phone_iphone),
+              title: const Text('Bangun di Modern Studio'),
+              subtitle: const Text(
+                'Buat karakter, aplikasi ponsel, dan alur cerita di Altverse.',
+              ),
+              onTap: () => Navigator.pop(sheet, 'studio'),
+            ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Tempel tautan AU Modern'),
+              subtitle: const Text(
+                'Tampilkan cerita publik milikmu dengan interaksi episode Altverse.',
+              ),
+              onTap: () => Navigator.pop(sheet, 'external_link'),
+            ),
+          ],
+        ),
+      ),
+    ),
   );
 
   void _openPageEditor(_EpisodeDraft episode, {String? preferredMode}) async {
@@ -730,26 +787,52 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
       final mode = preferredMode ?? await _pickModernMode();
       if (!mounted || mode == null) return;
       if (mode == 'external_link') {
-        await Navigator.push(context, MaterialPageRoute(builder: (_) => ModernExternalEpisodeScreen(
-          seriesId: widget.seriesId, episodeId: episode.id, initialTitle: episode.title,
-          initialUrl: episode.externalUrl, initialReviewStatus: episode.externalReviewStatus,
-          initialCoinPrice: episode.coinPrice,
-        )));
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ModernExternalEpisodeScreen(
+              seriesId: widget.seriesId,
+              episodeId: episode.id,
+              initialTitle: episode.title,
+              initialUrl: episode.externalUrl,
+              initialReviewStatus: episode.externalReviewStatus,
+              initialCoinPrice: episode.coinPrice,
+            ),
+          ),
+        );
         if (mounted) _fetchSeriesMetaAndEpisodes();
         return;
       }
       if (episode.modernSourceType == 'external_link') {
-        final confirmed = await showDialog<bool>(context: context, builder: (dialog) => AlertDialog(
-          title: const Text('Beralih ke Modern Studio?'),
-          content: const Text('Episode ini akan memakai cerita dari Studio Altverse. Tautan eksternal tidak lagi menjadi sumber pembaca.'),
-          actions: [TextButton(onPressed: () => Navigator.pop(dialog, false), child: const Text('Batal')),
-            FilledButton(onPressed: () => Navigator.pop(dialog, true), child: const Text('Beralih ke Studio'))],
-        ));
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: const Text('Beralih ke Modern Studio?'),
+            content: const Text(
+              'Episode ini akan memakai cerita dari Studio Altverse. Tautan eksternal tidak lagi menjadi sumber pembaca.',
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: const Text('Batal'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: const Text('Beralih ke Studio'),
+              ),
+            ],
+          ),
+        );
         if (confirmed != true || !mounted) return;
-        final result = await ApiService.patch(ApiEndpoints.authorEpisodeUpdate(episode.id!), body: {'modern_source_type': 'studio'});
+        final result = await ApiService.patch(
+          ApiEndpoints.authorEpisodeUpdate(episode.id!),
+          body: {'modern_source_type': 'studio'},
+        );
         if (!mounted) return;
         if (!result.success) {
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(userMessage(result))));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(userMessage(result))));
           return;
         }
       }
@@ -1225,6 +1308,7 @@ class _EpisodeTile extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback onEdit;
   final VoidCallback onSettings;
+  final VoidCallback onAi;
   final VoidCallback? onPublish;
   final VoidCallback onDelete;
 
@@ -1234,6 +1318,7 @@ class _EpisodeTile extends StatelessWidget {
     required this.onTap,
     required this.onEdit,
     required this.onSettings,
+    required this.onAi,
     required this.onPublish,
     required this.onDelete,
   });
@@ -1312,7 +1397,11 @@ class _EpisodeTile extends StatelessWidget {
                     children: [
                       Text(
                         episode.modernSourceType == 'external_link'
-                            ? 'Tautan eksternal | ${episode.externalReviewStatus == 'approved' ? 'Disetujui' : episode.externalReviewStatus == 'rejected' ? 'Perlu perbaikan' : 'Menunggu peninjauan'}'
+                            ? 'Tautan eksternal | ${episode.externalReviewStatus == 'approved'
+                                  ? 'Disetujui'
+                                  : episode.externalReviewStatus == 'rejected'
+                                  ? 'Perlu perbaikan'
+                                  : 'Menunggu peninjauan'}'
                             : '${episode.pagesCount} halaman',
                         style: TextStyle(
                           fontSize: 11,
@@ -1356,14 +1445,26 @@ class _EpisodeTile extends StatelessWidget {
               tooltip: 'Edit Pages',
             ),
             // Settings button
-            IconButton(
-              icon: Icon(
-                Icons.settings_outlined,
-                size: 18,
-                color: tokens.textSecondary,
-              ),
-              onPressed: onSettings,
-              tooltip: 'Episode Settings',
+            PopupMenuButton<String>(
+              tooltip: 'Aksi episode',
+              icon: Icon(Icons.more_horiz, color: tokens.textSecondary),
+              onSelected: (action) {
+                if (action == 'ai') {
+                  onAi();
+                } else {
+                  onSettings();
+                }
+              },
+              itemBuilder: (_) => const [
+                PopupMenuItem(
+                  value: 'ai',
+                  child: Text('Diskusi dan ingatan episode'),
+                ),
+                PopupMenuItem(
+                  value: 'settings',
+                  child: Text('Pengaturan episode'),
+                ),
+              ],
             ),
             // Publish button (only for drafts with pages)
             if (onPublish != null)

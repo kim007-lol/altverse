@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { AppShell } from "@/components/layout/app-shell";
 import { EpisodeMusicPanel } from "@/components/shared/episode-music-panel";
+import { AIStoryPartner } from "@/components/studio/ai/ai-story-partner";
 import { ModernPhonePlayer } from "@/components/reader/modern-phone-player";
 import { apiPost } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
@@ -177,6 +178,7 @@ export function ModernStudio() {
             >
               <Redo2 size={17} />
             </button>
+            <AIStoryPartner episodeId={episodeId} seriesId={seriesId} mode="modern" disabled={!doc || cloning || publishing || studio.saving || Boolean(studio.recovery) || studio.conflict} beforeAI={async () => (await studio.save()) !== null} adoptAfterAI={studio.reloadFromAI} hasLocalChanges={studio.hasLocalChanges} target={selected ? {id:selected,label:String(doc?.script.flow.scenes.find((scene:Record<string,unknown>)=>scene.id===selected)?.title||"Adegan aktif")} : undefined} />
             <button className={s.button} disabled={!doc || cloning || publishing || studio.saving} onClick={() => void cloneEpisode("duplicate")}>Duplikat episode</button>
             <button className={s.button} disabled={!doc || cloning || publishing || studio.saving} onClick={() => void cloneEpisode("continuation")}>Episode lanjutan</button>
             <button className={s.button} onClick={backup} disabled={!doc}>

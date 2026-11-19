@@ -21,6 +21,7 @@ import '../studio/classic_fase4_editor_panel.dart';
 import '../studio/classic_fase6_editor_panel.dart';
 import '../studio/classic_fase6_logic.dart';
 import '../studio/classic_local_draft.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 import '../studio/classic_panel_tokens.dart';
 import '../studio/classic_post_editor_panel.dart';
 import '../studio/classic_qc_carousel_sheet.dart';
@@ -95,6 +96,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
   bool _exportingZip = false;
   String? _draftAccount;
   int _editGeneration = 0;
+  String? _aiSyncedSignature;
   Map<String, dynamic>? _recoveryDraft;
   bool _recoveryPending = false;
   ClassicLocalDraft? _importedPlayground;
@@ -263,9 +265,11 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     }
     final generation = _editGeneration;
     final local = await _loadEpisodeDraftLocal();
-    final pending = widget.playgroundDraft ?? await ClassicLocalDraftStore().load();
+    final pending =
+        widget.playgroundDraft ?? await ClassicLocalDraftStore().load();
     final account = _draftAccount;
-    final playground = account != null &&
+    final playground =
+        account != null &&
             pending != null &&
             pending.targetsEpisode(account, widget.seriesId, widget.episodeId)
         ? pending
@@ -331,6 +335,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
             _history = ClassicUndoStack(parsedPanels, maxSteps: 25);
             _loading = false;
           });
+          _aiSyncedSignature = _aiSignature();
           _syncInspectorControllersFromPanel(_selectedPanel);
           await _offerDraftRecovery(local);
           return;
@@ -338,21 +343,30 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         _classicSettings = Map<String, dynamic>.from(settings);
         _panelTemplates = templates;
         _cast = parsedChars;
-        if (local == null && playground != null && playground.panels.isNotEmpty &&
+        if (local == null &&
+            playground != null &&
+            playground.panels.isNotEmpty &&
             generation == _editGeneration) {
           setState(() {
             _aspectRatio = playground.aspectRatio;
             _watermarkCtrl.text = playground.watermarkText;
-            _history = ClassicUndoStack(playground.studioPanels(), maxSteps: 25);
+            _history = ClassicUndoStack(
+              playground.studioPanels(),
+              maxSteps: 25,
+            );
             _loading = false;
             if (_cast.isNotEmpty) _activeSpeakerKey = _cast.first.charKey;
           });
           _syncInspectorControllersFromPanel(_selectedPanel);
           await _saveEpisodeDraftLocal(_panels);
           if (mounted) {
-            ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
-              content: Text('Draf Playground dibuka. Tekan Simpan & Render untuk menyimpannya ke akun.'),
-            ));
+            ScaffoldMessenger.of(context).showSnackBar(
+              const SnackBar(
+                content: Text(
+                  'Draf Playground dibuka. Tekan Simpan & Render untuk menyimpannya ke akun.',
+                ),
+              ),
+            );
           }
           return;
         }
@@ -399,7 +413,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       if (draft['cast'] is List) {
         _cast = (draft['cast'] as List)
             .whereType<Map>()
-            .map((raw) => ClassicCastMember.fromJson(raw.cast<String, dynamic>()))
+            .map(
+              (raw) => ClassicCastMember.fromJson(raw.cast<String, dynamic>()),
+            )
             .toList();
       }
     }
@@ -462,7 +478,10 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         if (draft['cast'] is List) {
           _cast = (draft['cast'] as List)
               .whereType<Map>()
-              .map((raw) => ClassicCastMember.fromJson(raw.cast<String, dynamic>()))
+              .map(
+                (raw) =>
+                    ClassicCastMember.fromJson(raw.cast<String, dynamic>()),
+              )
               .toList();
         }
         _selectedIdx = ((draft['selected_index'] as num?)?.toInt() ?? 0).clamp(
@@ -750,18 +769,25 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       'sort_order': _cast.length,
     };
     if (existing == null) {
-      final response=await ApiService.post(
+      final response = await ApiService.post(
         ApiEndpoints.authorClassicCharacters(widget.seriesId),
         body: payload,
       );
-      if(!response.success){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(userMessage(response))));return;}
-      if(!mounted)return;
+      if (!response.success) {
+        if (mounted) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(userMessage(response))));
+        }
+        return;
+      }
+      if (!mounted) return;
       setState(() {
         _cast = [..._cast, result];
         _activeSpeakerKey = result.charKey;
       });
     } else {
-      final response=await ApiService.put(
+      final response = await ApiService.put(
         ApiEndpoints.authorClassicCharacterUpdate(
           widget.seriesId,
           existing.charKey,
@@ -770,9 +796,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       );
       if (!mounted) return;
       if (!response.success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(userMessage(response))),
-        );
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(SnackBar(content: Text(userMessage(response))));
         return;
       }
       setState(() {
@@ -797,7 +823,80 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     _commitPanels([..._panels, ...generated]);
   }
 
-  Future<bool> _syncAndRenderDirty() async {
+  Future<void> _openAi({bool inline = false}) async {
+    if (_saving || _loading || _recoveryPending) return;
+    if (_aiSyncedSignature != _aiSignature() &&
+        !await _syncAndRenderDirty(render: false)) {
+      return;
+    }
+    if (!mounted) return;
+    var generation = _editGeneration;
+    final account = _draftAccount;
+    bool current() {
+      if (!mounted || generation != _editGeneration || _saving) return false;
+      try {
+        return account == context.read<AuthProvider>().user?['id']?.toString();
+      } catch (_) {
+        return account == null;
+      }
+    }
+
+    if (!current()) return;
+    final targetId = (_selectedPanel ?? const <String, dynamic>{})['panel_uid']
+        ?.toString();
+    await AiStoryPartnerSheet.show(
+      context,
+      seriesId: widget.seriesId,
+      episodeId: widget.episodeId,
+      inlineTargetId: inline ? targetId : null,
+      isCanvasCurrent: current,
+      onDraftChanged: (_) async {
+        if (!current()) return false;
+        final response = await ApiService.get(
+          ApiEndpoints.authorEpisodeClassicStudio(widget.episodeId),
+          forceRefresh: true,
+        );
+        if (!current() || !response.success || response.payload is! Map) {
+          return false;
+        }
+        final data = (response.payload as Map).cast<String, dynamic>();
+        final panels = ((data['panels'] as List?) ?? [])
+            .whereType<Map>()
+            .map(
+              (p) => ClassicStudioLogic.fromServerPanel(
+                p.cast<String, dynamic>(),
+                fallbackRatio: _aspectRatio,
+              ),
+            )
+            .toList();
+        setState(() {
+          _history = ClassicUndoStack(panels, maxSteps: 25);
+          _knownServerUids = panels
+              .map((p) => '${p['panel_uid'] ?? ''}')
+              .where((id) => id.isNotEmpty)
+              .toSet();
+          _selectedIdx = panels.isEmpty
+              ? 0
+              : _selectedIdx.clamp(0, panels.length - 1);
+          _editGeneration++;
+          generation = _editGeneration;
+          _aiSyncedSignature = _aiSignature();
+        });
+        _syncInspectorControllersFromPanel(_selectedPanel);
+        await _clearEpisodeDraftLocal();
+        return true;
+      },
+    );
+  }
+
+  String _aiSignature() => jsonEncode({
+    'panels': _panels,
+    'ratio': _aspectRatio,
+    'watermark': _watermarkCtrl.text,
+    'settings': _classicSettings,
+  });
+
+  Future<bool> _syncAndRenderDirty({bool render = true}) async {
     if (_saving) return false;
     setState(() {
       _saving = true;
@@ -934,7 +1033,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       }
 
       final dirty = ClassicStudioLogic.findDirtyPanels(savedList);
-      for (var i = 0; i < dirty.length; i++) {
+      for (var i = 0; render && i < dirty.length; i++) {
         final panel = dirty[i];
         final pUid = panel['panel_uid']?.toString() ?? '';
         if (pUid.isEmpty || !mounted) continue;
@@ -1021,17 +1120,21 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
           'Urutan slide belum sesuai di server. Coba sinkronkan lagi.',
         );
       }
-      if (serverPanels.any(
-        (panel) =>
-            panel['needs_rerender'] == true ||
-            ['pending', 'failed'].contains(panel['render_status']),
-      )) {
+      if (render &&
+          serverPanels.any(
+            (panel) =>
+                panel['needs_rerender'] == true ||
+                ['pending', 'failed'].contains(panel['render_status']),
+          )) {
         throw StateError('Sebagian slide belum selesai dirender. Coba lagi.');
       }
       final unchanged = generation == _editGeneration;
       if (unchanged) {
-        if(mounted)setState(()=>_history=ClassicUndoStack(savedList,maxSteps:25));
+        if (mounted) {
+          setState(() => _history = ClassicUndoStack(savedList, maxSteps: 25));
+        }
         await _clearEpisodeDraftLocal();
+        _aiSyncedSignature = _aiSignature();
         final imported = _importedPlayground;
         if (imported != null) {
           try {
@@ -1046,7 +1149,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              dirty.isEmpty
+              !render
+                  ? 'Draf tersimpan. Render slide baru setelah meninjau hasil AI.'
+                  : dirty.isEmpty
                   ? 'Semua slide sudah tersimpan & sinkron!'
                   : '${dirty.length} slide 1080px berhasil dirender & disimpan!',
             ),
@@ -1059,7 +1164,15 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text(errorMessage(error,fallback:error is StateError && !error.message.contains('Exception') ? error.message : 'Belum berhasil menyimpan semua slide. Tulisanmu tetap tersimpan. Coba lagi.')),
+            content: Text(
+              errorMessage(
+                error,
+                fallback:
+                    error is StateError && !error.message.contains('Exception')
+                    ? error.message
+                    : 'Belum berhasil menyimpan semua slide. Tulisanmu tetap tersimpan. Coba lagi.',
+              ),
+            ),
             backgroundColor: Colors.redAccent,
           ),
         );
@@ -1228,9 +1341,14 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
       ..._classicSettings,
       'panel_templates': _panelTemplates,
     }, id);
-    final templates=ClassicFase6Logic.extractTemplatesFromSettings(updatedSettings);
-    if(!await _persistSeriesTemplates(templates)||!mounted)return;
-    setState((){_classicSettings=updatedSettings;_panelTemplates=templates;});
+    final templates = ClassicFase6Logic.extractTemplatesFromSettings(
+      updatedSettings,
+    );
+    if (!await _persistSeriesTemplates(templates) || !mounted) return;
+    setState(() {
+      _classicSettings = updatedSettings;
+      _panelTemplates = templates;
+    });
   }
 
   void _convertLegacyScriptManual() {
@@ -1598,7 +1716,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                   isScrollControlled: true,
                   builder: (context) => SafeArea(
                     child: SingleChildScrollView(
-                      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom + 16),
+                      padding: EdgeInsets.only(
+                        bottom: MediaQuery.viewInsetsOf(context).bottom + 16,
+                      ),
                       child: EpisodeMusicPicker(episodeId: widget.episodeId),
                     ),
                   ),
@@ -1606,7 +1726,10 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
               }
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'episode_music', child: Text('Musik latar episode')),
+              const PopupMenuItem(
+                value: 'episode_music',
+                child: Text('Musik latar episode'),
+              ),
               PopupMenuItem(
                 value: 'single_png',
                 enabled: cur != null && !_saving && !_exportingZip,
@@ -1638,6 +1761,23 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
           : ListView(
               padding: const EdgeInsets.all(14),
               children: [
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton.icon(
+                      onPressed: _saving || _recoveryPending ? null : _openAi,
+                      icon: const Icon(Icons.psychology_outlined),
+                      label: const Text('Teman Diskusi AI'),
+                    ),
+                    TextButton(
+                      onPressed: _saving || cur == null || _recoveryPending
+                          ? null
+                          : () => _openAi(inline: true),
+                      child: const Text('Poles panel ini dengan AI'),
+                    ),
+                  ],
+                ),
                 Row(
                   children: [
                     IconButton(
@@ -2168,7 +2308,11 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                             ),
                           )
                           .toList();
-                      _knownServerUids.addAll(mapped.map((p)=>'${p['panel_uid']??''}').where((uid)=>uid.isNotEmpty));
+                      _knownServerUids.addAll(
+                        mapped
+                            .map((p) => '${p['panel_uid'] ?? ''}')
+                            .where((uid) => uid.isNotEmpty),
+                      );
                       final next = [..._panels, ...mapped];
                       _commitPanels(next);
                       if (mapped.isNotEmpty) {

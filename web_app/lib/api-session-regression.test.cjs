@@ -98,3 +98,21 @@ test("late profile refresh cannot replace a newly selected account", async () =>
   await refresh;
   assert.equal(auth.getState().user.id, 2);
 });
+
+test("strict AI reads reject network failures while ordinary screens retain their stale fallback", async () => {
+  const {api, queue} = modules();
+  const endpoint = 'author/episodes/8/ai/state';
+  const initial = api.apiGet(endpoint);
+  queue[0].resolve(response({canvas: {fingerprint: 'old'}, can_undo: true}));
+  await initial;
+  const ordinary = api.apiGet(endpoint, undefined, {forceRefresh: true});
+  const strict = api.apiGet(endpoint, undefined, {forceRefresh: true, allowStaleFallback: false});
+  assert.equal(queue.length, 3, 'strict reads must not join an in-flight request with permissive fallback');
+  queue[1].reject(new Error('offline'));
+  queue[2].reject(new Error('offline'));
+  assert.equal((await ordinary).success, true);
+  const failed = await strict;
+  assert.equal(failed.success, false);
+  assert.equal(failed.statusCode, 0);
+  assert.equal(failed.data, null);
+});

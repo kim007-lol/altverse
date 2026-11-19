@@ -13,6 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { apiErrorMessage } from "@/lib/utils";
 import { externalDomainListError } from "@/lib/external-link-policy";
+import { AIStudioSettingsPanel } from "@/components/shared/ai-studio-settings-panel";
 import { Save, RotateCcw, Plus, Trash2, Coins, Sparkles } from "lucide-react";
 
 interface CoinPackage {
@@ -361,6 +362,7 @@ export default function SettingsPage() {
         )}
       </div>
 
+      <AIStudioSettingsPanel />
       {/* Custom Author Pro Packages (Including Lifetime) */}
       <Card>
         <CardHeader>

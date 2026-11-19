@@ -26,6 +26,7 @@ import { useThemeStore } from "@/lib/theme-store";
 import { AuthorEpisodeEditor } from "@/components/shared/author-episode-editor";
 import { externalReviewLabel } from "@/lib/external-link-reader";
 import { useAuthStore } from "@/lib/auth-store";
+import { AIStoryMemoryButton, AIStoryPartner } from "@/components/studio/ai/ai-story-partner";
 
 export default function AuthorEpisodeManagementPage() {
   const params = useParams();
@@ -147,6 +148,7 @@ export default function AuthorEpisodeManagementPage() {
             <Plus className="w-4 h-4" />
             <span>Tambah Episode Baru</span>
           </button>
+          <AIStoryMemoryButton seriesId={seriesId} />
         </div>
 
         {loadError && <div role="alert" className="pop-card space-y-3 p-4 text-sm">
@@ -276,6 +278,7 @@ export default function AuthorEpisodeManagementPage() {
                     )}
 
                     <button type="button" className="pop-btn-outline px-3 py-2 text-xs" onClick={() => { setEditingEpisode(ep); setShowCreateModal(true); }}>Edit episode & musik</button>
+                    {ep.modern_source_type === "external_link" && <AIStoryPartner episodeId={Number(ep.id)} seriesId={seriesId} mode="external" />}
 
                     {status !== "published" && (
                       <button

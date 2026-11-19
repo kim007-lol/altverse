@@ -24,6 +24,7 @@ import {
 } from '@/lib/api-client';
 import { useThemeStore } from '@/lib/theme-store';
 import { EpisodeMusicPanel } from '@/components/shared/episode-music-panel';
+import { AIStoryPartner } from '@/components/studio/ai/ai-story-partner';
 
 function AuthorPageEditorContent() {
   const params = useParams();
@@ -312,6 +313,7 @@ function AuthorPageEditorContent() {
         ) : (
           <>
         <EpisodeMusicPanel episodeId={episodeId} />
+        {isClassicSeries && <AIStoryPartner episodeId={episodeId} seriesId={effectiveSeriesId} mode="photo" disabled={isUploading} />}
 
         {/* Multi-Page Upload Dropzone */}
         <section className="pop-card p-6 text-center space-y-3 border-dashed border-2">

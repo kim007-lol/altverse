@@ -301,6 +301,22 @@ export function useModernDocument(
     store(next);
     setError("");
   };
+  const hasLocalChanges = () => Boolean(current.current && modernSnapshot(current.current) !== saved.current);
+  const reloadFromAI = async (): Promise<boolean> => {
+    if (!current.current || busy.current || recovery || conflict || hasLocalChanges()) {
+      setConflict(true); setError("Draf lokal berubah. Periksa pilihan versi sebelum memuat hasil AI dari akun."); return false;
+    }
+    const before = modernSnapshot(current.current), run = generation.current;
+    const response = await apiGet<any>("author/episodes/" + episodeId + "/modern-studio", undefined, { forceRefresh: true, allowStaleFallback: false });
+    if (run !== generation.current) return false;
+    if (!response.success || !response.data?.document) { setError(friendlyModernError(response)); return false; }
+    if (!current.current || modernSnapshot(current.current) !== before) { setConflict(true); setError("Draf lokal berubah saat hasil AI dimuat. Tulisanmu tetap disimpan di perangkat."); return false; }
+    const next = normalizeModernDocument(response.data.document), nextRevision = Number(response.data.revision);
+    if (!Number.isSafeInteger(nextRevision) || nextRevision < revisionRef.current) { setConflict(true); return false; }
+    current.current = next; saved.current = modernSnapshot(next); revisionRef.current = nextRevision;
+    setDocument(next); setRevision(nextRevision); setHistory([]); setFuture([]); setError("");
+    localStorage.removeItem(key); setStatus("Draf AI terkonfirmasi di akun; pembatalan tersedia melalui Teman AI"); return true;
+  };
   return {
     document,
     change,
@@ -321,5 +337,7 @@ export function useModernDocument(
     redo,
     canUndo: history.length > 0,
     canRedo: future.length > 0,
+    hasLocalChanges,
+    reloadFromAI,
   };
 }

@@ -185,7 +185,9 @@ void main() {
     tester,
   ) async {
     await open(tester);
-    await tester.tap(find.byIcon(Icons.settings_outlined));
+    await tester.tap(find.byTooltip('Aksi episode'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Pengaturan episode'));
     await tester.pumpAndSettle();
     expect(find.text('Status: Draft'), findsOneWidget);
     await tester.tap(find.text('Simpan Pengaturan'));

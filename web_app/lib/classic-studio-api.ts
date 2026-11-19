@@ -34,10 +34,12 @@ export interface ClassicStudioSessionData {
 }
 
 export async function fetchClassicStudioSession(
-  episodeId: number
+  episodeId: number,
+  options?: { allowStaleFallback?: boolean },
 ): Promise<ClassicStudioSessionData | null> {
   const res = await apiGet<any>(`author/episodes/${episodeId}/classic-studio`, undefined, {
     forceRefresh: true,
+    allowStaleFallback: options?.allowStaleFallback,
   });
   if (!res.success || !res.data) return null;
 

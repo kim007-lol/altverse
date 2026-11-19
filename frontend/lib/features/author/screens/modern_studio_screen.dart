@@ -14,6 +14,7 @@ import '../widgets/episode_music_picker.dart';
 import '../modern/modern_document.dart';
 import '../modern/modern_editors.dart';
 import '../modern/modern_errors.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 
 const List<String> kModernStudioSteps = [
   'Detail cerita',
@@ -101,6 +102,7 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       _generation = 0,
       _previewGeneration = 0;
   bool _loading = true, _saving = false, _dirty = false;
+  bool _serverLoaded = false;
   String _status = 'Memuat draf...', _detail = 'Cerita', _write = 'Adegan';
   Map<String, dynamic>? _recovery;
   String? _account;
@@ -160,6 +162,7 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       final data = modernMap(response.payload);
       if (response.success && data['document'] is Map) {
         if (generation == _generation) {
+          _serverLoaded = true;
           _doc = ModernDocument(modernMap(data['document']));
           _revision = (data['revision'] as num?)?.toInt() ?? 0;
           _publishedRevision =
@@ -229,6 +232,46 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
 
   void _phone(String key, dynamic value) =>
       _changed(() => _doc.setPhone(key, value));
+
+  Future<void> _openAi({String? inlineTarget}) async {
+    if (_loading || _saving || !_sameAccount) return;
+    if ((_dirty || !_serverLoaded) && !await _save()) return;
+    if (!mounted || _dirty || !_sameAccount) return;
+    var generation = _generation;
+    bool current() =>
+        mounted && _sameAccount && !_dirty && generation == _generation;
+    await AiStoryPartnerSheet.show(
+      context,
+      seriesId: widget.seriesId,
+      episodeId: widget.episodeId,
+      inlineTargetId: inlineTarget,
+      isCanvasCurrent: current,
+      onDraftChanged: (_) async {
+        if (!current()) return false;
+        final response = await _api.load(widget.episodeId);
+        if (!current() || !response.success) return false;
+        final data = modernMap(response.payload);
+        if (data['document'] is! Map) return false;
+        setState(() {
+          _doc = ModernDocument(modernMap(data['document']));
+          _serverLoaded = true;
+          _revision = (data['revision'] as num?)?.toInt() ?? _revision;
+          _publishedRevision =
+              (data['published_revision'] as num?)?.toInt() ??
+              _publishedRevision;
+          _generation++;
+          generation = _generation;
+          _previewGeneration++;
+          _status = 'Draf server setelah perubahan AI sudah dimuat';
+        });
+        try {
+          await _store?.clear();
+        } catch (_) {}
+        return true;
+      },
+    );
+  }
+
   Future<bool> _save() async {
     if (!_sameAccount) {
       _notify('Akun berubah. Draf tidak dikirim ke akun lain.');
@@ -268,6 +311,7 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
       }
       final data = modernMap(response.payload);
       setState(() {
+        _serverLoaded = true;
         _revision = (data['revision'] as num?)?.toInt() ?? _revision + 1;
         _publishedRevision =
             (data['published_revision'] as num?)?.toInt() ?? _publishedRevision;
@@ -457,6 +501,11 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
     appBar: AppBar(
       title: Text(widget.episodeTitle),
       actions: [
+        IconButton(
+          tooltip: 'Teman Diskusi AI',
+          onPressed: _loading || _saving ? null : _openAi,
+          icon: const Icon(Icons.psychology_outlined),
+        ),
         IconButton(
           tooltip: 'Try as Reader',
           onPressed: () => _tabs.animateTo(3),
@@ -871,6 +920,7 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
         initialSceneId: _repairScene,
         flow: _doc.flow,
         cast: _doc.cast,
+        onAiAssist: (id) => _openAi(inlineTarget: id),
         onChanged: (v) => _changed(() => _doc.setScript('flow', v)),
       ),
     ] else ...[

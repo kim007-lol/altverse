@@ -87,6 +87,7 @@ function harness(file = playerFile, saved = {}, apiOverrides = {}, injectedModul
     '@/components/reader/modern-phone-player': { ModernPhonePlayer: 'ModernPhonePlayer', IosRealIcon: 'IosRealIcon' },
     '@/components/layout/app-shell': { AppShell: 'AppShell' },
     '@/components/shared/episode-music-panel': { EpisodeMusicPanel: 'EpisodeMusicPanel' },
+    '@/components/studio/ai/ai-story-partner': { AIStoryPartner: 'AIStoryPartner' },
     '@/lib/error-helper': { formatApiErrorMessage: String },
     '@/lib/theme-store': { useThemeStore: (select) => select({ tokens: {} }) },
     '@/lib/auth-store': { useAuthStore: (select) => {
@@ -420,6 +421,52 @@ test('publish preparation stops on cross-device revision changes and quota error
   assert.equal(await studio.save(true), null);
   assert.equal(h.render().conflict, true);
   assert.match(h.render().error, /perangkat lain/);
+});
+
+test('AI draft adoption installs the confirmed server revision and clears native undo recovery', async () => {
+  const { normalizeModernDocument } = await import('../../lib/modern-document.ts');
+  const document = normalizeModernDocument({phone: {format_version: 2}, script: {format_version: 2, flow: {scenes: [{id: 'intro', type: 'chat', text: 'Pembuka'}]}}});
+  let response = {success: true, statusCode: 200, data: {document, revision: 2}};
+  const h = harness(studioHook, {}, {apiGet: async () => response, apiPut: async () => response});
+  h.render(); await new Promise(setImmediate);
+  let studio = h.render();
+  studio.change({...studio.document, phone: {...studio.document.phone, meta: {title: 'Sebelum AI'}}});
+  response = {success: true, statusCode: 200, data: {document: h.render().document, revision: 3}};
+  assert.equal(await h.render().save(), 3);
+  assert.equal(h.render().hasLocalChanges(), false);
+  const fromAI = normalizeModernDocument({...document, phone: {...document.phone, meta: {title: 'Draf AI terkonfirmasi'}}});
+  response = {success: true, statusCode: 200, data: {document: fromAI, revision: 4}};
+  assert.equal(await h.render().reloadFromAI(), true);
+  studio = h.render();
+  assert.equal(studio.revision, 4);
+  assert.equal(studio.document.phone.meta.title, 'Draf AI terkonfirmasi');
+  assert.equal(studio.canUndo, false);
+  assert.equal(studio.canRedo, false);
+  assert.equal(studio.hasLocalChanges(), false);
+  assert.equal(h.stored.has('altverse_modern_draft_author_7_v2'), false);
+});
+
+test('AI draft adoption preserves edits made before or during its server fetch', async () => {
+  const { normalizeModernDocument } = await import('../../lib/modern-document.ts');
+  const document = normalizeModernDocument({phone: {format_version: 2}, script: {format_version: 2, flow: {scenes: [{id: 'intro', type: 'chat', text: 'Pembuka'}]}}});
+  let get = async () => ({success: true, statusCode: 200, data: {document, revision: 2}});
+  const h = harness(studioHook, {}, {apiGet: (...args) => get(...args)});
+  h.render(); await new Promise(setImmediate);
+  let resolve;
+  get = () => new Promise(done => {resolve = done;});
+  const loading = h.render().reloadFromAI();
+  let studio = h.render();
+  studio.change({...studio.document, phone: {...studio.document.phone, meta: {title: 'Tulisan lokal terbaru'}}});
+  resolve({success: true, statusCode: 200, data: {document, revision: 3}});
+  assert.equal(await loading, false);
+  studio = h.render();
+  assert.equal(studio.document.phone.meta.title, 'Tulisan lokal terbaru');
+  assert.equal(studio.revision, 2);
+  assert.equal(studio.conflict, true);
+  assert.match(studio.error, /saat hasil AI dimuat/);
+  assert.match(h.stored.get('altverse_modern_draft_author_7_v2'), /Tulisan lokal terbaru/);
+  assert.equal(await studio.reloadFromAI(), false);
+  assert.equal(h.render().document.phone.meta.title, 'Tulisan lokal terbaru');
 });
 
 test('canonical reader keeps locked apps locked after phone unlock and hidden apps have no home entries', () => {

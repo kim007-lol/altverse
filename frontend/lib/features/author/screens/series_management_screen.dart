@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/app_theme.dart';
@@ -748,6 +749,13 @@ class _SeriesWorkCard extends StatelessWidget {
               color: tokens.surface,
               onSelected: (action) {
                 switch (action) {
+                  case 'ai_memory':
+                    AiStoryPartnerSheet.show(
+                      context,
+                      seriesId: id,
+                      initialTab: 2,
+                    );
+                    break;
                   case 'edit':
                     onEdit();
                     break;
@@ -762,6 +770,16 @@ class _SeriesWorkCard extends StatelessWidget {
                 }
               },
               itemBuilder: (context) => [
+                const PopupMenuItem(
+                  value: 'ai_memory',
+                  child: Row(
+                    children: [
+                      Icon(Icons.psychology_outlined, size: 18),
+                      SizedBox(width: 8),
+                      Text('Ingatan seri & AI'),
+                    ],
+                  ),
+                ),
                 const PopupMenuItem(
                   value: 'edit',
                   child: Row(

@@ -51,6 +51,7 @@ function harness(file, overrides = {}) {
     '@/lib/auth-store': { useAuthStore: () => ({ user: overrides.authUser === undefined ? { id: 9 } : overrides.authUser, isInitialized: overrides.authInitialized ?? true, refreshProfile: async () => {} }) },
     '@/components/layout/app-shell': { AppShell: 'AppShell' },
     '@/components/shared/author-episode-editor': { AuthorEpisodeEditor: 'AuthorEpisodeEditor' },
+    '@/components/studio/ai/ai-story-partner': { AIStoryPartner: 'AIStoryPartner', AIStoryMemoryButton: 'AIStoryMemoryButton' },
     '@/lib/modern-document': { characterList: () => [] },
     '@/components/shared/user-nameplate': { UserNameplate: 'UserNameplate' },
     '@/components/reader/modern-phone-player': { ModernPhonePlayer: 'ModernPhonePlayer' },

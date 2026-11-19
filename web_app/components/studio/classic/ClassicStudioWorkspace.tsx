@@ -1,6 +1,7 @@
 "use client";
 
 import { EpisodeMusicPanel } from "@/components/shared/episode-music-panel";
+import { AIStoryPartner } from "@/components/studio/ai/ai-story-partner";
 import React, {
   useCallback,
   useEffect,
@@ -292,6 +293,13 @@ export function ClassicStudioWorkspace() {
   const [canvasScale, setCanvasScale] = useState(0.7);
   const latestPanelsRef = useRef<ClassicPanelRecord[]>([]);
   const syncedDraftRef = useRef("");
+  const studioIdentity = `${user?.id || 0}:${episodeId}`;
+  const studioIdentityRef = useRef(studioIdentity);
+  studioIdentityRef.current = studioIdentity;
+  useEffect(() => {
+    studioIdentityRef.current = studioIdentity;
+    return () => { if (studioIdentityRef.current === studioIdentity) studioIdentityRef.current = ""; };
+  }, [studioIdentity]);
   const importedPlaygroundRef = useRef<string | null>(null);
   const episodeStorage = useMemo(
     () => ({
@@ -1212,7 +1220,7 @@ export function ClassicStudioWorkspace() {
   };
 
   const syncAndRenderDirtySlides = async (): Promise<boolean> => {
-    if (!episodeId || saving || recoveryDraft) return false;
+    if (!episodeId || loading || saving || recoveryDraft) return false;
     setSaving(true);
     setPanelErrors({});
     try {
@@ -1291,6 +1299,23 @@ export function ClassicStudioWorkspace() {
     }
   };
 
+  const reloadAfterAI = async (): Promise<boolean> => {
+    const owner = studioIdentity;
+    const before = draftFingerprint(latestPanelsRef.current);
+    const beforeUids = new Set(latestPanelsRef.current.flatMap(panel => panel.panel_uid ? [panel.panel_uid] : []));
+    const selectedUid = latestPanelsRef.current[selectedIdx]?.panel_uid;
+    if (saving || recoveryDraft || before !== syncedDraftRef.current) return false;
+    const session = await fetchClassicStudioSession(episodeId, {allowStaleFallback: false});
+    if (studioIdentityRef.current !== owner || !session || draftFingerprint(latestPanelsRef.current) !== before) return false;
+    latestPanelsRef.current = session.panels;
+    knownServerUidsRef.current = new Set(session.panels.flatMap(panel => panel.panel_uid ? [panel.panel_uid] : []));
+    syncedDraftRef.current = draftFingerprint(session.panels, session.aspectRatio, session.watermarkText);
+    setHistory(createClassicUndoHistory(session.panels, 25)); setAspectRatio(session.aspectRatio); setWatermarkText(session.watermarkText);
+    const firstNew = session.panels.findIndex(panel => panel.panel_uid && !beforeUids.has(panel.panel_uid));
+    const retained = session.panels.findIndex(panel => panel.panel_uid === selectedUid);
+    setCharacters(session.characters); setSelectedIdx(firstNew >= 0 ? firstNew : retained >= 0 ? retained : Math.max(0, Math.min(selectedIdx, session.panels.length-1))); setLastSavedAt(null); clearLocalClassicDraft(episodeStorage); return true;
+  };
+
   const handleOpenQc = async()=>{
     if(saving||qcRendering||!panels.length)return;
     qcImages.forEach(url=>URL.revokeObjectURL(url));setQcImages([]);setQcError("");setQcIdx(selectedIdx);setShowQcCarousel(true);setQcRendering(true);setSaving(true);
@@ -1304,7 +1329,7 @@ export function ClassicStudioWorkspace() {
     const res = await apiPost<any>(`author/episodes/${episodeId}/publish`, {});
     if (res.success) {
       toast.success("Episode AU Classic dipublish sebagai carousel 1080px!");
-      router.back();
+      router.push(seriesId ? `/author/series/${seriesId}/episodes` : "/author/series");
     } else {
       toast.error(res.message || "Gagal menerbitkan episode.");
     }
@@ -1389,6 +1414,7 @@ export function ClassicStudioWorkspace() {
             </div>
 
             <div className={workspaceStyles.headerActions}>
+              <AIStoryPartner episodeId={episodeId} seriesId={seriesId} mode="classic" disabled={loading || saving || Boolean(recoveryDraft)} beforeAI={syncAndRenderDirtySlides} adoptAfterAI={reloadAfterAI} hasLocalChanges={() => draftFingerprint(latestPanelsRef.current) !== syncedDraftRef.current} target={selectedPanel?.panel_uid ? {id:selectedPanel.panel_uid,label:`Slide ${selectedIdx+1}`} : undefined} />
               <button
                 type="button"
                 onClick={() => setHistory((h) => h.undo())}
@@ -1472,7 +1498,7 @@ export function ClassicStudioWorkspace() {
               <button
                 type="button"
                 onClick={syncAndRenderDirtySlides}
-                disabled={saving || Boolean(recoveryDraft)}
+                disabled={loading || saving || Boolean(recoveryDraft)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500/20 border border-indigo-400/40 px-3 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50"
               >
                 <Save className="h-3.5 w-3.5" />
@@ -1482,7 +1508,7 @@ export function ClassicStudioWorkspace() {
               <button
                 type="button"
                 onClick={handlePublish}
-                disabled={saving || Boolean(recoveryDraft)}
+                disabled={loading || saving || Boolean(recoveryDraft)}
                 className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-400 disabled:opacity-50"
               >
                 <Send className="h-3.5 w-3.5" />

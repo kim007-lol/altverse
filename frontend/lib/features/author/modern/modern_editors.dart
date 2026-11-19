@@ -763,11 +763,13 @@ class ModernFlowComposer extends StatefulWidget {
     required this.flow,
     required this.onChanged,
     required this.cast,
+    this.onAiAssist,
   });
   final String? initialSceneId;
   final Map<String, dynamic> flow;
   final ValueChanged<Map<String, dynamic>> onChanged;
   final List<Map<String, dynamic>> cast;
+  final ValueChanged<String>? onAiAssist;
   @override
   State<ModernFlowComposer> createState() => _ModernFlowComposerState();
 }
@@ -1069,6 +1071,15 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
       key: ValueKey(scene['id']),
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (widget.onAiAssist != null)
+          Align(
+            alignment: Alignment.centerLeft,
+            child: TextButton.icon(
+              onPressed: () => widget.onAiAssist!('${scene['id']}'),
+              icon: const Icon(Icons.psychology_outlined),
+              label: const Text('Poles adegan ini dengan AI'),
+            ),
+          ),
         Row(
           children: [
             TextButton.icon(
