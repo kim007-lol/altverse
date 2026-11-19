@@ -17,7 +17,15 @@
 - Keamanan Finansial: QRIS Dinamis merchant `himstore` (NMID `ID1026562324149`) dan nomor konfirmasi WhatsApp Admin `085755334065`.
 
 ## 4. COMMANDS
-- Backend: `cd backend_golang && go test ./...`
-- Frontend: `cd frontend && flutter test`
-- Frontend Analyzer: `cd frontend && dart analyze lib`
+- Backend Go: `go -C backend_golang test -count=1 ./dto/... ./pkg/... ./helper/... ./middleware/... ./repositories/... ./controllers/... ./services/... ./routes/...`
+- Web App: `cd web_app && npx tsc --noEmit && node --experimental-strip-types --test lib/*.test.ts lib/*.test.cjs components/reader/modern-phone-player.test.cjs && npm run lint && npm run build`
+- Web Admin: `cd web_admin && npx tsc --noEmit && npm run lint && npm run build`
+- Flutter Mobile: `cd frontend && flutter analyze && flutter test`
+
+## 5. ACTIVE DOCUMENTATION REFERENCES
+- AU Studio handoff terbaru (`2026-11-19`): `docs/AU_STUDIO_HANDOFF_2026-11-19.md`
+- AU Studio Knowledge Base: `docs/AU_STUDIO_KNOWLEDGE_DAN_STATUS.md`
+- Matriks kemampuan AU Modern: `docs/research/2026-11-19-modern-capability-matrix.md`
+- Web User Final & QC Guide: `docs/DOKUMENTASI_FINAL_WEB_USER_QC.md`
+- Indeks Dokumentasi Repo: `docs/README.md`
 

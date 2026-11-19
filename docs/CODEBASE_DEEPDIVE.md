@@ -4,6 +4,8 @@
 **Cakupan:** `backend_golang/` (~12k LOC Go), `frontend/` (~26k LOC Dart, 66 file), `web_admin/` (~3k LOC TS/TSX), migrasi SQL, dan dokumentasi repo.
 **Metode:** pembacaan statis seluruh jalur inti + verifikasi silang klaim + `go build ./...` dan `go test ./...` (lulus). Backend tidak dijalankan runtime karena butuh Postgres/Redis/R2.
 
+> **Catatan Status (16 November 2026):** Dokumen ini merupakan snapshot audit awal (29 Okt - 3 Nov 2026); sebagian besar temuan di bagian awal (seperti logout, gamifikasi, dan Google Auth) telah diperbaiki pada fase selanjutnya. Untuk status arsitektur terkini per 16 November 2026 (AU Modern & Classic Studio, `web_app`, paritas Flutter QC-9, dan backlog aktif), lihat [AU_STUDIO_KNOWLEDGE_DAN_STATUS.md](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md) dan [DOKUMENTASI_FINAL_WEB_USER_QC.md](DOKUMENTASI_FINAL_WEB_USER_QC.md).
+
 ---
 
 ## 0. Ringkasan eksekutif

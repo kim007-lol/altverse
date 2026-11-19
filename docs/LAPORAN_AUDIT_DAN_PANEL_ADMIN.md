@@ -3,6 +3,8 @@
 **Tanggal Penyelesaian**: 5 November 2026  
 **Cakupan Sistem**: Backend Go (`backend_golang`), Frontend Flutter (`frontend`), Web Admin Next.js (`web_admin`), Database PostgreSQL (Supabase), dan Object Storage Cloudflare R2 (`aureader`).
 
+> **Catatan Pembaruan (16 November 2026):** Dokumen ini mencatat milestone audit 5 November 2026. Pembaruan lanjutan pada `web_admin` (guard role admin login, `429 Retry-After`, `tx.created_at`, proof image & thumbnail reset, brand AltVerse) serta status keseluruhan AU Studio per 16 November 2026 dirangkum di [AU_STUDIO_KNOWLEDGE_DAN_STATUS.md](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md).
+
 ---
 
 ## 1. RINGKASAN EKSEKUTIF

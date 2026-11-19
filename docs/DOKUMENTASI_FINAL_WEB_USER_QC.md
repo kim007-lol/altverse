@@ -1,6 +1,8 @@
 # Dokumentasi Final Web User (`web_app`) & Panduan QC
 
-Dokumen ini merupakan panduan serah-terima untuk tim atau agent QC guna menguji aplikasi web pengguna Altverse (`web_app/`). Perbaikan dasar media, episode, discovery, dan share link sudah aktif di `server-kimm` pada tag **`2026.11.16.1`**, sedangkan perbaikan lanjutan **Google Sign-In/Sign-Up (`/login`, `/register`, `GoogleSignInButton`, header COOP, `?next=`)** berada di working tree lokal menunggu izin deploy tag **`2026.11.16.2`**.
+Dokumen ini merupakan panduan serah-terima untuk tim atau agent QC guna menguji aplikasi web pengguna Altverse (`web_app/`). Pembaruan terakhir: **19 November 2026, WIB**. Perbaikan Classic/Modern Studio, external wrapper, BGM, QRIS manual, penggantian bukti bayar, serta validasi akses lintas Go, Next.js, dan Flutter telah diuji lokal sesuai cakupan di bawah. Hasil ini tidak menyatakan patch sudah di-deploy.
+
+Status `server-kimm` tag **`2026.11.16.1`** di bagian lingkungan dan smoke test adalah **snapshot pengamatan 16 November 2026**, bukan pemeriksaan ulang produksi pada 19 November. Perbaikan lokal Google Auth, QC-8, QC-9, dan Studio lanjutan tetap dibedakan dari snapshot produksi tersebut. Rujukan lanjutan: [handoff 19 November](AU_STUDIO_HANDOFF_2026-11-19.md), [Knowledge Base AU Studio](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md), dan [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). Status Limited dalam matriks belum dianggap selesai.
 
 ---
 
@@ -8,12 +10,12 @@ Dokumen ini merupakan panduan serah-terima untuk tim atau agent QC guna menguji 
 
 | Komponen | Nilai / Status Terverifikasi (`2026-11-16`) |
 | --- | --- |
-| Web User (Produksi Aktif) | `https://altverse.web.id` (`altverse-web:2026.11.16.1`, `Up`; patch Google Auth lokal siap deploy setelah izin user) |
-| API Gateway (Produksi) | `https://api.altverse.web.id/api/v1` (`altverse-api:2026.11.16.1`, `Up`, `healthy`) |
+| Web User (Snapshot Produksi 16 November) | `https://altverse.web.id` (`altverse-web:2026.11.16.1`, saat diperiksa `Up`) |
+| API Gateway (Snapshot Produksi 16 November) | `https://api.altverse.web.id/api/v1` (`altverse-api:2026.11.16.1`, saat diperiksa `Up`, `healthy`) |
 | CDN Media R2 | `https://img.altverse.web.id` |
 | Folder Source Web User | `web_app/` (`Next.js 16.2.9`, React `19.2.4`, TypeScript `5`, port internal `3001`) |
 | Backend Pasangan Discovery & Auth | `backend_golang/controllers/reader/discover_controller.go`, `backend_golang/controllers/shared/google_auth_controller.go` |
-| Catatan Workspace Lokal | Patch lanjutan Google Sign-In/Sign-Up + COOP berada di working tree lokal dan belum di-deploy ke `server-kimm` |
+| Catatan Workspace Lokal 19 November | Patch Google Auth, Classic/Modern Studio, external reader, BGM, dan pembayaran berada di working tree lokal; tidak ada deploy produksi pada sesi QC ini |
 
 ---
 
@@ -82,10 +84,20 @@ Masalah sebelumnya: gambar panel atau cover dianggap hilang saat browsing cepat 
     - Menjaga guard keamanan backend `403 email_requires_password` (tidak otomatis menggabungkan akun Google ke akun password yang sudah ada tanpa login password lebih dulu).
   - **Prasyarat Infrastruktur Google Cloud Console (Wajib untuk Live Domain)**:
     - Pengujian live CDP pada `https://altverse.web.id/login` menunjukkan Google Client ID produksi (`162738627648-log3vnc3h42qvr9ob9jqd6vq2q8701dj.apps.googleusercontent.com`) menerima respons HTTP `403` dari `accounts.google.com/gsi/button` dengan log `[GSI_LOGGER]: The given origin is not allowed for the given client ID.` dan popup `origin_mismatch`. Pastikan `https://altverse.web.id` (serta origin dev lokal bila perlu, mis. `http://localhost:3000`) sudah ditambahkan di **Authorized JavaScript origins** pada Google Cloud Console OAuth 2.0 Web Client ID tersebut.
-  - **Isolasi Cache Antar Akun** ([auth-store.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/auth-store.ts)): `setUser` dan `refreshProfile` memanggil `clearAllApiCaches()` setiap kali `user?.id` berubah agar data pribadi (dompet, riwayat, bookmark) tidak bocor antar akun.
+  - **Isolasi Cache Antar Akun** ([auth-store.ts](../web_app/lib/auth-store.ts), [api-client.ts](../web_app/lib/api-client.ts)): pembaruan 19 November membatasi cache dan in-flight request berdasarkan epoch sesi/cache serta perubahan ID pengguna. Respons refresh profile lama tidak dapat memasang ulang identitas akun sebelumnya. Reader juga membersihkan payload lama ketika sesi atau akses berubah.
   - **Header Keamanan & Cache Dokumen HTML** ([next.config.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/next.config.ts)): `output: "standalone"`, `Cross-Origin-Opener-Policy: same-origin-allow-popups` (menjaga koneksi `window.opener` popup OAuth Google), `X-Frame-Options: DENY`, `Content-Security-Policy: frame-ancestors 'none'`, `X-Content-Type-Options: nosniff`, dan `Cache-Control: no-cache, must-revalidate` untuk dokumen non-aset statis.
 
 ---
+
+### 2.5 Pembaruan Studio, External Reader, BGM, dan Bukti Bayar pada 19 November
+
+- **Mode AU Modern per episode**: author memilih Modern Studio atau `external_link`, memeriksa URL publik, dan melihat status review. Sumber baru atau berubah menjadi draf `pending_review`; domain hosting terpercaya tetap memerlukan pemeriksaan isi. Duplikat sumber ditinjau manual dengan konfirmasi hak, bukan auto-ban.
+- **Kontrak dan konkurensi**: URL navigasi mempertahankan slash/fragment yang bermakna, sedangkan `normalized_url` dipakai untuk review dan deteksi duplikat. `expected_external_revision` menjaga save dan keputusan admin; pergantian mode turut menginvalidasi revisi native agar editor lama tidak menerbitkan sumber yang salah.
+- **Wrapper reader**: Web memakai iframe sandbox jika embed diizinkan situs, atau kartu sumber dan tombol tab baru bila diblokir. Flutter memakai WebView dengan navigasi terbatas pada origin sumber. Info sumber, laporan, bookmark, like, dan navigasi episode tetap tersedia. Domain internal Altverse beserta subdomain, tujuan privat, shortener, dan berkas unduhan ditolak oleh lapisan validasi server.
+- **Paywall dan durasi baca**: URL, domain, dan BGM disembunyikan sebelum akses. GET awal dan tracking lama tidak menghitung view/XP external reader. Endpoint `external-read` memerlukan token bertanda tangan yang terikat sumber/revisi/viewer dan telah berumur minimal 15 detik di server. Klien hanya mengakumulasi waktu ketika cerita dimuat dan tampilan aktif; akses diperiksa ulang saat pencatatan.
+- **BGM empat mode**: satu picker upload/URL digunakan untuk Classic upload, Classic Studio, Modern Studio, dan Modern external link. Reader mengonsumsi `music_path`/`music_title` top-level setelah akses diberikan. Pada sumber eksternal, musik menunggu tindakan Putar. Revoke, pergantian akun, refetch gagal, dan keluar reader membersihkan sumber serta media lama.
+- **QRIS manual dan penggantian bukti**: pilih paket -> Bayar -> modal QRIS terikat order -> unggah screenshot wajib -> konfirmasi WhatsApp -> review admin. Penggantian bukti tetap privat, tidak otomatis mengaktifkan koin/Pro, dan pembersihan bukti lama tidak boleh menghapus referensi aktif. Respons upload lama tidak boleh memasang bukti pada order lain.
+- **Batas perlindungan**: paywall hanya menahan pengiriman URL melalui Altverse. URL publik yang sudah diketahui tetap dapat dibuka di luar aplikasi, dan isi pihak ketiga dapat berubah setelah review. Token 15 detik membuktikan waktu sejak masuk yang diverifikasi server, bukan perhatian manusia terhadap halaman lintas origin.
 
 ## 3. Peta Route `web_app` untuk Cakupan QC
 
@@ -133,6 +145,8 @@ Masalah sebelumnya: gambar panel atau cover dianggap hilang saat browsing cepat 
 3. **Alur Episode Terkunci (Paywall) & Wallet / Author Pro**:
    - Buka episode terkunci saat belum login dan saat koin tidak cukup vs cukup: pastikan banner paywall tampil dengan preview pages (jika ada), dan setelah unlock halaman langsung terbuka tanpa harus refresh manual.
    - Uji alur order QRIS di `/wallet` dan `/author/pro`: pastikan modal QR tidak terbuka bila pembuatan order ditolak backend, dan tombol submit proof terkunci selama upload.
+   - Ganti screenshot bukti pada order yang sama, tutup/buka modal, dan coba order lain: preview, referensi tersimpan, dan tautan WhatsApp harus tetap terkait order aktif. Bukti baru tidak boleh menyetujui transaksi secara otomatis.
+   - Untuk Modern external link, pastikan paywall tidak membuat iframe/WebView atau memuat BGM. Setelah unlock, uji sumber embeddable dan fallback. Revoke akses lalu simulasikan refetch gagal: sumber dan musik lama wajib hilang.
 
 ### Prioritas P1 (Alur Utama Reader, Author, & Share Link)
 4. **Share Link, Deep-Link Panel, & Domain `altverse.web.id`**:
@@ -159,15 +173,38 @@ Masalah sebelumnya: gambar panel atau cover dianggap hilang saat browsing cepat 
 
 ---
 
-## 5. Hasil Uji Otomatis & Smoke Test Produksi Terkini
+## 5. Hasil Verifikasi Lokal dan Snapshot Historis
 
-Perintah verifikasi berikut dijalankan langsung setelah edit terakhir pada patch lokal Google Sign-In/Sign-Up + COOP:
+### Hasil lokal terbaru: 19 November 2026
+
+| Cakupan | Hasil teramati | Bukti lokal |
+| --- | --- | --- |
+| Go full suite | 986 test lulus, 33 package | `.tasks/go-20261119-final.log` |
+| Web unit dan komponen | 277/277 lulus, 21 suite | `scratch/real-runtime-qc-20261119/web-unit-final.log` (UTF-16) |
+| Web TypeScript, lint, production build | TypeScript lulus; ESLint 0 error/721 warning; build lulus, 31 halaman statis | `scratch/real-runtime-qc-20261119/{web-eslint-final.json,real-web-build.log}` |
+| Flutter full suite dan analyzer | 306/306 lulus; No issues found | `.tasks/flutter-test-20261119-final.log`, `.tasks/flutter-analyze-20261119-final.log` |
+| Android debug APK | Build lulus; APK lokal 192.777.829 byte | `.tasks/android-build-20261119-final.log`; `frontend/build/app/outputs/flutter-apk/app-debug.apk` |
+| Web Admin | 6 unit test lulus; TypeScript lulus; lint 0 error/5 warning; build lulus, 15 halaman statis | `.tasks/admin-qc-20261119-report.md`, `.tasks/proof-registry-qc-20261119.md` |
+
+Browser QC Chromium memakai API dan sesi mock pada desktop 1440 serta mobile 390 untuk external wrapper dan BGM Classic/Modern. Cakupan mencakup editor sumber, paywall/unlock, iframe atau fallback, Info Sumber/laporan, kontrol musik, dan qualified read. JSON dan screenshot: `scratch/external-web-qc-20261119/`; script: `scratch/external_web_qc_20261119.py`.
+
+Web Admin diuji dengan mock pada 1440x1000 dan 1000x900 untuk antrean review, persetujuan duplikat yang disengaja, konflik revisi, alasan penolakan, pengaturan domain, dan detail laporan. Font Geist diverifikasi kembali pada kedua viewport. Dua regresi komponen Finance memastikan state gambar/error mengikuti ID order dan pointer bukti terbaru serta melepas object URL lama. Bukti: `scratch/external-admin-qc-20261119/` serta laporan Admin di tabel.
+
+Real E2E lokal terisolasi menggunakan Go, PostgreSQL, Redis dan DevStorage **lulus**: 8 skenario HTTP utama dan 1 roundtrip Classic, ditambah browser HTTPS pada 1440x1000 dan 390x844 yang memakai API asli, tanpa page/console error. Audio upload dimainkan, PIN Modern membuka dokumen sampai home, serta gambar Classic 1080x1350 termuat dari storage. Skenario Free/Pro memastikan pembayaran pending tidak memberi Pro dan persetujuan bukti benar-benar membuka batas seri berikutnya tanpa menambah koin author. Bukti final: `scratch/real-runtime-qc-20261119/FINAL-SUMMARY.json`, laporan API/Classic/browser dan screenshot. Dua bug nyata, resolusi BGM dua kali serta GET yang mendahului hidrasi sesi, diperbaiki dan diuji ulang. Mock browser tetap diberi label terpisah; fixture khusus membuktikan storage SPA bekerja dan akses DOM parent ditolak. Situs contoh publik diuji sebagai placeholder/fallback yang tersedia, bukan sebagai replika Jeanverseis.
+
+Empat container QC dan Next sementara sudah dihentikan. Data, storage dan container pengujian dipertahankan; database aktif, pembayaran dan layanan produksi tidak diubah. Roundtrip Classic nyata mencakup upload foto, belum seluruh skin atau engine capture.
+
+Klaim paritas penuh tetap dibatasi oleh fitur berstatus Limited pada matriks, anti-spoiler per cabang/adegan yang belum server-side, progres dua perangkat pada revisi sama yang masih last-write-wins, serta belum adanya pengujian perangkat fisik/Safari. Build APK bukan pengganti uji perangkat.
+
+### Snapshot historis Google Auth dan produksi: 16 November 2026
+
+Angka berikut dipertahankan sebagai riwayat patch Google Sign-In/Sign-Up + COOP tanggal 16 November, bukan hasil suite terakhir pada 19 November:
 
 - **Unit & Regression Test Suite (`web_app/`)**:
   ```powershell
-  cd web_app; node --test lib/*.test.* components/reader/modern-phone-player.test.cjs
+  cd web_app; node --experimental-strip-types --test lib/*.test.ts lib/*.test.cjs components/reader/modern-phone-player.test.cjs
   ```
-  Hasil teramati: **`188` tests passed, `0` failed, `0` skipped (`21` suites)**, mencakup antara lain [google-sign-in.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/google-sign-in.test.ts), [password-reset.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/password-reset.test.ts), [reader-bugs.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/reader-bugs.test.ts), [security-cache.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/security-cache.test.ts), [notification-target.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/notification-target.test.ts), [qc-pages.test.cjs](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/qc-pages.test.cjs), [payment-flow.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/payment-flow.test.ts), dan [classic-fase5.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/classic-fase5.test.ts).
+  Hasil teramati: **`189` tests passed, `0` failed, `0` skipped (`21` suites)**, mencakup antara lain [google-sign-in.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/google-sign-in.test.ts), [password-reset.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/password-reset.test.ts), [reader-bugs.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/reader-bugs.test.ts), [security-cache.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/security-cache.test.ts), [notification-target.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/notification-target.test.ts), [qc-pages.test.cjs](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/qc-pages.test.cjs), [payment-flow.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/payment-flow.test.ts), dan [classic-fase5.test.ts](file:///c:/Users/zoan/Documents/development/test/altverse/web_app/lib/classic-fase5.test.ts).
 - **Typecheck (`web_app/`)**:
   ```powershell
   cd web_app; npx tsc --noEmit

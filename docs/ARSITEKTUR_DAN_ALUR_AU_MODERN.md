@@ -386,6 +386,6 @@ Berdasarkan pembacaan langsung kode saat ini, berikut adalah beberapa hal pentin
    - Backend `reading_controller.go` telah menyiapkan pemotongan progresif (`sliceScriptByCheckpoint`), tetapi `reading_screen.dart` (Flutter) maupun `reading-view.tsx` (Web) saat ini masih memanggil endpoint baca tanpa query parameter `?checkpoint=`.
 3. **Sinkronisasi Progres Lintas Perangkat (Arah Tarik Web)**:
    - Flutter `ModernPhonePlayer` melakukan **push** (`PUT .../au-progress`) sekaligus **pull fallback** (`GET .../au-progress`) saat state lokal `SharedPreferences` kosong.
-   - Web `ModernPhonePlayer` sudah melakukan **push** dengan debounce `1500 ms` ke `PUT .../au-progress`, namun saat mount hanya membaca `localStorage` dan belum melakukan `GET .../au-progress`.
+   - Web `ModernPhonePlayer` memulihkan state lokal terlebih dahulu, memakai `GET .../au-progress` saat state lokal kosong, lalu melakukan **push** dengan debounce `1500 ms` ke `PUT .../au-progress`. Konflik state lintas perangkat masih membutuhkan QC backend hidup.
 4. **Pemutaran Audio di Dalam Player Ponsel Flutter**:
    - Player Web mensintesis SFX via Web Audio API (`playBuiltInSound`) dan memutar URL audio eksternal (`new Audio`), sedangkan `ModernPhonePlayer` di Flutter saat ini merender efek adegan panggilan dan aplikasi Music secara visual (pemutaran audio BGM di Flutter berjalan di level `ReadingScreen` menggunakan `just_audio` untuk `episode['music_path']`).

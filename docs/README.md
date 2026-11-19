@@ -7,12 +7,16 @@ root repo.
 
 | Dokumen | Isi |
 | --- | --- |
-| [CODEBASE_DEEPDIVE.md](CODEBASE_DEEPDIVE.md) | Audit arsitektur menyeluruh: peta repo, lapisan backend, model data, alur uang, gamifikasi, media, kontrak API, dan catatan perbaikan Fase 1-9. |
-| [ARSITEKTUR_DAN_ALUR_AU_MODERN.md](ARSITEKTUR_DAN_ALUR_AU_MODERN.md) | Dokumentasi arsitektur lengkap sistem AU Modern (Kontrak Skema v2, Backend Go + Cloudflare R2, Author Studio & Reader Player pada Flutter serta Web Next.js). |
-| [LAPORAN_AUDIT_DAN_PANEL_ADMIN.md](LAPORAN_AUDIT_DAN_PANEL_ADMIN.md) | Laporan audit keamanan dan status panel admin. |
+| [AU_STUDIO_KNOWLEDGE_DAN_STATUS.md](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md) | Knowledge base & status terbaru per 18 November 2026: cara kerja AU Studio (Modern & Classic), riwayat revisi, paritas 4 stack, gap nyata, serta target ideal produk. |
+| [AU_STUDIO_HANDOFF_2026-11-18.md](AU_STUDIO_HANDOFF_2026-11-18.md) | Handoff teknis sesi 18 November 2026: konteks owner, riset iFake/Jeanverseis, implementasi aktual, test terakhir, gap, dan urutan kerja berikutnya. |
+| [AU_STUDIO_HANDOFF_2026-11-19.md](AU_STUDIO_HANDOFF_2026-11-19.md) | Handoff terbaru 19 November: perubahan Classic/Modern pada Go, Next.js, dan Flutter; verifikasi lokal/browser; batas parity dan pekerjaan terbuka. |
+| [Matriks kemampuan AU Modern](research/2026-11-19-modern-capability-matrix.md) | Matriks bukti per 21 scene dan 26 aplikasi, meliputi Go, Web, Flutter, gating, keterbatasan dan perilaku yang belum diuji. |
+| [DOKUMENTASI_FINAL_WEB_USER_QC.md](DOKUMENTASI_FINAL_WEB_USER_QC.md) | Panduan serah-terima & checklist QC aplikasi Web User (`web_app`), termasuk Google Sign-In/Sign-Up serta perbaikan QC-8 & QC-9. |
+| [ARSITEKTUR_DAN_ALUR_AU_MODERN.md](ARSITEKTUR_DAN_ALUR_AU_MODERN.md) | Rancangan mendalam arsitektur AU Modern (Kontrak Skema v2, Backend Go + Cloudflare R2, Author Studio & Reader Player). |
+| [CODEBASE_DEEPDIVE.md](CODEBASE_DEEPDIVE.md) | Snapshot audit codebase awal (29 Okt - 3 Nov 2026): peta repo, model data, alur uang, gamifikasi, & verifikasi Fase 1-9 + A-G. |
+| [LAPORAN_AUDIT_DAN_PANEL_ADMIN.md](LAPORAN_AUDIT_DAN_PANEL_ADMIN.md) | Laporan milestone 5 November 2026: audit skala, panel admin (`web_admin`), QRIS/Author Pro, & FCM. |
 
-> Kode di `backend_golang/`, `frontend/`, dan `web_admin/` tetap sumber
-> kebenaran tertinggi. Dokumen di sini menjelaskan, bukan menggantikan.
+> Kode dan kontrak di `contracts/`, `backend_golang/`, `web_app/`, `frontend/`, dan `web_admin/` tetap sumber kebenaran tertinggi. Rencana di `plans/` dan `superpowers/` dipakai sebagai konteks evolusi desain.
 
 ## Root repo (sengaja tidak dipindahkan)
 

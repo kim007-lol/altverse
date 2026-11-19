@@ -1,0 +1,48 @@
+{
+  "observed_date": "2026-11-16",
+  "source_kind": "official public guide screenshots",
+  "images": [
+    {
+      "file": "create-story.png",
+      "source": "https://au.jeanverseis.com/guide/create-story.png",
+      "http_status": 200,
+      "sha256": "5532196a0311ed2bde6890ac504aec431be79036ec07c92e5a4d0230fac6fa16"
+    },
+    {
+      "file": "phone-settings.png",
+      "source": "https://au.jeanverseis.com/guide/phone-settings.png",
+      "http_status": 200,
+      "sha256": "12b58e87b730646cc7eb23b0baa95efce44e985de282168065a259429e08c860"
+    },
+    {
+      "file": "write-story.png",
+      "source": "https://au.jeanverseis.com/guide/write-story.png",
+      "http_status": 200,
+      "sha256": "ec7c7995eb2bac54f5aa468c9b9c56de6cd77f1616531e35b998e1323efc18e7"
+    },
+    {
+      "file": "app-content.png",
+      "source": "https://au.jeanverseis.com/guide/app-content.png",
+      "http_status": 200,
+      "sha256": "93af110353f01a6b36756d85fb72e91941e1ad1e902a9fe0c95fbf00b11ade4e"
+    },
+    {
+      "file": "reader-preview.png",
+      "source": "https://au.jeanverseis.com/guide/reader-preview.png",
+      "http_status": 200,
+      "sha256": "64b1f8a209206c55e6f30f9c0fbc98f4bdfe845c94127b114b5909b929c2342f"
+    },
+    {
+      "file": "publish-story.png",
+      "source": "https://au.jeanverseis.com/guide/publish-story.png",
+      "http_status": 200,
+      "sha256": "a7e7b5d5462d776715b4cbbce07796a285fb868d2910aa8d715908b45522ad2a"
+    },
+    {
+      "file": "recovery.png",
+      "source": "https://au.jeanverseis.com/guide/recovery.png",
+      "http_status": 200,
+      "sha256": "96deffbc8e68a4ae0221512c10601bd38d16d7b06634367b9104e37b78ec21eb"
+    }
+  ]
+}
