@@ -7,6 +7,7 @@ root repo.
 
 | Dokumen | Isi |
 | --- | --- |
+| [Audit kode, alur, dan UI AI Author Studio](AI_AUTHOR_STUDIO_REVIEW_2026-11-20.md) | Temuan nyata dan perbaikan audit Go/Web/Flutter, recovery, recap aktif, Classic legacy, UI layar kecil, serta bukti author sampai reader. |
 | [Handoff AI Author Studio 20 November](AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md) | Implementasi lokal AI lintas Go/Web/Flutter/Admin, workflow author, memori, privasi, konfigurasi provider, dan bukti pengujian. |
 | [Riset arsitektur AI Author Studio](research/2026-11-19-ai-author-studio-architecture.md) | Sumber primer, memori per series, workflow Blueprint/proposal, privasi, kontinuitas multi-sumber, dan batas evaluasi AI. |
 | [Rencana AI Author Studio](plans/2026-11-19-ai-author-studio-series-memory-plan.md) | Rencana lintas Go, Web/Admin, Flutter yang diperbarui dengan job persisten, R2 terenkripsi, dan apply/undo server. |

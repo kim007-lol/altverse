@@ -23,6 +23,7 @@
 - Flutter Mobile: `cd frontend && flutter analyze && flutter test`
 
 ## 5. ACTIVE DOCUMENTATION REFERENCES
+- AI Author Studio code/flow/UI audit (`2026-11-20`): `docs/AI_AUTHOR_STUDIO_REVIEW_2026-11-20.md`
 - AI Author Studio handoff (`2026-11-20`): `docs/AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md`
 - AI Author Studio research: `docs/research/2026-11-19-ai-author-studio-architecture.md`
 - AU Studio handoff terbaru (`2026-11-19`): `docs/AU_STUDIO_HANDOFF_2026-11-19.md`
