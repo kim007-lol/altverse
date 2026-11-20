@@ -1,5 +1,9 @@
 # Notifikasi perangkat ketika aplikasi ditutup
 
+**Status terbaru:** credential Firebase sudah dipasang dan FCM server aktif.
+Hasil deploy serta batas uji perangkat ada pada
+[laporan deploy aktual](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md).
+
 Tanggal audit: 20 November 2026, WIB. Perubahan kode diuji secara lokal. Tidak
 ada pengiriman push percobaan ke perangkat pengguna lain dari sesi audit ini.
 

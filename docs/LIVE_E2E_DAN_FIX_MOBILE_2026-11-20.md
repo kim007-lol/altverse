@@ -1,5 +1,9 @@
 # Audit live, Google login, notifikasi, dan layar kosong
 
+**Pembaruan setelah deploy:** API/Web dan Firebase sudah diterapkan pada
+20 November 2026. Lihat [hasil deploy aktual](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md).
+Pernyataan belum deploy di bawah merupakan snapshot sebelum tindakan tersebut.
+
 Tanggal: 20 November 2026, WIB. Audit memakai endpoint publik Altverse dan
 pemeriksaan server langsung. Perbaikan yang disebut sebagai source lokal
 belum berarti sudah terpasang pada APK pengguna atau server produksi.
