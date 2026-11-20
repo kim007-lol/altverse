@@ -1,9 +1,12 @@
 package routes
 
 import (
+	"aureader/backend/config"
 	adminCtrl "aureader/backend/controllers/admin"
 	"aureader/backend/middleware"
 	"aureader/backend/services"
+	"os"
+	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -16,6 +19,22 @@ func RegisterAdminRoutes(g *gin.RouterGroup, ctrl Controllers, db *gorm.DB) {
 	g.Use(middleware.AdminAudit(db))
 	if ctrl.AdminAI != nil {
 		g.GET("/ai/usage", ctrl.AdminAI.Usage)
+	}
+	if ctrl.AdminAIRouting != nil {
+		var trusted []string
+		if raw := strings.TrimSpace(os.Getenv("TRUSTED_PROXIES")); raw != "" {
+			trusted = strings.Split(raw, ",")
+		}
+		production := config.App != nil && config.App.IsProduction()
+		pool := g.Group("/ai", middleware.AIProviderTransportSecurity(production, trusted))
+		pool.GET("/providers", ctrl.AdminAIRouting.List)
+		pool.POST("/providers", ctrl.AdminAIRouting.CreateProvider)
+		pool.PUT("/providers/:id", ctrl.AdminAIRouting.UpdateProvider)
+		pool.DELETE("/providers/:id", ctrl.AdminAIRouting.DeleteProvider)
+		pool.POST("/providers/:id/keys", ctrl.AdminAIRouting.CreateKey)
+		pool.PUT("/keys/:id", ctrl.AdminAIRouting.UpdateKey)
+		pool.DELETE("/keys/:id", ctrl.AdminAIRouting.DeleteKey)
+		pool.POST("/keys/:id/test", middleware.Limit(middleware.BucketWrite), middleware.ConcurrencyThrottle(2), ctrl.AdminAIRouting.Test)
 	}
 
 	// Dashboard

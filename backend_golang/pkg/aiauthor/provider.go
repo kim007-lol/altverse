@@ -10,9 +10,10 @@ import (
 	"errors"
 	"io"
 	"net/http"
-	"net/url"
+	"net/http/httptrace"
 	"regexp"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -68,16 +69,11 @@ func NewOpenAIProvider(cfg Config) *OpenAIProvider {
 	if cfg.Timeout <= 0 || cfg.Timeout > 2*time.Minute {
 		cfg.Timeout = 90 * time.Second
 	}
-	u, err := url.Parse(cfg.Endpoint)
-	valid := err == nil && u.Host != "" && u.User == nil && u.Fragment == "" && (u.Scheme == "https" || (cfg.AllowLocalEndpoint && u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "localhost" || u.Hostname() == "::1")))
-	client := http.Client{Timeout: cfg.Timeout}
+	valid := ValidateRoutingEndpoint("openai_compatible", cfg.Endpoint, cfg.AllowLocalEndpoint) == nil
+	client := *routingHTTPClient(cfg.Timeout, cfg.AllowLocalEndpoint)
 	if cfg.HTTPClient != nil {
 		client = *cfg.HTTPClient
 		client.Timeout = cfg.Timeout
-	} else {
-		transport := http.DefaultTransport.(*http.Transport).Clone()
-		transport.Proxy = nil
-		client.Transport = transport
 	}
 	// Never forward a provider credential to a redirected endpoint.
 	client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
@@ -93,9 +89,9 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 	if !p.Ready() {
 		return result, ErrUnavailable
 	}
-	var input, schema map[string]any
-	if len(in.InputJSON) > 256<<10 || len(in.Schema) > 128<<10 || json.Unmarshal(in.InputJSON, &input) != nil || input == nil || json.Unmarshal(in.Schema, &schema) != nil || schema == nil || len(in.Images) > 15 {
-		return result, ErrInvalidOutput
+	_, schema, inputErr := validateGenerateInput(in)
+	if inputErr != nil {
+		return result, inputErr
 	}
 	if in.MaxOutputTokens <= 0 {
 		in.MaxOutputTokens = 4000
@@ -126,6 +122,8 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 	}
 	ctx, cancel := context.WithTimeout(ctx, p.config.Timeout)
 	defer cancel()
+	var wrote atomic.Bool
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{WroteHeaders: func() { wrote.Store(true) }})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, p.config.Endpoint, bytes.NewReader(raw))
 	if err != nil {
 		return result, ErrProvider
@@ -138,20 +136,17 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 	}
 	response, err := p.client.Do(req)
 	if err != nil {
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			return result, ErrTimeout
-		}
-		return result, ErrProvider
+		return result, routingNetworkFailure(ctx, wrote.Load())
 	}
 	defer response.Body.Close()
-	if response.StatusCode == 429 {
-		return result, ErrRateLimited
-	}
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return result, ErrProvider
+		return result, routingHTTPFailure(response)
 	}
 	data, err := io.ReadAll(io.LimitReader(response.Body, (512<<10)+1))
-	if err != nil || len(data) > 512<<10 {
+	if err != nil {
+		return result, routingNetworkFailure(ctx, true)
+	}
+	if len(data) > 512<<10 {
 		return result, ErrInvalidOutput
 	}
 	var out struct {
@@ -171,6 +166,7 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 	if json.Unmarshal(data, &out) != nil || len(out.Choices) != 1 {
 		return result, ErrInvalidOutput
 	}
+	result = GenerateResult{InputTokens: max(0, out.Usage.Input), OutputTokens: max(0, out.Usage.Output), ProviderRequestID: safeProviderRequestID(response.Header.Get("x-request-id"), p.config.APIKey), Model: p.config.Model}
 	choice := out.Choices[0]
 	if choice.Message.Refusal != "" || choice.FinishReason == "content_filter" {
 		return result, ErrRefused
@@ -181,10 +177,27 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 	if choice.FinishReason != "stop" {
 		return result, ErrInvalidOutput
 	}
-	var object map[string]json.RawMessage
-	if json.Unmarshal([]byte(choice.Message.Content), &object) != nil || object == nil {
+	if !validProviderObject(choice.Message.Content, p.config.APIKey) {
 		return result, ErrInvalidOutput
 	}
-	result = GenerateResult{JSON: json.RawMessage(choice.Message.Content), InputTokens: out.Usage.Input, OutputTokens: out.Usage.Output, ProviderRequestID: response.Header.Get("x-request-id"), Model: out.Model}
+	result.JSON = json.RawMessage(choice.Message.Content)
 	return result, nil
+}
+
+func validateGenerateInput(in GenerateRequest) (map[string]any, map[string]any, error) {
+	var input, schema map[string]any
+	if len(in.InputJSON) == 0 || len(in.InputJSON) > 256<<10 || len(in.Schema) > 128<<10 || json.Unmarshal(in.InputJSON, &input) != nil || input == nil || json.Unmarshal(in.Schema, &schema) != nil || schema == nil || len(in.Images) > 15 || len(in.Instructions) > 16000 {
+		return nil, nil, ErrInvalidOutput
+	}
+	if in.MaxOutputTokens != 0 && (in.MaxOutputTokens < 64 || in.MaxOutputTokens > 16000) {
+		return nil, nil, ErrInvalidOutput
+	}
+	total := 0
+	for _, image := range in.Images {
+		total += len(image.Data)
+		if len(image.Data) == 0 || len(image.Data) > 5<<20 || total > 24<<20 || (image.MIME != "image/jpeg" && image.MIME != "image/png" && image.MIME != "image/webp") {
+			return nil, nil, ErrInvalidOutput
+		}
+	}
+	return input, schema, nil
 }

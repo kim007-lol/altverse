@@ -61,6 +61,9 @@ func main() {
 	if err := database.EnsureAIStudioSchema(db); err != nil {
 		log.Fatalf("[DB] AI Studio additive schema unavailable: %v", err)
 	}
+	if err := database.EnsureAIRoutingSchema(db); err != nil {
+		log.Fatalf("[DB] AI routing additive schema unavailable: %v", err)
+	}
 
 	// Platform settings dipakai jalur uang (withdrawal/unlock/tip); muat sekali
 	// di awal supaya permintaan pertama tidak memakai default yang salah.
@@ -206,14 +209,19 @@ func main() {
 	classicReaderRepo := repositories.NewClassicReaderRepository(db)
 	classicReaderSvc := services.NewClassicReaderService(classicReaderRepo, services.NewUnlockServiceChecker(unlockSvc))
 	classicReaderCtrl := readerCtrl.NewClassicReaderController(classicReaderSvc)
-	aiProvider := aiauthor.NewOpenAIProvider(aiauthor.Config{APIKey: cfg.AIStudioAPIKey, Model: cfg.AIStudioModel, Endpoint: cfg.AIStudioEndpoint, Timeout: time.Duration(cfg.AIStudioTimeoutSeconds) * time.Second, AllowLocalEndpoint: !cfg.IsProduction() && cfg.AIStudioAllowLocalEndpoint})
+	aiSecret := cfg.AIStudioEncryptionKey
+	if aiSecret == "" {
+		aiSecret = cfg.JWTSecret
+	}
+	aiRoutingSvc, err := services.NewAIRoutingService(db, aiSecret, !cfg.IsProduction() && cfg.AIStudioAllowLocalEndpoint)
+	if err != nil {
+		log.Fatal("[AI] Credential encryption is unavailable; refusing unsafe routing startup")
+	}
+	legacyAIProvider := aiauthor.NewOpenAIProvider(aiauthor.Config{APIKey: cfg.AIStudioAPIKey, Model: cfg.AIStudioModel, Endpoint: cfg.AIStudioEndpoint, Timeout: time.Duration(cfg.AIStudioTimeoutSeconds) * time.Second, AllowLocalEndpoint: !cfg.IsProduction() && cfg.AIStudioAllowLocalEndpoint})
+	aiProvider := aiauthor.NewRouter(aiRoutingSvc, legacyAIProvider, aiauthor.RouterConfig{TotalTimeout: time.Duration(cfg.AIStudioTimeoutSeconds) * time.Second, MaxAttempts: 3, AllowLocalEndpoint: !cfg.IsProduction() && cfg.AIStudioAllowLocalEndpoint})
 	var aiPrivate services.AIPrivateObjectStore
 	if storage != nil {
-		secret := cfg.AIStudioEncryptionKey
-		if secret == "" {
-			secret = cfg.JWTSecret
-		}
-		store, err := aiauthor.NewPrivateStore(storage, secret)
+		store, err := aiauthor.NewPrivateStore(storage, aiSecret)
 		if err != nil {
 			log.Printf("[AI] Private storage unavailable; AI mutations disabled")
 		} else {
@@ -282,6 +290,7 @@ func main() {
 		ClassicReader:  classicReaderCtrl,
 		AuProgress:     readerCtrl.NewAuProgressController(db, unlockSvc, episodeSvc),
 		AIStudio:       authorCtrl.NewAIStudioController(aiStudioSvc), AdminAI: adminCtrl.NewAIStudioController(aiStudioSvc),
+		AdminAIRouting: adminCtrl.NewAIRoutingController(aiRoutingSvc),
 	}
 
 	if storage != nil && ctrl.Wallet != nil {

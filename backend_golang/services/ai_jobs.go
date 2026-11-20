@@ -372,22 +372,7 @@ func (s *AIStudioService) processJob(parent context.Context, job *models.AIJob) 
 	job.Model = aiClip(output.Model, 128)
 	job.ProviderRequestID = aiClip(output.ProviderRequestID, 128)
 	if err != nil {
-		code := "invalid_output"
-		message := "Hasil AI belum dapat dipakai. Draf tidak diubah."
-		switch {
-		case errors.Is(err, aiauthor.ErrTimeout):
-			code = "provider_timeout"
-			message = aiauthor.ErrTimeout.Error()
-		case errors.Is(err, aiauthor.ErrRefused):
-			code = "provider_refused"
-			message = aiauthor.ErrRefused.Error()
-		case errors.Is(err, aiauthor.ErrUnavailable):
-			code = "provider_unconfigured"
-			message = aiauthor.ErrUnavailable.Error()
-		case errors.Is(err, aiauthor.ErrProvider) || errors.Is(err, aiauthor.ErrRateLimited):
-			code = "provider_timeout"
-			message = "Penyedia AI sedang tidak tersedia. Draf tidak diubah."
-		}
+		code, message := aiProviderFailure(err)
 		fail(code, message)
 		return
 	}
@@ -512,5 +497,22 @@ func (s *AIStudioService) processJob(parent context.Context, job *models.AIJob) 
 		// A commit error may be an ambiguous success. The tracked snapshots
 		// remain until the reference-aware collector proves them unreferenced.
 		fail("revision_conflict", "Draf atau konteks berubah selama AI bekerja. Hasil tidak diterapkan; muat ulang sebelum mencoba lagi.")
+	}
+}
+
+func aiProviderFailure(err error) (string, string) {
+	switch {
+	case errors.Is(err, aiauthor.ErrRoutingUnavailable):
+		return "provider_timeout", "Layanan AI sedang sibuk atau menunggu batas pemakaian pulih. Coba lagi sebentar; draf kamu tetap aman."
+	case errors.Is(err, aiauthor.ErrTimeout):
+		return "provider_timeout", aiauthor.ErrTimeout.Error()
+	case errors.Is(err, aiauthor.ErrRefused):
+		return "provider_refused", aiauthor.ErrRefused.Error()
+	case errors.Is(err, aiauthor.ErrUnavailable):
+		return "provider_unconfigured", aiauthor.ErrUnavailable.Error()
+	case errors.Is(err, aiauthor.ErrProvider), errors.Is(err, aiauthor.ErrRateLimited):
+		return "provider_timeout", "Layanan AI sedang tidak tersedia. Coba lagi nanti; draf kamu tetap aman."
+	default:
+		return "invalid_output", "Hasil AI belum dapat dipakai. Draf tidak diubah."
 	}
 }

@@ -39,6 +39,65 @@ type teeReadCloser struct {
 	io.Closer
 }
 
+func captureAdminAuditBody(req *http.Request) *cappedBuffer {
+	snippet := &cappedBuffer{max: 1024}
+	// Secret-management routes never enter the audit buffer, including invalid
+	// JSON and bodies larger than the snippet limit. Action/target/status remain
+	// audited without copying a credential into memory owned by this middleware.
+	if req.URL != nil && strings.HasPrefix(req.URL.Path+"/", "/api/v1/admin/ai/") {
+		snippet.max = 0
+		return snippet
+	}
+	if req.Body != nil {
+		req.Body = &teeReadCloser{Reader: io.TeeReader(req.Body, snippet), Closer: req.Body}
+	}
+	return snippet
+}
+
+func adminAuditDetail(snippet *cappedBuffer) string {
+	const omitted = `{"payload":"omitted"}`
+	if snippet.max == 0 {
+		return omitted
+	}
+	if snippet.buf.Len() == 0 {
+		return ""
+	}
+	var value any
+	if json.Unmarshal(snippet.buf.Bytes(), &value) != nil {
+		return omitted
+	}
+	switch value.(type) {
+	case map[string]any, []any:
+	default:
+		return omitted
+	}
+	redactAdminAuditValue(value)
+	raw, err := json.Marshal(value)
+	if err != nil {
+		return omitted
+	}
+	return string(raw)
+}
+
+func redactAdminAuditValue(value any) {
+	switch item := value.(type) {
+	case map[string]any:
+		for key, child := range item {
+			normalized := strings.ToLower(strings.NewReplacer("_", "", "-", "", " ", "").Replace(key))
+			switch normalized {
+			case "apikey", "password", "token", "accesstoken", "refreshtoken", "secret", "clientsecret", "privatekey", "encryptionkey", "authorization", "cookie", "signingsecret":
+				item[key] = "[redacted]"
+			default:
+				redactAdminAuditValue(child)
+			}
+		}
+	case []any:
+		for _, child := range item {
+			redactAdminAuditValue(child)
+		}
+	}
+}
+
 // AdminAudit logs every non-GET admin action after the handler completes.
 // It reads the authenticated user from the JWT (set by Auth middleware) and
 // persists a row to adm_audit_logs. Failures are silent - audit must not
@@ -52,13 +111,7 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 		}
 
 		// Salin body untuk audit tanpa memotong body yang dibaca handler.
-		snippet := &cappedBuffer{max: 1024}
-		if c.Request.Body != nil {
-			c.Request.Body = &teeReadCloser{
-				Reader: io.TeeReader(c.Request.Body, snippet),
-				Closer: c.Request.Body,
-			}
-		}
+		snippet := captureAdminAuditBody(c.Request)
 
 		c.Next() // run the actual handler
 
@@ -66,7 +119,7 @@ func AdminAudit(db *gorm.DB) gin.HandlerFunc {
 		if adminID == 0 {
 			return
 		}
-		bodySnippet := snippet.buf.String()
+		bodySnippet := adminAuditDetail(snippet)
 
 		// Derive a human-readable action from method + path.
 		action := deriveAction(c.Request.Method, c.FullPath())

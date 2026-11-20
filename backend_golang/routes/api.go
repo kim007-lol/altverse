@@ -50,6 +50,7 @@ type Controllers struct {
 	AuProgress     *readerCtrl.AuProgressController
 	AIStudio       *authorCtrl.AIStudioController
 	AdminAI        *adminCtrl.AIStudioController
+	AdminAIRouting *adminCtrl.AIRoutingController
 }
 
 // Register memasang rute. Rate limit sengaja per-keranjang (lihat
