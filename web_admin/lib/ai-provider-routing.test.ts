@@ -1,6 +1,71 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readRoutingState, routingStatus, providerFormError, keyFormError, routingFailure, routingWrite, secureRoutingTransport, ROUTING_PROVIDER_DEFAULTS} from "./ai-provider-routing.ts";
+import * as routing from "./ai-provider-routing.ts";
+
+test("Responses protocol is available without accepting unknown provider formats",()=>{
+  const kind="openai_responses";
+  const state=readRoutingState({supported_kinds:[kind,"unknown"],providers:[{id:1,kind,endpoint:"https://api.openai.com/v1/responses",keys:[]}]});
+  assert.deepEqual(state.supported_kinds,[kind]);
+  assert.equal(state.providers[0]?.kind,kind);
+  assert.equal(routing.ROUTING_KINDS[kind as keyof typeof routing.ROUTING_KINDS]?.endpoint,"https://api.openai.com/v1/responses");
+});
+
+test("legacy system role is an explicit selectable protocol with the Chat Completions endpoint",()=>{
+  const kind="openai_compatible_system";
+  const state=readRoutingState({supported_kinds:[kind],providers:[{id:1,kind,endpoint:"https://api.openai.com/v1/chat/completions",keys:[]}]});
+  assert.deepEqual(state.supported_kinds,[kind]);
+  assert.equal(state.providers[0]?.kind,kind);
+  assert.equal(routing.ROUTING_KINDS[kind as keyof typeof routing.ROUTING_KINDS]?.endpoint,"https://api.openai.com/v1/chat/completions");
+  assert.equal(ROUTING_PROVIDER_DEFAULTS.kind,"openai_compatible");
+});
+
+test("pool projection whitelists state and counts without retaining arbitrary reasons or diagnostics",()=>{
+  const secret="sk-pool-diagnostic-must-not-be-retained";
+  const state=readRoutingState({managed:true,pool:{state:"limited",reason:secret,eligible_keys:0,waiting_keys:2,busy_keys:0,invalid_keys:1,disabled_keys:0,unsupported_keys:0,text_eligible_keys:0,vision_eligible_keys:0,next_retry_at:"2026-11-20T10:00:00Z",api_key:secret}});
+  assert.deepEqual(state.pool,{state:"limited",eligible_keys:0,waiting_keys:2,busy_keys:0,invalid_keys:1,disabled_keys:0,unsupported_keys:0,text_eligible_keys:0,vision_eligible_keys:0,next_retry_at:"2026-11-20T10:00:00Z"});
+  assert.equal(JSON.stringify(state).includes(secret),false);
+});
+
+test("missing and invalid pool snapshots do not invent readiness or unsafe retry timestamps",()=>{
+  assert.equal(readRoutingState({}).pool,null);
+  assert.equal(readRoutingState({pool:{state:"provider-secret"}}).pool,null);
+  const pool=readRoutingState({pool:{state:"ready",eligible_keys:999999,waiting_keys:-1,busy_keys:2.5,next_retry_at:"secret-date"}}).pool;
+  assert.equal(pool?.eligible_keys,200);
+  assert.equal(pool?.waiting_keys,0);
+  assert.equal(pool?.busy_keys,0);
+  assert.equal(pool?.next_retry_at,null);
+});
+
+test("paused key retains only sanitized observed health independently of its disabled status",()=>{
+  const keys=readRoutingState({providers:[{id:1,kind:"openai_compatible",keys:[{id:1,enabled:false,status:"disabled",health_status:"quota_exhausted"},{id:2,enabled:false,status:"disabled",health_status:"secret-provider-response"},{id:3,enabled:false,status:"rate_limited"}]}]}).providers[0].keys;
+  assert.equal(keys[0].status,"disabled");
+  assert.equal(keys[0].health_status,"quota_exhausted");
+  assert.equal(keys[1].health_status,"unknown");
+  assert.equal(keys[2].health_status,"rate_limited");
+  assert.equal(JSON.stringify(keys).includes("secret-provider-response"),false);
+});
+
+test("elapsed cooldown is a retry opportunity and does not claim confirmed provider recovery",()=>{
+  const value={enabled:true,status:"quota_exhausted",cooldown_until:"2026-11-20T09:00:00Z"};
+  const status=routingStatus(value,Date.parse("2026-11-20T09:01:00Z"));
+  assert.equal(status.label,"Siap dicoba lagi");
+  assert.match(status.description,/belum menjamin kuota/);
+  assert.equal(routingStatus({...value,status:"invalid"},Date.parse("2026-11-20T09:01:00Z")).label,"Key ditolak");
+});
+
+test("pool summaries clearly distinguish fallback availability and exhaustion without promising reset",()=>{
+  assert.equal(typeof routing.routingPoolStatus,"function");
+  const pool=readRoutingState({pool:{state:"limited",waiting_keys:2}}).pool;
+  assert.equal(routing.routingPoolStatus(pool).label,"Semua key sedang dibatasi");
+  assert.match(routing.routingPoolStatus(pool).description,/belum dapat/);
+  assert.equal(routing.routingPoolStatus({...pool!,state:"exhausted"}).label,"Kuota seluruh key habis");
+  assert.equal(routing.routingPoolStatus({...pool!,state:"degraded",eligible_keys:1}).label,"Fallback tetap tersedia");
+  assert.equal(routing.routingPoolStatus({...pool!,state:"busy"}).label,"Semua slot sedang dipakai");
+  assert.equal(routing.routingPoolStatus({...pool!,state:"paused"}).label,"Rotasi dijeda");
+  assert.equal(routing.routingPoolStatus({...pool!,state:"unavailable"}).label,"Belum ada key yang dapat dipilih");
+  assert.equal(routing.routingPoolStatus(null).label,"Ringkasan pool belum tersedia");
+});
 
 test("routing responses keep an explicit safe whitelist and never retain provider error text", () => {
   const secret = "sk-secret-must-not-be-retained";

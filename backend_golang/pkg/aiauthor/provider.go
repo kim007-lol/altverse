@@ -51,6 +51,9 @@ type Config struct {
 	APIKey, Model, Endpoint string
 	Timeout                 time.Duration
 	HTTPClient              *http.Client
+	// UseSystemRole is selected only by an explicit legacy routing protocol.
+	// Modern OpenAI-compatible requests keep the developer instruction role.
+	UseSystemRole bool
 	// Only an explicit development/test configuration can use local HTTP.
 	AllowLocalEndpoint bool
 }
@@ -111,9 +114,13 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 		}
 		content = append(content, map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:" + image.MIME + ";base64," + base64.StdEncoding.EncodeToString(image.Data), "detail": "high"}})
 	}
+	instructionRole := "developer"
+	if p.config.UseSystemRole {
+		instructionRole = "system"
+	}
 	body := map[string]any{
 		"model": p.config.Model, "store": false, "max_completion_tokens": in.MaxOutputTokens,
-		"messages":        []any{map[string]any{"role": "developer", "content": in.Instructions}, map[string]any{"role": "user", "content": content}},
+		"messages":        []any{map[string]any{"role": instructionRole, "content": in.Instructions}, map[string]any{"role": "user", "content": content}},
 		"response_format": map[string]any{"type": "json_schema", "json_schema": map[string]any{"name": "altverse_author_result", "strict": true, "schema": schema}},
 	}
 	raw, err := json.Marshal(body)

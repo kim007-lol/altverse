@@ -94,6 +94,28 @@ func aiOutputSchema() json.RawMessage {
 	raw, _ := json.Marshal(map[string]any{"type": "object", "additionalProperties": false, "properties": properties, "required": required})
 	return raw
 }
+
+func aiBlueprintForAction(action, raw string, previous *AIBlueprint) (*AIBlueprint, error) {
+	// A discussion reply may contain an unsolicited blueprint field. Only the
+	// explicit blueprint action may replace the author's current plan.
+	if action != "blueprint" || raw == "" {
+		return nil, nil
+	}
+	var b AIBlueprint
+	if json.Unmarshal([]byte(raw), &b) != nil {
+		return nil, aiError(422, "invalid_output", "Blueprint AI belum dapat dibaca.")
+	}
+	b.Approved = false
+	if validateAIBlueprint(&b) != nil {
+		return nil, aiError(422, "invalid_output", "Blueprint AI belum sesuai batas studio.")
+	}
+	b.Revision = 1
+	if previous != nil {
+		b.Revision = previous.Revision + 1
+	}
+	return &b, nil
+}
+
 func (s *AIStudioService) Start(ctx context.Context, author, episode uint64, action string, in AIStartInput) (map[string]any, error) {
 	if action == "inline" && in.InsertMode == "" {
 		in.InsertMode = "append"
@@ -419,25 +441,16 @@ func (s *AIStudioService) processJob(parent context.Context, job *models.AIJob) 
 				result["memory_proposal"] = proposal
 			}
 		}
-		if parsed.BlueprintJSON != "" {
-			var b AIBlueprint
-			if json.Unmarshal([]byte(parsed.BlueprintJSON), &b) != nil {
-				fail("invalid_output", "Blueprint AI belum dapat dibaca.")
-				return
-			}
-			b.Approved = false
-			if validateAIBlueprint(&b) != nil {
-				fail("invalid_output", "Blueprint AI belum sesuai batas studio.")
-				return
-			}
-			b.Revision = 1
-			if payload.Blueprint != nil {
-				b.Revision = payload.Blueprint.Revision + 1
-			}
-			payload.Blueprint = &b
+		b, blueprintErr := aiBlueprintForAction(job.Action, parsed.BlueprintJSON, payload.Blueprint)
+		if blueprintErr != nil {
+			fail("invalid_output", blueprintErr.Error())
+			return
+		}
+		if b != nil {
+			payload.Blueprint = b
 			payload.Proposal = nil
 			row.Stage = "brainstorm"
-			result["blueprint"] = &b
+			result["blueprint"] = b
 		}
 	}
 	var packetMeta map[string]json.RawMessage

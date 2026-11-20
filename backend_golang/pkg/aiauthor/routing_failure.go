@@ -58,7 +58,10 @@ func routingHTTPFailure(response *http.Response) error {
 		return &routingFailure{cause: ErrRefused, outcome: RouteOutcome{State: "ready", Code: "provider_refused", HTTPStatus: response.StatusCode}}
 	}
 	cause, retry := ErrProvider, false
-	quota := response.StatusCode == 402 || strings.Contains(known, "insufficient_quota") || strings.Contains(known, "billing_hard_limit") || strings.Contains(known, "credits_exhausted") || strings.Contains(known, "credit_balance") || strings.Contains(message, "credit balance is too low")
+	dailyQuota := strings.EqualFold(strings.TrimSpace(code), "daily_limit_free") || strings.EqualFold(strings.TrimSpace(payload.Error.Type), "daily_limit_free") || strings.EqualFold(strings.TrimSpace(payload.Error.Status), "daily_limit_free")
+	// A 5xx response can follow accepted work. Quota-like diagnostics on those
+	// responses must not turn an ambiguous request into a paid automatic retry.
+	quota := response.StatusCode == 402 || (response.StatusCode >= 400 && response.StatusCode < 500 && (dailyQuota || strings.Contains(known, "insufficient_quota") || strings.Contains(known, "billing_hard_limit") || strings.Contains(known, "credits_exhausted") || strings.Contains(known, "credit_balance") || strings.Contains(message, "credit balance is too low")))
 	if quota {
 		out.State, out.Code, out.RetryAt = "quota_exhausted", "quota_exhausted", now.Add(24*time.Hour)
 		cause, retry = ErrRateLimited, true

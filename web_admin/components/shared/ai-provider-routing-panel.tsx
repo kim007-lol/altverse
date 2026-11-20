@@ -12,7 +12,7 @@ import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/compo
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
-import {ROUTING_KINDS, ROUTING_PROVIDER_DEFAULTS, keyFormError, providerFormError, readRoutingState, routingFailure, routingStatus, routingWrite, secureRoutingTransport, RoutingRequestError, type AIProviderKind, type RoutingCommand, type RoutingKey, type RoutingProvider, type RoutingProviderForm} from "@/lib/ai-provider-routing";
+import {ROUTING_KINDS, ROUTING_PROVIDER_DEFAULTS, keyFormError, providerFormError, readRoutingState, routingFailure, routingPoolStatus, routingStatus, routingWrite, secureRoutingTransport, RoutingRequestError, type AIProviderKind, type RoutingCommand, type RoutingKey, type RoutingPool, type RoutingProvider, type RoutingProviderForm} from "@/lib/ai-provider-routing";
 
 type ProviderEditor={provider:RoutingProvider|null;form:RoutingProviderForm};
 type KeyEditor={provider:RoutingProvider;key:RoutingKey|null;label:string;enabled:boolean;max_concurrent:number};
@@ -115,6 +115,7 @@ function RoutingPanel({adminId}:{adminId:number}){
           <Metric label="Key tersimpan" value={allKeys.length}/>
           <Metric label="Berjalan" value={allKeys.reduce((sum,key)=>sum+key.in_flight,0)}/>
         </div>
+        <PoolSummary pool={listing.data.pool}/>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <p className="max-w-2xl text-pretty text-sm text-muted-foreground">{listing.data.managed?(listing.data.configured?"Pool terkonfigurasi. Kesiapan setiap key tetap mengikuti izin, kemampuan model, kapasitas, dan waktu pemulihannya.":"Belum ada key aktif yang dapat digunakan. Tambahkan key atau aktifkan provider dan key yang sesuai."):"Pool Admin belum diatur. Konfigurasi server lama tetap berlaku sampai API key pertama disimpan di pool Admin."}</p>
           <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy||listing.isFetching} onClick={()=>void listing.refetch()}><RefreshCw className="size-4" aria-hidden="true"/>Muat ulang</Button><Button disabled={busy||providers.length>=50||!supported.length} onClick={()=>editProvider(null)}><Plus className="size-4" aria-hidden="true"/>Tambah provider</Button></div>
@@ -125,7 +126,7 @@ function RoutingPanel({adminId}:{adminId:number}){
             <div className="min-w-0 flex-1 space-y-1"><h3 className="break-words text-balance font-semibold">{provider.name}</h3><p className="break-all text-pretty text-xs text-muted-foreground">{ROUTING_KINDS[provider.kind].label} · {provider.model}</p><p className="break-all text-pretty text-xs text-muted-foreground">{provider.endpoint||"Endpoint tidak tersedia"}</p><p className="text-pretty text-xs text-muted-foreground">{provider.enabled?"Provider diaktifkan":"Provider dijeda"} · {provider.supports_vision?"Teks dan gambar":"Teks saja"} · Maks. <span className="tabular-nums">{provider.max_output_tokens.toLocaleString("id-ID")}</span> token</p></div>
             <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} onClick={()=>editProvider(provider)}>Ubah provider</Button><Button variant="outline" disabled={busy} onClick={()=>void toggleProvider(provider)}>{provider.enabled?"Jeda provider":"Aktifkan provider"}</Button><Button disabled={busy||allKeys.length>=200} onClick={()=>editKey(provider,null)}><KeyRound className="size-4" aria-hidden="true"/>Tambah key</Button><Button variant="destructive" disabled={busy} onClick={()=>{resetMessage();setDeleteTarget({type:"provider",value:provider});}}>Hapus provider</Button></div>
           </div>
-          {!provider.keys.length?<p className="text-pretty text-sm text-muted-foreground">Belum ada key. Tambahkan key agar provider ini dapat menerima permintaan.</p>:<div className="space-y-3">{provider.keys.map(key=><KeyRow key={key.id} value={key} busy={busy} onEdit={()=>editKey(provider,key)} onToggle={()=>void toggleKey(key)} onDelete={()=>{resetMessage();setDeleteTarget({type:"key",value:key});}} onTest={()=>void run({method:"POST",url:`/admin/ai/keys/${key.id}/test`,data:{expected_revision:key.revision}},"Pemeriksaan selesai. Lihat status terbaru pada key; pemeriksaan dapat memakai token provider.")}/>)}</div>}
+          {!provider.keys.length?<p className="text-pretty text-sm text-muted-foreground">Belum ada key. Tambahkan key agar provider ini dapat menerima permintaan.</p>:<div className="space-y-3">{provider.keys.map(key=><KeyRow key={key.id} value={key} providerEnabled={provider.enabled} busy={busy} onEdit={()=>editKey(provider,key)} onToggle={()=>void toggleKey(key)} onDelete={()=>{resetMessage();setDeleteTarget({type:"key",value:key});}} onTest={()=>void run({method:"POST",url:`/admin/ai/keys/${key.id}/test`,data:{expected_revision:key.revision}},"Pemeriksaan selesai. Lihat status terbaru pada key; pemeriksaan dapat memakai token provider.")}/>)}</div>}
         </section>)}
         <p className="text-pretty text-xs text-muted-foreground">Status diperbarui setiap 15 detik saat halaman aktif. Uji koneksi mengirim permintaan kecil dan dapat memakai token provider. Format API dan dukungan gambar harus sesuai dengan model yang dipilih.</p>
       </>}
@@ -178,12 +179,27 @@ function RoutingPanel({adminId}:{adminId:number}){
 
 function Metric({label,value}:{label:string;value:number}){return <div className="rounded-lg border p-3"><p className="text-pretty text-xs text-muted-foreground">{label}</p><p className="mt-1 text-xl font-semibold tabular-nums">{value.toLocaleString("id-ID")}</p></div>;}
 function Field({id,label,children}:{id:string;label:string;children:React.ReactNode}){return <div className="min-w-0 space-y-1.5"><Label htmlFor={id}>{label}</Label>{children}</div>;}
-function KeyRow({value,busy,onEdit,onToggle,onDelete,onTest}:{value:RoutingKey;busy:boolean;onEdit:()=>void;onToggle:()=>void;onDelete:()=>void;onTest:()=>void}){
-  const status=routingStatus(value);
+function PoolSummary({pool}:{pool:RoutingPool|null}){
+  const status=routingPoolStatus(pool);
+  return <section role="status" aria-label="Kesiapan rotasi AI" className={cn("min-w-0 space-y-3 rounded-lg border p-4",status.tone==="danger"?"border-destructive/40":status.tone==="warning"?"border-amber-500/50":status.tone==="good"?"border-primary/40":"border-border")}>
+    <div className="space-y-1"><h3 className="text-balance text-sm font-semibold">{status.label}</h3><p className="text-pretty text-sm text-muted-foreground">{status.description}</p></div>
+    {pool&&<>
+      <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-xs sm:grid-cols-3">{([["Siap dipilih",pool.eligible_keys],["Menunggu jeda",pool.waiting_keys],["Kapasitas penuh",pool.busy_keys],["Key / akses ditolak",pool.invalid_keys],["Dijeda",pool.disabled_keys],["Model tidak cocok",pool.unsupported_keys]] as const).map(([label,value])=><div key={label}><dt className="text-pretty text-muted-foreground">{label}</dt><dd className="mt-0.5 text-base font-semibold tabular-nums">{value.toLocaleString("id-ID")}</dd></div>)}</dl>
+      <p className="text-pretty text-xs text-muted-foreground">Kapasitas siap dipilih: <span className="tabular-nums">{pool.text_eligible_keys}</span> key untuk teks, <span className="tabular-nums">{pool.vision_eligible_keys}</span> key untuk gambar. Setiap permintaan tetap mengikuti batas output model.</p>
+      {pool.next_retry_at?<p className="text-pretty text-xs">Dicoba kembali paling cepat: <span className="tabular-nums">{when(pool.next_retry_at)} WIB</span>. Waktu ini menandai akhir jeda percobaan, bukan kepastian kuota atau saldo pulih. Router mencoba saat ada permintaan baru.</p>:(pool.state==="limited"||pool.state==="exhausted"||pool.state==="unavailable")&&<p className="text-pretty text-xs">Belum ada waktu percobaan berikutnya yang diketahui. Periksa akun provider dan status tiap key; waktu reset kuota harian tidak ditebak.</p>}
+    </>}
+  </section>;
+}
+function KeyRow({value,providerEnabled,busy,onEdit,onToggle,onDelete,onTest}:{value:RoutingKey;providerEnabled:boolean;busy:boolean;onEdit:()=>void;onToggle:()=>void;onDelete:()=>void;onTest:()=>void}){
+  const paused=!value.enabled||!providerEnabled;
+  const status=routingStatus({...value,enabled:!paused});
+  const observed=routingStatus({enabled:true,status:value.health_status});
   return <article className="space-y-3 rounded-lg bg-muted/40 p-3" aria-label={`Key ${value.label}`}>
     <div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><h4 className="break-words text-balance text-sm font-medium">{value.label}</h4><p className="font-mono text-xs">{value.masked_key}</p></div><span className={cn("rounded-md border px-2 py-1 text-xs font-medium",status.tone==="danger"?"border-destructive/40 text-destructive":status.tone==="good"?"border-primary/40 text-primary":"border-border text-foreground")}>{status.label}</span></div>
     <p className="text-pretty text-xs text-muted-foreground">{status.description}</p>
-    {value.cooldown_until&&<p className="text-pretty text-xs">Waktu pemulihan: <span className="tabular-nums">{when(value.cooldown_until)} WIB</span>. Router memeriksa kesiapan kembali saat ada permintaan.</p>}
+    {!providerEnabled&&<p className="text-pretty text-xs text-muted-foreground">Provider dijeda. Aktifkan provider agar key ini dapat ikut dipilih kembali.</p>}
+    {(paused||status.label==="Siap dicoba lagi")&&<p className="text-pretty text-xs">Status terakhir: {observed.label}.</p>}
+    {value.cooldown_until&&<p className="text-pretty text-xs">Batas jeda percobaan: <span className="tabular-nums">{when(value.cooldown_until)} WIB</span>. Ini bukan kepastian kuota pulih.{paused?" Provider dan key tetap harus diaktifkan untuk menerima permintaan.":" Router memeriksa kembali saat ada permintaan baru."}</p>}
     <dl className="grid gap-x-4 gap-y-2 text-xs sm:grid-cols-3"><div><dt className="text-muted-foreground">Berjalan / kapasitas</dt><dd className="tabular-nums">{value.in_flight} / {value.max_concurrent}</dd></div><div><dt className="text-muted-foreground">Berhasil / gagal</dt><dd className="tabular-nums">{value.successes} / {value.failures}</dd></div><div><dt className="text-muted-foreground">Terakhir berhasil</dt><dd className="tabular-nums">{when(value.last_success_at)}</dd></div></dl>
     <div className="flex flex-wrap gap-2"><Button variant="outline" disabled={busy} aria-label={`Pengaturan key ${value.label}`} onClick={onEdit}>Pengaturan / ganti key</Button><Button variant="outline" disabled={busy} aria-label={`${value.enabled?"Jeda":"Aktifkan"} key ${value.label}`} onClick={onToggle}>{value.enabled?"Jeda key":"Aktifkan key"}</Button><Button variant="outline" disabled={busy} aria-label={`Uji koneksi key ${value.label}`} onClick={onTest}>Uji koneksi</Button><Button variant="destructive" disabled={busy} aria-label={`Hapus key ${value.label}`} onClick={onDelete}>Hapus key</Button></div>
   </article>;

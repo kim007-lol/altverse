@@ -73,3 +73,48 @@ func TestAIContextBudgetRejectsRatherThanTruncatingPinnedFacts(t *testing.T) {
 		t.Fatal("oversized required context silently accepted")
 	}
 }
+
+func TestAIChatIgnoresUnsolicitedBlueprintAndPreservesApprovedPlan(t *testing.T) {
+	previous := &AIBlueprint{Title: "Rencana author", Approved: true, Revision: 7, Beats: []AIBeat{{ID: "author-beat", Title: "Bagian author"}}}
+	for _, raw := range []string{
+		`{"title":`,
+		`{"title":"Rencana yang tidak diminta","approved":false,"beats":[{"id":"unwanted","title":"Bagian baru"}]}`,
+	} {
+		proposal, err := aiBlueprintForAction("chat", raw, previous)
+		if err != nil || proposal != nil {
+			t.Fatalf("ordinary chat processed unsolicited blueprint: %v", err)
+		}
+		if previous.Title != "Rencana author" || !previous.Approved || previous.Revision != 7 || len(previous.Beats) != 1 || previous.Beats[0].ID != "author-beat" {
+			t.Fatal("ignoring a chat blueprint changed the author's approved plan")
+		}
+	}
+}
+
+func TestAIExplicitBlueprintStillRejectsMalformedOrInvalidPlan(t *testing.T) {
+	for _, tc := range []struct{ raw, message string }{
+		{`{"title":`, "Blueprint AI belum dapat dibaca."},
+		{`{"beats":[{"id":"duplicate","title":"Satu"},{"id":"duplicate","title":"Dua"}]}`, "Blueprint AI belum sesuai batas studio."},
+	} {
+		proposal, err := aiBlueprintForAction("blueprint", tc.raw, nil)
+		var app *errorhandler.AppError
+		if proposal != nil || !errors.As(err, &app) || app.ErrorCode != "invalid_output" || app.Message != tc.message {
+			t.Fatalf("explicit blueprint validation changed: %v", err)
+		}
+	}
+}
+
+func TestAIExplicitBlueprintRemainsUnapprovedAndAdvancesRevision(t *testing.T) {
+	for _, previous := range []*AIBlueprint{nil, {Revision: 4, Approved: true}} {
+		proposal, err := aiBlueprintForAction("blueprint", `{"title":"Rencana baru","approved":true,"beats":[{"id":"beat-1","title":"Pertemuan"}]}`, previous)
+		if err != nil || proposal == nil || proposal.Approved || proposal.Title != "Rencana baru" || len(proposal.Beats) != 1 {
+			t.Fatalf("explicit blueprint did not preserve review semantics: %v", err)
+		}
+		wantRevision := int64(1)
+		if previous != nil {
+			wantRevision = previous.Revision + 1
+		}
+		if proposal.Revision != wantRevision {
+			t.Fatalf("blueprint revision = %d, want %d", proposal.Revision, wantRevision)
+		}
+	}
+}

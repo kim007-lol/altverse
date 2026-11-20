@@ -16,8 +16,10 @@ func NormalizeRoutingEndpoint(kind, endpoint, model string) (string, error) {
 	endpoint = strings.TrimSpace(endpoint)
 	if endpoint == "" {
 		switch kind {
-		case "openai_compatible":
+		case "openai_compatible", "openai_compatible_system":
 			endpoint = "https://api.openai.com/v1/chat/completions"
+		case "openai_responses":
+			endpoint = "https://api.openai.com/v1/responses"
 		case "anthropic":
 			endpoint = "https://api.anthropic.com/v1/messages"
 		case "gemini":
@@ -45,7 +47,7 @@ func NormalizeRoutingEndpoint(kind, endpoint, model string) (string, error) {
 // Configuration validation does not contact an operator-supplied host. DNS is
 // checked again inside DialContext, then the connection uses that exact IP.
 func ValidateRoutingEndpoint(kind, endpoint string, allowLocal bool) error {
-	if kind != "openai_compatible" && kind != "anthropic" && kind != "gemini" {
+	if kind != "openai_compatible" && kind != "openai_compatible_system" && kind != "openai_responses" && kind != "anthropic" && kind != "gemini" {
 		return fmt.Errorf("Jenis protokol AI tidak didukung.")
 	}
 	if len(endpoint) > 2048 || strings.ContainsAny(endpoint, "\r\n\t\\") {

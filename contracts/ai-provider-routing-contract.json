@@ -2,7 +2,7 @@
   "version": 1,
   "name": "Altverse hot AI provider routing",
   "authority": "go_server_admin_only",
-  "protocols": ["openai_compatible", "anthropic", "gemini"],
+  "protocols": ["openai_compatible", "openai_compatible_system", "openai_responses", "anthropic", "gemini"],
   "endpoints": {
     "list_create_providers": "GET|POST /admin/ai/providers",
     "update_delete_provider": "PUT|DELETE /admin/ai/providers/:id",
@@ -11,7 +11,10 @@
     "test_key": "POST /admin/ai/keys/:id/test"
   },
   "provider_fields": ["id", "name", "kind", "endpoint", "model", "enabled", "supports_vision", "max_output_tokens", "timeout_seconds", "revision", "keys"],
-  "key_fields": ["id", "provider_id", "label", "masked_key", "enabled", "max_concurrent", "revision", "status", "status_message", "cooldown_until", "last_used_at", "last_success_at", "last_failure_at", "consecutive_failures", "total_requests", "successes", "failures", "input_tokens", "output_tokens", "in_flight"],
+  "key_fields": ["id", "provider_id", "label", "masked_key", "enabled", "max_concurrent", "revision", "status", "health_status", "status_message", "cooldown_until", "last_used_at", "last_success_at", "last_failure_at", "consecutive_failures", "total_requests", "successes", "failures", "input_tokens", "output_tokens", "in_flight"],
+  "pool_fields": ["state", "reason", "eligible_keys", "waiting_keys", "busy_keys", "invalid_keys", "disabled_keys", "unsupported_keys", "text_eligible_keys", "vision_eligible_keys", "next_retry_at"],
+  "pool_states": ["ready", "degraded", "busy", "limited", "exhausted", "unavailable", "paused", "unconfigured"],
+  "pool_reasons": ["legacy_unmanaged", "no_keys", "operator_paused", "eligible_keys", "partial_availability", "concurrency_limit", "rate_limited", "quota_exhausted", "mixed_unavailable"],
   "write_only_fields": ["api_key"],
   "never_returned_fields": ["api_key", "ciphertext", "key_hash", "uid", "lease_token", "raw_provider_error"],
   "mutation_guards": {
@@ -37,6 +40,11 @@
     "Provider/key revisions and completion ordering prevent old results from disabling replacements or clearing newer cooldowns.",
     "Custom endpoints use public HTTPS with connection-time address validation and IP pinning; private networks, metadata endpoints, redirects and proxies are rejected.",
     "Gemini endpoints keep a model template so an Admin model change is used by the next request.",
-    "A connection test is an explicit potentially billable Admin operation and never implies knowledge of remaining monetary balance."
+    "A connection test is an explicit potentially billable Admin operation and never implies knowledge of remaining monetary balance.",
+    "Chat instruction role is explicit: openai_compatible uses developer; openai_compatible_system uses system without heuristic retry or hidden role downgrade.",
+    "Responses accepts completed structured output only; incomplete, refusals and ambiguous paid work are not replayed.",
+    "Pool counts are exclusive per key, with text/vision subsets of eligibility; expired cooldown means eligible to attempt, not guaranteed recovered credit.",
+    "Operator pause changes status to disabled while health_status retains the last observed vendor outcome; neither exposes raw provider diagnostics.",
+    "next_retry_at is a known attempt eligibility time, not an inferred provider daily reset; daily_limit_free on 4xx is quota_exhausted while ambiguous 5xx is never treated as safe retry."
   ]
 }

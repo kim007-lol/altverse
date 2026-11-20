@@ -53,6 +53,7 @@ type AIRoutingKeyView struct {
 	MaxConcurrent       int        `json:"max_concurrent"`
 	Revision            int64      `json:"revision"`
 	Status              string     `json:"status"`
+	HealthStatus        string     `json:"health_status"`
 	StatusMessage       string     `json:"status_message"`
 	CooldownUntil       *time.Time `json:"cooldown_until"`
 	LastUsedAt          *time.Time `json:"last_used_at"`
@@ -84,6 +85,7 @@ type AIRoutingList struct {
 	Configured     bool                    `json:"configured"`
 	SupportedKinds []string                `json:"supported_kinds"`
 	Providers      []AIRoutingProviderView `json:"providers"`
+	Pool           AIRoutingPoolView       `json:"pool"`
 }
 
 type aiRoutingCipher struct {
@@ -166,8 +168,8 @@ func normalizeAIRoutingProvider(in *AIRoutingProviderInput, allowLocal bool) err
 	if !routingName(in.Name, 80) || !routingName(in.Model, 128) || strings.ContainsAny(in.Model, "?#\r\n ") {
 		return errorhandler.NewValidation("Isi nama penyedia maksimal 80 karakter dan ID model maksimal 128 karakter yang valid.")
 	}
-	if in.Kind != "openai_compatible" && in.Kind != "anthropic" && in.Kind != "gemini" {
-		return errorhandler.NewValidation("Format API penyedia belum didukung. Pilih OpenAI compatible, Anthropic, atau Gemini.")
+	if in.Kind != "openai_compatible" && in.Kind != "openai_compatible_system" && in.Kind != "openai_responses" && in.Kind != "anthropic" && in.Kind != "gemini" {
+		return errorhandler.NewValidation("Format API penyedia belum didukung. Pilih OpenAI compatible, OpenAI compatible (system role), OpenAI Responses, Anthropic, atau Gemini.")
 	}
 	if in.MaxOutputTokens == 0 {
 		in.MaxOutputTokens = 6000
@@ -235,23 +237,22 @@ func (s *AIRoutingService) Configured(ctx context.Context) (bool, bool, error) {
 	return s.repo.Configured(ctx)
 }
 func publicAIRoutingKey(k models.AIProviderCredential, active int) AIRoutingKeyView {
-	status := k.Status
+	messages := map[string]string{"unknown": "Belum diperiksa. Otomatis ikut rotasi saat diperlukan.", "ready": "Berhasil digunakan.", "rate_limited": "Limit sementara. Otomatis dicoba lagi setelah waktu tunggu.", "quota_exhausted": "Kuota atau saldo provider habis. Periksa akun provider.", "invalid": "API key ditolak. Ganti key atau periksa kredensial.", "forbidden": "Akses provider ditolak. Periksa izin akun dan model.", "unsupported": "Model atau format API belum sesuai. Periksa konfigurasi provider.", "provider_error": "Provider sedang bermasalah. Permintaan baru memakai key lain yang tersedia.", "unknown_result": "Hasil permintaan belum dapat dipastikan. Tidak diulang otomatis untuk menghindari tagihan ganda.", "cancelled": "Permintaan terakhir dibatalkan.", "disabled": "Dinonaktifkan dan tidak ikut rotasi."}
+	healthStatus := k.Status
+	if _, ok := messages[healthStatus]; !ok || healthStatus == "disabled" {
+		healthStatus = "provider_error"
+	}
+	status := healthStatus
 	if !k.Enabled {
 		status = "disabled"
 	}
-	messages := map[string]string{"unknown": "Belum diperiksa. Otomatis ikut rotasi saat diperlukan.", "ready": "Berhasil digunakan.", "rate_limited": "Limit sementara. Otomatis dicoba lagi setelah waktu tunggu.", "quota_exhausted": "Kuota atau saldo provider habis. Periksa akun provider.", "invalid": "API key ditolak. Ganti key atau periksa kredensial.", "forbidden": "Akses provider ditolak. Periksa izin akun dan model.", "unsupported": "Model atau format API belum sesuai. Periksa konfigurasi provider.", "provider_error": "Provider sedang bermasalah. Permintaan baru memakai key lain yang tersedia.", "unknown_result": "Hasil permintaan belum dapat dipastikan. Tidak diulang otomatis untuk menghindari tagihan ganda.", "cancelled": "Permintaan terakhir dibatalkan.", "disabled": "Dinonaktifkan dan tidak ikut rotasi."}
-	message, ok := messages[status]
-	if !ok {
-		status = "provider_error"
-		message = messages[status]
-	}
-	return AIRoutingKeyView{ID: k.ID, ProviderID: k.ProviderID, Label: k.Label, MaskedKey: k.MaskedKey, Enabled: k.Enabled, MaxConcurrent: k.MaxConcurrent, Revision: k.Revision, Status: status, StatusMessage: message, CooldownUntil: k.CooldownUntil, LastUsedAt: k.LastUsedAt, LastSuccessAt: k.LastSuccessAt, LastFailureAt: k.LastFailureAt, ConsecutiveFailures: k.ConsecutiveFailures, TotalRequests: k.TotalRequests, Successes: k.Successes, Failures: k.Failures, InputTokens: k.InputTokens, OutputTokens: k.OutputTokens, InFlight: active}
+	return AIRoutingKeyView{ID: k.ID, ProviderID: k.ProviderID, Label: k.Label, MaskedKey: k.MaskedKey, Enabled: k.Enabled, MaxConcurrent: k.MaxConcurrent, Revision: k.Revision, Status: status, HealthStatus: healthStatus, StatusMessage: messages[status], CooldownUntil: k.CooldownUntil, LastUsedAt: k.LastUsedAt, LastSuccessAt: k.LastSuccessAt, LastFailureAt: k.LastFailureAt, ConsecutiveFailures: k.ConsecutiveFailures, TotalRequests: k.TotalRequests, Successes: k.Successes, Failures: k.Failures, InputTokens: k.InputTokens, OutputTokens: k.OutputTokens, InFlight: active}
 }
 func publicAIRoutingProvider(p models.AIProviderConfig) AIRoutingProviderView {
 	return AIRoutingProviderView{ID: p.ID, Name: p.Name, Kind: p.Kind, Endpoint: p.Endpoint, Model: p.Model, Enabled: p.Enabled, SupportsVision: p.SupportsVision, MaxOutputTokens: p.MaxOutputTokens, TimeoutSeconds: p.TimeoutSeconds, Revision: p.Revision, Keys: []AIRoutingKeyView{}}
 }
 func (s *AIRoutingService) List(ctx context.Context) (AIRoutingList, error) {
-	view := AIRoutingList{SupportedKinds: []string{"openai_compatible", "anthropic", "gemini"}, Providers: []AIRoutingProviderView{}}
+	view := AIRoutingList{SupportedKinds: []string{"openai_compatible", "openai_compatible_system", "openai_responses", "anthropic", "gemini"}, Providers: []AIRoutingProviderView{}}
 	managed, configured, err := s.Configured(ctx)
 	if err != nil {
 		return view, routingServiceError(err)
@@ -271,6 +272,7 @@ func (s *AIRoutingService) List(ctx context.Context) (AIRoutingList, error) {
 		}
 		view.Providers = append(view.Providers, v)
 	}
+	view.Pool = aiRoutingPool(view.Providers, view.Managed, time.Now().UTC())
 	return view, nil
 }
 func (s *AIRoutingService) CreateProvider(ctx context.Context, in AIRoutingProviderInput) (AIRoutingProviderView, error) {

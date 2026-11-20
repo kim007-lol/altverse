@@ -30,12 +30,16 @@ func NewRoutingProvider(candidate RouteCandidate, allowLocal bool) Provider {
 	candidate.Endpoint = endpoint
 	var inner Provider
 	var client *http.Client
-	if candidate.Kind == "openai_compatible" {
-		p := NewOpenAIProvider(Config{APIKey: candidate.Secret, Model: candidate.Model, Endpoint: endpoint, Timeout: candidate.Timeout, AllowLocalEndpoint: allowLocal})
+	if candidate.Kind == "openai_compatible" || candidate.Kind == "openai_compatible_system" {
+		p := NewOpenAIProvider(Config{APIKey: candidate.Secret, Model: candidate.Model, Endpoint: endpoint, Timeout: candidate.Timeout, AllowLocalEndpoint: allowLocal, UseSystemRole: candidate.Kind == "openai_compatible_system"})
 		inner, client = p, p.client
 	} else {
 		client = routingHTTPClient(candidate.Timeout, allowLocal)
-		inner = &nativeProtocolProvider{candidate: candidate, client: client}
+		if candidate.Kind == "openai_responses" {
+			inner = &responsesProtocolProvider{candidate: candidate, client: client}
+		} else {
+			inner = &nativeProtocolProvider{candidate: candidate, client: client}
+		}
 	}
 	return &boundedRouteProvider{inner: inner, client: client, vision: candidate.SupportsVision, maxTokens: candidate.MaxOutputTokens}
 }
