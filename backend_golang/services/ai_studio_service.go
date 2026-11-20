@@ -56,15 +56,17 @@ func aiDay(now time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, loc)
 }
 func aiLimits(s platformsettings.Settings) repositories.AIQuotaLimits {
-	return repositories.AIQuotaLimits{s.AIFreeDailyChatLimit, s.AIProDailyChatLimit, s.AIFreeDailyApplyLimit, s.AIProDailyApplyLimit, s.AIFreeDailyDigestLimit, s.AIProDailyDigestLimit}
+	return repositories.AIQuotaLimits{
+		ChatFree: s.AIFreeDailyChatLimit, ChatPro: s.AIProDailyChatLimit,
+		ApplyFree: s.AIFreeDailyApplyLimit, ApplyPro: s.AIProDailyApplyLimit,
+		DigestFree: s.AIFreeDailyDigestLimit, DigestPro: s.AIProDailyDigestLimit,
+	}
 }
 
 var aiRequestID = regexp.MustCompile(`^[A-Za-z0-9:_-]{1,128}$`)
 
 func validateAIStart(in AIStartInput, action string, maxPrompt int) error {
-	if maxPrompt <= 0 {
-		maxPrompt = 1500
-	}
+	maxPrompt = aiEffectivePromptChars(maxPrompt)
 	if !aiRequestID.MatchString(in.RequestID) || in.ExpectedSessionRevision == nil || in.ExpectedMemoryRevision == nil || *in.ExpectedSessionRevision < 1 || *in.ExpectedMemoryRevision < 1 || len(in.ExpectedCanvasFingerprint) != 64 {
 		return aiError(422, "revision_conflict", "Versi studio dan identitas permintaan wajib diisi. Muat ulang studio lalu coba lagi.")
 	}
@@ -163,7 +165,10 @@ func (s *AIStudioService) putJSON(ctx context.Context, scope aiauthor.Scope, val
 func (s *AIStudioService) owned(ctx context.Context, author, episode uint64) (*repositories.AICanvasSnapshot, error) {
 	snap, err := s.repo.Canvas(ctx, author, episode)
 	if err != nil {
-		return nil, errorhandler.NewNotFound("Episode tidak ditemukan atau bukan milikmu.")
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, errorhandler.NewNotFound("Episode tidak ditemukan atau bukan milikmu.")
+		}
+		return nil, err
 	}
 	return snap, nil
 }
@@ -280,6 +285,17 @@ func (s *AIStudioService) State(ctx context.Context, author, episode uint64) (ma
 	entries := make([]map[string]any, 0, len(previous))
 	missing := make([]map[string]any, 0)
 	warnings := []string{}
+	var currentRecap *models.AIEpisodeMemory
+	if rec, exists := byID[episode]; exists {
+		currentRecap = &rec
+	}
+	currentSource := aiCurrentContext(snap, ex, currentRecap)
+	if currentSource["needs_recap"] == true {
+		missing = append(missing, map[string]any{"episode_id": episode, "episode_number": snap.Episode.EpisodeNumber, "title": snap.Episode.Title, "source_hash": currentSource["source_hash"], "source_kind": currentSource["source_kind"], "reason": currentSource["reason"]})
+	}
+	if reason, _ := currentSource["reason"].(string); reason != "" {
+		warnings = append(warnings, reason)
+	}
 	var prevID uint64
 	var prevSummary, prevTail, prevHash string
 	branches := []aiauthor.Branch{}
@@ -354,11 +370,11 @@ func (s *AIStudioService) State(ctx context.Context, author, episode uint64) (ma
 	return map[string]any{
 		"series":       map[string]any{"id": snap.Series.ID, "title": snap.Series.Title, "au_type": snap.Series.AuType},
 		"episode":      map[string]any{"id": episode, "episode_number": snap.Episode.EpisodeNumber, "title": snap.Episode.Title, "modern_source_type": snap.Episode.ModernSourceType},
-		"capabilities": map[string]any{"enabled": settings.AIStudioEnabled, "configured": configured, "can_generate": configured && settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "can_digest": configured && settings.AIStudioEnabled, "can_apply": settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "reason": reason},
+		"capabilities": map[string]any{"enabled": settings.AIStudioEnabled, "configured": configured, "can_generate": configured && settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "can_digest": configured && settings.AIStudioEnabled, "can_apply": settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "max_prompt_chars": aiEffectivePromptChars(settings.AIMaxPromptChars), "reason": reason},
 		"canvas":       map[string]any{"fingerprint": aiSourceFingerprint(snap, ex), "source_hash": aiSourceFingerprint(snap, ex), "revision": snap.Episode.ModernRevision, "is_empty": ex.Empty, "anchors": ex.Anchors},
 		"memory":       map[string]any{"revision": m.Revision, "story_bible": bible, "episodes": entries},
 		"session":      publicSession,
-		"context":      map[string]any{"greeting": greeting, "previous_episode_id": prevID, "previous_summary": prevSummary, "previous_tail": prevTail, "previous_source_hash": prevHash, "needs_recap": len(missing) > 0, "missing_episodes": missing, "warnings": warnings, "branches": branches}, "quota": quota,
+		"context":      map[string]any{"greeting": greeting, "previous_episode_id": prevID, "previous_summary": prevSummary, "previous_tail": prevTail, "previous_source_hash": prevHash, "needs_recap": len(missing) > 0, "missing_episodes": missing, "current_source": currentSource, "warnings": warnings, "branches": branches}, "quota": quota,
 	}, nil
 }
 func (s *AIStudioService) SaveBlueprint(ctx context.Context, author, episode uint64, input AIBlueprintInput) (map[string]any, error) {

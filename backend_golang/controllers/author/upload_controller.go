@@ -2,15 +2,20 @@ package author
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"mime"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
 
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/models"
+	"aureader/backend/pkg/classic"
 	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
@@ -300,44 +305,43 @@ func (h *UploadController) CreatePage(c *gin.Context) {
 		return
 	}
 
-	var existing int64
-	h.db.Table("cnt_pages").Where("episode_id = ?", episodeID).Count(&existing)
-	if existing >= maxPagesPerEpisode {
-		helper.UnprocessableEntity(c, gin.H{"image_path": "Maksimal 100 halaman per episode."})
-		return
-	}
-
 	// Halaman hanya boleh menunjuk ke objek yang benar-benar ada di bucket.
 	// Metadata yang lebih dulu tersimpan daripada file-nya membuat pembaca
 	// dapat 404 di tengah episode.
+	contentType := mime.TypeByExtension(strings.ToLower(path.Ext(req.ImagePath)))
 	if h.storage != nil {
-		if _, headErr := h.storage.Head(c.Request.Context(), req.ImagePath); headErr != nil {
+		meta, headErr := h.storage.Head(c.Request.Context(), req.ImagePath)
+		if headErr != nil {
 			helper.UnprocessableEntity(c, gin.H{"image_path": "File halaman belum tersimpan penuh. Unggah ulang halaman ini ya."})
 			return
 		}
+		if strings.HasPrefix(meta.ContentType, "image/") {
+			contentType = meta.ContentType
+		}
 	}
 
-	// Urutan halaman baru = MAX(page_number)+1 dalam episode tsb.
-	var nextOrder int
-	h.db.Table("cnt_pages").
-		Select("COALESCE(MAX(page_number), 0) + 1").
-		Where("episode_id = ?", episodeID).Scan(&nextOrder)
-
-	type pageInsert struct {
-		ID         uint64 `gorm:"column:id;primaryKey"`
-		EpisodeID  uint64 `gorm:"column:episode_id"`
-		PageNumber int    `gorm:"column:page_number"`
-		ImageURL   string `gorm:"column:image_url"`
+	// The legacy endpoint keeps its response shape, but shares the native
+	// transaction/position allocator so photo and Studio clients cannot race.
+	rawDoc, _ := json.Marshal(map[string]any{"imageUrl": req.ImagePath, "caption": "", "effect": "none", "crop": map[string]float64{"x": 0, "y": 0, "zoom": 1}})
+	norm, err := classic.ValidateAndNormalizePanel(c.Request.Context(), classic.PanelInput{Mode: "image", Skin: "upload_image", SourceKind: "upload", DocJSON: rawDoc}, nil)
+	if err != nil {
+		helper.UnprocessableEntity(c, gin.H{"image_path": "Gambar belum dapat dipakai. Unggah ulang halaman ini ya."})
+		return
 	}
-	row := pageInsert{EpisodeID: episodeID, PageNumber: nextOrder, ImageURL: req.ImagePath}
-	if err := h.db.Table("cnt_pages").Create(&row).Error; err != nil {
+	repo := repositories.NewClassicStudioRepository(h.db)
+	panels, err := repo.CreateUploadSlides(c.Request.Context(), episodeID, []repositories.UploadSlideCreateSpec{{R2Key: req.ImagePath, MIME: contentType, DocJSON: norm.DocJSON, DocHash: norm.DocHash}})
+	if errors.Is(err, repositories.ErrClassicPanelLimit) {
+		helper.UnprocessableEntity(c, gin.H{"image_path": "Maksimal 100 halaman per episode, termasuk panel Studio yang belum dirender."})
+		return
+	}
+	if err != nil || len(panels) != 1 || panels[0].PageID == nil {
 		helper.InternalError(c, "gagal menyimpan halaman")
 		return
 	}
 	h.invalidateSeriesForEpisode(episodeID)
 
 	helper.Created(c, "Page created", gin.H{
-		"page": gin.H{"id": row.ID, "page_order": row.PageNumber},
+		"page": gin.H{"id": *panels[0].PageID, "page_order": panels[0].Position},
 	})
 }
 
@@ -355,7 +359,7 @@ func (h *UploadController) DeletePage(c *gin.Context) {
 	h.db.Table("cnt_pages p").
 		Joins("JOIN cnt_episodes e ON e.id = p.episode_id").
 		Joins("JOIN cnt_series s ON s.id = e.series_id").
-		Where("p.id = ? AND s.author_id = ? AND s.au_type = 'classic'", pageID, userID).
+		Where("p.id = ? AND s.author_id = ? AND s.au_type = 'classic' AND e.deleted_at IS NULL AND s.deleted_at IS NULL", pageID, userID).
 		Count(&count)
 	if count == 0 {
 		helper.Forbidden(c, "")
@@ -363,93 +367,53 @@ func (h *UploadController) DeletePage(c *gin.Context) {
 	}
 
 	var pageMeta struct {
-		EpisodeID  uint64  `gorm:"column:episode_id"`
-		ImageURL   string  `gorm:"column:image_url"`
-		PageNumber int     `gorm:"column:page_number"`
-		PanelID    *uint64 `gorm:"column:panel_id"`
+		EpisodeID uint64 `gorm:"column:episode_id"`
+		ImageURL  string `gorm:"column:image_url"`
 	}
-	if err := h.db.Transaction(func(tx *gorm.DB) error {
-		if e := tx.Table("cnt_pages").Select("episode_id, image_url, page_number, panel_id").Where("id = ?", pageID).Take(&pageMeta).Error; e != nil {
-			return e
+	if err := h.db.Table("cnt_pages").Select("episode_id, image_url").Where("id = ?", pageID).Take(&pageMeta).Error; err != nil {
+		helper.NotFound(c, "Halaman tidak ditemukan.")
+		return
+	}
+	repo := repositories.NewClassicStudioRepository(h.db)
+	panels, err := repo.ListPanels(c.Request.Context(), pageMeta.EpisodeID)
+	if err != nil {
+		helper.InternalError(c, "gagal memuat halaman")
+		return
+	}
+	panelUID := ""
+	for _, panel := range panels {
+		if panel.PageID != nil && *panel.PageID == pageID {
+			panelUID = panel.PanelUID
+			break
 		}
-		if e := tx.Table("cnt_pages").Where("id = ?", pageID).Delete(nil).Error; e != nil {
-			return e
-		}
-		// Hapus panel Classic yang tertaut ke halaman ini agar panel terhapus
-		// tidak tertinggal dalam status stale dan menghalangi publish / hidup lagi.
-		var linkedPanels []struct {
-			ID       uint64 `gorm:"column:id"`
-			Position int    `gorm:"column:position"`
-		}
-		if pageMeta.PanelID != nil && *pageMeta.PanelID > 0 {
-			_ = tx.Table("classic_panels").Select("id, position").
-				Where("episode_id = ? AND (page_id = ? OR id = ?)", pageMeta.EpisodeID, pageID, *pageMeta.PanelID).
-				Find(&linkedPanels).Error
-		} else {
-			_ = tx.Table("classic_panels").Select("id, position").
-				Where("episode_id = ? AND page_id = ?", pageMeta.EpisodeID, pageID).
-				Find(&linkedPanels).Error
-		}
-		if len(linkedPanels) > 0 {
-			ids := make([]uint64, len(linkedPanels))
-			for i, lp := range linkedPanels {
-				ids[i] = lp.ID
-			}
-			if e := tx.Table("classic_panels").Where("id IN ?", ids).Delete(nil).Error; e != nil {
-				return e
-			}
-			// Renumber panel posisi secara padat setelah penghapusan.
-			var remPanels []uint64
-			if e := tx.Table("classic_panels").Where("episode_id = ?", pageMeta.EpisodeID).
-				Order("position ASC, id ASC").Pluck("id", &remPanels).Error; e != nil {
-				return e
-			}
-			const offset = 100000
-			if len(remPanels) > 0 {
-				if e := tx.Exec("UPDATE classic_panels SET position = position + ? WHERE episode_id = ?", offset, pageMeta.EpisodeID).Error; e != nil {
-					return e
-				}
-				for idx, pid := range remPanels {
-					if e := tx.Table("classic_panels").Where("id = ?", pid).Update("position", idx+1).Error; e != nil {
-						return e
-					}
-				}
-			}
-		}
-		// Rapikan urutan page_number agar berurutan 1..N dan sinkron dengan studio.
-		var remPages []uint64
-		if e := tx.Table("cnt_pages").Where("episode_id = ?", pageMeta.EpisodeID).
-			Order("page_number ASC, id ASC").Pluck("id", &remPages).Error; e != nil {
-			return e
-		}
-		const pageOffset = 100000
-		if len(remPages) > 0 {
-			if e := tx.Exec("UPDATE cnt_pages SET page_number = page_number + ? WHERE episode_id = ?", pageOffset, pageMeta.EpisodeID).Error; e != nil {
-				return e
-			}
-			for idx, pid := range remPages {
-				if e := tx.Table("cnt_pages").Where("id = ?", pid).Update("page_number", idx+1).Error; e != nil {
-					return e
-				}
-			}
-		}
-		return nil
-	}); err != nil {
+	}
+	if panelUID == "" {
+		helper.NotFound(c, "Halaman tidak ditemukan.")
+		return
+	}
+	oldKey, err := repo.DeletePanel(c.Request.Context(), panelUID, pageMeta.EpisodeID)
+	if errors.Is(err, repositories.ErrClassicNotFound) {
+		helper.NotFound(c, "Halaman sudah dihapus. Muat ulang daftar halaman.")
+		return
+	}
+	if err != nil {
 		helper.InternalError(c, "gagal menghapus halaman")
 		return
 	}
-
+	if oldKey != "" {
+		pageMeta.ImageURL = oldKey
+	}
 	if cleanKey := strings.TrimSpace(pageMeta.ImageURL); cleanKey != "" && h.mediaRepo != nil {
 		var remaining int64
-		_ = h.db.Raw(`
+		refErr := h.db.Raw(`
 			SELECT
 				(SELECT COUNT(*) FROM cnt_pages p JOIN cnt_episodes e ON e.id = p.episode_id WHERE e.deleted_at IS NULL AND p.image_url = ?) +
 				(SELECT COUNT(*) FROM classic_panels cp JOIN cnt_episodes e ON e.id = cp.episode_id WHERE e.deleted_at IS NULL AND cp.render_r2_key = ?) +
 				(SELECT COUNT(*) FROM classic_series_assets WHERE r2_key = ?)
 		`, cleanKey, cleanKey, cleanKey).Scan(&remaining).Error
 
-		shouldRelease := remaining == 0
-		if !shouldRelease {
+		shouldRelease := refErr == nil && remaining == 0
+		if refErr == nil && !shouldRelease {
 			if obj, fErr := h.mediaRepo.FindByKey(c.Request.Context(), cleanKey); fErr == nil && obj != nil && int64(obj.RefCount) > remaining {
 				shouldRelease = true
 			}
@@ -479,6 +443,46 @@ type reorderRequest struct {
 }
 
 var errInvalidReorderPages = errors.New("daftar halaman tidak sesuai dengan episode ini")
+
+// Legacy photo clients order only rendered pages. Preserve pending panel slots
+// and translate that request into a full native order, with one ordinal writer.
+func classicPanelOrderForPages(panels []models.ClassicPanel, pages []reorderPageItem) ([]string, error) {
+	byPage := make(map[uint64]string, len(pages))
+	for _, panel := range panels {
+		if panel.PageID != nil {
+			if _, exists := byPage[*panel.PageID]; exists {
+				return nil, errInvalidReorderPages
+			}
+			byPage[*panel.PageID] = panel.PanelUID
+		}
+	}
+	if len(byPage) != len(pages) {
+		return nil, errInvalidReorderPages
+	}
+	ordered := append([]reorderPageItem(nil), pages...)
+	sort.Slice(ordered, func(i, j int) bool { return ordered[i].Order < ordered[j].Order })
+	pageUIDs := make([]string, 0, len(ordered))
+	seen := map[uint64]bool{}
+	for _, page := range ordered {
+		uid, found := byPage[page.ID]
+		if !found || seen[page.ID] {
+			return nil, errInvalidReorderPages
+		}
+		seen[page.ID] = true
+		pageUIDs = append(pageUIDs, uid)
+	}
+	result := make([]string, 0, len(panels))
+	idx := 0
+	for _, panel := range panels {
+		uid := panel.PanelUID
+		if panel.PageID != nil {
+			uid = pageUIDs[idx]
+			idx++
+		}
+		result = append(result, uid)
+	}
+	return result, nil
+}
 
 func validateReorderPagesRequest(req reorderRequest, maxPages int) ([]uint64, error) {
 	if len(req.Pages) == 0 {
@@ -526,41 +530,25 @@ func (h *UploadController) ReorderPages(c *gin.Context) {
 		helper.UnprocessableEntity(c, err)
 		return
 	}
-	ids, err := validateReorderPagesRequest(req, maxPagesPerEpisode)
+	_, err = validateReorderPagesRequest(req, maxPagesPerEpisode)
 	if err != nil {
 		helper.UnprocessableEntity(c, gin.H{"pages": err.Error()})
 		return
 	}
 
-	// page_number unik per (episode, number); untuk menghindari bentrok UNIQUE
-	// saat menukar urutan, offset dulu ke ruang angka besar lalu set final.
-	err = h.db.Transaction(func(tx *gorm.DB) error {
-		var ownedCount int64
-		if e := tx.Table("cnt_pages").
-			Where("episode_id = ? AND id IN ?", episodeID, ids).
-			Count(&ownedCount).Error; e != nil {
-			return e
+	repo := repositories.NewClassicStudioRepository(h.db)
+	panels, err := repo.ListPanels(c.Request.Context(), episodeID)
+	if err != nil {
+		helper.InternalError(c, "gagal memuat urutan halaman")
+		return
+	}
+	orderedUIDs, err := classicPanelOrderForPages(panels, req.Pages)
+	if err == nil {
+		_, err = repo.ReorderPanels(c.Request.Context(), episodeID, orderedUIDs)
+		if errors.Is(err, repositories.ErrClassicInvalidReorder) {
+			err = errInvalidReorderPages
 		}
-		if ownedCount != int64(len(ids)) {
-			return errInvalidReorderPages
-		}
-		const offset = 100000
-		for _, p := range req.Pages {
-			if e := tx.Table("cnt_pages").
-				Where("id = ? AND episode_id = ?", p.ID, episodeID).
-				Update("page_number", p.Order+offset).Error; e != nil {
-				return e
-			}
-		}
-		for _, p := range req.Pages {
-			if e := tx.Table("cnt_pages").
-				Where("id = ? AND episode_id = ?", p.ID, episodeID).
-				Update("page_number", p.Order).Error; e != nil {
-				return e
-			}
-		}
-		return nil
-	})
+	}
 	if errors.Is(err, errInvalidReorderPages) {
 		helper.UnprocessableEntity(c, gin.H{"pages": err.Error()})
 		return

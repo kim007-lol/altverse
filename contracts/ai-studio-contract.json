@@ -19,25 +19,30 @@
     "recap": "POST /author/episodes/:episodeId/ai/recap",
     "attachment": "POST /author/episodes/:episodeId/ai/attachments",
     "job": "GET /author/episodes/:episodeId/ai/jobs/:jobId",
+    "job_by_request": "GET /author/episodes/:episodeId/ai/jobs/by-request/:requestId",
     "cancel": "DELETE /author/episodes/:episodeId/ai/jobs/:jobId",
     "memory": "GET|PATCH /author/series/:seriesId/ai/memory",
     "usage": "GET /admin/ai/usage"
   },
   "state_fields": ["series", "episode", "capabilities", "canvas", "memory", "session", "context", "quota"],
+  "capability_fields": ["enabled", "configured", "can_generate", "can_digest", "can_apply", "max_prompt_chars", "reason"],
+  "current_source_fields": ["episode_id", "episode_number", "title", "source_hash", "source_kind", "quality", "confirmed", "stale", "needs_recap", "summary", "tail_text", "has_images", "reason"],
   "request_guards": ["request_id", "expected_session_revision", "expected_memory_revision", "expected_canvas_fingerprint"],
   "insert_modes": ["append", "replace_empty"],
   "memory_bible_fields": ["premise", "tone", "world_rules", "pinned_notes", "character_notes", "open_threads"],
   "beat_fields": ["id", "title", "description", "type", "character_keys"],
+  "proposal_fields": ["id", "summary", "kind", "content", "insert_mode", "target_id", "anchor_scene_id", "anchor_choice_index"],
   "error_codes": ["needs_recap", "source_changed", "revision_conflict", "quota_exhausted", "provider_unconfigured", "provider_timeout", "provider_refused", "invalid_output", "job_active", "attachment_expired", "attachment_limit", "context_too_large", "feature_disabled"],
   "invariants": [
     "Every state, memory, attachment, job and proposal is authorized by live author ownership of its series and episode.",
     "Provider output never changes pinned author facts, canvas, publication or external source mode without explicit author approval.",
     "Generation and digest are durable jobs; request_id is unique per author and prevents duplicate charge or writes.",
     "Heavy payloads and screenshots use encrypted private object snapshots; no public URL is returned.",
-    "Context includes earlier episode numbers only; source hashes and extractor version invalidate stale observations.",
+    "The chronological timeline contains earlier episode numbers only; current_source describes the current draft explicitly, future episodes are excluded, and source hashes plus extractor version invalidate stale observations.",
     "Image sampling is labelled partial, external metadata alone is sparse, and inferred recaps require author confirmation.",
     "Apply uses atomic server compare-and-swap; Modern inserts connect a selected graph edge and preserve unrelated fields.",
-    "Undo is server-authorized and allowed only while the applied draft is unchanged; published snapshots are untouched.",
+    "Inline proposals expose their stored target_id so reopened clients can identify the edited unit; target_id is omitted for generated proposals and may be absent on legacy proposals.",
+    "Undo is server-authorized and allowed only while the applied draft is unchanged; Modern published snapshots are untouched. Classic Apply/Undo change panel drafts only, while explicit native render, reorder and delete update the live reader pages under existing Classic semantics.",
     "No configured provider means no fabricated AI output; manual memory and recaps remain usable."
   ]
 }

@@ -98,6 +98,9 @@ func (r *gormClassicStudioRepository) UpsertCharacter(ctx context.Context, char 
 	var out models.ClassicCharacter
 	var staleUIDs []string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockClassicSeriesTx(tx, char.SeriesID); err != nil {
+			return err
+		}
 		var existing models.ClassicCharacter
 		lookupErr := tx.Where("series_id = ? AND char_key = ?", char.SeriesID, char.CharKey).First(&existing).Error
 		if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
@@ -150,6 +153,9 @@ func (r *gormClassicStudioRepository) UpdateCharacterAndMarkStale(ctx context.Co
 	var out models.ClassicCharacter
 	var staleUIDs []string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockClassicSeriesTx(tx, seriesID); err != nil {
+			return err
+		}
 		updates["updated_at"] = time.Now().UTC()
 		res := tx.Model(&models.ClassicCharacter{}).
 			Where("series_id = ? AND char_key = ?", seriesID, charKey).
@@ -173,6 +179,9 @@ func (r *gormClassicStudioRepository) UpdateCharacterAndMarkStale(ctx context.Co
 func (r *gormClassicStudioRepository) DeleteCharacter(ctx context.Context, seriesID uint64, charKey string) ([]string, error) {
 	var staleUIDs []string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockClassicSeriesTx(tx, seriesID); err != nil {
+			return err
+		}
 		res := tx.Where("series_id = ? AND char_key = ?", seriesID, charKey).Delete(&models.ClassicCharacter{})
 		if res.Error != nil {
 			return res.Error
@@ -225,6 +234,9 @@ func (r *gormClassicStudioRepository) GetEpisodeClassicMeta(ctx context.Context,
 
 func (r *gormClassicStudioRepository) UpdateEpisodeClassicSettings(ctx context.Context, episodeID uint64, aspectRatio string, settingsJSON json.RawMessage, markStale bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		updates := map[string]interface{}{
 			"updated_at": time.Now().UTC(),
 		}
@@ -255,10 +267,12 @@ func (r *gormClassicStudioRepository) UpdateEpisodeClassicSettings(ctx context.C
 
 func (r *gormClassicStudioRepository) ListPanels(ctx context.Context, episodeID uint64) ([]models.ClassicPanel, error) {
 	var panels []models.ClassicPanel
-	err := r.db.WithContext(ctx).
-		Where("episode_id = ?", episodeID).
-		Order("position ASC, id ASC").
-		Find(&panels).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
+		return tx.Where("episode_id = ?", episodeID).Order("position ASC, id ASC").Find(&panels).Error
+	})
 	return panels, err
 }
 
@@ -280,10 +294,7 @@ func (r *gormClassicStudioRepository) CreatePanel(ctx context.Context, panel *mo
 	}
 	var out models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Serialize creation and retry lookup on the episode, including requests
-		// without a client key, before allocating a position or checking limits.
-		var ep models.Episode
-		if err := tx.Select("id").Where("id = ? AND deleted_at IS NULL", panel.EpisodeID).Clauses(clause.Locking{Strength: "UPDATE"}).First(&ep).Error; err != nil {
+		if err := prepareClassicEpisodeTx(tx, panel.EpisodeID); err != nil {
 			return err
 		}
 		if panel.ClientUID != nil && *panel.ClientUID != "" {
@@ -329,6 +340,9 @@ func (r *gormClassicStudioRepository) CreatePanel(ctx context.Context, panel *mo
 func (r *gormClassicStudioRepository) UpdatePanel(ctx context.Context, panelUID string, episodeID uint64, updates *models.ClassicPanel) (*models.ClassicPanel, error) {
 	var out models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
 			First(&out).Error; err != nil {
@@ -367,6 +381,9 @@ func (r *gormClassicStudioRepository) UpdatePanel(ctx context.Context, panelUID 
 func (r *gormClassicStudioRepository) DuplicatePanel(ctx context.Context, panelUID string, episodeID uint64) (*models.ClassicPanel, error) {
 	var copyPanel models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var orig models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
@@ -428,6 +445,9 @@ func (r *gormClassicStudioRepository) DuplicatePanel(ctx context.Context, panelU
 func (r *gormClassicStudioRepository) DeletePanel(ctx context.Context, panelUID string, episodeID uint64) (string, error) {
 	var oldKey string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var p models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
@@ -481,6 +501,9 @@ func (r *gormClassicStudioRepository) ReorderPanels(ctx context.Context, episode
 
 	var out []models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var panels []models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("episode_id = ?", episodeID).
@@ -540,6 +563,9 @@ func (r *gormClassicStudioRepository) CommitPanelRender(
 	var updated models.ClassicPanel
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var p models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
@@ -685,6 +711,9 @@ func (r *gormClassicStudioRepository) DeleteSeriesAsset(ctx context.Context, ser
 func (r *gormClassicStudioRepository) CreateUploadSlides(ctx context.Context, episodeID uint64, items []UploadSlideCreateSpec) ([]models.ClassicPanel, error) {
 	created := make([]models.ClassicPanel, 0, len(items))
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var existing int64
 		if err := tx.Model(&models.ClassicPanel{}).Where("episode_id = ?", episodeID).Count(&existing).Error; err != nil {
 			return err

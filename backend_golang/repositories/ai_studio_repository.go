@@ -85,6 +85,11 @@ func loadAICanvas(tx *gorm.DB, author, episode uint64, locked bool) (*AICanvasSn
 	}
 	out := &AICanvasSnapshot{Series: series, Episode: ep, Panels: []models.ClassicPanel{}, Pages: []models.Page{}, Cast: []models.ClassicCharacter{}}
 	if series.AuType == "classic" {
+		if locked {
+			if err := adoptClassicPagesLocked(tx, episode); err != nil {
+				return nil, err
+			}
+		}
 		panelsQ := tx.Where("episode_id = ?", episode).Order("position ASC, id ASC")
 		if locked {
 			panelsQ = panelsQ.Clauses(clause.Locking{Strength: "UPDATE"})
@@ -110,7 +115,13 @@ func loadAICanvas(tx *gorm.DB, author, episode uint64, locked bool) (*AICanvasSn
 	return out, nil
 }
 func (r *AIStudioRepository) Canvas(ctx context.Context, author, episode uint64) (*AICanvasSnapshot, error) {
-	return loadAICanvas(r.db.WithContext(ctx), author, episode, false)
+	var out *AICanvasSnapshot
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		out, err = loadAICanvas(tx, author, episode, true)
+		return err
+	})
+	return out, err
 }
 func (r *AIStudioRepository) Earlier(ctx context.Context, series uint64, number float64) ([]models.Episode, error) {
 	var out []models.Episode
@@ -273,6 +284,15 @@ func (r *AIStudioRepository) Reserve(ctx context.Context, job *models.AIJob, lim
 func (r *AIStudioRepository) Job(ctx context.Context, author, episode uint64, id string) (*models.AIJob, error) {
 	var out models.AIJob
 	err := r.db.WithContext(ctx).Where("id = ? AND author_id = ? AND episode_id = ?", id, author, episode).First(&out).Error
+	return &out, err
+}
+func (r *AIStudioRepository) JobByRequest(ctx context.Context, author, episode uint64, requestID string) (*models.AIJob, error) {
+	var out models.AIJob
+	err := r.db.WithContext(ctx).Select("ai_generation_logs.*").
+		Joins("JOIN cnt_episodes e ON e.id = ai_generation_logs.episode_id AND e.series_id = ai_generation_logs.series_id").
+		Joins("JOIN cnt_series s ON s.id = e.series_id").
+		Where("ai_generation_logs.request_id = ? AND ai_generation_logs.author_id = ? AND ai_generation_logs.episode_id = ? AND s.author_id = ? AND e.deleted_at IS NULL AND s.deleted_at IS NULL", requestID, author, episode, author).
+		First(&out).Error
 	return &out, err
 }
 func (r *AIStudioRepository) ActiveJob(ctx context.Context, author, episode uint64) *models.AIJob {

@@ -191,9 +191,6 @@ func (s *AIStudioService) Apply(ctx context.Context, author, episode uint64, in 
 	if contextHash != payload.ProposalContext {
 		return nil, aiError(409, "source_changed", "Episode sebelumnya berubah. Periksa konteks lalu buat proposal baru.")
 	}
-	if proposal.InsertMode != in.InsertMode || proposal.AnchorSceneID != in.AnchorSceneID || !sameAIChoice(proposal.AnchorChoiceIndex, in.AnchorChoiceIndex) {
-		return nil, aiConflict()
-	}
 	job, err := s.repo.Job(ctx, author, episode, proposal.ID)
 	if err != nil || job.Status != "succeeded" {
 		return nil, aiConflict()
@@ -201,6 +198,9 @@ func (s *AIStudioService) Apply(ctx context.Context, author, episode uint64, in 
 	var input aiJobInput
 	if err := s.getJSON(ctx, aiScope(author, snap.Series.ID, episode), job.InputRef, &input); err != nil {
 		return nil, err
+	}
+	if !proposal.matchesPlacement(in, input.Command.TargetID) {
+		return nil, aiConflict()
 	}
 	panels, doc, err := s.compile(ctx, snap, proposal.Content, input.Command, proposal.ID)
 	if err != nil {
@@ -270,6 +270,14 @@ func (s *AIStudioService) Apply(ctx context.Context, author, episode uint64, in 
 	return map[string]any{"applied": true, "undo_id": record.ID, "state": state}, err
 }
 func sameAIChoice(a, b *int) bool { return a == nil && b == nil || a != nil && b != nil && *a == *b }
+
+func (p *AIProposal) matchesPlacement(in AIApplyInput, storedTargetID string) bool {
+	sameMode := p.InsertMode == in.InsertMode
+	if storedTargetID != "" && (p.InsertMode == "" || p.InsertMode == "append") && (in.InsertMode == "" || in.InsertMode == "append") {
+		sameMode = true
+	}
+	return sameMode && p.AnchorSceneID == in.AnchorSceneID && sameAIChoice(p.AnchorChoiceIndex, in.AnchorChoiceIndex)
+}
 func (s *AIStudioService) Undo(ctx context.Context, author, episode uint64, in AIUndoInput) (map[string]any, error) {
 	if !aiRequestID.MatchString(in.RequestID) || in.UndoID == "" || in.ExpectedCanvasFingerprint == "" {
 		return nil, aiConflict()

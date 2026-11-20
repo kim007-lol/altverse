@@ -1,8 +1,24 @@
 package author
 
 import (
+	"aureader/backend/models"
+	"reflect"
 	"testing"
 )
+
+func TestLegacyPageOrderPreservesPendingNativeSlotsAndRequiresWholeReader(t *testing.T) {
+	a, b := uint64(10), uint64(11)
+	panels := []models.ClassicPanel{{PanelUID: "a", PageID: &a}, {PanelUID: "pending"}, {PanelUID: "b", PageID: &b}}
+	got, err := classicPanelOrderForPages(panels, []reorderPageItem{{ID: 11, Order: 1}, {ID: 10, Order: 2}})
+	if err != nil || !reflect.DeepEqual(got, []string{"b", "pending", "a"}) {
+		t.Fatalf("order=%v err=%v", got, err)
+	}
+	for _, input := range [][]reorderPageItem{{{ID: 10, Order: 1}}, {{ID: 10, Order: 1}, {ID: 99, Order: 2}}, {{ID: 10, Order: 1}, {ID: 10, Order: 2}}} {
+		if _, err := classicPanelOrderForPages(panels, input); err == nil {
+			t.Fatalf("accepted incomplete, foreign or duplicate reader list: %v", input)
+		}
+	}
+}
 
 func TestValidateReorderPagesRequestRejectsInvalidPayloads(t *testing.T) {
 	if _, err := validateReorderPagesRequest(reorderRequest{}, maxPagesPerEpisode); err == nil {
@@ -45,4 +61,3 @@ func TestValidateReorderPagesRequestRejectsInvalidPayloads(t *testing.T) {
 		t.Fatalf("expected valid reorder payload, got ids=%v err=%v", ids, err)
 	}
 }
-

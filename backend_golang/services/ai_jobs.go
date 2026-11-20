@@ -39,6 +39,38 @@ type aiModelOutput struct {
 	DetectedCharacters  []string `json:"detected_characters"`
 }
 
+// Auxiliary suggestions are untrusted model output, not arbitrary-length UI
+// collections. Bound them at decode time so every action uses the same limits.
+func (out *aiModelOutput) UnmarshalJSON(raw []byte) error {
+	type modelOutput aiModelOutput
+	var decoded modelOutput
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		return err
+	}
+	*out = aiModelOutput(decoded)
+	out.QuickChips = aiOutputList(out.QuickChips, 5, 120)
+	out.ClarifyingQuestions = aiOutputList(out.ClarifyingQuestions, 3, 500)
+	out.DetectedCharacters = aiOutputList(out.DetectedCharacters, 40, 160)
+	return nil
+}
+
+func aiOutputList(values []string, limit, chars int) []string {
+	out := make([]string, 0, min(len(values), limit))
+	seen := make(map[string]bool, limit)
+	for _, value := range values {
+		value = aiClip(value, chars)
+		if value == "" || seen[value] {
+			continue
+		}
+		out = append(out, value)
+		seen[value] = true
+		if len(out) == limit {
+			break
+		}
+	}
+	return out
+}
+
 func aiContextPacket(value map[string]any) (json.RawMessage, error) {
 	raw, err := json.Marshal(value)
 	if err != nil {
@@ -63,6 +95,9 @@ func aiOutputSchema() json.RawMessage {
 	return raw
 }
 func (s *AIStudioService) Start(ctx context.Context, author, episode uint64, action string, in AIStartInput) (map[string]any, error) {
+	if action == "inline" && in.InsertMode == "" {
+		in.InsertMode = "append"
+	}
 	settings := platformsettings.Current()
 	if err := validateAIStart(in, action, settings.AIMaxPromptChars); err != nil {
 		return nil, err
@@ -112,7 +147,7 @@ func (s *AIStudioService) Start(ctx context.Context, author, episode uint64, act
 	}
 	contextView := state["context"].(map[string]any)
 	if (action == "generate" || action == "inline" || action == "blueprint") && contextView["needs_recap"] == true {
-		return nil, aiError(422, "needs_recap", "Konfirmasi ringkasan episode sebelumnya terlebih dahulu agar cerita tetap nyambung.")
+		return nil, aiError(422, "needs_recap", "Konfirmasikan ringkasan episode yang belum dipelajari agar cerita tetap nyambung.")
 	}
 	if action == "generate" && (payload.Blueprint == nil || !payload.Blueprint.Approved) {
 		return nil, aiError(422, "invalid_output", "Susun dan setujui blueprint sebelum membuat proposal kanvas.")
@@ -125,7 +160,13 @@ func (s *AIStudioService) Start(ctx context.Context, author, episode uint64, act
 	for _, entry := range state["memory"].(map[string]any)["episodes"].([]map[string]any) {
 		timeline = append(timeline, aiTimelineEntry(entry))
 	}
-	packet := map[string]any{"series": state["series"], "episode": state["episode"], "story_bible": bible, "context": contextView, "timeline": timeline, "messages": payload.Messages, "blueprint": payload.Blueprint, "current_text": aiClip(ex.Text, 4000), "current_tail": ex.TailText, "message": in.Message, "instruction": in.Instruction, "target_id": in.TargetID, "insert_mode": in.InsertMode, "anchor_scene_id": in.AnchorSceneID}
+	packetContext := make(map[string]any, len(contextView))
+	for key, value := range contextView {
+		if key != "current_source" {
+			packetContext[key] = value
+		}
+	}
+	packet := map[string]any{"series": state["series"], "episode": state["episode"], "story_bible": bible, "context": packetContext, "current_source": contextView["current_source"], "timeline": timeline, "messages": payload.Messages, "blueprint": payload.Blueprint, "current_text": aiClip(ex.Text, 4000), "current_tail": ex.TailText, "message": in.Message, "instruction": in.Instruction, "target_id": in.TargetID, "insert_mode": in.InsertMode, "anchor_scene_id": in.AnchorSceneID}
 	sourceHash := ""
 	sourceID := uint64(0)
 	sourceDB := ""
@@ -212,9 +253,32 @@ func (s *AIStudioService) Job(ctx context.Context, author, episode uint64, id st
 		return nil, err
 	}
 	job, err := s.repo.Job(ctx, author, episode, id)
-	if err != nil || job.SeriesID != snap.Series.ID {
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && job.SeriesID != snap.Series.ID) {
 		return nil, aiError(404, "source_changed", "Proses AI tidak ditemukan.")
 	}
+	if err != nil {
+		return nil, err
+	}
+	return s.jobResult(ctx, author, episode, job)
+}
+
+// A lost POST response can be recovered without repeating the request, storing
+// a private prompt on-device, or reserving a second unit of quota.
+func (s *AIStudioService) JobByRequest(ctx context.Context, author, episode uint64, requestID string) (map[string]any, error) {
+	if !aiRequestID.MatchString(requestID) {
+		return nil, aiError(422, "invalid_output", "Identitas permintaan AI tidak valid. Muat ulang studio lalu coba lagi.")
+	}
+	job, err := s.repo.JobByRequest(ctx, author, episode, requestID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, aiError(404, "source_changed", "Proses AI tidak ditemukan.")
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.jobResult(ctx, author, episode, job)
+}
+
+func (s *AIStudioService) jobResult(ctx context.Context, author, episode uint64, job *models.AIJob) (map[string]any, error) {
 	var result any
 	if job.Status == "succeeded" && job.ResultRef != "" {
 		if err := s.getJSON(ctx, aiScope(author, job.SeriesID, episode), job.ResultRef, &result); err != nil {
@@ -346,7 +410,7 @@ func (s *AIStudioService) processJob(parent context.Context, job *models.AIJob) 
 			return
 		}
 		kind := snap.Series.AuType
-		proposal := &AIProposal{ID: job.ID, Summary: aiClip(parsed.Summary, 1600), Kind: kind, Content: candidate, InsertMode: input.Command.InsertMode, AnchorSceneID: input.Command.AnchorSceneID, AnchorChoiceIndex: input.Command.AnchorChoiceIndex}
+		proposal := &AIProposal{ID: job.ID, Summary: aiClip(parsed.Summary, 1600), Kind: kind, Content: candidate, InsertMode: input.Command.InsertMode, TargetID: input.Command.TargetID, AnchorSceneID: input.Command.AnchorSceneID, AnchorChoiceIndex: input.Command.AnchorChoiceIndex}
 		payload.Proposal = proposal
 		payload.ProposalCanvas = job.CanvasFingerprint
 		payload.ProposalMemory = job.MemoryRevision

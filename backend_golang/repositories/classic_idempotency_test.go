@@ -8,11 +8,14 @@ import (
 )
 
 func TestClassicCreateRetryReturnsSamePanelUnderEpisodeLock(t *testing.T) {
-	db := episodeTestDB(t, episodeSQLStep{pattern: "^BEGIN$"}, episodeSQLStep{pattern: `^SELECT .* FROM "cnt_episodes" WHERE .*FOR UPDATE$`, columns: []string{"id"}, values: [][]driver.Value{{int64(12)}}}, episodeSQLStep{pattern: `^SELECT .* FROM "classic_panels" WHERE episode_id = .*client_uid =`, columns: []string{"id", "episode_id", "panel_uid", "client_uid", "position", "doc_hash"}, values: [][]driver.Value{{int64(9), int64(12), "server-uid", "client-a", int64(2), "existing"}}, check: func(args []driver.NamedValue) {
+	steps := append([]episodeSQLStep{{pattern: "^BEGIN$"}}, classicEpisodeIdentitySteps()...)
+	steps = append(steps, episodeSQLStep{pattern: `^SELECT .* FROM "classic_panels" WHERE .*FOR UPDATE$`, columns: []string{"id"}}, episodeSQLStep{pattern: `^SELECT .* FROM "cnt_pages" WHERE .*FOR UPDATE$`, columns: []string{"id"}})
+	steps = append(steps, episodeSQLStep{pattern: `^SELECT .* FROM "classic_panels" WHERE episode_id = .*client_uid =`, columns: []string{"id", "episode_id", "panel_uid", "client_uid", "position", "doc_hash"}, values: [][]driver.Value{{int64(9), int64(12), "server-uid", "client-a", int64(2), "existing"}}, check: func(args []driver.NamedValue) {
 		if args[0].Value != int64(12) || args[1].Value != "client-a" {
 			t.Errorf("retry scope args=%v", args)
 		}
 	}}, episodeSQLStep{pattern: "^COMMIT$"})
+	db := episodeTestDB(t, steps...)
 	key := "client-a"
 	panel, err := (&gormClassicStudioRepository{db: db}).CreatePanel(context.Background(), &models.ClassicPanel{EpisodeID: 12, ClientUID: &key, DocHash: "new"})
 	if err != nil {

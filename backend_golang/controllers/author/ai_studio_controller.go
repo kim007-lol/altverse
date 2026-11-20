@@ -149,6 +149,14 @@ func (h *AIStudioController) Job(c *gin.Context) {
 	data, err := h.service.Job(c.Request.Context(), a, id, c.Param("jobId"))
 	aiReply(c, data, err, 200)
 }
+func (h *AIStudioController) JobByRequest(c *gin.Context) {
+	a, id, ok := aiIDs(c)
+	if !ok {
+		return
+	}
+	data, err := h.service.JobByRequest(c.Request.Context(), a, id, c.Param("requestId"))
+	aiReply(c, data, err, 200)
+}
 func (h *AIStudioController) Cancel(c *gin.Context) {
 	a, id, ok := aiIDs(c)
 	if !ok {

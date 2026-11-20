@@ -345,6 +345,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 			authorGroup.POST("/episodes/:id/ai/digest", writeLim, ai.Start("digest"))
 			authorGroup.POST("/episodes/:id/ai/recap", writeLim, ai.Recap)
 			authorGroup.POST("/episodes/:id/ai/attachments", middleware.Limit(middleware.BucketUpload), middleware.ConcurrencyThrottle(4), ai.Attachment)
+			authorGroup.GET("/episodes/:id/ai/jobs/by-request/:requestId", ai.JobByRequest)
 			authorGroup.GET("/episodes/:id/ai/jobs/:jobId", ai.Job)
 			authorGroup.DELETE("/episodes/:id/ai/jobs/:jobId", writeLim, ai.Cancel)
 			authorGroup.GET("/series/:id/ai/memory", ai.Memory)

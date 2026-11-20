@@ -26,6 +26,7 @@ type AIProposal struct {
 	Kind              string          `json:"kind"`
 	Content           json.RawMessage `json:"content"`
 	InsertMode        string          `json:"insert_mode"`
+	TargetID          string          `json:"target_id,omitempty"`
 	AnchorSceneID     string          `json:"anchor_scene_id,omitempty"`
 	AnchorChoiceIndex *int            `json:"anchor_choice_index,omitempty"`
 	CanvasFingerprint string          `json:"-"`

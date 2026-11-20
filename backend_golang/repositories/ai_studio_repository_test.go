@@ -5,9 +5,37 @@ import (
 	"context"
 	"database/sql/driver"
 	"errors"
+	"gorm.io/gorm"
 	"testing"
 	"time"
 )
+
+func TestAIJobLookupByRequestIsOwnedReadOnlyAndDoesNotReserveQuota(t *testing.T) {
+	for _, found := range []bool{true, false} {
+		step := episodeSQLStep{pattern: `^SELECT ai_generation_logs\.\* FROM "ai_generation_logs" JOIN cnt_episodes .*JOIN cnt_series .*WHERE .*request_id = .*author_id = .*episode_id = .*deleted_at IS NULL`, columns: []string{"id", "author_id", "episode_id", "series_id", "status"}, check: func(args []driver.NamedValue) {
+			if len(args) < 4 || args[0].Value != "lost-request" || args[1].Value != int64(7) || args[2].Value != int64(12) || args[3].Value != int64(7) {
+				t.Errorf("unscoped lookup args: %v", args)
+			}
+		}}
+		if found {
+			step.values = [][]driver.Value{{"finished-job", int64(7), int64(12), int64(5), "succeeded"}}
+		}
+		repo := NewAIStudioRepository(episodeTestDB(t, step))
+		lookup, ok := any(repo).(interface {
+			JobByRequest(context.Context, uint64, uint64, string) (*models.AIJob, error)
+		})
+		if !ok {
+			t.Fatal("missing read-only request recovery lookup")
+		}
+		job, err := lookup.JobByRequest(context.Background(), 7, 12, "lost-request")
+		if found && (err != nil || job.ID != "finished-job") {
+			t.Fatalf("lookup failed: %+v %v", job, err)
+		}
+		if !found && !errors.Is(err, gorm.ErrRecordNotFound) {
+			t.Fatalf("foreign or missing job was not denied: %v", err)
+		}
+	}
+}
 
 func TestAIFingerprintDetectsManualSourceEditsButNotViews(t *testing.T) {
 	s := &AICanvasSnapshot{Series: models.Series{ID: 1, AuType: "classic"}, Episode: models.Episode{ID: 2, SeriesID: 1}, Panels: []models.ClassicPanel{{ID: 3, Position: 1, DocHash: "old"}}}
