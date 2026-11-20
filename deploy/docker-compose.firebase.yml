@@ -1,0 +1,13 @@
+# Optional override: provide an existing owner-managed service-account file.
+# No credential is baked into the image or committed to the repository.
+services:
+  api:
+    environment:
+      FIREBASE_CREDENTIALS_FILE: /run/secrets/firebase-service-account.json
+    volumes:
+      - type: bind
+        source: ${FIREBASE_CREDENTIALS_HOST_FILE:?Set an absolute existing service-account file path}
+        target: /run/secrets/firebase-service-account.json
+        read_only: true
+        bind:
+          create_host_path: false

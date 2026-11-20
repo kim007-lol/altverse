@@ -7,6 +7,8 @@ root repo.
 
 | Dokumen | Isi |
 | --- | --- |
+| [Audit live dan perbaikan mobile](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) | Hasil endpoint publik/server, episode AI Modern/Classic, penyebab blank Profile, Google origin mismatch, notifikasi, perbaikan source, dan batas pengujian. |
+| [Handoff notifikasi background](PUSH_NOTIFICATION_HANDOFF_2026-11-20.md) | Firebase Flutter/Go, keamanan sesi perangkat, credential read-only, minimum platform, dry-run, serta matriks uji perangkat. |
 | [Runbook deploy AI Router untuk DevOps](DEVOPS_AI_ROUTER_DEPLOY_2026-11-20.md) | Urutan backup, master enkripsi, migrasi additive, build Go/Admin, proxy HTTPS, import credential, smoke, dan rollback. |
 | [Penerimaan provider dan inventory seluruh key](AI_PROVIDER_LOCAL_ACCEPTANCE_2026-11-20.md) | Hasil uji kelima provider, 16 label key, model/format, paket terenkripsi owner, serta perintah import saat deploy. |
 | [Provider AI, rotasi key, dan keamanan Admin](AI_PROVIDER_ROUTING_HANDOFF_2026-11-20.md) | Hot provider/key management, lima protokol, visibilitas pool, rotasi/failover, secret terenkripsi, dan hasil uji Go/PostgreSQL/browser. |
