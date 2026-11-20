@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
+import '../widgets/reader_load_error.dart';
 
 class BadgeCollectionScreen extends StatefulWidget {
   const BadgeCollectionScreen({super.key});
@@ -12,6 +13,7 @@ class BadgeCollectionScreen extends StatefulWidget {
 
 class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
   bool _isLoading = true;
+  bool _hasError = false;
   List<dynamic> _earnedBadges = [];
   List<dynamic> _lockedBadges = [];
   String _selectedCategory = 'all';
@@ -30,11 +32,11 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
   }
 
   Future<void> _fetchBadges() async {
-    setState(() => _isLoading = true);
+    setState(() { _isLoading = true; _hasError = false; });
     try {
-      final res = await ApiService.get(ApiEndpoints.badges);
+      final res = await ApiService.get(ApiEndpoints.badges, forceRefresh: true);
       if (!mounted) return;
-      if (res.success) {
+      if (res.success && res.payload is Map && res.payload['badges'] is List) {
         final badges = (res.payload['badges'] as List?) ?? [];
         final earned = badges
             .where((b) => b['unlocked'] == true || b['earned_at'] != null)
@@ -49,11 +51,11 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
           _isLoading = false;
         });
       } else {
-        setState(() => _isLoading = false);
+        setState(() { _isLoading = false; _hasError = true; });
       }
     } catch (e) {
       debugPrint('Error fetching badges: $e');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() { _isLoading = false; _hasError = true; });
     }
   }
 
@@ -117,6 +119,8 @@ class _BadgeCollectionScreenState extends State<BadgeCollectionScreen> {
       appBar: AppBar(title: const Text('Badge Collection'), centerTitle: false),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
+          : _hasError
+            ? ReaderLoadError(message: 'Koleksi badge belum dapat dimuat.', onRetry: _fetchBadges)
           : RefreshIndicator(
               onRefresh: _fetchBadges,
               child: SingleChildScrollView(

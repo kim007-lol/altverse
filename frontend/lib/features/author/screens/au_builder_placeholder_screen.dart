@@ -23,6 +23,7 @@ class AuBuilderPlaceholderScreen extends StatefulWidget {
 class _AuBuilderPlaceholderScreenState
     extends State<AuBuilderPlaceholderScreen> {
   bool _isLoading = true;
+  String? _loadError;
   List<dynamic> _seriesList = [];
 
   @override
@@ -37,6 +38,7 @@ class _AuBuilderPlaceholderScreenState
   }
 
   Future<void> _loadMySeries() async {
+    if (!mounted) return;
     if (_seriesList.isEmpty && mounted) {
       setState(() => _isLoading = true);
     }
@@ -46,12 +48,21 @@ class _AuBuilderPlaceholderScreenState
         setState(() {
           _seriesList = res.payload is List ? List<dynamic>.from(res.payload as List) : [];
           _isLoading = false;
+          _loadError = null;
         });
       } else if (mounted) {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Series belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Series belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
+      }
     }
   }
 
@@ -105,7 +116,16 @@ class _AuBuilderPlaceholderScreenState
                   },
                 ),
                 const SizedBox(height: 18),
-                if (_seriesList.isEmpty)
+                if (_loadError != null)
+                  PopPanel(
+                    child: Column(
+                      children: [
+                        Text(_loadError!, textAlign: TextAlign.center),
+                        TextButton(onPressed: _loadMySeries, child: const Text('Coba lagi')),
+                      ],
+                    ),
+                  )
+                else if (_seriesList.isEmpty)
                   PopPanel(
                     padding: const EdgeInsets.all(24),
                     borderRadius: tokens.cardRadius,
@@ -183,7 +203,10 @@ class _AuBuilderPlaceholderScreenState
                                     ),
                                   ),
                                   const SizedBox(height: 4),
-                                  Row(
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 6,
+                                    crossAxisAlignment: WrapCrossAlignment.center,
                                     children: [
                                       PopTag(
                                         label: auType == 'modern'
@@ -192,7 +215,6 @@ class _AuBuilderPlaceholderScreenState
                                         isAccent: auType == 'modern',
                                         fontSize: 9,
                                       ),
-                                      const SizedBox(width: 8),
                                       Text(
                                         'Tulis Episode ${epCount + 1}',
                                         style: TextStyle(

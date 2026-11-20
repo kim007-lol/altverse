@@ -12,6 +12,7 @@ import '../../../core/services/auth_provider.dart';
 import '../../shared/providers/notification_provider.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 import 'missions_screen.dart';
+import '../widgets/reader_load_error.dart';
 
 class ReaderHomeScreen extends StatefulWidget {
   const ReaderHomeScreen({super.key});
@@ -27,6 +28,7 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
 
   Map<String, dynamic> _data = {};
   bool _isLoading = true;
+  bool _hasError = false;
 
   // Carousel
   final PageController _carouselController = PageController();
@@ -140,12 +142,13 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
   }
 
   Future<void> _fetchHome() async {
+    if (mounted) setState(() => _hasError = false);
     debugPrint('[FYP_DEBUG] _fetchHome start');
     try {
-      final res = await ApiService.get(ApiEndpoints.fyp);
+      final res = await ApiService.get(ApiEndpoints.fyp, forceRefresh: true);
       debugPrint('[FYP_DEBUG] _fetchHome got res.success=${res.success}, statusCode=${res.statusCode}');
       if (!mounted) return;
-      if (res.success) {
+      if (res.success && res.payload is Map) {
         setState(() {
           _data = res.payload is Map<String, dynamic>
               ? res.payload
@@ -154,11 +157,11 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
         });
         _startCarouselTimer();
       } else {
-        setState(() => _isLoading = false);
+        setState(() { _isLoading = false; _hasError = true; });
       }
     } catch (e, stack) {
       debugPrint('[FYP_DEBUG] _fetchHome error: $e\n$stack');
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() { _isLoading = false; _hasError = true; });
     }
   }
 
@@ -186,6 +189,8 @@ class _ReaderHomeScreenState extends State<ReaderHomeScreen>
       backgroundColor: tokens.background,
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
+          : _hasError
+            ? ReaderLoadError(message: 'Beranda belum dapat dimuat.', onRetry: _fetchHome)
           : RefreshIndicator(
               onRefresh: _fetchHome,
               child: SingleChildScrollView(

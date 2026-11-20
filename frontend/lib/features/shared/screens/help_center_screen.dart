@@ -31,7 +31,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     _FaqItem(
       question: 'How do I complete missions?',
       answer:
-          'Open the Missions screen from the bottom navigation. Active missions show your progress automatically as you use the app. Once a mission is at 100%, tap "Claim" to collect your XP and coin rewards. Some missions reset daily.',
+          'Open Missions from the mission shortcut in the app. Active missions show your progress automatically as you use the app. Once a mission is at 100%, tap "Claim" to collect your XP and coin rewards. Some missions reset daily.',
     ),
     _FaqItem(
       question: 'Can I withdraw my author earnings?',
@@ -41,7 +41,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     _FaqItem(
       question: 'Why is my coin balance not updating?',
       answer:
-          'After a top-up, pull to refresh the Wallet screen. If the balance still does not update after 60 seconds, contact support, as Midtrans payment webhooks occasionally have delays during peak hours.',
+          'Top-ups use manual QRIS. After paying, upload your payment screenshot, then use the WhatsApp Admin button to confirm. Your balance updates after verification; pull to refresh Wallet. Do not pay the same order again while verification is pending.',
     ),
     _FaqItem(
       question: 'How do I report inappropriate content?',

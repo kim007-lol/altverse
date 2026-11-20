@@ -31,12 +31,13 @@ class _MasterScreenState extends State<MasterScreen> {
   int _currentIndex =
       0; // Default landing = Home (reader) or Dashboard (author)
   String? _currentRole;
+  int? _currentUserId;
   final Set<int> _visitedReaderTabs = {0};
   final Set<int> _visitedAuthorTabs = {0};
   final Map<int, Widget> _cachedReaderWidgets = {};
   final Map<int, Widget> _cachedAuthorWidgets = {};
-  final GlobalKey<AuthorDashboardScreenState> _dashboardKey = GlobalKey();
-  final GlobalKey<SeriesManagementScreenState> _seriesKey = GlobalKey();
+  GlobalKey<AuthorDashboardScreenState> _dashboardKey = GlobalKey();
+  GlobalKey<SeriesManagementScreenState> _seriesKey = GlobalKey();
   int _draftCount = 0;
 
   @override
@@ -53,11 +54,13 @@ class _MasterScreenState extends State<MasterScreen> {
   }
 
   Future<void> _fetchCounts() async {
+    final requestedUserId = (context.read<AuthProvider>().user?['id'] as num?)?.toInt();
     try {
       final response = await ApiService.get(ApiEndpoints.authorSeriesCounts);
       if (response.success) {
         final data = response.payload;
-        if (mounted && data is Map) {
+        if (mounted && data is Map &&
+            (context.read<AuthProvider>().user?['id'] as num?)?.toInt() == requestedUserId) {
           setState(() {
             _draftCount = (data['draft'] as num?)?.toInt() ?? 0;
           });
@@ -70,26 +73,28 @@ class _MasterScreenState extends State<MasterScreen> {
   Widget build(BuildContext context) {
     final authProvider = Provider.of<AuthProvider>(context);
     final role = authProvider.isLoggedIn ? authProvider.role : widget.role;
+    final userId = (authProvider.user?['id'] as num?)?.toInt();
 
-    // If role changed (e.g., user switched role), reset index to 0
-    if (_currentRole != null && _currentRole != role) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) {
-          setState(() {
-            _currentIndex = 0;
-            _currentRole = role;
-            _visitedReaderTabs
-              ..clear()
-              ..add(0);
-            _visitedAuthorTabs
-              ..clear()
-              ..add(0);
-            _cachedReaderWidgets.clear();
-            _cachedAuthorWidgets.clear();
-          });
-        }
-      });
-      if (role == 'author') _fetchCounts();
+    // Cached tabs belong to one account and role. Clear them before rendering
+    // a replacement session, including a reader-to-reader account change.
+    if (_currentRole != role || _currentUserId != userId) {
+      _currentRole = role;
+      _currentUserId = userId;
+      _currentIndex = 0;
+      _draftCount = 0;
+      _visitedReaderTabs..clear()..add(0);
+      _visitedAuthorTabs..clear()..add(0);
+      _cachedReaderWidgets.clear();
+      _cachedAuthorWidgets.clear();
+      // GlobalKeys must also belong to the new identity; retaining them would
+      // reparent the previous author's State into the replacement subtree.
+      _dashboardKey = GlobalKey<AuthorDashboardScreenState>();
+      _seriesKey = GlobalKey<SeriesManagementScreenState>();
+      if (role == 'author') {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && _currentRole == 'author' && _currentUserId == userId) _fetchCounts();
+        });
+      }
     }
 
     final isReader = role == 'reader';
@@ -110,7 +115,11 @@ class _MasterScreenState extends State<MasterScreen> {
 
     return Scaffold(
       backgroundColor: tokens.background,
-      body: IndexedStack(index: safeIndex, children: tabs),
+      body: IndexedStack(
+        key: ValueKey('$_currentRole:$_currentUserId'),
+        index: safeIndex,
+        children: tabs,
+      ),
       bottomNavigationBar: SafeArea(
         top: false,
         child: Padding(
@@ -213,7 +222,11 @@ class _MasterScreenState extends State<MasterScreen> {
 
     return Scaffold(
       backgroundColor: tokens.background,
-      body: IndexedStack(index: safeIndex, children: tabs),
+      body: IndexedStack(
+        key: ValueKey('$_currentRole:$_currentUserId'),
+        index: safeIndex,
+        children: tabs,
+      ),
       floatingActionButton: Container(
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(28),

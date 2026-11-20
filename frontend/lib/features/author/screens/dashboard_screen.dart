@@ -155,10 +155,10 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
   }
 
   // ─── Helper ───
-  String _formatNumber(int number) {
+  String _formatNumber(num number) {
     if (number >= 1000000) return '${(number / 1000000).toStringAsFixed(1)}M';
     if (number >= 1000) return '${(number / 1000).toStringAsFixed(1)}K';
-    return number.toString();
+    return number.toInt().toString();
   }
 
   List<dynamic> get _drafts =>
@@ -695,8 +695,8 @@ class AuthorDashboardScreenState extends State<AuthorDashboardScreen>
   List<dynamic> _topSeries() {
     final sorted = List<dynamic>.from(_allSeries);
     sorted.sort(
-      (a, b) => ((b['total_views'] ?? 0) as int).compareTo(
-        (a['total_views'] ?? 0) as int,
+      (a, b) => ((b['total_views'] ?? 0) as num).compareTo(
+        (a['total_views'] ?? 0) as num,
       ),
     );
     return sorted.take(3).toList();

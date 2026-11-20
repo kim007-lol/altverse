@@ -18,6 +18,7 @@ class AuthorNotificationScreen extends StatefulWidget {
 class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
   List<dynamic> _notifications = [];
   bool _isLoading = true;
+  String? _loadError;
   int _unreadCount = 0;
 
   @override
@@ -27,6 +28,8 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
   }
 
   Future<void> _fetch() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
     try {
       final res = await ApiService.get(
         '${ApiEndpoints.notifications}?role=author',
@@ -38,12 +41,21 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
           _notifications = (json['data'] ?? []) as List;
           _unreadCount = json['unread_count'] ?? 0;
           _isLoading = false;
+          _loadError = null;
         });
       } else {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Notifikasi belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Notifikasi belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
+      }
     }
   }
 
@@ -74,7 +86,16 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
           ? const Center(child: CircularProgressIndicator())
           : RefreshIndicator(
               onRefresh: _fetch,
-              child: _notifications.isEmpty
+              child: _loadError != null
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.all(24),
+                      children: [
+                        Text(_loadError!, textAlign: TextAlign.center),
+                        TextButton(onPressed: _fetch, child: const Text('Coba lagi')),
+                      ],
+                    )
+                  : _notifications.isEmpty
                   ? ListView(
                       children: [
                         const SizedBox(height: 80),
@@ -131,12 +152,14 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
                                   color: theme.primaryColor,
                                 ),
                                 const SizedBox(width: 8),
-                                Text(
-                                  '$_unreadCount notifikasi baru',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: theme.primaryColor,
+                                Expanded(
+                                  child: Text(
+                                    '$_unreadCount notifikasi baru',
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      fontWeight: FontWeight.w600,
+                                      color: theme.primaryColor,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -233,16 +256,17 @@ class _AuthorNotificationScreenState extends State<AuthorNotificationScreen> {
                         ),
                       ],
                       const SizedBox(height: 6),
-                      Row(
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
                         children: [
                           _TypeBadge(type: visualType),
-                          const SizedBox(width: 8),
                           Text(
                             _timeAgo(notif['created_at']),
                             style: TextStyle(fontSize: 10, color: Colors.grey[400]),
                           ),
                           if (target != null) ...[
-                            const Spacer(),
                             NotificationActionBadge(
                               label: target.actionLabel,
                               color: color,

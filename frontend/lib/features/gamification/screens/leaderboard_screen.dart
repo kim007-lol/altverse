@@ -29,7 +29,8 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
   List<dynamic> _topSupporters = [];
   List<dynamic> _topAuthors = [];
   Map<String, dynamic>? _season;
-  bool _isLoading = true;
+  final List<bool> _isLoading = [true, true, true];
+  final List<bool> _hasError = [false, false, false];
   final Set<int> _loadedSubTabs = {};
 
   @override
@@ -63,23 +64,25 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
       if (_overview['season'] is Map) {
         _season = Map<String, dynamic>.from(_overview['season'] as Map);
       }
-      _isLoading = false;
+      _isLoading[0] = false;
     }
     final xp = ApiService.getCached(ApiEndpoints.leaderboardTopXp);
     if (xp != null && xp.success) {
       final p = xp.payload;
       _topXp = p is List ? List.from(p) : (p is Map && p['data'] is List ? List.from(p['data'] as List) : []);
-      _isLoading = false;
+      _isLoading[0] = false;
     }
     final sup = ApiService.getCached(ApiEndpoints.leaderboardTopSupporters);
     if (sup != null && sup.success) {
       final p = sup.payload;
       _topSupporters = p is List ? List.from(p) : (p is Map && p['data'] is List ? List.from(p['data'] as List) : []);
+      _isLoading[1] = false;
     }
     final auth = ApiService.getCached(ApiEndpoints.leaderboardTopAuthors);
     if (auth != null && auth.success) {
       final p = auth.payload;
       _topAuthors = p is List ? List.from(p) : (p is Map && p['data'] is List ? List.from(p['data'] as List) : []);
+      _isLoading[2] = false;
     }
   }
 
@@ -87,17 +90,25 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
 
   Future<void> _fetchTab(int tabIndex) async {
     _loadedSubTabs.add(tabIndex);
-    if (_overview.isEmpty && _topXp.isEmpty && mounted) {
-      setState(() => _isLoading = true);
+    if (mounted) {
+      setState(() {
+        if (_hasError[tabIndex]) _isLoading[tabIndex] = true;
+        _hasError[tabIndex] = false;
+      });
     }
     try {
       if (tabIndex == 0) {
         final results = await Future.wait([
-          ApiService.get(ApiEndpoints.leaderboardOverview),
-          ApiService.get(ApiEndpoints.leaderboardTopXp),
+          ApiService.get(ApiEndpoints.leaderboardOverview, forceRefresh: true),
+          ApiService.get(ApiEndpoints.leaderboardTopXp, forceRefresh: true),
         ]);
         if (!mounted) return;
         setState(() {
+          final overview = results[0].payload;
+          _hasError[tabIndex] = !results[0].success || !results[1].success ||
+              overview is! Map || overview['my_level'] is! num ||
+              !(results[1].payload is List ||
+                (results[1].payload is Map && results[1].payload['data'] is List));
           if (results[0].success && results[0].payload is Map) {
             _overview = Map<String, dynamic>.from(results[0].payload as Map);
             if (_overview['season'] is Map) {
@@ -112,10 +123,9 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
                     ? xpPayload['data']
                     : []);
           }
-          _isLoading = false;
         });
       } else if (tabIndex == 1) {
-        final res = await ApiService.get(ApiEndpoints.leaderboardTopSupporters);
+        final res = await ApiService.get(ApiEndpoints.leaderboardTopSupporters, forceRefresh: true);
         if (!mounted) return;
         if (res.success) {
           final supporterBody = res.payload;
@@ -126,11 +136,12 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             if (supporterBody is Map && supporterBody['season'] is Map) {
               _season ??= Map<String, dynamic>.from(supporterBody['season'] as Map);
             }
-            _isLoading = false;
           });
+        } else {
+          setState(() => _hasError[tabIndex] = true);
         }
       } else if (tabIndex == 2) {
-        final res = await ApiService.get(ApiEndpoints.leaderboardTopAuthors);
+        final res = await ApiService.get(ApiEndpoints.leaderboardTopAuthors, forceRefresh: true);
         if (!mounted) return;
         if (res.success) {
           final authorBody = res.payload;
@@ -141,12 +152,16 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             if (authorBody is Map && authorBody['season'] is Map) {
               _season ??= Map<String, dynamic>.from(authorBody['season'] as Map);
             }
-            _isLoading = false;
           });
+        } else {
+          setState(() => _hasError[tabIndex] = true);
         }
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() => _hasError[tabIndex] = true);
+    } finally {
+      if (mounted) setState(() => _isLoading[tabIndex] = false);
+      if (_hasError[tabIndex]) _loadedSubTabs.remove(tabIndex);
     }
   }
 
@@ -163,7 +178,7 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             // ─── Header ───
             _buildHeader(tokens),
             // ─── My Rank Card ───
-            if (!_isLoading) _buildMyRankCard(tokens),
+            if (!_isLoading[0]) _buildMyRankCard(tokens),
             // ─── Comic Pill Tabs ───
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
@@ -208,23 +223,41 @@ class _LeaderboardScreenState extends State<LeaderboardScreen>
             ),
             // ─── Tab Views ───
             Expanded(
-              child: _isLoading
-                  ? Center(
-                      child: CircularProgressIndicator(color: tokens.accent),
-                    )
-                  : TabBarView(
-                      controller: _tabController,
-                      children: [
-                        _buildRankList(_topXp, 'xp', tokens),
-                        _buildRankList(_topSupporters, 'supporter', tokens),
-                        _buildRankList(_topAuthors, 'author', tokens),
-                      ],
-                    ),
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  _buildTabContent(0, _topXp, 'xp', tokens),
+                  _buildTabContent(1, _topSupporters, 'supporter', tokens),
+                  _buildTabContent(2, _topAuthors, 'author', tokens),
+                ],
+              ),
             ),
           ],
         ),
       ),
     );
+  }
+
+  Widget _buildTabContent(
+    int tabIndex,
+    List<dynamic> items,
+    String type,
+    AppThemeTokens tokens,
+  ) {
+    if (_isLoading[tabIndex]) {
+      return Center(child: CircularProgressIndicator(color: tokens.accent));
+    }
+    if (_hasError[tabIndex]) {
+      return Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+        const Text('Peringkat belum dapat dimuat.'),
+        const SizedBox(height: 12),
+        ElevatedButton(
+          onPressed: () => _fetchTab(tabIndex),
+          child: const Text('Coba Lagi'),
+        ),
+      ]));
+    }
+    return _buildRankList(items, type, tokens);
   }
 
   Widget _buildHeader(AppThemeTokens tokens) {

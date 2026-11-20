@@ -6,6 +6,7 @@ import '../../../core/widgets/pop_panel.dart';
 import '../../../shared/widgets/au_card.dart';
 import 'series_detail_screen.dart';
 import 'collections_screen.dart';
+import '../widgets/reader_load_error.dart';
 
 class LibraryScreen extends StatefulWidget {
   final int initialTab;
@@ -36,6 +37,10 @@ class _LibraryScreenState extends State<LibraryScreen>
   bool _unlockedLoading = true;
 
   late final Set<int> _visitedSubTabs;
+  final Set<int> _failedTabs = {};
+
+  bool _hasListPayload(ApiResponse response) => response.payload is List ||
+      (response.payload is Map && response.payload['data'] is List);
 
   @override
   void initState() {
@@ -101,17 +106,18 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (!mounted) return;
     if (_bookmarks.isEmpty) setState(() => _bookmarksLoading = true);
     try {
-      final res = await ApiService.get(ApiEndpoints.bookmarks);
-      if (res.success && mounted) {
+      final res = await ApiService.get(ApiEndpoints.bookmarks, forceRefresh: true);
+      if (res.success && _hasListPayload(res) && mounted) {
         setState(() {
+          _failedTabs.remove(1);
           _bookmarks = _extractList(res);
           _bookmarksLoading = false;
         });
       } else if (mounted) {
-        setState(() => _bookmarksLoading = false);
+        setState(() { _bookmarksLoading = false; _failedTabs.add(1); });
       }
     } catch (_) {
-      if (mounted) setState(() => _bookmarksLoading = false);
+      if (mounted) setState(() { _bookmarksLoading = false; _failedTabs.add(1); });
     }
   }
 
@@ -119,17 +125,18 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (!mounted) return;
     if (_history.isEmpty) setState(() => _historyLoading = true);
     try {
-      final res = await ApiService.get(ApiEndpoints.readingHistory);
-      if (res.success && mounted) {
+      final res = await ApiService.get(ApiEndpoints.readingHistory, forceRefresh: true);
+      if (res.success && _hasListPayload(res) && mounted) {
         setState(() {
+          _failedTabs.remove(0);
           _history = _extractList(res);
           _historyLoading = false;
         });
       } else if (mounted) {
-        setState(() => _historyLoading = false);
+        setState(() { _historyLoading = false; _failedTabs.add(0); });
       }
     } catch (_) {
-      if (mounted) setState(() => _historyLoading = false);
+      if (mounted) setState(() { _historyLoading = false; _failedTabs.add(0); });
     }
   }
 
@@ -137,17 +144,18 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (!mounted) return;
     if (_unlocked.isEmpty) setState(() => _unlockedLoading = true);
     try {
-      final res = await ApiService.get(ApiEndpoints.unlockedEpisodes);
-      if (res.success && mounted) {
+      final res = await ApiService.get(ApiEndpoints.unlockedEpisodes, forceRefresh: true);
+      if (res.success && _hasListPayload(res) && mounted) {
         setState(() {
+          _failedTabs.remove(2);
           _unlocked = _extractList(res);
           _unlockedLoading = false;
         });
       } else if (mounted) {
-        setState(() => _unlockedLoading = false);
+        setState(() { _unlockedLoading = false; _failedTabs.add(2); });
       }
     } catch (_) {
-      if (mounted) setState(() => _unlockedLoading = false);
+      if (mounted) setState(() { _unlockedLoading = false; _failedTabs.add(2); });
     }
   }
 
@@ -258,6 +266,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (_historyLoading) {
       return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
+    if (_failedTabs.contains(0)) {
+      return ReaderLoadError(message: 'Riwayat bacaan belum dapat dimuat.', onRetry: _fetchHistory);
+    }
 
     if (_history.isEmpty) {
       return _buildEmptyState(
@@ -321,6 +332,9 @@ class _LibraryScreenState extends State<LibraryScreen>
   Widget _buildBookmarksTab(ThemeData theme, AppThemeTokens tokens) {
     if (_bookmarksLoading) {
       return Center(child: CircularProgressIndicator(color: tokens.accent));
+    }
+    if (_failedTabs.contains(1)) {
+      return ReaderLoadError(message: 'Serial tersimpan belum dapat dimuat.', onRetry: _fetchBookmarks);
     }
 
     if (_bookmarks.isEmpty) {
@@ -388,6 +402,9 @@ class _LibraryScreenState extends State<LibraryScreen>
     if (_unlockedLoading) {
       return Center(child: CircularProgressIndicator(color: tokens.accent));
     }
+    if (_failedTabs.contains(2)) {
+      return ReaderLoadError(message: 'Episode yang dibeli belum dapat dimuat.', onRetry: _fetchUnlocked);
+    }
 
     if (_unlocked.isEmpty) {
       return _buildEmptyState(
@@ -405,7 +422,8 @@ class _LibraryScreenState extends State<LibraryScreen>
         padding: const EdgeInsets.all(16),
         itemCount: _unlocked.length,
         itemBuilder: (context, i) {
-          final episode = _unlocked[i];
+          final unlock = _unlocked[i];
+          final episode = unlock['episode'] is Map ? unlock['episode'] : unlock;
           final series = episode['series'];
           final author = series?['author'];
           final authorName = author?['pen_name'] ?? 'Unknown';
@@ -413,7 +431,7 @@ class _LibraryScreenState extends State<LibraryScreen>
 
           final epTitle =
               episode['title'] ?? 'Episode ${episode['episode_number'] ?? ''}';
-          final coinPrice = episode['coin_price'] ?? 0;
+          final coinPrice = unlock['coins_spent'] ?? episode['price_coins'] ?? episode['coin_price'] ?? 0;
 
           return SeriesListCard(
             title: series?['title'] ?? 'Untitled',
@@ -421,7 +439,10 @@ class _LibraryScreenState extends State<LibraryScreen>
             coverUrl: coverUrl,
             subtitle: '$epTitle • $coinPrice Coins',
             onTap: () {
-              final seriesId = series?['id'];
+              final loadedSeriesId = series?['id'];
+              final seriesId = loadedSeriesId is num && loadedSeriesId > 0
+                  ? loadedSeriesId.toInt()
+                  : episode['series_id'];
               if (seriesId != null) {
                 Navigator.push(
                   context,

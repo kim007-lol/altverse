@@ -17,6 +17,7 @@ class WithdrawalScreen extends StatefulWidget {
 class _WithdrawalScreenState extends State<WithdrawalScreen> {
   List<dynamic> _withdrawals = [];
   bool _isLoading = true;
+  String? _loadError;
 
   // Aturan uang diambil dari settings platform di backend lewat MoneyRules
   // (GET /wallet). Nilai awal adalah fallback kanonik 80 / 1.000 / 20% yang
@@ -47,14 +48,27 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
   }
 
   Future<void> _loadWithdrawals() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final response = await ApiService.get(ApiConstants.withdrawals);
+      if (!mounted) return;
       setState(() {
-        _withdrawals = response.data?['data'] ?? [];
+        if (response.success && response.payload is List) {
+          _withdrawals = List<dynamic>.from(response.payload as List);
+          _loadError = null;
+        } else {
+          _loadError = 'Riwayat penarikan belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        }
+        _isLoading = false;
       });
-    } catch (_) {}
-    setState(() => _isLoading = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = 'Riwayat penarikan belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+      });
+    }
   }
 
   /// Rupiah bersih setelah potongan penarikan; harus sama dengan hitungan server.
@@ -362,6 +376,16 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (_loadError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Column(
+                        children: [
+                          Text(_loadError!, textAlign: TextAlign.center),
+                          TextButton(onPressed: _loadWithdrawals, child: const Text('Coba lagi')),
+                        ],
+                      ),
+                    ),
                   // ── Balance Card ──
                   Container(
                     width: double.infinity,
@@ -532,8 +556,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
                 Text('${_formatNumber(w['coins'] ?? w['amount_coins'] ?? 0)} Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
                 Container(

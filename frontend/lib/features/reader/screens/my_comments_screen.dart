@@ -36,6 +36,7 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
 
     try {
       final res = await ApiService.get('${ApiEndpoints.myComments}?page=$_currentPage');
+      if (!mounted) return;
 
       if (res.success) {
         // Handler membungkus {data, meta} di dalam `data` envelope, jadi butuh
@@ -55,6 +56,7 @@ class _MyCommentsScreenState extends State<MyCommentsScreen> {
         throw Exception('Failed to load comments');
       }
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         // Roll back the optimistic page bump so the failed page is retried,
         // not skipped, on the next load-more.

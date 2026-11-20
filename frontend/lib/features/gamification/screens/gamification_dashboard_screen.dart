@@ -29,15 +29,19 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
     });
 
     try {
-      final response = await ApiService.get(ApiEndpoints.gamificationDailyStatus);
-      if (response.success && mounted) {
+      final response = await ApiService.get(ApiEndpoints.gamificationDailyStatus, forceRefresh: true);
+      if (response.success && response.payload is Map<String, dynamic> &&
+          response.payload['level'] is num && response.payload['total_xp'] is num &&
+          response.payload['xp_in_level'] is num && response.payload['xp_needed'] is num && mounted) {
         setState(() {
           _data = response.payload is Map<String, dynamic> ? response.payload : null;
           _isLoading = false;
         });
       } else if (mounted) {
         setState(() {
-          _error = userMessage(response, fallback: 'Gagal memuat status gamifikasi. Coba lagi ya.');
+          _error = response.success
+              ? 'Status gamifikasi belum dapat dimuat. Coba lagi ya.'
+              : userMessage(response, fallback: 'Gagal memuat status gamifikasi. Coba lagi ya.');
           _isLoading = false;
         });
       }

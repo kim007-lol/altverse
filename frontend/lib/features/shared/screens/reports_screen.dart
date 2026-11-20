@@ -13,6 +13,7 @@ class ReportsScreen extends StatefulWidget {
 class _ReportsScreenState extends State<ReportsScreen> {
   List<dynamic> _reports = [];
   bool _isLoading = true;
+  bool _hasError = false;
 
   @override
   void initState() {
@@ -21,13 +22,17 @@ class _ReportsScreenState extends State<ReportsScreen> {
   }
 
   Future<void> _fetchReports() async {
-    setState(() => _isLoading = true);
+    setState(() { _isLoading = true; _hasError = false; });
     try {
-      final res = await ApiService.get(ApiEndpoints.reports);
+      final res = await ApiService.get(ApiEndpoints.reports, forceRefresh: true);
       if (res.success && mounted) {
         setState(() => _reports = res.payload['data'] ?? []);
+      } else if (mounted) {
+        setState(() => _hasError = true);
       }
-    } catch (_) {}
+    } catch (_) {
+      if (mounted) setState(() => _hasError = true);
+    }
     if (mounted) setState(() => _isLoading = false);
   }
 
@@ -77,6 +82,12 @@ class _ReportsScreenState extends State<ReportsScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
+          : _hasError
+              ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('Gagal memuat laporan'),
+                  const SizedBox(height: 12),
+                  ElevatedButton(onPressed: _fetchReports, child: const Text('Coba lagi')),
+                ]))
           : _reports.isEmpty
               ? Center(
                   child: Column(

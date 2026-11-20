@@ -6,6 +6,7 @@ import '../../../core/services/websocket_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../shared/providers/notification_provider.dart';
 import '../../shared/utils/notification_navigator.dart';
+import '../widgets/reader_load_error.dart';
 
 /// Reader Activity tab: shows reader-specific notifications.
 class ActivityScreen extends StatefulWidget {
@@ -18,6 +19,7 @@ class ActivityScreen extends StatefulWidget {
 class _ActivityScreenState extends State<ActivityScreen> {
   List<dynamic> _notifications = [];
   bool _isLoading = true;
+  bool _hasError = false;
   int _unreadCount = 0;
   StreamSubscription<Map<String, dynamic>>? _wsSubscription;
 
@@ -49,10 +51,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
   }
 
   Future<void> _fetch() async {
+    if (mounted) setState(() => _hasError = false);
     try {
-      final res = await ApiService.get('${ApiEndpoints.notifications}?role=reader');
+      final res = await ApiService.get('${ApiEndpoints.notifications}?role=reader', forceRefresh: true);
       if (!mounted) return;
-      if (res.success) {
+      if (res.success && res.payload is Map && res.payload['data'] is List) {
         final json = res.payload ?? {};
         setState(() {
           _notifications = (json['data'] ?? []) as List;
@@ -60,10 +63,10 @@ class _ActivityScreenState extends State<ActivityScreen> {
           _isLoading = false;
         });
       } else {
-        setState(() => _isLoading = false);
+        setState(() { _isLoading = false; _hasError = true; });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() { _isLoading = false; _hasError = true; });
     }
   }
 
@@ -117,6 +120,8 @@ class _ActivityScreenState extends State<ActivityScreen> {
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
+                  : _hasError
+                    ? ReaderLoadError(message: 'Aktivitas belum dapat dimuat.', onRetry: _fetch)
                   : RefreshIndicator(
                       onRefresh: _fetch,
                       child: _notifications.isEmpty

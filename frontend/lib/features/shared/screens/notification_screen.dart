@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:timeago/timeago.dart' as timeago;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/constants/notification_preferences.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../shared/providers/notification_provider.dart';
@@ -133,8 +135,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
 
   Future<void> _showPreferences() async {
     Map<String, bool> prefs = {};
+    bool pushEnabled = true;
     try {
       final res = await ApiService.get(ApiEndpoints.notificationPreferences);
+      if (!res.success) throw StateError('preferences unavailable');
       if (res.success) {
         final data = res.payload;
         if (data is Map) {
@@ -143,7 +147,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
           });
         }
       }
-    } catch (_) {}
+      pushEnabled = (await SharedPreferences.getInstance()).getBool(pushNotificationsPreferenceKey) ?? true;
+    } catch (_) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal memuat pengaturan notifikasi. Coba lagi.')));
+      return;
+    }
 
     if (!mounted) return;
 
@@ -167,6 +175,8 @@ class _NotificationScreenState extends State<NotificationScreen> {
       'daily_reward': 'Hadiah harian',
     };
 
+    bool saving = false;
+    String? saveError;
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
@@ -175,28 +185,47 @@ class _NotificationScreenState extends State<NotificationScreen> {
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: labels.entries.map((entry) {
+              children: [
+                if (saveError != null) Text(saveError!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                ...labels.entries.map((entry) {
                 return SwitchListTile(
                   dense: true,
                   title: Text(entry.value, style: const TextStyle(fontSize: 14)),
                   value: prefs[entry.key] ?? true,
-                  onChanged: (val) {
+                  onChanged: saving ? null : (val) {
                     setDialogState(() => prefs[entry.key] = val);
                   },
                 );
-              }).toList(),
+                }),
+              ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: const Text('Batal')),
             ElevatedButton(
-              onPressed: () async {
+              onPressed: saving ? null : () async {
+                setDialogState(() { saving = true; saveError = null; });
                 try {
-                  await ApiService.put(ApiEndpoints.notificationPreferences, body: prefs.map((k, v) => MapEntry(k, v)));
-                } catch (_) {}
-                if (ctx.mounted) Navigator.pop(ctx);
+                  final result = await ApiService.put(ApiEndpoints.notificationPreferences, body: {
+                    'preferences': [for (final entry in prefs.entries) {
+                      'type': entry.key,
+                      'enabled': entry.value,
+                      'push_enabled': pushEnabled && entry.value,
+                    }],
+                  });
+                  if (!ctx.mounted) return;
+                  if (result.success) {
+                    Navigator.pop(ctx);
+                  } else {
+                    setDialogState(() => saveError = 'Pengaturan belum tersimpan. Coba lagi.');
+                  }
+                } catch (_) {
+                  if (ctx.mounted) setDialogState(() => saveError = 'Pengaturan belum tersimpan. Coba lagi.');
+                } finally {
+                  if (ctx.mounted) setDialogState(() => saving = false);
+                }
               },
-              child: const Text('Simpan'),
+              child: Text(saving ? 'Menyimpan...' : 'Simpan'),
             ),
           ],
         ),

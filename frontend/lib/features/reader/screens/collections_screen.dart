@@ -13,27 +13,45 @@ class CollectionsScreen extends StatefulWidget {
 class _CollectionsScreenState extends State<CollectionsScreen> {
   List<dynamic> _collections = [];
   bool _isLoading = true;
+  bool _hasError = false;
+
+  List<dynamic>? _collectionRows(dynamic payload) {
+    final rows = payload is Map ? payload['data'] : payload;
+    return rows is List ? List<dynamic>.from(rows) : null;
+  }
 
   @override
   void initState() {
     super.initState();
     final cached = ApiService.getCached(ApiEndpoints.collections);
-    if (cached != null && cached.success && cached.payload is List) {
-      _collections = List<dynamic>.from(cached.payload as List);
+    final cachedRows = cached?.success == true ? _collectionRows(cached!.payload) : null;
+    if (cachedRows != null) {
+      _collections = cachedRows;
       _isLoading = false;
     }
     _fetchCollections();
   }
 
   Future<void> _fetchCollections() async {
-    if (_collections.isEmpty && mounted) setState(() => _isLoading = true);
+    if (_collections.isEmpty && mounted) {
+      setState(() {
+        _isLoading = true;
+        _hasError = false;
+      });
+    }
     try {
-      final res = await ApiService.get(ApiEndpoints.collections);
-      if (res.success && mounted) {
-        setState(() => _collections = res.payload ?? []);
-      }
-    } catch (_) {}
-    if (mounted) setState(() => _isLoading = false);
+      final res = await ApiService.get(ApiEndpoints.collections, forceRefresh: true);
+      if (!mounted) return;
+      final rows = res.success ? _collectionRows(res.payload) : null;
+      setState(() {
+        _hasError = rows == null;
+        if (rows != null) _collections = rows;
+      });
+    } catch (_) {
+      if (mounted) setState(() => _hasError = true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
+    }
   }
 
   Future<void> _createCollection() async {
@@ -125,7 +143,13 @@ class _CollectionsScreenState extends State<CollectionsScreen> {
           ),
         ),
         Expanded(
-          child: _collections.isEmpty
+          child: _hasError
+              ? Center(child: Column(mainAxisSize: MainAxisSize.min, children: [
+                  const Text('Koleksi belum dapat dimuat.'),
+                  const SizedBox(height: 12),
+                  ElevatedButton(onPressed: _fetchCollections, child: const Text('Coba Lagi')),
+                ]))
+              : _collections.isEmpty
               ? Center(
                   child: Column(
                     mainAxisAlignment: MainAxisAlignment.center,

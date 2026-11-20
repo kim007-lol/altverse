@@ -24,6 +24,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   bool get wantKeepAlive => true;
 
   bool _isLoading = true;
+  String? _loadError;
   String _serverProMessage = '';
   String _selectedRange = '7d';
   final List<String> _ranges = ['7d', '30d', '90d'];
@@ -58,7 +59,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     if (trendResp != null && trendResp.success && trendResp.payload is Map) {
       final rawViews = (trendResp.payload as Map)['views'];
       _trendViews = List<int>.from(
-        (rawViews as List? ?? const []).map((v) => (v as num).toInt()),
+        (rawViews is List ? rawViews : const []).map(_parseInt),
       );
     }
     if (topSeriesResp != null && topSeriesResp.success && topSeriesResp.payload is List) {
@@ -70,22 +71,24 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   }
 
   Future<void> _fetchAll() async {
+    if (!mounted) return;
+    final requestedRange = _selectedRange;
     if (_overview.isEmpty && mounted) {
       setState(() => _isLoading = true);
     }
     try {
       final results = await Future.wait([
         ApiService.get(
-          '${ApiEndpoints.authorAnalyticsOverview}?range=$_selectedRange',
+          '${ApiEndpoints.authorAnalyticsOverview}?range=$requestedRange',
         ),
         ApiService.get(
-          '${ApiEndpoints.authorAnalyticsTrend}?range=$_selectedRange',
+          '${ApiEndpoints.authorAnalyticsTrend}?range=$requestedRange',
         ),
         ApiService.get(ApiEndpoints.authorAnalyticsTopSeries),
         ApiService.get(ApiEndpoints.authorAnalyticsTopEpisodes),
       ]);
 
-      if (!mounted) return;
+      if (!mounted || requestedRange != _selectedRange) return;
       final overviewResp = results[0];
       final trendResp = results[1];
       final topSeriesResp = results[2];
@@ -97,6 +100,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
 
       setState(() {
         _serverProMessage = proDenied.isEmpty ? '' : userMessage(proDenied.first);
+        _loadError = results.any((response) => !response.success && response.statusCode != 403)
+            ? 'Sebagian analitik belum berhasil dimuat. Periksa koneksi dan coba lagi.'
+            : null;
         if (overviewResp.success && overviewResp.payload is Map) {
           _overview = Map<String, dynamic>.from(overviewResp.payload as Map);
         }
@@ -104,7 +110,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           final trendData = trendResp.payload;
           final rawViews = trendData is Map ? trendData['views'] : null;
           _trendViews = List<int>.from(
-            (rawViews as List? ?? const []).map((v) => (v as num).toInt()),
+            (rawViews is List ? rawViews : const []).map(_parseInt),
           );
         }
         if (topSeriesResp.success) {
@@ -118,7 +124,12 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         _isLoading = false;
       });
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && requestedRange == _selectedRange) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Analitik belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
+      }
     }
   }
 
@@ -227,8 +238,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ─── Header + Range Filter ───
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -250,6 +261,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   IconButton(
@@ -263,12 +275,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _buildRangeFilter(theme),
+                  Expanded(child: _buildRangeFilter(theme)),
                 ],
               ),
             ],
           ),
           const SizedBox(height: 20),
+
+          if (_loadError != null) ...[
+            Text(_loadError!),
+            TextButton(onPressed: _fetchAll, child: const Text('Coba lagi')),
+            const SizedBox(height: 16),
+          ],
 
           if (_serverProMessage.isNotEmpty) ...[
             MaterialBanner(
@@ -426,7 +444,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         mainAxisSize: MainAxisSize.min,
         children: _ranges.map((r) {
           final isActive = r == _selectedRange;
-          return GestureDetector(
+          return Expanded(child: GestureDetector(
             onTap: () => _onRangeChanged(r),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -437,6 +455,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               ),
               child: Text(
                 r.replaceAll('d', ' days'),
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
@@ -444,7 +463,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 ),
               ),
             ),
-          );
+          ));
         }).toList(),
       ),
     );
@@ -748,9 +767,11 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           child: Icon(icon, size: 16, color: color),
         ),
         const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
         ),
       ],
     );

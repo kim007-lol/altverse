@@ -206,6 +206,7 @@ class AuthorProScreen extends StatefulWidget {
 
 class _AuthorProScreenState extends State<AuthorProScreen> {
   bool _isLoading = true;
+  String? _loadError;
   bool _isSubmitting = false;
   bool _isPro = MoneyRules.current.isAuthorPro;
   bool _isLifetime = false;
@@ -215,44 +216,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
   String _selectedPackageId = 'pro_3m';
   Map<String, dynamic>? _submittedOrder;
 
-  List<Map<String, dynamic>> _packages = [
-    {
-      'id': 'pro_1m',
-      'name': 'Paket Bulanan (1 Bulan)',
-      'duration_days': 30,
-      'price_idr': 29000,
-      'monthly_equivalent_idr': 29000,
-      'badge': 'FLEKSIBEL',
-      'is_lifetime': false,
-    },
-    {
-      'id': 'pro_3m',
-      'name': 'Paket Musiman (3 Bulan)',
-      'duration_days': 90,
-      'price_idr': 75000,
-      'monthly_equivalent_idr': 25000,
-      'badge': 'HEMAT 14% • PALING LARIS',
-      'is_lifetime': false,
-    },
-    {
-      'id': 'pro_12m',
-      'name': 'Paket Tahunan (12 Bulan)',
-      'duration_days': 365,
-      'price_idr': 249000,
-      'monthly_equivalent_idr': 20750,
-      'badge': 'HEMAT 28% • PRO CREATOR',
-      'is_lifetime': false,
-    },
-    {
-      'id': 'pro_lifetime',
-      'name': 'Paket Lifetime (Selamanya)',
-      'duration_days': 36500,
-      'price_idr': 499000,
-      'monthly_equivalent_idr': 0,
-      'badge': 'SEKALI BAYAR SELAMANYA',
-      'is_lifetime': true,
-    },
-  ];
+  List<Map<String, dynamic>> _packages = [];
 
   @override
   void initState() {
@@ -261,9 +225,14 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
   }
 
   Future<void> _fetchStatus() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
     await MoneyRules.refresh();
+    if (!mounted) return;
     try {
-      final res = await ApiService.get(ApiEndpoints.authorProStatus);
+      final res = await ApiService.get(ApiEndpoints.authorProStatus, forceRefresh: true);
+      if (!mounted) return;
+      _loadError = 'Paket Author Pro belum berhasil dimuat. Periksa koneksi dan coba lagi.';
       if (res.success && res.payload is Map) {
         final data = res.payload as Map;
         final rawPackages = data['packages'];
@@ -271,7 +240,9 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
           _packages = rawPackages
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
+              .where((p) => p['id'] is String && (p['id'] as String).isNotEmpty && p['price_idr'] is num && (p['price_idr'] as num) > 0)
               .toList();
+          if (_packages.isNotEmpty) _loadError = null;
           if (!_packages.any((p) => p['id'] == _selectedPackageId) &&
               _packages.isNotEmpty) {
             _selectedPackageId = (_packages.first['id'] ?? 'pro_3m').toString();
@@ -321,13 +292,17 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
           _submittedOrder = null;
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted) return;
+      _loadError = 'Paket Author Pro belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+    }
     if (mounted) {
       setState(() => _isLoading = false);
     }
   }
 
   Map<String, dynamic> get _selectedPackage {
+    if (_packages.isEmpty) return const {};
     return _packages.firstWhere(
       (p) => p['id'] == _selectedPackageId,
       orElse: () => _packages.first,
@@ -342,6 +317,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
   }
 
   Future<void> _confirmAndSubscribe() async {
+    if (_loadError != null || _packages.isEmpty || _isSubmitting) return;
     final pkg = _selectedPackage;
     final name = (pkg['name'] ?? 'Author Pro').toString();
     final amount = (pkg['price_idr'] as num?)?.toInt() ?? 0;
@@ -465,7 +441,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
     final pkg = _selectedPackage;
-    final basePrice = (pkg['price_idr'] as num?)?.toInt() ?? 75000;
+    final basePrice = (pkg['price_idr'] as num?)?.toInt() ?? 0;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -484,6 +460,19 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       ),
       body: _isLoading
           ? Center(child: CircularProgressIndicator(color: tokens.accent))
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError!, textAlign: TextAlign.center),
+                    TextButton(onPressed: _fetchStatus, child: const Text('Coba lagi')),
+                  ],
+                ),
+              ),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 36),
               children: [
@@ -542,8 +531,9 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 PopTag(
                   label: isLifetimeActive
@@ -607,8 +597,9 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               PopTag(
                 label: 'STATUS: AUTHOR REGULER (FREE)',
@@ -617,7 +608,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                 fontSize: 9.5,
               ),
               PopTag(
-                label: 'MULAI RP 29.000/BLN',
+                label: 'PAKET AUTHOR PRO',
                 isAccent: true,
                 fontSize: 9.5,
               ),
@@ -648,7 +639,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Ilustrasi Hemat: Jika kamu menarik Rp 200.000, akun Free dipotong Rp 40.000 (20%). Dengan Author Pro Rp 29.000/bln, potongan jadi Rp 0 (langsung hemat Rp 11.000 + dapat semua fitur Pro).',
+                    'Pilih paket di bawah untuk melihat harga terbaru. Dengan Author Pro, penarikan dana bebas potongan platform.',
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,

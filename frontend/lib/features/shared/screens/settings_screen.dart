@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/constants/notification_preferences.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../reader/screens/design_theme_screen.dart';
@@ -18,13 +19,14 @@ class SettingsScreen extends StatefulWidget {
 
 class _SettingsScreenState extends State<SettingsScreen> {
   static const String _appVersion = '2.0.0';
-  static const String _prefKeyPushNotif = 'pref_push_notifications';
+  static const String _prefKeyPushNotif = pushNotificationsPreferenceKey;
   static const String _prefKeyMissionAlert = 'pref_mission_alerts';
 
   bool _pushEnabled = true;
   bool _missionAlerts = true;
   bool _togglingTheme = false;
   bool _linkingGoogle = false;
+  bool _savingNotifications = false;
 
   /// Preferensi per tipe dari backend; dipakai agar toggle push global tidak
   /// menimpa status enabled tiap tipe notifikasi.
@@ -80,11 +82,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Push global: kirim ulang semua tipe yang dikenal backend dengan
   /// `enabled` tetap dan `push_enabled` sesuai toggle.
-  Future<void> _syncPushEnabled(bool enabled) async {
+  Future<bool> _syncPushEnabled(bool enabled) async {
     try {
       if (_remotePrefs.isEmpty) await _refreshRemotePrefs();
-      if (_remotePrefs.isEmpty) return;
-      await ApiService.put(
+      if (_remotePrefs.isEmpty) return false;
+      final response = await ApiService.put(
         ApiEndpoints.notificationPreferences,
         body: {
           'preferences': [
@@ -97,14 +99,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         },
       );
+      return response.success;
     } catch (e) {
       debugPrint('Push preference sync failed: $e');
+      return false;
     }
   }
 
-  Future<void> _syncMissionAlert(bool enabled) async {
+  Future<bool> _syncMissionAlert(bool enabled) async {
     try {
-      await ApiService.put(
+      final response = await ApiService.put(
         ApiEndpoints.notificationPreferences,
         body: {
           'preferences': [
@@ -116,9 +120,43 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         },
       );
-      _remotePrefs['mission_complete'] = enabled;
+      if (response.success) _remotePrefs['mission_complete'] = enabled;
+      return response.success;
     } catch (e) {
       debugPrint('Mission preference sync failed: $e');
+      return false;
+    }
+  }
+
+  Future<void> _saveNotificationToggle(bool value, {required bool push}) async {
+    if (_savingNotifications) return;
+    final auth = context.read<AuthProvider>();
+    final accountId = auth.user?['id']?.toString();
+    final wasLoggedIn = auth.isLoggedIn;
+    final previous = push ? _pushEnabled : _missionAlerts;
+    setState(() {
+      _savingNotifications = true;
+      if (push) { _pushEnabled = value; } else { _missionAlerts = value; }
+    });
+    final saved = await (push ? _syncPushEnabled(value) : _syncMissionAlert(value));
+    if (saved) {
+      final prefs = await SharedPreferences.getInstance();
+      if (auth.isLoggedIn != wasLoggedIn ||
+          auth.user?['id']?.toString() != accountId) {
+        return;
+      }
+      // The server confirmation remains valid after this page is closed.
+      await prefs.setBool(push ? _prefKeyPushNotif : _prefKeyMissionAlert, value);
+    }
+    if (!mounted) return;
+    setState(() {
+      _savingNotifications = false;
+      if (!saved) {
+        if (push) { _pushEnabled = previous; } else { _missionAlerts = previous; }
+      }
+    });
+    if (!saved) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan belum tersimpan. Coba lagi.')));
     }
   }
 
@@ -242,11 +280,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Push Notifications',
             subtitle: 'New chapters, follows, and updates',
             value: _pushEnabled,
-            onChanged: (val) {
-              setState(() => _pushEnabled = val);
-              unawaited(_setPref(_prefKeyPushNotif, val));
-              unawaited(_syncPushEnabled(val));
-            },
+            onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: true),
           ),
           _buildSwitchTile(
             theme: theme,
@@ -255,11 +289,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
             title: 'Mission Alerts',
             subtitle: 'Notify when a mission is ready to claim',
             value: _missionAlerts,
-            onChanged: (val) {
-              setState(() => _missionAlerts = val);
-              unawaited(_setPref(_prefKeyMissionAlert, val));
-              unawaited(_syncMissionAlert(val));
-            },
+            onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: false),
           ),
 
           const SizedBox(height: 8),

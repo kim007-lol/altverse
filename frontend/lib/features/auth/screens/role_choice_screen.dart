@@ -78,9 +78,12 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
       body: SafeArea(
         child: FadeTransition(
           opacity: _fadeAnim,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
+          child: LayoutBuilder(builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
               children: [
                 const Spacer(flex: 2),
 
@@ -162,8 +165,10 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
 
                 const SizedBox(height: 28),
               ],
+                ),
+              )),
             ),
-          ),
+          )),
         ),
       ),
     );

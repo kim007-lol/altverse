@@ -30,8 +30,8 @@ class _BadgesScreenState extends State<BadgesScreen> {
     });
 
     try {
-      final res = await ApiService.get(ApiEndpoints.badges);
-      if (res.success && mounted) {
+      final res = await ApiService.get(ApiEndpoints.badges, forceRefresh: true);
+      if (res.success && res.payload is Map && res.payload['earned'] is List && mounted) {
         final body = res.payload;
         setState(() {
           _earnedBadges = (body is Map ? body['earned'] : null) ?? [];
@@ -42,6 +42,8 @@ class _BadgesScreenState extends State<BadgesScreen> {
       }
     } catch (_) {
       if (mounted) setState(() => _hasError = true);
+    } finally {
+      if (mounted) setState(() => _isLoading = false);
     }
   }
 

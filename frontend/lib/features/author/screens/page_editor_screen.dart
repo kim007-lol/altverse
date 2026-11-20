@@ -62,11 +62,20 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   }
 
   Future<void> _fetchPages() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final response = await ApiService.get(
         ApiEndpoints.authorPages(widget.episodeId),
       );
+      if (!mounted) return;
+      if (!response.success || response.payload is! List) {
+        setState(() {
+          _errorMessage = userMessage(response, fallback: 'Gagal memuat halaman. Coba lagi ya.');
+          _isLoading = false;
+        });
+        return;
+      }
       if (response.success) {
         final data = response.payload;
         if (data is List) {
@@ -92,6 +101,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
         _errorMessage = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
         _errorMessage = errorMessage(
           e,
@@ -549,7 +559,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                   const SizedBox(height: 16),
                   ElevatedButton(
                     onPressed: _fetchPages,
-                    child: const Text('Coba Lagi'),
+                    child: const Text('Coba lagi'),
                   ),
                 ],
               ),

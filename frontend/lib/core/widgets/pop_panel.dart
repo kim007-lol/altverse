@@ -312,14 +312,18 @@ class PopTag extends StatelessWidget {
             Icon(icon, size: fontSize + 2, color: fg),
             const SizedBox(width: 4),
           ],
-          Text(
-            label.toUpperCase(),
-            style: AppTheme.fontDisplay(
-              context,
-              fontSize: fontSize,
-              fontWeight: FontWeight.w800,
-              color: fg,
-              letterSpacing: 0.4,
+          Flexible(
+            child: Text(
+              label.toUpperCase(),
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTheme.fontDisplay(
+                context,
+                fontSize: fontSize,
+                fontWeight: FontWeight.w800,
+                color: fg,
+                letterSpacing: 0.4,
+              ),
             ),
           ),
         ],

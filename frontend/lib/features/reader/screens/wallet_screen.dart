@@ -20,43 +20,15 @@ class _WalletScreenState extends State<WalletScreen> {
   bool _isLoading = true;
   String _selectedPkgId = 'pkg_100';
 
-  static const List<Map<String, dynamic>> _fallbackPackages = [
-    {
-      'id': 'pkg_100',
-      'name': 'Starter Pack',
-      'price_idr': 15000,
-      'coins': 100,
-      'bonus': 0,
-    },
-    {
-      'id': 'pkg_300',
-      'name': 'Popular Pack',
-      'price_idr': 42000,
-      'coins': 300,
-      'bonus': 30,
-    },
-    {
-      'id': 'pkg_500',
-      'name': 'Value Pack',
-      'price_idr': 65000,
-      'coins': 500,
-      'bonus': 75,
-    },
-    {
-      'id': 'pkg_1000',
-      'name': 'Mega Pack',
-      'price_idr': 120000,
-      'coins': 1000,
-      'bonus': 200,
-    },
-    {
-      'id': 'pkg_2500',
-      'name': 'Sultan Pack',
-      'price_idr': 275000,
-      'coins': 2500,
-      'bonus': 600,
-    },
-  ];
+  List<dynamic> _validPackages(List<dynamic> rows) => rows.where((row) {
+    if (row is! Map || '${row['id'] ?? ''}'.trim().isEmpty) return false;
+    final price = row['price_idr'];
+    final coins = row['coins'];
+    final bonus = row['bonus'] ?? 0;
+    return price is num && price.isFinite && price > 0 &&
+        coins is num && coins.isFinite && coins > 0 &&
+        bonus is num && bonus.isFinite && bonus >= 0;
+  }).toList();
 
   List<dynamic> _extractListPayload(dynamic raw, List<String> keys) {
     if (raw is List) return List<dynamic>.from(raw);
@@ -79,7 +51,7 @@ class _WalletScreenState extends State<WalletScreen> {
         cachedPkgs.payload ?? cachedPkgs.data,
         const ['data', 'packages'],
       );
-      _packages = listData.isNotEmpty ? listData : _fallbackPackages;
+      _packages = _validPackages(listData);
       _isLoading = false;
     }
     if (cachedHist != null && cachedHist.success) {
@@ -93,11 +65,10 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _loadData() async {
-    if (_packages.isEmpty && mounted) setState(() => _isLoading = true);
     try {
       final results = await Future.wait([
-        ApiService.get(ApiConstants.topupPackages),
-        ApiService.get(ApiConstants.topupHistory),
+        ApiService.get(ApiConstants.topupPackages, forceRefresh: true),
+        ApiService.get(ApiConstants.topupHistory, forceRefresh: true),
       ]);
       if (!mounted) return;
       final pkgList = results[0].success
@@ -113,7 +84,7 @@ class _WalletScreenState extends State<WalletScreen> {
             ])
           : _history;
       setState(() {
-        _packages = pkgList.isNotEmpty ? pkgList : _fallbackPackages;
+        _packages = _validPackages(pkgList);
         if (_packages.isNotEmpty &&
             !_packages.any((p) => p is Map && p['id'] == _selectedPkgId)) {
           _selectedPkgId = ((_packages.first as Map)['id'] ?? 'pkg_100')
@@ -123,15 +94,13 @@ class _WalletScreenState extends State<WalletScreen> {
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        if (_packages.isEmpty) _packages = _fallbackPackages;
-      });
+      setState(() => _packages = []);
     }
     if (mounted) setState(() => _isLoading = false);
   }
 
   Map<String, dynamic> get _selectedPackage {
-    if (_packages.isEmpty) return _fallbackPackages.first;
+    if (_packages.isEmpty) return const {};
     for (final p in _packages) {
       if (p is Map && p['id'] == _selectedPkgId) {
         return Map<String, dynamic>.from(p);
@@ -141,6 +110,7 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _buyPackage(Map<String, dynamic> pkg) async {
+    if (_packages.isEmpty || _validPackages([pkg]).isEmpty) return;
     setState(() => _selectedPkgId = (pkg['id'] ?? 'pkg_100').toString());
     final priceIdr = (pkg['price_idr'] as num?)?.toInt() ?? 15000;
     final coins = (pkg['coins'] as num?)?.toInt() ?? 10;
@@ -172,7 +142,7 @@ class _WalletScreenState extends State<WalletScreen> {
         ],
       ),
     );
-    if (shouldContinue != true || !mounted) return;
+    if (shouldContinue != true || !mounted || _packages.isEmpty) return;
 
     showDialog(
       context: context,
@@ -261,8 +231,8 @@ class _WalletScreenState extends State<WalletScreen> {
     final user = context.watch<AuthProvider>().user;
     final coins = user?['coins'] ?? 0;
     final selectedPkg = _selectedPackage;
-    final selectedPrice = (selectedPkg['price_idr'] as num?)?.toInt() ?? 130000;
-    final selectedCoins = (selectedPkg['coins'] as num?)?.toInt() ?? 100;
+    final selectedPrice = (selectedPkg['price_idr'] as num?)?.toInt() ?? 0;
+    final selectedCoins = (selectedPkg['coins'] as num?)?.toInt() ?? 0;
     final selectedBonus = (selectedPkg['bonus'] as num?)?.toInt() ?? 0;
     final selectedLabel =
         '${selectedPkg['name'] ?? 'Paket'} (${selectedCoins + selectedBonus} Coins)';
@@ -369,6 +339,18 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                   const SizedBox(height: 24),
 
+                  if (_packages.isEmpty) ...[
+                    PopPanel(
+                      child: Column(
+                        children: [
+                          const Text('Paket top-up belum dapat dimuat.'),
+                          const SizedBox(height: 12),
+                          ElevatedButton(onPressed: _loadData, child: const Text('Coba Lagi')),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ] else ...[
                   // ── Top-Up Packages ──
                   const PopSectionTitle(
                     title: '1. Pilih Paket Top-Up Koin',
@@ -446,6 +428,7 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
 
                   const SizedBox(height: 24),
+                  ],
 
                   // ── Transaction History ──
                   const PopSectionTitle(

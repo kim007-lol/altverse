@@ -61,7 +61,46 @@ void main() {
             headers: {'content-type': 'application/json'},
           );
         }
-        final Object data = path.endsWith('/reader/topup/packages')
+        final Object data = path.endsWith('/author/pro/status')
+            ? {
+                'is_author_pro': false,
+                'packages': [
+                  {
+                    'id': 'pro_1m',
+                    'name': 'Paket Bulanan (1 Bulan)',
+                    'duration_days': 30,
+                    'price_idr': 29000,
+                    'monthly_equivalent_idr': 29000,
+                    'badge': 'FLEKSIBEL',
+                  },
+                  {
+                    'id': 'pro_3m',
+                    'name': 'Paket Musiman (3 Bulan)',
+                    'duration_days': 90,
+                    'price_idr': 75000,
+                    'monthly_equivalent_idr': 25000,
+                    'badge': 'HEMAT 14% • PALING LARIS',
+                  },
+                  {
+                    'id': 'pro_12m',
+                    'name': 'Paket Tahunan (12 Bulan)',
+                    'duration_days': 365,
+                    'price_idr': 249000,
+                    'monthly_equivalent_idr': 20750,
+                    'badge': 'HEMAT 28% • PRO CREATOR',
+                  },
+                  {
+                    'id': 'pro_lifetime',
+                    'name': 'Paket Lifetime (Selamanya)',
+                    'duration_days': 36500,
+                    'price_idr': 499000,
+                    'monthly_equivalent_idr': 0,
+                    'badge': 'SEKALI BAYAR SELAMANYA',
+                    'is_lifetime': true,
+                  },
+                ],
+              }
+            : path.endsWith('/reader/topup/packages')
             ? [
                 {
                   'id': 'pkg_100',

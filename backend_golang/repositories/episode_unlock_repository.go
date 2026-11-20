@@ -51,7 +51,9 @@ func (r *episodeUnlockRepository) ListByUser(userID uint64, page, perPage int) (
 	// Tiebreaker `id DESC` dibutuhkan: beberapa unlock bisa punya created_at
 	// identik (pembelian batch), tanpa itu urutan baris antar halaman bisa
 	// berubah dan OFFSET/LIMIT kehilangan/duplikasi data.
-	err := q.Preload("Episode").Order(ledgerNewestFirstOrder).Offset(offset).Limit(perPage).Find(&unlocks).Error
+	err := q.Preload("Episode").Preload("Episode.Series", func(db *gorm.DB) *gorm.DB {
+		return db.Select("id", "title", "slug", "cover_url", "au_type")
+	}).Order(ledgerNewestFirstOrder).Offset(offset).Limit(perPage).Find(&unlocks).Error
 	return unlocks, total, err
 }
 

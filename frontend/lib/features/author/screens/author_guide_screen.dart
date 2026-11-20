@@ -369,7 +369,7 @@ class AuthorGuideScreen extends StatelessWidget {
           child: Icon(icon, size: 20, color: color),
         ),
         const SizedBox(width: 12),
-        Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       ],
     );
   }
@@ -470,15 +470,16 @@ class AuthorGuideScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(tierIcon, color: color, size: 28),
-              const SizedBox(width: 8),
               Text(
                 tierName,
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color),
               ),
-              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(8)),
@@ -559,15 +560,16 @@ class AuthorGuideScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(icon, size: 20, color: color),
-              const SizedBox(width: 8),
               Text(
                 title,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
               ),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(6)),

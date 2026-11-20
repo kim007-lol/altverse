@@ -9,6 +9,7 @@ import '../../../core/widgets/pop_panel.dart';
 import 'series_detail_screen.dart';
 import 'reader_profile_screen.dart';
 import 'author_profile_screen.dart';
+import '../widgets/reader_load_error.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -37,6 +38,7 @@ class _SearchScreenState extends State<SearchScreen>
   int _currentPage = 1;
   int _lastPage = 1;
   bool _isLoading = false;
+  bool _hasError = false;
   bool _isLoadingMore = false;
   bool _showHistory = false;
   Timer? _debounce;
@@ -192,14 +194,15 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _performSearch() async {
+    if (mounted) setState(() => _hasError = false);
     if (_results.isEmpty && mounted) {
       setState(() => _isLoading = true);
     }
 
     try {
-      final response = await ApiService.get(_buildSearchEndpoint(_currentPage));
+      final response = await ApiService.get(_buildSearchEndpoint(_currentPage), forceRefresh: true);
 
-      if (response.success) {
+      if (response.success && (response.payload is List || response.payload is Map)) {
         if (!mounted) return;
         final data = response.payload;
         final meta = (data is Map && data['meta'] is Map) ? (data['meta'] as Map) : const {};
@@ -212,9 +215,12 @@ class _SearchScreenState extends State<SearchScreen>
           _currentPage = (meta['page'] as num?)?.toInt() ?? 1;
           _lastPage = (meta['last_page'] as num?)?.toInt() ?? 1;
         });
+      } else if (mounted) {
+        setState(() => _hasError = true);
       }
     } catch (e) {
       debugPrint('Discover error: $e');
+      if (mounted) setState(() => _hasError = true);
     }
 
     if (mounted) setState(() => _isLoading = false);
@@ -349,7 +355,8 @@ class _SearchScreenState extends State<SearchScreen>
             // ─── Format AU Filter ───
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(
+              child: Wrap(
+                runSpacing: 8,
                 children: [
                   for (final fmt in const [
                     {'key': 'all', 'label': 'Semua Format', 'icon': Icons.apps_rounded},
@@ -580,6 +587,8 @@ class _SearchScreenState extends State<SearchScreen>
             Expanded(
               child: _isLoading
                   ? _buildSkeleton()
+                  : _hasError
+                    ? ReaderLoadError(message: 'Hasil pencarian belum dapat dimuat.', onRetry: _performSearch)
                   : (_results.isEmpty && _userResults.isEmpty)
                   ? _buildEmpty()
                   : ListView.builder(

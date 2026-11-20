@@ -22,6 +22,7 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
   bool get wantKeepAlive => true;
 
   bool _isLoading = true;
+  String? _loadError;
   List<dynamic> _allSeries = [];
   final _searchCtrl = TextEditingController();
 
@@ -76,12 +77,21 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
               ? List<dynamic>.from(response.payload as List)
               : [];
           _isLoading = false;
+          _loadError = null;
         });
       } else {
-        setState(() => _isLoading = false);
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Series belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadError = 'Series belum berhasil dimuat. Periksa koneksi dan coba lagi.';
+        });
+      }
     }
   }
 
@@ -194,10 +204,10 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
     }
   }
 
-  String _formatNumber(int number) {
+  String _formatNumber(num number) {
     if (number >= 1000000) return '${(number / 1000000).toStringAsFixed(1)}M';
     if (number >= 1000) return '${(number / 1000).toStringAsFixed(1)}K';
-    return number.toString();
+    return number.toInt().toString();
   }
 
   @override
@@ -268,7 +278,8 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
             // ─── Format Filter Pills (Semua / AU Modern / AU Classic) ───
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
-              child: Row(
+              child: Wrap(
+                runSpacing: 8,
                 children: [
                   for (final fmt in const [
                     {
@@ -339,6 +350,7 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
                     border: Border.all(color: tokens.border, width: 1.5),
                   ),
                   labelColor: Colors.white,
+                  labelPadding: const EdgeInsets.symmetric(horizontal: 4),
                   unselectedLabelColor: tokens.textSecondary,
                   dividerColor: Colors.transparent,
                   labelStyle: TextStyle(
@@ -369,6 +381,19 @@ class SeriesManagementScreenState extends State<SeriesManagementScreen>
               child: _isLoading
                   ? Center(
                       child: CircularProgressIndicator(color: tokens.accent),
+                    )
+                  : _loadError != null
+                  ? Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(24),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(_loadError!, textAlign: TextAlign.center),
+                            TextButton(onPressed: fetchSeries, child: const Text('Coba lagi')),
+                          ],
+                        ),
+                      ),
                     )
                   : RefreshIndicator(
                       color: tokens.accent,
@@ -667,7 +692,9 @@ class _SeriesWorkCard extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 6),
-                  Row(
+                  Wrap(
+                    spacing: 3,
+                    runSpacing: 4,
                     children: [
                       Icon(
                         Icons.layers_outlined,
@@ -720,13 +747,15 @@ class _SeriesWorkCard extends StatelessWidget {
                             color: tokens.accent,
                           ),
                           const SizedBox(width: 4),
-                          Text(
-                            'Tulis Episode ${(int.tryParse(episodes) ?? 0) + 1}',
-                            style: TextStyle(
-                              fontFamily: tokens.displayFamily,
-                              fontSize: 10.5,
-                              fontWeight: FontWeight.w800,
-                              color: tokens.accent,
+                          Flexible(
+                            child: Text(
+                              'Tulis Episode ${(int.tryParse(episodes) ?? 0) + 1}',
+                              style: TextStyle(
+                                fontFamily: tokens.displayFamily,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                                color: tokens.accent,
+                              ),
                             ),
                           ),
                         ],

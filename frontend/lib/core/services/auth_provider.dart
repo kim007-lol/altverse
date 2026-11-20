@@ -277,8 +277,10 @@ class AuthProvider extends ChangeNotifier {
   /// Ambil status penautan akun Google dari server.
   Future<void> fetchGoogleLinkStatus() async {
     if (!_isLoggedIn) return;
+    final sessionVersion = _sessionVersion;
     try {
       final response = await _http.get(ApiEndpoints.googleStatus);
+      if (sessionVersion != _sessionVersion || !_isLoggedIn) return;
       if (response.success) {
         final payload = _payload(response.data);
         _googleLinked = _isTruthy(payload['linked']);
@@ -294,6 +296,7 @@ class AuthProvider extends ChangeNotifier {
 
   /// Tautkan akun Google ke user yang sedang login.
   Future<bool> linkGoogleAccount() async {
+    final sessionVersion = _sessionVersion;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -302,6 +305,7 @@ class AuthProvider extends ChangeNotifier {
       final enabled = _googleAuthConfigChecked
           ? _googleAuthEnabledOnServer
           : await refreshGoogleAuthConfig();
+      if (sessionVersion != _sessionVersion) return false;
       if (!enabled) {
         _errorMessage = 'Tautan Google belum diaktifkan di server.';
         notifyListeners();
@@ -315,6 +319,7 @@ class AuthProvider extends ChangeNotifier {
       }
 
       final idToken = await _googleAuthClient.requestIdToken();
+      if (sessionVersion != _sessionVersion) return false;
       if (idToken == null || idToken.trim().isEmpty) {
         return false;
       }
@@ -323,6 +328,7 @@ class AuthProvider extends ChangeNotifier {
         ApiEndpoints.googleLink,
         body: {'id_token': idToken},
       );
+      if (sessionVersion != _sessionVersion) return false;
       final data = response.data;
       if (response.success) {
         final payload = _payload(data);
@@ -341,25 +347,31 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
     } on GoogleAuthFailure catch (e) {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage = e.message;
       notifyListeners();
       return false;
     } on SocketException {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage =
           'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
       notifyListeners();
       return false;
     } on TimeoutException {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
       notifyListeners();
       return false;
     } catch (e) {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage = 'Gagal menautkan Google: ${e.toString()}';
       notifyListeners();
       return false;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (sessionVersion == _sessionVersion) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -676,6 +688,7 @@ class AuthProvider extends ChangeNotifier {
     String? authorAvatarUrl,
     String? name,
   }) async {
+    final sessionVersion = _sessionVersion;
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
@@ -696,6 +709,7 @@ class AuthProvider extends ChangeNotifier {
       }
 
       final response = await _http.post(ApiEndpoints.switchRole, body: body);
+      if (sessionVersion != _sessionVersion || !_isLoggedIn) return false;
       final data = response.data;
 
       if (response.success) {
@@ -711,32 +725,40 @@ class AuthProvider extends ChangeNotifier {
         if (payload['access_token'] != null) {
           _token = payload['access_token'];
           await _api.setToken(_token!);
+          if (sessionVersion != _sessionVersion) return false;
         }
         if (payload['refresh_token'] != null) {
           await _api.setRefreshToken(payload['refresh_token']);
+          if (sessionVersion != _sessionVersion) return false;
         }
         _lastGoogleNewAccount = false;
         await _saveSession();
+        if (sessionVersion != _sessionVersion) return false;
         return true;
       } else {
         _errorMessage = _extractError(data is Map<String, dynamic> ? data : {});
         return false;
       }
     } on SocketException {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage =
           'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
       return false;
     } on TimeoutException {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
       return false;
     } catch (e) {
+      if (sessionVersion != _sessionVersion) return false;
       _errorMessage =
           'Tidak dapat memproses permintaan ubah role: ${e.toString()}';
       debugPrint('Switch role error: $e');
       return false;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (sessionVersion == _sessionVersion) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -759,7 +781,9 @@ class AuthProvider extends ChangeNotifier {
     if (accessToken.isEmpty) {
       throw const FormatException('access_token kosong');
     }
-    if (_isLoggedIn && _user?['id'].toString() != (payload['user'] as Map?)?['id'].toString()) {
+    final accountChanged =
+        _user?['id'].toString() != (payload['user'] as Map?)?['id'].toString();
+    if (_isLoggedIn && accountChanged) {
       try {
         await _pushLifecycle?.beforeLogout();
       } catch (_) {}
@@ -768,6 +792,10 @@ class AuthProvider extends ChangeNotifier {
     _token = accessToken;
     _user = payload['user'];
     _isLoggedIn = true;
+    if (accountChanged) {
+      _googleLinked = false;
+      _googleLinkedEmail = null;
+    }
 
     if (applyServerTheme) {
       _applyServerTheme();
@@ -816,6 +844,7 @@ class AuthProvider extends ChangeNotifier {
     _token = null;
     _user = null;
     _isLoggedIn = false;
+    _isLoading = false;
     _lastGoogleNewAccount = false;
     _googleLinked = false;
     _googleLinkedEmail = null;
