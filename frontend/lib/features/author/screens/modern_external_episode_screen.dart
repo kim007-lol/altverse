@@ -212,6 +212,7 @@ class _ModernExternalEpisodeScreenState
                   context,
                   seriesId: widget.seriesId,
                   episodeId: _id,
+                  sourceOnly: true,
                 )
               : null,
           icon: const Icon(Icons.psychology_outlined),

@@ -210,6 +210,10 @@ void main() {
           episodeTitle: 'Fixture Classic',
         ),
       );
+      expect(
+        find.textContaining('Tombol Simpan juga merender slide'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Teman Diskusi AI'));
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
@@ -228,6 +232,13 @@ void main() {
   testWidgets(
     'photo and external editors expose the private bridge learning entry',
     (tester) async {
+      state['capabilities'] = {
+        'enabled': true,
+        'configured': true,
+        'can_generate': true,
+        'can_apply': true,
+        'can_digest': true,
+      };
       await pumpHost(
         tester,
         const PageEditorScreen(
@@ -240,6 +251,9 @@ void main() {
       await tester.tap(find.byTooltip('Pelajari episode foto dengan AI'));
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
+      expect(find.text('Blueprint'), findsNothing);
+      expect(find.text('Kirim diskusi'), findsNothing);
+      expect(find.text('Lanjutkan di Studio Classic'), findsOneWidget);
       expect(
         calls.any(
           (call) => call.startsWith('PATCH ') && call.endsWith('/103/reorder'),
@@ -254,6 +268,8 @@ void main() {
       await tester.tap(find.byTooltip('Ingatan dan kelanjutan AI'));
       await tester.pumpAndSettle();
       expect(find.byType(AiStoryPartnerSheet), findsOneWidget);
+      expect(find.text('Blueprint'), findsNothing);
+      expect(find.text('Kirim diskusi'), findsNothing);
       expect(calls.any((call) => call.endsWith('/uploads/media')), isFalse);
       await tester.pumpWidget(const SizedBox());
     },

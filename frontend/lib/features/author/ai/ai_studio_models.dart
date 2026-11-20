@@ -50,6 +50,7 @@ class AiStudioState {
   Map<String, dynamic> get memory => aiMap(json['memory']);
   Map<String, dynamic> get session => aiMap(json['session']);
   Map<String, dynamic> get context => aiMap(json['context']);
+  Map<String, dynamic> get currentSource => aiMap(context['current_source']);
   Map<String, dynamic> get blueprint => aiMap(session['blueprint']);
   Map<String, dynamic> get proposal => aiMap(session['proposal']);
   bool get canGenerate =>
@@ -69,6 +70,11 @@ class AiStudioState {
   int get sessionRevision => aiInt(session['revision']);
   String get previousTail => '${context['previous_tail'] ?? ''}';
   bool get needsRecap => context['needs_recap'] == true;
+  int get maxPromptChars {
+    final configured = aiInt(capabilities['max_prompt_chars']);
+    return configured > 0 ? configured : 1500;
+  }
+
   int remaining(String kind) =>
       max(0, aiInt(aiMap(aiMap(json['quota'])[kind])['remaining']));
   Map<String, dynamic> get guards => {

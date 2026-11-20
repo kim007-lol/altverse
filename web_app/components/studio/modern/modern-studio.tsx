@@ -45,6 +45,13 @@ export function ModernStudio() {
   const [cloning, setCloning] = useState(false);
   const [cloneMessage, setCloneMessage] = useState("");
   const studioAction = useRef(false);
+  const previewRef = useRef<HTMLElement | null>(null);
+  const previewReady = Boolean(studio.document);
+  useEffect(() => {
+    if (previewReady && (mobilePreview || step === 3) && window.matchMedia("(max-width: 800px)").matches) {
+      previewRef.current?.scrollIntoView({ block: "center", behavior: "instant" });
+    }
+  }, [mobilePreview, step, previewReady]);
   const openPublicationDialog = useCallback((dialog: HTMLDialogElement | null) => {
     if (dialog && !dialog.open) dialog.showModal();
   }, []);
@@ -444,6 +451,7 @@ export function ModernStudio() {
                 )}
               </div>
               <aside
+                ref={previewRef}
                 className={
                   s.preview +
                   (!mobilePreview && step !== 3 ? " " + s.hideMobile : "")

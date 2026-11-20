@@ -2,12 +2,12 @@ import { apiGet, apiPost, apiPut, apiPatch, apiDelete } from "@/lib/api-client";
 import { aiFriendlyError, aiJobFinished, type AIJob, type AIState, type AIMemory, type AIBlueprint, type AIBible } from "./ai-studio-logic";
 type Reply<T> = { success: boolean; data: T; message?: string; statusCode?: number };
 export class AIStudioError extends Error {
-  constructor(public code: string, message?: string, public retryAfter = 0) { super(aiFriendlyError(code, message)); this.name = "AIStudioError"; }
+  constructor(public code: string, message?: string, public retryAfter = 0, public statusCode = 0) { super(aiFriendlyError(code, message)); this.name = "AIStudioError"; }
 }
 function unwrap<T>(response: Reply<T>): T {
   if (!response.success) {
     const data = response.data as Record<string, unknown> | null;
-    throw new AIStudioError(String(data?.code || ""), response.statusCode && response.statusCode < 500 ? response.message : undefined, Number(data?.retry_after_seconds || 0));
+    throw new AIStudioError(String(data?.code || ""), response.statusCode && response.statusCode < 500 ? response.message : undefined, Number(data?.retry_after_seconds || 0), response.statusCode || 0);
   }
   return response.data;
 }
@@ -18,6 +18,7 @@ export const saveAIMemory = async (id: number, revision: number, story_bible: AI
 export const saveAIBlueprint = async (id: number, revision: number, blueprint: AIBlueprint) => unwrap(await apiPut(`${path(id)}/blueprint`, { expected_session_revision: revision, blueprint }));
 export const startAIJob = async (id: number, action: "chat" | "prepare" | "inline-assist" | "digest", body: Record<string, unknown>) => unwrap(await apiPost<{job: AIJob}>(`${path(id)}/${action}`, body)).job;
 export const getAIJob = async (id: number, jobId: string) => unwrap(await apiGet<{job: AIJob}>(`${path(id)}/jobs/${encodeURIComponent(jobId)}`, undefined, { forceRefresh: true, allowStaleFallback: false })).job;
+export const getAIJobByRequest = async (id: number, requestId: string) => unwrap(await apiGet<{job: AIJob}>(`${path(id)}/jobs/by-request/${encodeURIComponent(requestId)}`, undefined, { forceRefresh: true, allowStaleFallback: false })).job;
 export const cancelAIJob = async (id: number, jobId: string) => unwrap(await apiDelete<{job: AIJob}>(`${path(id)}/jobs/${encodeURIComponent(jobId)}`)).job;
 export const applyAIProposal = async (id: number, body: Record<string, unknown>) => unwrap(await apiPost<{applied: boolean; undo_id: string; state: AIState}>(`${path(id)}/apply`, body));
 export const undoAIProposal = async (id: number, body: Record<string, unknown>) => unwrap(await apiPost<{undone: boolean; state: AIState}>(`${path(id)}/undo`, body));

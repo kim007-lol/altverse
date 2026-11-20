@@ -1,6 +1,8 @@
 export const AI_STAGES = ["brainstorm", "blueprint_ready", "proposal_ready", "applied"] as const;
 export const AI_JOB_STATUSES = ["queued", "running", "succeeded", "failed", "cancelled"] as const;
 export const AI_BIBLE_FIELDS = ["premise", "tone", "world_rules", "pinned_notes", "character_notes", "open_threads"] as const;
+export const AI_INPUT_LIMITS = { bibleField: 4000, bibleTotal: 12000, recap: 1600, tail: 2400, title: 120, blueprintSummary: 1600, beatDescription: 1600 } as const;
+export const aiCharacterCount = (value: string): number => Array.from(value).length;
 export type AIBible = Record<typeof AI_BIBLE_FIELDS[number], string>;
 export interface AIBeat { id: string; title: string; description: string; type: string; character_keys: string[] }
 export interface AIBlueprint { revision?: number; title: string; summary: string; approved: boolean; beats: AIBeat[] }
@@ -10,14 +12,28 @@ export interface AIJob { id: string; action: string; status: typeof AI_JOB_STATU
 export interface AIState {
   series: { id: number; title: string; au_type: string };
   episode: { id: number; episode_number: number; title: string; modern_source_type?: string };
-  capabilities: { enabled: boolean; configured: boolean; can_generate: boolean; can_apply: boolean; reason?: string; max_prompt_chars?: number };
+  capabilities: { enabled: boolean; configured: boolean; can_generate: boolean; can_digest?: boolean; can_apply: boolean; reason?: string; max_prompt_chars?: number };
   canvas: { fingerprint: string; revision: number; is_empty: boolean; anchors: { id: string; title: string; choices?: { index: number; label: string }[] }[] };
   memory: AIMemory;
-  session: { revision: number; stage: string; messages: { role: string; content: string }[]; blueprint: AIBlueprint | null; proposal: { id: string; summary: string; kind: string; content: unknown; target?: {insert_mode:string;anchor_scene_id?:string;anchor_choice_index?:number} } | null; last_apply: { id: string; can_undo: boolean } | null; active_job?: AIJob | null };
-  context: { greeting: string; previous_episode_id?: number; previous_summary?: string; previous_tail?: string; needs_recap: boolean; missing_episodes: (AIEpisodeMemory | number)[]; warnings: string[]; branches?: unknown[] };
+  session: { revision: number; stage: string; messages: { role: string; content: string }[]; blueprint: AIBlueprint | null; proposal: { id: string; summary: string; kind: string; content: unknown; insert_mode?: string; target_id?: string; anchor_scene_id?: string; anchor_choice_index?: number; target?: {insert_mode:string;anchor_scene_id?:string;anchor_choice_index?:number} } | null; last_apply: { id: string; can_undo: boolean } | null; active_job?: AIJob | null };
+  context: { greeting: string; previous_episode_id?: number; previous_summary?: string; previous_tail?: string; current_source?: AIEpisodeMemory & {needs_recap: boolean; has_images: boolean; reason: string}; needs_recap: boolean; missing_episodes: (AIEpisodeMemory | number)[]; warnings: string[]; branches?: unknown[] };
   quota: { reset_at: string; chat: AIQuota; apply: AIQuota; digest: AIQuota };
 }
 export interface AIQuota { limit: number; used: number; remaining: number }
+export interface AIPendingJob { requestId: string; action: string; jobId?: string }
+const pendingKey = (identity: string) => `altverse:ai-pending:${identity}`;
+export function readAIPending(identity: string, storage?: Pick<Storage,"getItem">): AIPendingJob | null {
+  try {
+    const value = JSON.parse(storage?.getItem(pendingKey(identity)) || "null");
+    return value && typeof value.requestId === "string" && typeof value.action === "string" && ["chat","prepare","inline-assist","digest"].includes(value.action) ? {requestId:value.requestId,action:value.action,...(typeof value.jobId === "string" ? {jobId:value.jobId} : {})} : null;
+  } catch { return null; }
+}
+export function writeAIPending(identity: string, pending: AIPendingJob | null, storage?: Pick<Storage,"setItem"|"removeItem">): void {
+  try {
+    if (pending) storage?.setItem(pendingKey(identity), JSON.stringify({requestId:pending.requestId,action:pending.action,...(pending.jobId?{jobId:pending.jobId}:{})}));
+    else storage?.removeItem(pendingKey(identity));
+  } catch { /* Private browsing or storage limits must not break the editor. */ }
+}
 export function aiRequestId(): string { return globalThis.crypto?.randomUUID?.() || `ai_${Date.now().toString(36)}_${Math.random().toString(36).slice(2)}`; }
 export function aiGuards(state: AIState) {
   return { expected_session_revision: state.session.revision, expected_memory_revision: state.memory.revision, expected_canvas_fingerprint: state.canvas.fingerprint };
@@ -39,8 +55,24 @@ export function moveAIBeat(blueprint: AIBlueprint, id: string, direction: -1 | 1
 }
 export function aiBlueprintError(blueprint: AIBlueprint): string {
   if (!blueprint.title.trim()) return "Beri judul blueprint terlebih dahulu.";
+  if (aiCharacterCount(blueprint.title) > AI_INPUT_LIMITS.title) return "Judul blueprint maksimal 120 karakter. Ringkas judulnya sebelum menyimpan.";
+  if (aiCharacterCount(blueprint.summary) > AI_INPUT_LIMITS.blueprintSummary) return "Ringkasan alur maksimal 1.600 karakter. Ringkas bagian yang berulang.";
   if (!blueprint.beats.length || blueprint.beats.length > 12) return "Blueprint memerlukan 1 sampai 12 bagian.";
   if (blueprint.beats.some(beat => !beat.title.trim() || !beat.description.trim())) return "Lengkapi judul dan isi setiap bagian sebelum menyetujui blueprint.";
+  if (blueprint.beats.some(beat => aiCharacterCount(beat.title) > AI_INPUT_LIMITS.title)) return "Judul setiap bagian maksimal 120 karakter.";
+  if (blueprint.beats.some(beat => aiCharacterCount(beat.description) > AI_INPUT_LIMITS.beatDescription)) return "Isi setiap bagian maksimal 1.600 karakter. Ringkas sebelum menyimpan blueprint.";
+  if (blueprint.beats.some(beat => beat.character_keys.length > 40)) return "Setiap bagian dapat memakai maksimal 40 karakter cerita.";
+  return "";
+}
+export function aiBibleError(bible: AIBible): string {
+  const counts = AI_BIBLE_FIELDS.map(key => aiCharacterCount(bible[key]));
+  if (counts.some(count => count > AI_INPUT_LIMITS.bibleField)) return "Setiap bagian ingatan maksimal 4.000 karakter. Ringkas catatan sebelum menyimpan.";
+  if (counts.reduce((total, count) => total + count, 0) > AI_INPUT_LIMITS.bibleTotal) return "Total ingatan seri maksimal 12.000 karakter. Ringkas catatan tanpa menghapus fakta penting.";
+  return "";
+}
+export function aiRecapError(summary: string, tail: string): string {
+  if (aiCharacterCount(summary) > AI_INPUT_LIMITS.recap) return "Ringkasan maksimal 1.600 karakter. Ringkas inti cerita sebelum mengonfirmasi.";
+  if (aiCharacterCount(tail) > AI_INPUT_LIMITS.tail) return "Adegan penutup maksimal 2.400 karakter. Pilih bagian akhir yang paling penting.";
   return "";
 }
 const AI_ERRORS: Record<string, string> = {

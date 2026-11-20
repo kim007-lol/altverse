@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { AI_BIBLE_FIELDS, AI_STAGES, AI_JOB_STATUSES, aiGuards, aiStateMatches, aiBlueprintError, editAIBeat, moveAIBeat, emptyAIBible, aiFriendlyError, aiTargetUnchanged, aiJobFinished, aiProposalCards, type AIState, type AIBlueprint } from "./ai-studio-logic.ts";
+import { AI_BIBLE_FIELDS, AI_STAGES, AI_JOB_STATUSES, aiGuards, aiStateMatches, aiBibleError, aiRecapError, aiBlueprintError, editAIBeat, moveAIBeat, emptyAIBible, aiFriendlyError, aiTargetUnchanged, aiJobFinished, aiProposalCards, type AIState, type AIBlueprint } from "./ai-studio-logic.ts";
 const fixture = JSON.parse(readFileSync(new URL('../../contracts/ai-studio-fixture.json', import.meta.url), 'utf8')) as AIState;
 test('AI Web states, guards and bible follow the shared server contract', () => {
   const contract = JSON.parse(readFileSync(new URL('../../contracts/ai-studio-contract.json', import.meta.url), 'utf8'));
@@ -26,4 +26,18 @@ test('proposal review exposes real Classic dialogue and Modern choices without a
   assert.deepEqual(aiProposalCards(classic)[0].lines,['Jangan jawab dulu.']);
   assert.deepEqual(aiProposalCards({scenes:[{title:'Pilihan',type:'choice',text:'Jawab?',choices:[{text:'Ya',to:'end'}]}]})[0].choices,['Ya']);
   assert.equal(aiProposalCards({unknown:'text'}).length,0);
+});
+
+test('manual AI fields validate the same character boundaries as Go before saving',()=>{
+  assert.equal(aiBibleError(emptyAIBible({premise:'😀'.repeat(4000)})),'');
+  assert.match(aiBibleError(emptyAIBible({premise:'a'.repeat(4001)})),/4.000/);
+  assert.match(aiBibleError(emptyAIBible({premise:'a'.repeat(4000),tone:'a'.repeat(4000),world_rules:'a'.repeat(4000),pinned_notes:'a'})),/12.000/);
+  assert.equal(aiRecapError('😀'.repeat(1600),'a'.repeat(2400)),'');
+  assert.match(aiRecapError('a'.repeat(1601),'Penutup'),/1.600/);
+  assert.match(aiRecapError('Ringkasan','a'.repeat(2401)),/2.400/);
+  const b: AIBlueprint={title:'Alur',summary:'',approved:false,beats:[{id:'b1',title:'Bagian',description:'Isi',type:'chat',character_keys:[]}]};
+  assert.match(aiBlueprintError({...b,title:'a'.repeat(121)}),/120/);
+  assert.match(aiBlueprintError({...b,summary:'a'.repeat(1601)}),/1.600/);
+  assert.match(aiBlueprintError({...b,beats:[{...b.beats[0],title:'a'.repeat(121)}]}),/120/);
+  assert.match(aiBlueprintError({...b,beats:[{...b.beats[0],description:'a'.repeat(1601)}]}),/1.600/);
 });

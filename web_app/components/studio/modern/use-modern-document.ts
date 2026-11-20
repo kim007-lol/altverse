@@ -257,16 +257,29 @@ export function useModernDocument(
     setStatus(useLocal ? "Draf perangkat dipulihkan" : "Versi akun dipilih");
   };
   const resolveConflict = async (useLocal: boolean) => {
+    const run = generation.current;
+    const before = current.current ? modernSnapshot(current.current) : "";
     const res = await apiGet<any>(
       "author/episodes/" + episodeId + "/modern-studio",
       undefined,
-      { forceRefresh: true },
+      { forceRefresh: true, allowStaleFallback: false },
     );
-    if (!res.success) {
+    if (run !== generation.current) return;
+    if (!res.success || !res.data?.document) {
       setError(friendlyModernError(res));
       return;
     }
-    revisionRef.current = Number(res.data.revision);
+    if (!useLocal && (!current.current || modernSnapshot(current.current) !== before)) {
+      setConflict(true);
+      setError("Draf lokal berubah saat versi akun dimuat. Tulisan terbaru tetap disimpan di perangkat; periksa kedua versi kembali.");
+      return;
+    }
+    const nextRevision = Number(res.data.revision);
+    if (!Number.isSafeInteger(nextRevision) || nextRevision < revisionRef.current) {
+      setError("Versi akun belum dapat dipastikan. Coba muat lagi; draf di perangkat tetap aman.");
+      return;
+    }
+    revisionRef.current = nextRevision;
     setRevision(revisionRef.current);
     const d = normalizeModernDocument(res.data.document);
     saved.current = modernSnapshot(d);

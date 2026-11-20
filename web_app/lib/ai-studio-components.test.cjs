@@ -8,7 +8,7 @@ const fixture=JSON.parse(fs.readFileSync(path.join(root,'../contracts/ai-studio-
 const clone=value=>JSON.parse(JSON.stringify(value));
 function compile(file,modules,timers={}) {
   const exports={};const code=ts.transpileModule(fs.readFileSync(path.join(root,file),'utf8'),{compilerOptions:{module:ts.ModuleKind.CommonJS,jsx:ts.JsxEmit.ReactJSX,esModuleInterop:true}}).outputText;
-  new Function('require','exports','setTimeout','clearTimeout',code)(name=>{assert.ok(name in modules,`Unknown dependency ${name}`);return modules[name];},exports,timers.setTimeout||setTimeout,timers.clearTimeout||clearTimeout);
+  new Function('require','exports','setTimeout','clearTimeout','window',code)(name=>{assert.ok(name in modules,`Unknown dependency ${name}`);return modules[name];},exports,timers.setTimeout||setTimeout,timers.clearTimeout||clearTimeout,timers.window);
   return exports;
 }
 const nodes=tree=>!tree||typeof tree!=='object'?[]:Array.isArray(tree)?tree.flatMap(nodes):[tree,...nodes(tree.props?.children)];
@@ -16,23 +16,111 @@ const text=tree=>typeof tree==='string'||typeof tree==='number'?String(tree):!tr
 function button(tree,label){const node=nodes(tree).find(node=>node.type==='button'&&(text(node)===label||node.props['aria-label']===label));assert.ok(node,`Missing button ${label}`);return node.props;}
 function field(tree,label){const wrapper=nodes(tree).find(node=>node.type==='label'&&text(node).startsWith(label));assert.ok(wrapper,`Missing field ${label}`);const input=nodes(wrapper).find(node=>['input','textarea','select'].includes(node.type));assert.ok(input);return input.props;}
 const flush=()=>new Promise(setImmediate);
-function harness(initial=fixture,overrides={}){
-  let state=clone(initial),cursor=0,mounting=true;const slots=[],effects=[],cleanups=[],calls=[];
+function harness(initial=fixture,overrides={},stored=new Map()){
+  let state=clone(initial),cursor=0,mounting=true,accountId=9;const slots=[],effects=[],cleanups=[],calls=[];
   const react={useState(initial){const i=cursor++;if(!(i in slots))slots[i]=typeof initial==='function'?initial():initial;return[slots[i],next=>{slots[i]=typeof next==='function'?next(slots[i]):next;}];},useRef(initial){const i=cursor++;if(!(i in slots))slots[i]={current:initial};return slots[i];},useEffect(effect){if(mounting)effects.push(effect);}};
   const jsx=(type,props)=>({type,props});
   class AIStudioError extends Error{constructor(code,message){super(message||code);this.code=code;}}
-  const services={AIStudioError,getAIState:async()=>clone(state),getAIMemory:async()=>clone(state.memory),saveAIMemory:async(...args)=>{calls.push(['memory',...args]);return{memory:state.memory};},
+  const services={AIStudioError,getAIState:async()=>clone(state),getAIJob:async()=>{throw new Error('unknown job');},getAIJobByRequest:async()=>{throw new Error('unknown request');},getAIMemory:async()=>clone(state.memory),saveAIMemory:async(...args)=>{calls.push(['memory',...args]);return{memory:state.memory};},
     saveAIBlueprint:async(id,revision,blueprint)=>{calls.push(['blueprint',id,revision,clone(blueprint)]);state.session.blueprint=clone(blueprint);state.session.blueprint.revision=(state.session.blueprint.revision||0)+1;state.session.revision++;state.session.proposal=null;},
     startAIJob:async(id,action,body)=>{calls.push(['start',id,action,clone(body)]);state.session.revision++;if(action==='chat'&&body.intent==='blueprint')state.session.blueprint={title:'Panggilan',summary:'Lanjut dari telepon',approved:false,beats:[{id:'b1',title:'Telepon',description:'Laras menjawab telepon.',type:'chat',character_keys:['laras']}]};if(action==='prepare')state.session.proposal={id:'p1',summary:'Satu adegan telepon',kind:'modern',content:{scenes:[{id:'new',type:'chat',text:'Halo, siapa ini?'}]},target:{insert_mode:'replace_empty'}};return{id:'j1',action,status:'queued'};},
     waitForAIJob:async(id,job,signal,onUpdate)=>{const finished={...job,status:'succeeded',result:{quick_chips:['Jawab telepon']}};onUpdate(finished);return finished;},cancelAIJob:async()=>({id:'j1',action:'chat',status:'cancelled'}),
     applyAIProposal:async(id,body)=>{calls.push(['apply',id,clone(body)]);state.canvas.fingerprint='after-apply';state.canvas.revision++;state.session.last_apply={id:'undo1',can_undo:true};state.session.proposal=null;return{applied:true,undo_id:'undo1',state:clone(state)};},
     undoAIProposal:async(id,body)=>{calls.push(['undo',id,clone(body)]);state.canvas.fingerprint='after-undo';state.session.last_apply=null;return{undone:true,state:clone(state)};},
     saveAIRecap:async(id,body)=>{calls.push(['recap',id,clone(body)]);state.memory.revision++;return{memory:clone(state.memory)};},uploadAIAttachment:async(id,file,requestId)=>{calls.push(['attachment',id,file.name,requestId]);return{id:'private-image',mime:file.type,expires_at:'2026-11-20T00:00:00Z'};},...overrides};
-  const modules={react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'fragment'},'next/link':{__esModule:true,default:'Link'},'lucide-react':new Proxy({},{get:(_,name)=>String(name)}),'@/lib/cn':{cn:(...values)=>values.filter(Boolean).join(' ')},'@/lib/theme-store':{useThemeStore:select=>select({tokens:{}})},'@/lib/auth-store':{useAuthStore:()=>({user:{id:9},isInitialized:true})},'@/lib/ai-studio-client':services};
+  const modules={react,'react/jsx-runtime':{jsx,jsxs:jsx,Fragment:'fragment'},'next/link':{__esModule:true,default:'Link'},'lucide-react':new Proxy({},{get:(_,name)=>String(name)}),'@/lib/cn':{cn:(...values)=>values.filter(Boolean).join(' ')},'@/lib/theme-store':{useThemeStore:select=>select({tokens:{}})},'@/lib/auth-store':{useAuthStore:()=>({user:{id:accountId},isInitialized:true})},'@/lib/ai-studio-client':services};
   modules['@/lib/ai-studio-logic']=compile('lib/ai-studio-logic.ts',{});
-  const {AIStoryPartner}=compile('components/studio/ai/ai-story-partner.tsx',modules);
-  return{calls,services,get state(){return state;},render(props){cursor=0;const tree=AIStoryPartner(props);mounting=false;return tree;},async mount(props){this.render(props);for(const effect of effects){const cleanup=effect();if(cleanup)cleanups.push(cleanup);}await flush();},async open(props){await this.mount(props);button(this.render(props),props.mode==='external'||props.mode==='photo'?'Ringkasan & ingatan AI':'Teman AI').onClick();await flush();return this.render(props);},unmount(){cleanups.forEach(fn=>fn());}};
+  const storage={getItem:key=>stored.get(key)||null,setItem:(key,value)=>stored.set(key,value),removeItem:key=>stored.delete(key)};
+  const {AIStoryPartner}=compile('components/studio/ai/ai-story-partner.tsx',modules,{window:{localStorage:storage}});let component=AIStoryPartner;
+  return{calls,services,get state(){return state;},setAccount(id){accountId=id;},useComponent(next){slots.length=0;effects.length=0;cleanups.length=0;mounting=true;component=next;},render(props){cursor=0;const tree=component(props);mounting=false;return tree;},async mount(props){this.render(props);for(const effect of effects){const cleanup=effect();if(cleanup)cleanups.push(cleanup);}await flush();},async open(props){await this.mount(props);button(this.render(props),props.mode==='external'||props.mode==='photo'?'Ringkasan & ingatan AI':'Teman AI').onClick();await flush();return this.render(props);},unmount(){cleanups.forEach(fn=>fn());}};
 }
+
+test('reopening after a lost start response restores the completed request without sending another job',async()=>{
+  const stored=new Map(),props={episodeId:103,seriesId:10,mode:'modern'},first=harness(fixture,{startAIJob:async()=>{throw new Error('response lost');}},stored);
+  let tree=await first.open(props);field(tree,'Ide atau arahanmu').onChange({target:{value:'SECRET AUTHOR PROMPT'}});button(first.render(props),'Kirim ide').onClick();await flush();first.unmount();
+  assert.equal(stored.size,1);assert.doesNotMatch([...stored.values()].join(''),/SECRET AUTHOR PROMPT/);
+  const second=harness(fixture,{getAIJobByRequest:async(id,request)=>{second.calls.push(['recover',id,request]);return{id:'completed',action:'chat',status:'succeeded',result:{quick_chips:['Hasil yang dipulihkan']}};}},stored);tree=await second.open(props);
+  assert.ok(second.calls.find(c=>c[0]==='recover'));assert.equal(second.calls.some(c=>c[0]==='start'),false);assert.ok(button(tree,'Hasil yang dipulihkan'));assert.equal(stored.size,0);
+});
+
+test('unknown pending requests stay discoverable and are not automatically regenerated',async()=>{
+  const stored=new Map(),props={episodeId:103,seriesId:10,mode:'modern'},first=harness(fixture,{startAIJob:async()=>{throw new Error('offline');}},stored);
+  let tree=await first.open(props);field(tree,'Ide atau arahanmu').onChange({target:{value:'Ide'}});button(first.render(props),'Kirim ide').onClick();await flush();first.unmount();
+  const second=harness(fixture,{getAIJobByRequest:async()=>{const error=new Error('not found');error.statusCode=404;throw error;}},stored);tree=await second.open(props);
+  assert.match(text(tree),/belum ditemukan/);assert.ok(button(tree,'Periksa permintaan sebelumnya'));assert.ok(button(tree,'Mulai permintaan baru'));assert.equal(stored.size,1);assert.equal(second.calls.some(c=>c[0]==='start'),false);
+});
+
+test('a definitive rejected start clears the pending pointer so the author can correct the request',async()=>{
+  const stored=new Map(),props={episodeId:103,seriesId:10,mode:'modern'},h=harness(fixture,{startAIJob:async()=>{const error=new Error('invalid request');error.statusCode=422;throw error;}},stored);
+  let tree=await h.open(props);field(tree,'Ide atau arahanmu').onChange({target:{value:'Ide'}});button(h.render(props),'Kirim ide').onClick();await flush();assert.equal(stored.size,0);
+});
+
+test('refreshing AI preserves unsaved author blueprint edits',async()=>{
+  const state=clone(fixture);state.session.blueprint=clone(fixture.blueprint);const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Blueprint').onClick();tree=h.render(props);
+  field(tree,'Judul blueprint').onChange({target:{value:'Judul yang belum disimpan'}});button(h.render(props),'Muat ulang AI').onClick();await flush();assert.equal(field(h.render(props),'Judul blueprint').value,'Judul yang belum disimpan');
+});
+
+test('confirming a source recap preserves unsaved blueprint edits',async()=>{
+  const state=clone(fixture);state.session.blueprint=clone(fixture.blueprint);const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Blueprint').onClick();field(h.render(props),'Judul blueprint').onChange({target:{value:'Blueprint lokal'}});button(h.render(props),'Diskusi').onClick();button(h.render(props),'Konfirmasi ringkasan ini').onClick();await flush();button(h.render(props),'Blueprint').onClick();assert.equal(field(h.render(props),'Judul blueprint').value,'Blueprint lokal');
+});
+
+test('native current-episode recap is discoverable and uses the server source fingerprint',async()=>{
+  const state=clone(fixture);state.context.previous_episode_id=0;state.context.current_source={episode_id:103,episode_number:3,title:'Episode aktif',source_hash:'current-source-hash',source_kind:'classic_image_vision',summary:'Ringkasan episode aktif',tail_text:'Adegan akhir aktif',quality:'manual',confirmed:true,stale:false,needs_recap:true,has_images:true};
+  const h=harness(state),props={episodeId:103,seriesId:10,mode:'classic'};let tree=await h.open(props);assert.equal(field(tree,'Episode sumber').value,103);assert.equal(field(tree,'Ringkasan / naskah episode').value,'Ringkasan episode aktif');assert.match(text(tree),/episode ini/);
+  button(tree,'Konfirmasi ringkasan ini').onClick();await flush();const body=h.calls.find(c=>c[0]==='recap')[2];assert.equal(body.expected_source_hash,'current-source-hash');assert.equal(body.source_episode_id,103);
+});
+
+test('a normalized inline proposal explains replacement without showing append or branch controls',async()=>{
+  const state=clone(fixture);state.canvas.is_empty=false;state.canvas.anchors=[{id:'fork',title:'Pilih',choices:[{index:0,label:'Ya'}]}];state.session.blueprint=clone(fixture.blueprint);state.session.proposal={id:'inline-new',kind:'modern',summary:'Polesan',content:{scenes:[{id:'fork',type:'chat',text:'Dipoles'}]},insert_mode:'append',target_id:'fork'};
+  const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Blueprint').onClick();tree=h.render(props);
+  assert.equal(nodes(tree).some(node=>node.type==='label'&&text(node).startsWith('Cara menerapkan')),false);assert.equal(nodes(tree).some(node=>node.type==='label'&&text(node).startsWith('Sambungkan setelah adegan')),false);assert.match(text(tree),/Polesan ini mengganti bagian aktif/);
+});
+
+test('memory stays locked until the saved revision reload finishes',async()=>{
+  const h=harness(),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Ingatan seri').onClick();tree=h.render(props);
+  const memory=nodes(tree).find(node=>typeof node.type==='function'&&node.type.name==='MemoryEditor');let release;const reload=new Promise(resolve=>{release=resolve;});
+  h.useComponent(memory.type);const memoryProps={...memory.props,onSaved:()=>reload};await h.mount(memoryProps);button(h.render(memoryProps),'Simpan ingatan seri').onClick();await flush();
+  assert.equal(field(h.render(memoryProps),'Premis cerita').disabled,true);release();await flush();assert.equal(field(h.render(memoryProps),'Premis cerita').disabled,false);
+});
+
+test('oversized manual recap shows an actionable error without sending it',async()=>{
+  const h=harness(),props={episodeId:103,seriesId:10,mode:'external'};let tree=await h.open(props);field(tree,'Ringkasan / naskah episode').onChange({target:{value:'a'.repeat(1601)}});field(h.render(props),'Berhenti pada adegan atau kalimat apa?').onChange({target:{value:'Penutup'}});
+  button(h.render(props),'Konfirmasi ringkasan ini').onClick();await flush();assert.equal(h.calls.filter(c=>c[0]==='recap').length,0);assert.match(text(h.render(props)),/1.600/);
+});
+
+test('digest review discloses sampled pages and character suggestions for only the selected source',async()=>{
+  const h=harness(fixture,{waitForAIJob:async(_id,job,_signal,onUpdate)=>{const done={...job,status:'succeeded',result:{source_episode_id:103,source_hash:'digest-hash',summary:'Ringkasan',tail_text:'Penutup',quality:'partial',coverage:{images_examined:2,total_images:30,sampled_pages:[{page_number:1},{page_number:30}],origin:'episode'},detected_characters:['Laras']}};onUpdate(done);return done;}}),props={episodeId:103,seriesId:10,mode:'photo'};
+  let tree=await h.open(props);button(tree,'Screenshot / pindai gambar').onClick();button(h.render(props),'Pelajari gambar / sumber episode').onClick();await flush();tree=h.render(props);
+  const review=nodes(tree).find(node=>node.props?.['aria-label']==='Cakupan pembacaan sumber');assert.ok(review);assert.match(text(review),/2 dari 30 gambar/);assert.match(text(review),/1, 30/);assert.match(text(review),/Laras/);assert.match(text(review),/usulan/);
+  field(tree,'Episode sumber').onChange({target:{value:'0'}});assert.equal(nodes(h.render(props)).some(node=>node.props?.['aria-label']==='Cakupan pembacaan sumber'),false);
+});
+
+test('server flat proposal restores the exact chosen branch after opening a saved proposal',async()=>{
+  const state=clone(fixture);state.canvas.is_empty=false;state.canvas.anchors=[{id:'first',title:'Pertama'},{id:'fork',title:'Simpang',choices:[{index:0,label:'Ya'},{index:1,label:'Tidak'}]}];state.session.blueprint=clone(fixture.blueprint);
+  state.session.proposal={id:'flat',summary:'Usulan tersimpan',kind:'modern',content:{scenes:[{id:'new',type:'narasi',text:'Teks'}]},insert_mode:'append',anchor_scene_id:'fork',anchor_choice_index:1};
+  const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Blueprint').onClick();tree=h.render(props);
+  assert.equal(field(tree,'Sambungkan setelah adegan').value,'fork');assert.equal(field(tree,'Pilihan cabang').value,'1');
+  nodes(tree).find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});button(h.render(props),'Terapkan usulan ke draf').onClick();await flush();
+  const body=h.calls.find(c=>c[0]==='apply')[2];assert.equal(body.anchor_scene_id,'fork');assert.equal(body.anchor_choice_index,1);
+});
+
+test('inline proposal preserves the empty insert mode required by the server',async()=>{
+  const state=clone(fixture);state.canvas.is_empty=false;state.canvas.anchors=[{id:'first',title:'Pertama'}];state.session.proposal={id:'inline',summary:'Polesan',kind:'modern',content:{scenes:[{text:'Teks dipoles'}]},insert_mode:''};
+  const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Blueprint').onClick();tree=h.render(props);nodes(tree).find(n=>n.type==='input'&&n.props.type==='checkbox').props.onChange({target:{checked:true}});button(h.render(props),'Terapkan usulan ke draf').onClick();await flush();
+  assert.equal(h.calls.find(c=>c[0]==='apply')[2].insert_mode,'');
+});
+
+test('ambiguous completed job-start retries reuse the entire original guarded request body',async()=>{
+  const h=harness(),props={episodeId:103,seriesId:10,mode:'modern'};let attempts=0;const bodies=[];
+  const original=h.services.startAIJob;h.services.startAIJob=async(...args)=>{bodies.push(clone(args[2]));const result=await original(...args);if(++attempts===1)throw new Error('response lost after commit');return result;};
+  let tree=await h.open(props);field(tree,'Ide atau arahanmu').onChange({target:{value:'Lanjutkan.'}});button(h.render(props),'Kirim ide').onClick();await flush();button(h.render(props),'Kirim ide').onClick();await flush();assert.deepEqual(bodies[1],bodies[0]);
+});
+
+test('account changes mask the previous account story before effect cleanup runs',async()=>{
+  const state=clone(fixture);state.context.greeting='PRIVATE STORY FROM ACCOUNT A';state.session.messages=[{role:'user',content:'PRIVATE QUESTION FROM ACCOUNT A'}];
+  const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};await h.open(props);h.setAccount(10);const tree=h.render(props);
+  assert.doesNotMatch(text(tree),/PRIVATE STORY|PRIVATE QUESTION/);
+});
 test('unconfigured AI keeps manual memory accessible and cannot fabricate a chat job',async()=>{
   const state=clone(fixture);state.capabilities.configured=false;
   const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};

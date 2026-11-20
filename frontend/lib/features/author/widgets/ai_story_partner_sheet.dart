@@ -22,6 +22,8 @@ class AiStoryPartnerSheet extends StatefulWidget {
     this.accountId,
     this.isCanvasCurrent,
     this.onDraftChanged,
+    this.sourceOnly = false,
+    this.onOpenStudio,
     this.pollInterval = const Duration(seconds: 2),
   });
   final int seriesId;
@@ -31,6 +33,8 @@ class AiStoryPartnerSheet extends StatefulWidget {
   final AiStudioApi? api;
   final bool Function()? isCanvasCurrent;
   final Future<bool> Function(AiStudioState state)? onDraftChanged;
+  final bool sourceOnly;
+  final VoidCallback? onOpenStudio;
   final Duration pollInterval;
 
   static Future<void> show(
@@ -41,6 +45,8 @@ class AiStoryPartnerSheet extends StatefulWidget {
     String? inlineTargetId,
     bool Function()? isCanvasCurrent,
     Future<bool> Function(AiStudioState)? onDraftChanged,
+    bool sourceOnly = false,
+    VoidCallback? onOpenStudio,
   }) => showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
@@ -55,6 +61,8 @@ class AiStoryPartnerSheet extends StatefulWidget {
         inlineTargetId: inlineTargetId,
         isCanvasCurrent: isCanvasCurrent,
         onDraftChanged: onDraftChanged,
+        sourceOnly: sourceOnly,
+        onOpenStudio: onOpenStudio,
       ),
     ),
   );
@@ -110,15 +118,31 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
   String _error = '', _notice = '', _mode = 'append', _anchor = '';
   bool _loading = true, _busy = false, _uploading = false, _expired = false;
   bool _memoryDirty = false, _blueprintDirty = false, _usable = false;
+  bool _recapDirty = false;
+  bool _uncertainRequest = false;
+  String? _pendingAction;
+  Map<String, dynamic>? _pendingBody;
   final _attachments = <String>[];
+  final _attachmentExpirations = <String, DateTime>{};
   final _uploadRequests = AiAttachmentRequestIds();
-  bool get _working => _busy || _uploading || (_job != null && !_job!.terminal);
+  bool get _working =>
+      _busy ||
+      _uploading ||
+      _uncertainRequest ||
+      (_job != null && !_job!.terminal);
   bool get _current => !_expired && (_account == _currentAccount());
   bool get _canvasCurrent => widget.isCanvasCurrent?.call() ?? true;
+  bool get _keyboardOpen => MediaQuery.viewInsetsOf(context).bottom > 0;
+  bool get _isModern => aiMap(_state?.json['series'])['au_type'] == 'modern';
   bool get _canGenerate =>
-      _usable && _current && !_working && _state?.canGenerate == true;
+      !widget.sourceOnly &&
+      _usable &&
+      _current &&
+      !_working &&
+      _state?.canGenerate == true;
   bool get _canDigest =>
       _usable && _current && !_working && _state?.canDigest == true;
+  bool get _canContinue => _canGenerate && _state?.needsRecap != true;
   String _currentAccount() {
     if (widget.accountId != null) return widget.accountId!;
     try {
@@ -133,8 +157,10 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     super.initState();
     _api = widget.api ?? LiveAiStudioApi();
     _tabs = TabController(
-      length: 3,
-      initialIndex: widget.initialTab.clamp(0, 2),
+      length: widget.sourceOnly ? 2 : 3,
+      initialIndex: widget.sourceOnly
+          ? (widget.initialTab == 2 ? 1 : 0)
+          : widget.initialTab.clamp(0, 2),
       vsync: this,
     );
   }
@@ -170,7 +196,9 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       _memory = {};
       _blueprint = {};
       _digest = {};
+      _clearPendingRequest();
       _attachments.clear();
+      _attachmentExpirations.clear();
       _uploadRequests.clear();
       _message.clear();
       _recap.clear();
@@ -207,8 +235,10 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     }
     _installMemory(state.memory);
     final proposal = state.proposal;
-    if (proposal['insert_mode'] is String) {
-      _mode = '${proposal['insert_mode']}';
+    if (['', 'append', 'replace_empty'].contains(proposal['insert_mode'])) {
+      _mode = proposal['insert_mode'] == ''
+          ? 'append'
+          : '${proposal['insert_mode']}';
       final anchor = '${proposal['anchor_scene_id'] ?? ''}';
       final encodedAnchor = Uri.encodeComponent(anchor);
       _anchor = anchor.isEmpty
@@ -217,9 +247,23 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           ? '$encodedAnchor|choice:${proposal['anchor_choice_index']}'
           : '$encodedAnchor|next';
     }
-    _recapSource ??= aiInt(state.context['previous_episode_id']) > 0
+    _recapSource ??=
+        widget.sourceOnly || state.currentSource['needs_recap'] == true
+        ? widget.episodeId
+        : aiInt(state.context['previous_episode_id']) > 0
         ? aiInt(state.context['previous_episode_id'])
         : widget.episodeId;
+    if (!_recapDirty && _digest.isEmpty) _prefillRecap();
+  }
+
+  void _prefillRecap() {
+    final source =
+        _sources
+            .where((s) => aiInt(s['episode_id']) == _recapSource)
+            .firstOrNull ??
+        <String, dynamic>{};
+    _recap.text = '${source['summary'] ?? ''}';
+    _tail.text = '${source['tail_text'] ?? ''}';
   }
 
   void _installMemory(Map<String, dynamic> memory) {
@@ -269,14 +313,49 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         final active = aiMap(_state?.session['active_job']);
         final id = '${active['id'] ?? pending?['job_id'] ?? ''}';
         if (id.isNotEmpty) {
+          _clearPendingRequest();
           setState(
             () => _job = AiStudioJob.fromJson(
               active.isEmpty ? {'id': id, 'status': 'running'} : active,
             ),
           );
           _watchJob(id);
-        } else if (pending != null) {
-          await _jobStore?.clear();
+        } else if (pending != null &&
+            '${pending['request_id'] ?? ''}'.isNotEmpty) {
+          setState(() => _uncertainRequest = true);
+          final response = await _api.jobByRequest(
+            widget.episodeId!,
+            '${pending['request_id']}',
+          );
+          if (!mounted || epoch != _epoch || !_current) return;
+          final job = AiStudioJob.fromJson(aiMap(response.payload)['job']);
+          if (response.success && job.id.isNotEmpty) {
+            await _jobStore?.save(
+              requestId: '${pending['request_id']}',
+              action: '${pending['action']}',
+              jobId: job.id,
+            );
+            if (!mounted || epoch != _epoch || !_current) return;
+            setState(() {
+              _clearPendingRequest();
+              _job = job;
+            });
+            _watchJob(job.id);
+          } else if (response.statusCode == 404 && _pendingBody == null) {
+            await _jobStore?.clear();
+            if (!mounted || epoch != _epoch || !_current) return;
+            setState(() {
+              _clearPendingRequest();
+              _notice =
+                  'Permintaan sebelumnya belum ditemukan. Periksa hasil di panel ini sebelum mengirim permintaan baru.';
+            });
+          } else {
+            setState(
+              () => _error = response.statusCode == 404
+                  ? 'Permintaan belum ditemukan. Anda dapat mengirim ulang permintaan yang sama.'
+                  : 'Status permintaan belum dapat diperiksa. Periksa lagi sebelum membuat permintaan baru.',
+            );
+          }
         }
       }
     } catch (error) {
@@ -327,6 +406,32 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         widget.episodeId == null) {
       return;
     }
+    if (action == 'digest' && _pruneExpiredAttachments()) {
+      setState(
+        () => _error =
+            'Screenshot privat sudah kedaluwarsa. Unggah ulang gambar yang ingin dipelajari.',
+      );
+      return;
+    }
+    if ((action == 'prepare' ||
+            action == 'inline-assist' ||
+            extra['intent'] == 'blueprint') &&
+        _state?.needsRecap == true) {
+      setState(
+        () => _error =
+            'Lengkapi atau konfirmasi ringkasan sumber cerita terlebih dahulu agar alurnya tetap nyambung.',
+      );
+      return;
+    }
+    final prompt = '${extra['message'] ?? extra['instruction'] ?? ''}';
+    final maxPromptChars = _state!.maxPromptChars;
+    if (prompt.runes.length > maxPromptChars) {
+      setState(
+        () => _error =
+            'Instruksi maksimal $maxPromptChars karakter. Ringkas instruksi lalu coba lagi.',
+      );
+      return;
+    }
     if (!_canvasCurrent) {
       setState(
         () => _error =
@@ -334,25 +439,64 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       );
       return;
     }
-    final request = aiRequestId();
+    _pendingAction = action;
+    _pendingBody = aiCopy({
+      ..._state!.guards,
+      'request_id': aiRequestId(),
+      ...extra,
+    });
+    await _sendPendingRequest();
+  }
+
+  void _clearPendingRequest() {
+    _uncertainRequest = false;
+    _pendingAction = null;
+    _pendingBody = null;
+  }
+
+  Future<void> _sendPendingRequest() async {
+    if (_busy ||
+        !_current ||
+        widget.episodeId == null ||
+        _pendingBody == null ||
+        _pendingAction == null) {
+      return;
+    }
+    final body = aiCopy(_pendingBody!);
+    final action = _pendingAction!;
+    final request = '${body['request_id']}';
     setState(() {
       _busy = true;
+      _uncertainRequest = true;
       _error = '';
       _notice = '';
     });
     try {
       await _jobStore?.save(requestId: request, action: action);
       if (!mounted || !_current) return;
-      final response = await _api.start(widget.episodeId!, action, {
-        ..._state!.guards,
-        'request_id': request,
-        ...extra,
-      });
+      final response = await _api.start(widget.episodeId!, action, body);
       if (!mounted || !_current) return;
       if (!response.success) {
         final message = aiFailureMessage(response);
+        if (aiMap(response.payload)['code'] == 'attachment_expired') {
+          _attachments.clear();
+          _attachmentExpirations.clear();
+          _uploadRequests.clear();
+        }
+        if (response.statusCode != null &&
+            response.statusCode! >= 400 &&
+            response.statusCode! < 500) {
+          await _jobStore?.clear();
+          if (!mounted || !_current) return;
+          _clearPendingRequest();
+        }
         await _load();
-        if (mounted && _current) setState(() => _error = message);
+        if (mounted &&
+            _current &&
+            (_job == null || _job!.terminal) &&
+            !_uncertainRequest) {
+          setState(() => _error = message);
+        }
         return;
       }
       final job = AiStudioJob.fromJson(aiMap(response.payload)['job']);
@@ -366,12 +510,15 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       await _jobStore?.save(requestId: request, action: action, jobId: job.id);
       if (!mounted || !_current) return;
       setState(() {
+        _clearPendingRequest();
         _job = job;
         _message.clear();
       });
       _watchJob(job.id);
     } catch (_) {
       if (mounted && _current) {
+        await _load();
+        if (!mounted || !_current || !_uncertainRequest) return;
         setState(
           () => _error =
               'Permintaan belum terkonfirmasi. Muat ulang untuk memeriksa pekerjaan yang sudah diterima server.',
@@ -494,16 +641,45 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     if (_mode == 'append' && _anchor.contains('|choice:'))
       'anchor_choice_index': int.parse(_anchor.split('|choice:').last),
   };
+  bool get _proposalInline =>
+      '${_state?.proposal['target_id'] ?? ''}'.isNotEmpty;
+  Map<String, dynamic> get _preparedInsert {
+    final proposal = _state?.proposal ?? <String, dynamic>{};
+    return {
+      'insert_mode': proposal['insert_mode'] == ''
+          ? 'append'
+          : proposal['insert_mode'],
+      if ('${proposal['anchor_scene_id'] ?? ''}'.isNotEmpty)
+        'anchor_scene_id': proposal['anchor_scene_id'],
+      if (proposal['anchor_choice_index'] is num)
+        'anchor_choice_index': proposal['anchor_choice_index'],
+    };
+  }
+
   bool get _preparedTargetMatches {
     final proposal = _state?.proposal ?? <String, dynamic>{};
+    if (_proposalInline) {
+      return widget.inlineTargetId == null ||
+          widget.inlineTargetId == proposal['target_id'];
+    }
     if (!proposal.containsKey('insert_mode')) return true;
-    return proposal['insert_mode'] == _mode &&
+    final mode = proposal['insert_mode'] == ''
+        ? 'append'
+        : proposal['insert_mode'];
+    return mode == _mode &&
         '${proposal['anchor_scene_id'] ?? ''}' ==
             '${_insert['anchor_scene_id'] ?? ''}' &&
         proposal['anchor_choice_index'] == _insert['anchor_choice_index'];
   }
 
   Future<void> _apply({bool undo = false}) async {
+    if (!undo && _blueprintDirty && !_proposalInline) {
+      setState(
+        () => _error =
+            'Blueprint berubah. Simpan dan setujui, lalu siapkan proposal baru sebelum menerapkan.',
+      );
+      return;
+    }
     if (_state == null ||
         widget.episodeId == null ||
         !_canvasCurrent ||
@@ -521,7 +697,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         title: Text(undo ? 'Batalkan hasil AI terakhir?' : 'Terapkan ke draf?'),
         content: Text(
           undo
-              ? 'Hanya diizinkan jika draf belum diedit atau dirender sejak hasil AI diterapkan. Versi terbit tetap aman.'
+              ? 'Hanya diizinkan jika draf belum diedit atau dirender sejak hasil AI diterapkan. Undo AI tidak mengubah gambar slide yang sudah dirender.'
               : 'Perubahan akan disimpan sebagai draf di server. Periksa hasil setelah diterapkan; episode tidak diterbitkan otomatis.',
         ),
         actions: [
@@ -548,7 +724,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
               ...state.guards,
               'request_id': aiRequestId(),
               'proposal_id': state.proposal['id'],
-              ..._insert,
+              ...(_proposalInline ? _preparedInsert : _insert),
             });
       if (!mounted || !_current || !response.success) return response;
       final next = AiStudioState.fromJson(
@@ -578,6 +754,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     for (final raw in [
       ...aiList(_memory['episodes']),
       ...aiList(_state?.context['missing_episodes']),
+      if (_state?.currentSource.isNotEmpty == true) _state!.currentSource,
     ]) {
       final source = aiMap(raw), id = aiInt(aiMap(raw)['episode_id']);
       if (id > 0) byId[id] = {...?byId[id], ...source};
@@ -588,33 +765,47 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         'title': 'Episode ini',
         'source_hash':
             _state?.canvas['source_hash'] ?? _state?.fingerprint ?? '',
+        ...?byId[widget.episodeId!],
       };
     }
     return byId.values.toList();
   }
 
+  bool _pruneExpiredAttachments() {
+    final expired = _attachmentExpirations.entries
+        .where((entry) => !entry.value.isAfter(DateTime.now()))
+        .map((entry) => entry.key)
+        .toSet();
+    _attachments.removeWhere(expired.contains);
+    for (final id in expired) {
+      _attachmentExpirations.remove(id);
+    }
+    return expired.isNotEmpty;
+  }
+
   Future<void> _upload() async {
     if (_working || widget.episodeId == null || !_current) return;
-    final picked = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
-      allowMultiple: true,
-    );
-    if (!mounted || !_current || picked == null) return;
-    final remaining = 5 - _attachments.length;
-    if (picked.files.length > remaining ||
-        picked.files.any((f) => f.size > 5242880 || f.path == null)) {
-      setState(
-        () => _error =
-            'Pilih maksimal $remaining gambar lagi, masing-masing maksimal 5 MB.',
-      );
-      return;
-    }
     setState(() {
       _uploading = true;
       _error = '';
+      _pruneExpiredAttachments();
     });
     try {
+      final picked = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['png', 'jpg', 'jpeg', 'webp'],
+        allowMultiple: true,
+      );
+      if (!mounted || !_current || picked == null) return;
+      final remaining = 5 - _attachments.length;
+      if (picked.files.length > remaining ||
+          picked.files.any((f) => f.size > 5242880 || f.path == null)) {
+        setState(
+          () => _error =
+              'Pilih maksimal $remaining gambar lagi, masing-masing maksimal 5 MB.',
+        );
+        return;
+      }
       for (final file in picked.files) {
         final selected = File(file.path!);
         final requestId = await _uploadRequests.forFile(selected);
@@ -626,11 +817,14 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         );
         if (!mounted || !_current) return;
         if (!response.success) {
+          if (aiMap(response.payload)['code'] == 'attachment_expired') {
+            _uploadRequests.clear();
+          }
           setState(() => _error = aiFailureMessage(response));
           break;
         }
-        final id =
-            '${aiMap(aiMap(response.payload)['attachment'])['id'] ?? ''}';
+        final attachment = aiMap(aiMap(response.payload)['attachment']);
+        final id = '${attachment['id'] ?? ''}';
         if (id.isEmpty) {
           setState(
             () => _error =
@@ -638,6 +832,9 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           );
           break;
         }
+        final expires = DateTime.tryParse('${attachment['expires_at'] ?? ''}');
+        _uploadRequests.rememberExpiry(requestId, expires);
+        if (expires != null) _attachmentExpirations[id] = expires;
         if (!_attachments.contains(id)) setState(() => _attachments.add(id));
       }
     } catch (_) {
@@ -658,10 +855,17 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     child: Column(
       children: [
         ListTile(
-          title: const Text('Teman Diskusi AI'),
-          subtitle: const Text(
-            'Diskusikan, tinjau blueprint, lalu terapkan ke draf',
+          dense: _keyboardOpen,
+          title: Text(
+            widget.sourceOnly ? 'Ringkasan & ingatan AI' : 'Teman Diskusi AI',
           ),
+          subtitle: _keyboardOpen
+              ? null
+              : Text(
+                  widget.sourceOnly
+                      ? 'Pelajari sumber, periksa, lalu simpan ringkasannya'
+                      : 'Diskusikan, tinjau blueprint, lalu terapkan ke draf',
+                ),
           trailing: IconButton(
             tooltip: 'Tutup panel AI',
             onPressed: () => Navigator.maybePop(context),
@@ -670,16 +874,34 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ),
         TabBar(
           controller: _tabs,
-          tabs: const [
-            Tab(text: 'Diskusi'),
-            Tab(text: 'Blueprint'),
-            Tab(text: 'Ingatan'),
+          tabs: [
+            Tab(text: widget.sourceOnly ? 'Ringkasan' : 'Diskusi'),
+            if (!widget.sourceOnly) const Tab(text: 'Blueprint'),
+            const Tab(text: 'Ingatan'),
           ],
         ),
         if (_loading) const LinearProgressIndicator(),
-        if (_error.isNotEmpty) _banner(_error, error: true),
-        if (_notice.isNotEmpty) _banner(_notice),
-        if (_job != null && !_job!.terminal)
+        if (!_keyboardOpen && _error.isNotEmpty) _banner(_error, error: true),
+        if (!_keyboardOpen && _notice.isNotEmpty) _banner(_notice),
+        if (_job != null && !_job!.terminal && _keyboardOpen)
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: Row(
+              children: [
+                const Expanded(child: Text('AI sedang memproses...')),
+                IconButton(
+                  tooltip: 'Periksa status',
+                  onPressed: () => _watchJob(_job!.id),
+                  icon: const Icon(Icons.refresh),
+                ),
+                TextButton(
+                  onPressed: _cancelJob,
+                  child: const Text('Batalkan'),
+                ),
+              ],
+            ),
+          ),
+        if (_job != null && !_job!.terminal && !_keyboardOpen)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: Wrap(
@@ -703,7 +925,11 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         Expanded(
           child: TabBarView(
             controller: _tabs,
-            children: [_discussion(), _blueprintTab(), _memoryTab()],
+            children: [
+              _discussion(),
+              if (!widget.sourceOnly) _blueprintTab(),
+              _memoryTab(),
+            ],
           ),
         ),
       ],
@@ -730,6 +956,22 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
   Widget _page(List<Widget> children) => ListView(
     padding: const EdgeInsets.all(16),
     children: [
+      if (_keyboardOpen && _error.isNotEmpty) _banner(_error, error: true),
+      if (_keyboardOpen && _notice.isNotEmpty) _banner(_notice),
+      if (_uncertainRequest && !_busy) ...[
+        const Text(
+          'Periksa status permintaan sebelumnya agar tidak membuat pekerjaan ganda.',
+        ),
+        OutlinedButton(
+          onPressed: _load,
+          child: const Text('Periksa permintaan sebelumnya'),
+        ),
+        if (_pendingBody != null)
+          FilledButton(
+            onPressed: _sendPendingRequest,
+            child: const Text('Kirim ulang permintaan yang sama'),
+          ),
+      ],
       for (final child in children)
         Padding(padding: const EdgeInsets.only(bottom: 12), child: child),
     ],
@@ -768,6 +1010,29 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         OutlinedButton(onPressed: _load, child: const Text('Coba muat lagi')),
       ]);
     }
+    if (widget.sourceOnly) {
+      return _page([
+        const Text(
+          'Pelajari sumber dan konfirmasikan ringkasannya agar ingatan seri tetap nyambung.',
+        ),
+        Text(
+          widget.onOpenStudio == null
+              ? 'Episode tautan tetap memakai sumber aslinya. Buat episode Native Modern Studio untuk melanjutkan cerita dengan AI.'
+              : 'Halaman foto tetap tersimpan. Konfirmasikan ringkasannya di sini, lalu lanjutkan cerita di Studio Classic.',
+        ),
+        _bridge(),
+        if (widget.onOpenStudio != null)
+          OutlinedButton(
+            onPressed: !_working && _current
+                ? () {
+                    Navigator.pop(context);
+                    widget.onOpenStudio!();
+                  }
+                : null,
+            child: const Text('Lanjutkan di Studio Classic'),
+          ),
+      ]);
+    }
     final result = _job?.result ?? <String, dynamic>{};
     return _page([
       if (!state.canGenerate)
@@ -799,6 +1064,10 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ),
       for (final warning in aiList(state.context['warnings']))
         Text('Perlu diperiksa: $warning'),
+      if (state.needsRecap)
+        const Text(
+          'Lengkapi atau konfirmasi ringkasan sumber cerita sebelum menyusun blueprint atau melanjutkan kanvas. Diskusi tetap dapat digunakan.',
+        ),
       for (final warning in aiList(
         aiMap(result['context_coverage'])['warnings'],
       ))
@@ -846,7 +1115,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
       TextField(
         controller: _message,
         maxLines: 3,
-        maxLength: 1500,
+        maxLength: state.maxPromptChars,
         enabled: !_working && _current,
         decoration: InputDecoration(
           labelText: widget.inlineTargetId == null
@@ -860,7 +1129,8 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         runSpacing: 8,
         children: [
           FilledButton.icon(
-            onPressed: _canGenerate
+            onPressed:
+                (widget.inlineTargetId == null ? _canGenerate : _canContinue)
                 ? () {
                     if (_message.text.trim().isEmpty) return;
                     unawaited(
@@ -873,6 +1143,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                             : {
                                 'instruction': _message.text.trim(),
                                 'target_id': widget.inlineTargetId,
+                                'insert_mode': 'append',
                               },
                       ),
                     );
@@ -886,7 +1157,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
             ),
           ),
           OutlinedButton(
-            onPressed: _canGenerate
+            onPressed: _canContinue
                 ? () => _start('chat', {
                     'message': _message.text.trim().isEmpty
                         ? 'Susun blueprint dari diskusi dan konteks yang sudah dikonfirmasi.'
@@ -949,8 +1220,9 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                       _recapSource = id;
                       _digest = {};
                       _attachments.clear();
-                      _recap.clear();
-                      _tail.clear();
+                      _attachmentExpirations.clear();
+                      _recapDirty = false;
+                      _prefillRecap();
                     }),
             ),
           const SizedBox(height: 8),
@@ -970,6 +1242,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           ),
           TextField(
             controller: _recap,
+            onChanged: (_) => _recapDirty = true,
             enabled: !_working && _current,
             maxLines: 4,
             maxLength: 1600,
@@ -979,6 +1252,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           ),
           TextField(
             controller: _tail,
+            onChanged: (_) => _recapDirty = true,
             enabled: !_working && _current,
             maxLines: 2,
             maxLength: 2400,
@@ -1015,7 +1289,11 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                   label: Text('Screenshot ${i + 1} privat'),
                   onDeleted: _working
                       ? null
-                      : () => setState(() => _attachments.removeAt(i)),
+                      : () => setState(() {
+                          _attachmentExpirations.remove(
+                            _attachments.removeAt(i),
+                          );
+                        }),
                 ),
             ],
           ),
@@ -1047,7 +1325,9 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
                         if (result.success && mounted && _current) {
                           setState(() {
                             _attachments.clear();
+                            _attachmentExpirations.clear();
                             _digest = {};
+                            _recapDirty = false;
                           });
                         }
                         return result;
@@ -1072,17 +1352,18 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
     }
     final state = _state;
     final beats = aiList(_blueprint['beats']);
-    final anchors = aiList(state?.canvas['anchors']);
+    final anchors = _isModern ? aiList(state?.canvas['anchors']) : <dynamic>[];
     final choices = <DropdownMenuItem<String>>[
       const DropdownMenuItem(value: '', child: Text('Pilih titik sambung')),
       for (final raw in anchors) ...[
-        DropdownMenuItem(
-          value: '${Uri.encodeComponent('${aiMap(raw)['id']}')}|next',
-          child: Text(
-            '${aiMap(raw)['title'] ?? aiMap(raw)['id']} → berikutnya',
-            overflow: TextOverflow.ellipsis,
+        if (aiList(aiMap(raw)['choices']).isEmpty)
+          DropdownMenuItem(
+            value: '${Uri.encodeComponent('${aiMap(raw)['id']}')}|next',
+            child: Text(
+              '${aiMap(raw)['title'] ?? aiMap(raw)['id']} → berikutnya',
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
-        ),
         for (final rawChoice in aiList(aiMap(raw)['choices']))
           DropdownMenuItem(
             value:
@@ -1253,6 +1534,10 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
             ? null
             : (s) => setState(() => _mode = s.first),
       ),
+      if (!_isModern)
+        const Text(
+          'Slide baru akan ditambahkan setelah slide terakhir. Slide yang sudah ada tetap dipertahankan.',
+        ),
       if (anchors.isNotEmpty && _mode == 'append')
         DropdownButtonFormField<String>(
           key: ValueKey('anchor:$_anchor'),
@@ -1266,7 +1551,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ),
       FilledButton.icon(
         onPressed:
-            _canGenerate &&
+            _canContinue &&
                 state?.canApply == true &&
                 (_mode != 'replace_empty' ||
                     state?.canvas['is_empty'] == true) &&
@@ -1278,6 +1563,11 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         icon: const Icon(Icons.auto_awesome),
         label: const Text('Siapkan proposal kanvas'),
       ),
+      if (state?.needsRecap == true)
+        TextButton(
+          onPressed: () => _tabs.animateTo(0),
+          child: const Text('Lengkapi ringkasan sumber'),
+        ),
       if (state?.proposal.isNotEmpty == true) ...[
         Text(
           '${state!.proposal['summary'] ?? 'Proposal kanvas siap diperiksa'}',
@@ -1285,6 +1575,10 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
         ),
         for (final line in aiPreviewLines(state.proposal['content']))
           Text(line),
+        if (_proposalInline)
+          const Text(
+            'Usulan ini mengganti satu bagian cerita yang dipilih saat permintaan dibuat. Mode penambahan di atas hanya digunakan untuk menyiapkan usulan kanvas baru.',
+          ),
         const Text(
           'Hasil ini belum mengubah kanvas. Tombol berikut menyimpan perubahan sebagai draf, bukan menerbitkannya.',
         ),
@@ -1293,6 +1587,7 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
               !_working &&
                   _usable &&
                   _current &&
+                  (!_blueprintDirty || _proposalInline) &&
                   state.canApply &&
                   state.session['stage'] != 'applied' &&
                   _preparedTargetMatches &&
@@ -1306,8 +1601,14 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
             'Proposal ini sudah diterapkan. Buat proposal baru untuk perubahan berikutnya.',
           ),
         if (!_preparedTargetMatches)
+          Text(
+            _proposalInline
+                ? 'Usulan ini dibuat untuk bagian lain. Buka bagian semula atau siapkan usulan baru untuk bagian yang sedang dipilih.'
+                : 'Titik sambung atau mode berubah. Siapkan proposal baru untuk pilihan ini.',
+          ),
+        if (_blueprintDirty && !_proposalInline)
           const Text(
-            'Titik sambung atau mode berubah. Siapkan proposal baru untuk pilihan ini.',
+            'Blueprint berubah. Simpan dan setujui, lalu siapkan proposal baru sebelum menerapkan.',
           ),
       ],
       if (aiMap(state?.session['last_apply'])['can_undo'] == true)

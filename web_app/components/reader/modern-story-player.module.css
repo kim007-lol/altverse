@@ -90,7 +90,7 @@
   border: 3px solid #050608;
   border-radius: 44px;
   overflow: hidden;
-  height: min(740px, calc(100dvh - 124px));
+  height: min(740px, var(--modern-phone-screen-height, calc(100dvh - 124px)));
   min-height: 0;
   background: var(--p-bg);
   display: flex;

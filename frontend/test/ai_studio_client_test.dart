@@ -92,6 +92,36 @@ void main() {
     },
   );
   test(
+    'job recovery resolves encoded request identity within its episode',
+    () async {
+      Uri? called;
+      ApiService.setClientForTesting(
+        MockClient((request) async {
+          called = request.url;
+          return http.Response(
+            jsonEncode({
+              'success': true,
+              'data': {
+                'job': {'id': 'recovered', 'status': 'succeeded'},
+              },
+            }),
+            200,
+          );
+        }),
+      );
+      final response = await LiveAiStudioApi().jobByRequest(
+        103,
+        'request:private',
+      );
+      expect(response.success, true);
+      expect(called!.pathSegments.last, 'request:private');
+      expect(
+        called!.pathSegments.take(called!.pathSegments.length - 1).join('/'),
+        'api/v1/author/episodes/103/ai/jobs/by-request',
+      );
+    },
+  );
+  test(
     'uncertain private uploads reuse identity until the file or account changes',
     () async {
       final ids = AiAttachmentRequestIds();
@@ -109,6 +139,26 @@ void main() {
         expect(changed, isNot(first));
         ids.clear();
         expect(await ids.forFile(file), isNot(changed));
+      } finally {
+        if (await file.exists()) await file.delete();
+      }
+    },
+  );
+  test(
+    'expired private upload receipts release their previous request identity',
+    () async {
+      final ids = AiAttachmentRequestIds();
+      final file = File(
+        '${Directory.systemTemp.path}/ai-expired-identity-${DateTime.now().microsecondsSinceEpoch}.png',
+      );
+      try {
+        await file.writeAsBytes([137, 80, 78, 71]);
+        final first = await ids.forFile(file);
+        ids.rememberExpiry(
+          first,
+          DateTime.now().subtract(const Duration(seconds: 1)),
+        );
+        expect(await ids.forFile(file), isNot(first));
       } finally {
         if (await file.exists()) await file.delete();
       }

@@ -1284,6 +1284,7 @@ export function ClassicStudioWorkspace() {
       );
       toast.success(
         "Slide, urutan, dan hasil render sudah dikonfirmasi tersimpan.",
+        { id: "classic-save-render", position: "bottom-right" },
       );
       return true;
     } catch (err) {
@@ -1515,6 +1516,9 @@ export function ClassicStudioWorkspace() {
                 Publish
               </button>
             </div>
+            <p role="note" className="w-full text-[11px] leading-relaxed text-amber-100/80">
+              Jika episode sudah terbit, Simpan &amp; Render langsung memperbarui slide yang dibaca pembaca. Periksa QC sebelum menyimpan.
+            </p>
           </div>
         </header>
 

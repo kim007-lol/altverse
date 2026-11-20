@@ -124,7 +124,7 @@ function harness(file = playerFile, saved = {}, apiOverrides = {}, injectedModul
     return exports;
   }
   const exports = load(file);
-  component = exports.LegacyModernPhonePlayer || exports.ModernPhonePlayer || exports.ModernStoryPlayer || exports.ModernStudio || (exports.useModernDocument && (() => exports.useModernDocument(7, "author"))) || exports.default().props.children.type;
+  component = exports.LegacyModernPhonePlayer || exports.ModernPhonePlayer || exports.ModernStoryPlayer || exports.ModernStudio || (exports.useModernDocument && ((input) => exports.useModernDocument(input?.episodeId ?? 7, input?.userId ?? "author"))) || exports.default().props.children.type;
   function render(nextProps = props) {
     props = nextProps;
     for (let pass = 0; pass < 10; pass++) {
@@ -467,6 +467,24 @@ test('AI draft adoption preserves edits made before or during its server fetch',
   assert.match(h.stored.get('altverse_modern_draft_author_7_v2'), /Tulisan lokal terbaru/);
   assert.equal(await studio.reloadFromAI(), false);
   assert.equal(h.render().document.phone.meta.title, 'Tulisan lokal terbaru');
+});
+
+test('late conflict resolution cannot install a different episode draft', async () => {
+  const { normalizeModernDocument } = await import('../../lib/modern-document.ts');
+  const doc = (label) => normalizeModernDocument({phone: {format_version: 2, meta: {title: label}}, script: {format_version: 2, flow: {scenes: []}}});
+  let deferred=false,complete;const options=[];
+  const h=harness(studioHook,{}, {apiGet:async(path,_params,opts)=>{options.push(opts);if(deferred&&path.includes('/7/modern-studio'))return new Promise(resolve=>{complete=resolve;});return{success:true,data:{revision:2,document:doc(path.includes('/8/')?'Episode8':'Episode7')}};}});
+  h.render();await new Promise(setImmediate);deferred=true;const pending=h.render().resolveConflict(false);
+  h.render({episodeId:8});await new Promise(setImmediate);complete({success:true,data:{revision:99,document:doc('OLD EPISODE PRIVATE DRAFT')}});await pending;
+  const studio=h.render({episodeId:8});assert.equal(studio.document.phone.meta.title,'Episode8');assert.equal(studio.revision,2);assert.ok(options.some(value=>value?.allowStaleFallback===false));
+});
+
+test('conflict resolution preserves edits typed while the account draft loads',async()=>{
+  const {normalizeModernDocument}=await import('../../lib/modern-document.ts');
+  const document=normalizeModernDocument({phone:{format_version:2},script:{format_version:2,flow:{scenes:[]}}});let get=async()=>({success:true,data:{document,revision:2}}),complete;
+  const h=harness(studioHook,{}, {apiGet:(...args)=>get(...args)});h.render();await new Promise(setImmediate);get=()=>new Promise(resolve=>{complete=resolve;});const pending=h.render().resolveConflict(false);
+  const studio=h.render();studio.change({...studio.document,phone:{...studio.document.phone,meta:{title:'Latest local edit'}}});complete({success:true,data:{document,revision:3}});await pending;
+  assert.equal(h.render().document.phone.meta?.title,'Latest local edit');assert.equal(h.render().conflict,true);assert.match(h.render().error,/saat versi akun dimuat/);
 });
 
 test('canonical reader keeps locked apps locked after phone unlock and hidden apps have no home entries', () => {

@@ -412,6 +412,20 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       seriesId: _resolvedSeriesId!,
       episodeId: widget.episodeId,
       isCanvasCurrent: current,
+      sourceOnly: true,
+      onOpenStudio: () {
+        if (!mounted || !current()) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ClassicStudioScreen(
+              seriesId: _resolvedSeriesId!,
+              episodeId: widget.episodeId,
+              episodeTitle: widget.episodeTitle,
+            ),
+          ),
+        );
+      },
       onDraftChanged: (_) async {
         if (!current()) return false;
         final response = await ApiService.get(

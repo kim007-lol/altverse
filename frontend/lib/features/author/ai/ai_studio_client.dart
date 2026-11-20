@@ -12,6 +12,7 @@ abstract class AiStudioApi {
     Map<String, dynamic> body,
   );
   Future<ApiResponse> job(int episodeId, String jobId);
+  Future<ApiResponse> jobByRequest(int episodeId, String requestId);
   Future<ApiResponse> cancel(int episodeId, String jobId);
   Future<ApiResponse> blueprint(int episodeId, Map<String, dynamic> body);
   Future<ApiResponse> apply(int episodeId, Map<String, dynamic> body);
@@ -43,6 +44,14 @@ class LiveAiStudioApi implements AiStudioApi {
   @override
   Future<ApiResponse> job(int episodeId, String jobId) => ApiService.get(
     '${_episode(episodeId)}/jobs/${Uri.encodeComponent(jobId)}',
+    forceRefresh: true,
+  );
+  @override
+  Future<ApiResponse> jobByRequest(
+    int episodeId,
+    String requestId,
+  ) => ApiService.get(
+    '${_episode(episodeId)}/jobs/by-request/${Uri.encodeComponent(requestId)}',
     forceRefresh: true,
   );
   @override
@@ -80,14 +89,28 @@ class LiveAiStudioApi implements AiStudioApi {
 /// The server compares the actual bytes before replaying a private attachment.
 class AiAttachmentRequestIds {
   final _requests = <String, String>{};
+  final _expires = <String, DateTime>{};
   Future<String> forFile(File file) async {
     final stat = await file.stat();
     final key =
         '${file.path}|${stat.size}|${stat.modified.microsecondsSinceEpoch}';
+    final existing = _requests[key];
+    final expiry = _expires[existing];
+    if (expiry != null && !expiry.isAfter(DateTime.now())) {
+      _requests.remove(key);
+      _expires.remove(existing);
+    }
     return _requests.putIfAbsent(key, aiRequestId);
   }
 
-  void clear() => _requests.clear();
+  void rememberExpiry(String requestId, DateTime? expiresAt) {
+    if (expiresAt != null) _expires[requestId] = expiresAt;
+  }
+
+  void clear() {
+    _requests.clear();
+    _expires.clear();
+  }
 }
 
 /// Only a job pointer is stored locally, never screenshots, provider keys or

@@ -471,4 +471,7 @@
   .layout {
     grid-template-columns: minmax(0, 1fr);
   }
+  .preview {
+    --modern-phone-screen-height: calc(100dvh - 252px);
+  }
 }

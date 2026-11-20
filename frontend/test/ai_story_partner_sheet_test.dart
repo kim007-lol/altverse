@@ -11,6 +11,33 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
 import 'package:au_reader/core/services/auth_provider.dart';
+import 'package:file_picker/file_picker.dart';
+
+class FixtureAiFilePicker extends FilePicker {
+  FixtureAiFilePicker({this.path, this.fails = false});
+  final String? path;
+  final bool fails;
+  @override
+  Future<FilePickerResult?> pickFiles({
+    String? dialogTitle,
+    String? initialDirectory,
+    FileType type = FileType.any,
+    List<String>? allowedExtensions,
+    Function(FilePickerStatus)? onFileLoading,
+    bool allowCompression = true,
+    int compressionQuality = 30,
+    bool allowMultiple = false,
+    bool withData = false,
+    bool withReadStream = false,
+    bool lockParentWindow = false,
+    bool readSequential = false,
+  }) async {
+    if (fails) throw StateError('Permission denied');
+    return FilePickerResult([
+      PlatformFile(name: 'source.png', path: path, size: 4),
+    ]);
+  }
+}
 
 class FixtureAiApi extends Fake implements AiStudioApi {
   FixtureAiApi() {
@@ -31,6 +58,8 @@ class FixtureAiApi extends Fake implements AiStudioApi {
   Map<String, dynamic>? resultOverride;
   String lastAction = '';
   Completer<ApiResponse>? applyGate;
+  final startBodies = <Map<String, dynamic>>[];
+  ApiResponse? startFailure, lookupResponse;
   ApiResponse ok(dynamic value) =>
       ApiResponse(success: true, message: 'Fixture', data: value);
   @override
@@ -74,9 +103,18 @@ class FixtureAiApi extends Fake implements AiStudioApi {
     calls.add(action);
     lastAction = action;
     lastBody = body;
+    startBodies.add(aiCopy(body));
+    if (startFailure != null) return startFailure!;
     return ok({
       'job': {'id': 'fixture-job', 'status': 'queued'},
     });
+  }
+
+  @override
+  Future<ApiResponse> jobByRequest(int id, String requestId) async {
+    calls.add('lookup:$requestId');
+    return lookupResponse ??
+        ApiResponse(success: false, message: 'Offline', statusCode: 503);
   }
 
   @override
@@ -581,9 +619,328 @@ void main() {
     expect(api.lastBody?['target_id'], 'scene-selected');
     expect(api.lastBody?['instruction'], 'Buat dialog lebih hangat');
     expect(api.lastAction, 'inline-assist');
+    expect(api.lastBody?['insert_mode'], 'append');
     expect(api.calls.contains('apply'), false);
     await tester.pumpWidget(const SizedBox());
   });
+
+  testWidgets(
+    'configured prompt cap is visible and validates Unicode runes before sending',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['capabilities'] = {
+        ...aiMap(api.data['capabilities']),
+        'max_prompt_chars': 40,
+      };
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Kirim diskusi');
+      final field = find.widgetWithText(
+        TextField,
+        'Ide, pertanyaan, atau arah cerita',
+      );
+      expect(tester.widget<TextField>(field).maxLength, 40);
+      tester.widget<TextField>(field).controller!.text = List.filled(
+        21,
+        'e\u0301',
+      ).join();
+      await tester.tap(find.text('Kirim diskusi'));
+      await tester.pumpAndSettle();
+      expect(api.calls.contains('chat'), false);
+      expect(find.textContaining('maksimal 40'), findsWidgets);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'completed jobs recover by durable request identity after lost start response',
+    (tester) async {
+      await AiPendingJobStore(
+        '7',
+        10,
+        103,
+      ).save(requestId: 'accepted-fast', action: 'chat');
+      final api = FixtureAiApi()
+        ..lookupResponse = ApiResponse(
+          success: true,
+          message: 'Recovered',
+          data: {
+            'job': {'id': 'finished-job', 'status': 'succeeded'},
+          },
+        );
+      await pumpSheet(tester, api);
+      expect(api.calls, contains('lookup:accepted-fast'));
+      expect(api.calls, contains('poll'));
+      expect(await AiPendingJobStore('7', 10, 103).load(), isNull);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'ambiguous start retries the exact body even after server guards change',
+    (tester) async {
+      final api = FixtureAiApi()
+        ..startFailure = ApiResponse(
+          success: false,
+          message: 'Offline',
+          statusCode: 503,
+        );
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Kirim diskusi');
+      await tester.enterText(
+        find.widgetWithText(TextField, 'Ide, pertanyaan, atau arah cerita'),
+        'Ide asli',
+      );
+      await tester.tap(find.text('Kirim diskusi'));
+      await tester.pumpAndSettle();
+      expect(api.startBodies, hasLength(1));
+      final original = aiCopy(api.startBodies.single);
+      api.data['session'] = {...aiMap(api.data['session']), 'revision': 99};
+      await reveal(tester, 'Periksa permintaan sebelumnya');
+      await tester.tap(find.text('Periksa permintaan sebelumnya'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Kirim ulang permintaan yang sama');
+      api.startFailure = null;
+      await tester.tap(find.text('Kirim ulang permintaan yang sama'));
+      await tester.pumpAndSettle();
+      expect(api.startBodies, hasLength(2));
+      expect(api.startBodies.last, original);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'unavailable request lookup retains only the pointer and blocks a new job',
+    (tester) async {
+      final store = AiPendingJobStore('7', 10, 103);
+      await store.save(requestId: 'uncertain-restart', action: 'chat');
+      final api = FixtureAiApi();
+      await pumpSheet(tester, api);
+      expect((await store.load())?['request_id'], 'uncertain-restart');
+      await reveal(tester, 'Kirim diskusi');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find
+                  .ancestor(
+                    of: find.text('Kirim diskusi'),
+                    matching: find.byWidgetPredicate((w) => w is FilledButton),
+                  )
+                  .first,
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.text('Kirim ulang permintaan yang sama'), findsNothing);
+      expect(api.calls.contains('chat'), false);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'request lookup 404 after restart releases the stale pointer with guidance',
+    (tester) async {
+      final store = AiPendingJobStore('7', 10, 103);
+      await store.save(requestId: 'not-submitted', action: 'chat');
+      final api = FixtureAiApi()
+        ..lookupResponse = ApiResponse(
+          success: false,
+          message: 'Unknown',
+          statusCode: 404,
+        );
+      await pumpSheet(tester, api);
+      expect(await store.load(), isNull);
+      expect(
+        find.textContaining('Permintaan sebelumnya belum ditemukan'),
+        findsOneWidget,
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'file picker permission failures stay inside the sheet with guidance',
+    (tester) async {
+      FilePicker? previous;
+      try {
+        previous = FilePicker.platform;
+      } catch (_) {}
+      FilePicker.platform = FixtureAiFilePicker(fails: true);
+      addTearDown(() {
+        if (previous != null) FilePicker.platform = previous;
+      });
+      final api = FixtureAiApi();
+      api.data['context'] = {
+        ...aiMap(api.data['context']),
+        'needs_recap': true,
+      };
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Screenshot privat (maks. 5)');
+      await tester.tap(find.text('Screenshot privat (maks. 5)'));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      expect(find.textContaining('Screenshot belum berhasil'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('sparse current photo source selects its own recap and hash', (
+    tester,
+  ) async {
+    final api = FixtureAiApi();
+    api.data['memory'] = {...aiMap(api.data['memory']), 'episodes': []};
+    api.data['context'] = {
+      ...aiMap(api.data['context']),
+      'needs_recap': true,
+      'current_source': {
+        'episode_id': 103,
+        'source_hash': 'current-images-v2',
+        'summary': 'Ringkasan foto lama',
+        'tail_text': 'Akhir foto lama',
+        'needs_recap': true,
+        'has_images': true,
+      },
+    };
+    await pumpSheet(tester, api);
+    final recapField = find.widgetWithText(
+      TextField,
+      'Apa yang terjadi? Tokoh, hubungan, dan konflik',
+    );
+    expect(
+      tester.widget<TextField>(recapField).controller!.text,
+      'Ringkasan foto lama',
+    );
+    await tester.enterText(recapField, 'Ringkasan yang sudah diperiksa');
+    await reveal(tester, 'Saya sudah periksa, simpan ringkasan');
+    await tester.tap(find.text('Saya sudah periksa, simpan ringkasan'));
+    await tester.pumpAndSettle();
+    expect(api.lastBody?['source_episode_id'], 103);
+    expect(api.lastBody?['expected_source_hash'], 'current-images-v2');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'legacy inline empty placement restores canonical append for review',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'proposal': {
+          'id': 'legacy-inline',
+          'insert_mode': '',
+          'summary': 'Polesan lama',
+          'content': {
+            'scenes': [
+              {'text': 'Dialog baru'},
+            ],
+          },
+        },
+      };
+      await pumpSheet(tester, api, tab: 1, target: 'scene-selected');
+      await reveal(tester, 'Tinjau dan terapkan ke draf');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Tinjau dan terapkan ke draf'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Tinjau dan terapkan ke draf'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terapkan draf'));
+      await tester.pumpAndSettle();
+      expect(api.lastBody?['insert_mode'], 'append');
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'current source metadata refresh preserves unsaved author recap edits',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['context'] = {
+        ...aiMap(api.data['context']),
+        'needs_recap': true,
+        'current_source': {
+          'episode_id': 103,
+          'source_hash': 'images',
+          'summary': 'Ringkasan lama',
+          'needs_recap': true,
+        },
+      };
+      await pumpSheet(tester, api);
+      final field = find.widgetWithText(
+        TextField,
+        'Apa yang terjadi? Tokoh, hubungan, dan konflik',
+      );
+      await tester.enterText(field, 'Catatan baru belum disimpan');
+      // A remote refresh must not overwrite the form the author is reviewing.
+      await tester.tap(find.text('Ingatan'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Simpan ingatan seri');
+      await tester.tap(find.text('Simpan ingatan seri'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Diskusi'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TextField>(field).controller!.text,
+        'Catatan baru belum disimpan',
+      );
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'missing recap leaves discussion available and blocks generation actions',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['context'] = {
+        ...aiMap(api.data['context']),
+        'needs_recap': true,
+      };
+      await pumpSheet(tester, api);
+      await reveal(tester, 'Kirim diskusi');
+      expect(
+        tester
+            .widget<OutlinedButton>(
+              find.widgetWithText(OutlinedButton, 'Susun blueprint'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(
+              find
+                  .ancestor(
+                    of: find.text('Kirim diskusi'),
+                    matching: find.byWidgetPredicate((w) => w is FilledButton),
+                  )
+                  .first,
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Blueprint'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Siapkan proposal kanvas');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find
+                  .ancestor(
+                    of: find.text('Siapkan proposal kanvas'),
+                    matching: find.byWidgetPredicate((w) => w is FilledButton),
+                  )
+                  .first,
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(find.text('Lengkapi ringkasan sumber'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
 
   testWidgets('all three tabs fit a narrow phone and preserve author review', (
     tester,
@@ -663,6 +1020,7 @@ void main() {
             'id': sceneId,
             'title': 'Simpul bercabang',
             'choices': [
+              {'index': 0, 'label': 'Abaikan telepon'},
               {'index': 1, 'label': 'Jawab telepon'},
             ],
           },
@@ -688,7 +1046,7 @@ void main() {
       );
       await tester.tap(select);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Simpul bercabang → berikutnya').last);
+      await tester.tap(find.text('Simpul bercabang → Abaikan telepon').last);
       await tester.pumpAndSettle();
       await reveal(tester, 'Tinjau dan terapkan ke draf');
       expect(
@@ -711,6 +1069,234 @@ void main() {
       await tester.pumpAndSettle();
       expect(api.lastBody?['anchor_scene_id'], sceneId);
       expect(api.lastBody?['anchor_choice_index'], 1);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'Classic append does not offer a misleading Modern insertion point',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['series'] = {...aiMap(api.data['series']), 'au_type': 'classic'};
+      api.data['canvas'] = {
+        ...aiMap(api.data['canvas']),
+        'is_empty': false,
+        'anchors': [
+          {'id': '5', 'title': 'Slide 1'},
+        ],
+      };
+      await pumpSheet(tester, api, tab: 1);
+      await reveal(tester, 'Siapkan proposal kanvas');
+      expect(find.text('Titik sambung Modern'), findsNothing);
+      expect(
+        tester
+            .widget<FilledButton>(
+              find
+                  .ancestor(
+                    of: find.text('Siapkan proposal kanvas'),
+                    matching: find.byWidgetPredicate((w) => w is FilledButton),
+                  )
+                  .first,
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Siapkan proposal kanvas'));
+      await tester.pumpAndSettle();
+      expect(api.lastBody?['insert_mode'], 'append');
+      expect(api.lastBody?.containsKey('anchor_scene_id'), false);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('Modern branching node offers only an actual chosen branch', (
+    tester,
+  ) async {
+    final api = FixtureAiApi();
+    api.data['canvas'] = {
+      ...aiMap(api.data['canvas']),
+      'is_empty': false,
+      'anchors': [
+        {
+          'id': 'pick',
+          'title': 'Percabangan',
+          'choices': [
+            {'index': 0, 'label': 'Jawab'},
+          ],
+        },
+      ],
+    };
+    await pumpSheet(tester, api, tab: 1);
+    await reveal(tester, 'Titik sambung Modern');
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    expect(find.text('Percabangan → berikutnya'), findsNothing);
+    expect(find.text('Percabangan → Jawab'), findsWidgets);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'editing Blueprint after preparing a proposal blocks the old Apply',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'proposal': {
+          'id': 'old-proposal',
+          'insert_mode': 'append',
+          'summary': 'Old approved direction',
+          'content': {
+            'scenes': [
+              {'text': 'Old idea'},
+            ],
+          },
+        },
+      };
+      await pumpSheet(tester, api, tab: 1);
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Judul blueprint'),
+        'A different direction',
+      );
+      await reveal(tester, 'Tinjau dan terapkan ke draf');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Tinjau dan terapkan ke draf'),
+            )
+            .onPressed,
+        isNull,
+      );
+      expect(api.calls.contains('apply'), false);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'inline proposal cannot apply from a different selected story part',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'proposal': {
+          'id': 'inline-one',
+          'insert_mode': 'append',
+          'target_id': 'scene-original',
+          'summary': 'Polesan bagian asli',
+          'content': {
+            'scenes': [
+              {'text': 'Dialog baru'},
+            ],
+          },
+        },
+      };
+      await pumpSheet(tester, api, tab: 1, target: 'scene-other');
+      await reveal(tester, 'Tinjau dan terapkan ke draf');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Tinjau dan terapkan ke draf'),
+            )
+            .onPressed,
+        isNull,
+      );
+      await reveal(
+        tester,
+        'Usulan ini dibuat untuk bagian lain. Buka bagian semula atau siapkan usulan baru untuk bagian yang sedang dipilih.',
+      );
+      expect(find.textContaining('bagian lain'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'inline apply keeps stored placement while new generation controls change',
+    (tester) async {
+      final api = FixtureAiApi();
+      api.data['canvas'] = {...aiMap(api.data['canvas']), 'is_empty': true};
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'proposal': {
+          'id': 'inline-one',
+          'insert_mode': 'append',
+          'target_id': 'scene-original',
+          'summary': 'Polesan bagian asli',
+          'content': {
+            'scenes': [
+              {'text': 'Dialog baru'},
+            ],
+          },
+        },
+      };
+      await pumpSheet(tester, api, tab: 1, target: 'scene-original');
+      await tester.enterText(
+        find.widgetWithText(TextFormField, 'Judul blueprint'),
+        'Arah kanvas berikutnya',
+      );
+      await reveal(tester, 'Isi draf kosong');
+      await tester.tap(find.text('Isi draf kosong'));
+      await tester.pumpAndSettle();
+      await reveal(tester, 'Tinjau dan terapkan ke draf');
+      expect(
+        tester
+            .widget<FilledButton>(
+              find.widgetWithText(FilledButton, 'Tinjau dan terapkan ke draf'),
+            )
+            .onPressed,
+        isNotNull,
+      );
+      await tester.tap(find.text('Tinjau dan terapkan ke draf'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Terapkan draf'));
+      await tester.pumpAndSettle();
+      expect(api.lastBody?['insert_mode'], 'append');
+      expect(api.lastBody?.containsKey('anchor_scene_id'), false);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets(
+    'running AI sheet fits a small phone when the keyboard is visible',
+    (tester) async {
+      final api = FixtureAiApi()..keepRunning = true;
+      api.data['session'] = {
+        ...aiMap(api.data['session']),
+        'active_job': {'id': 'working', 'status': 'running'},
+      };
+      tester.view.physicalSize = const Size(320, 560);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => TextButton(
+                onPressed: () => showModalBottomSheet<void>(
+                  context: context,
+                  isScrollControlled: true,
+                  builder: (context) => SizedBox(
+                    height: MediaQuery.sizeOf(context).height * .94,
+                    child: AiStoryPartnerSheet(
+                      seriesId: 10,
+                      episodeId: 103,
+                      accountId: '7',
+                      api: api,
+                    ),
+                  ),
+                ),
+                child: const Text('Open'),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(find.byTooltip('Tutup panel AI'), findsOneWidget);
       await tester.pumpWidget(const SizedBox());
     },
   );

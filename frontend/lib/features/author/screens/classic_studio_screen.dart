@@ -1778,6 +1778,13 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                     ),
                   ],
                 ),
+                const Padding(
+                  padding: EdgeInsets.only(top: 8, bottom: 8),
+                  child: Text(
+                    'Tombol Simpan juga merender slide. Pada episode terbit, render, pengurutan, atau penghapusan slide yang tersimpan langsung terlihat oleh pembaca.',
+                    style: TextStyle(color: Colors.white70, fontSize: 12),
+                  ),
+                ),
                 Row(
                   children: [
                     IconButton(
