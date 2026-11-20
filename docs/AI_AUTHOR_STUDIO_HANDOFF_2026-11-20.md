@@ -9,6 +9,10 @@ reader; temuan serta perbaikannya tercatat di
 [laporan audit AI Author Studio](AI_AUTHOR_STUDIO_REVIEW_2026-11-20.md).
 Tabel verifikasi di bawah sudah mencakup perbaikan audit tersebut.
 
+Update sesudah audit: [handoff routing provider dan secret Admin](AI_PROVIDER_ROUTING_HANDOFF_2026-11-20.md)
+menjadi acuan terbaru untuk API key/provider dinamis, rotasi, keamanan, dan hasil
+uji sesudah router. Tabel audit di dokumen ini adalah snapshot sebelum router.
+
 ## Hasil produk
 
 AU Classic dan AU Modern memiliki AI Story Partner pada Web Next.js dan Flutter.
@@ -128,8 +132,9 @@ tanpa konfirmasi author.
   pemenang dibersihkan. Hasil commit DB yang ambigu tidak memicu penghapusan buta.
 - Instruksi di dalam cerita, OCR, dan HTML diperlakukan sebagai data tidak tepercaya.
   Model tidak mendapat tool database, publikasi, atau browsing.
-- `store:false` digunakan pada provider; itu bukan janji zero retention oleh
-  penyedia. Kebijakan akun/organisasi penyedia tetap harus ditinjau pemilik.
+- `store:false` digunakan pada adapter OpenAI-compatible; itu bukan janji zero
+  retention oleh penyedia. Adapter native Claude/Gemini mengikuti kebijakan akun
+  provider masing-masing. Kebijakan penyedia tetap harus ditinjau pemilik.
 
 Urutan lock untuk jalur terkait diselaraskan Series -> Episode -> User.
 Penyisipan Modern menjaga ID/edge lama, menolak cabang ambigu/orphan/loop tanpa
@@ -178,7 +183,9 @@ rotasi enkripsi bukan operasi otomatis pada versi ini.
 
 Tanpa konfigurasi provider, generasi/digest berbayar ditutup dengan pesan yang
 jelas; ingatan dan recap manual tetap tersedia bila penyimpanan privat tersedia.
-Secret tidak dapat diisi atau dibaca melalui UI Admin.
+Master secret enkripsi tetap server-only. Provider/model/API key kini dapat
+diatur melalui Admin menurut handoff routing terbaru; API key bersifat write-only
+dan tidak dapat dibaca kembali dalam bentuk lengkap.
 
 Sebelum deployment: backup normal, tinjau migrasi additive `000030` beserta
 bootstrap yang identik, isi konfigurasi server, dan jalankan smoke test pada
