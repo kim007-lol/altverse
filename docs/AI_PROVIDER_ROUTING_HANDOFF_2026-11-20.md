@@ -4,6 +4,13 @@ Tanggal: 20 November 2026, WIB.
 Branch: `kim007-lol/feat/author-studio-cross-platform`.
 Status: implementasi dan verifikasi lokal selesai; belum dipush/deploy.
 
+Pembaruan penerimaan 20 November: tersedia lima format, ringkasan kondisi pool,
+`health_status` yang tetap terlihat saat dijeda, serta importer DPAPI untuk
+seluruh credential owner. Lihat [inventory dan bukti provider nyata](AI_PROVIDER_LOCAL_ACCEPTANCE_2026-11-20.md)
+dan [runbook DevOps](DEVOPS_AI_ROUTER_DEPLOY_2026-11-20.md). Tabel pengujian di
+bawah mencatat baseline sebelumnya; verifikasi tambahan terbaru dicatat pada
+bagian akhir dokumen ini. Tidak ada deployment produksi pada sesi ini.
+
 ## Hasil yang dapat digunakan
 
 Admin dapat menambah provider dan beberapa API key, mengganti key, menjeda,
@@ -48,6 +55,8 @@ input, rate limit yang ada, pembatasan probe bersamaan, dan jeda per-key.
 | Format | Permintaan | Catatan |
 | --- | --- | --- |
 | OpenAI compatible | Chat Completions, developer/user messages, strict JSON Schema, `store:false`, gambar inline | Endpoint custom harus benar-benar kompatibel; mengganti key saja tidak mengubah protokol |
+| OpenAI compatible (system role) | Chat Completions dengan instruksi `system` eksplisit | Untuk model kompatibel lama; tidak ada downgrade role otomatis atau pengulangan berbayar tersembunyi |
+| OpenAI Responses | `/v1/responses`, `instructions`, `input`, strict `text.format`, `store:false` | Hanya output `completed` diterima; refusal/incomplete/hasil ambigu tidak diulang otomatis |
 | Anthropic | Messages, Bearer API key, `anthropic-version: 2026-10-21`, `output_config.format`, gambar inline | Gunakan key yang scope workspace-nya sesuai; custom workspace headers tidak disediakan |
 | Gemini | `generateContent`, `x-goog-api-key`, `responseJsonSchema`, `inlineData` | Endpoint disimpan sebagai template model; edit model dipakai oleh request berikutnya |
 
@@ -206,6 +215,47 @@ Commit kode menggunakan identitas `kim007-lol`:
 Helper Admin, API, provider fiktif, PostgreSQL dan Redis milik QC sudah dimatikan
 dengan nol job aktif. Data/artefak dipertahankan. Perubahan lokal lain di luar
 scope ini tetap tidak dimasukkan ke commit fitur.
+
+## Pembaruan penerimaan provider nyata dan rilis final
+
+Commit tambahan aplikasi: `6b1af0d`, identitas `kim007-lol`. Tidak ada push
+atau deploy. Helper API/provider, PostgreSQL, dan Redis QC sudah dihentikan
+dengan nol job aktif; data konfigurasi terenkripsi dan artefak tetap disimpan.
+
+Pengujian 20 November menambahkan format Responses dan Chat system role, status
+pool dengan delapan state, kesehatan key yang bertahan saat dijeda, serta
+klasifikasi `daily_limit_free` sebagai kuota habis pada 4xx. Body 5xx yang
+menyebut kuota tidak boleh mengaktifkan retry berbayar.
+
+Seluruh 16 key owner didaftarkan pada QC lokal: 11 target aktif dan lima
+Xingchi dijeda karena pembatasan izin aplikasi. Model, endpoint, label, paket
+DPAPI lengkap, dan prosedur import ada pada laporan penerimaan provider.
+Paket berada di luar repository dan importer default PLAN tanpa jaringan.
+Import produksi belum dijalankan. Key tidak perlu dipindah ke browser
+author/reader, env client, atau dokumentasi plaintext.
+
+Job author nyata menemukan chat gagal akibat blueprint tambahan yang tidak
+diminta. `aiBlueprintForAction` kini memproses blueprint hanya untuk action
+`blueprint`, sehingga chat tidak mengganti rencana author atau gagal karena
+field tambahan tersebut. Blueprint eksplisit tetap divalidasi, dimulai belum
+disetujui, dan memakai revisi berikutnya. Ini bukan perubahan kebijakan retry.
+
+Verifikasi source final: **1.236 tes Go**, **22 tes Admin**, **313 tes Web**,
+**351 tes Flutter**, analyzer Flutter bersih, `go vet` bersih, TypeScript/lint
+dan build Admin berhasil. **12/12 kasus HTTP terkontrol** lulus, termasuk
+reproduksi blueprint chat, Responses/system role, RR, fallback, stale revision,
+dan batas secret. Suite itu hanya membuat 15 panggilan loopback fiktif;
+counter request/lease seluruh provider asli tidak berubah, flag provider/key
+dipulihkan, dan tidak ada lease aktif. Importer lolos **49 checks** credential-free.
+
+Browser menguji 20 skenario pool, CRUD/protokol desktop/mobile, dan snapshot
+DTO Go asli tanpa error/overflow. Ini tidak menggantikan uji perangkat Flutter
+fisik atau membuktikan seluruh output model pihak ketiga selalu valid.
+
+Template `deploy/.env.example` sebelumnya memuat credential R2; kedua field
+sudah dikosongkan. Penghapusan nilai template tidak mencabut credential atau
+riwayat Git. DevOps perlu merotasi akses R2 tanpa mengubah master AI secara
+sembarang, sebagaimana dijelaskan di runbook.
 
 ## Referensi protokol primer
 
