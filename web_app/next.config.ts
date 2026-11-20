@@ -27,13 +27,19 @@ const nextConfig: NextConfig = {
         ],
       },
       {
-        source: "/((?!_next/static|_next/image|favicon.ico).*)",
+        // Config headers precede route headers in Next's Node response sender.
+        // Keep the page policy from replacing API no-store or image caching.
+        source: "/((?!api/|_next/static|_next/image|favicon.ico).*)",
         headers: [
           {
             key: "Cache-Control",
             value: "no-cache, must-revalidate",
           },
         ],
+      },
+      {
+        source: "/api/:bff(auth|proxy)/:path*",
+        headers: [{ key: "Cache-Control", value: "no-store, private" }],
       },
     ];
   },
