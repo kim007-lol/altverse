@@ -296,11 +296,12 @@ class _ThemeColorScreenState extends State<ThemeColorScreen> {
     return GridView.builder(
       shrinkWrap: true,
       physics: const NeverScrollableScrollPhysics(),
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 5,
         mainAxisSpacing: 16,
         crossAxisSpacing: 16,
-        childAspectRatio: 0.75,
+        // Reserve the selected swatch, gap, and two scaled label lines.
+        mainAxisExtent: 72 + MediaQuery.textScalerOf(context).scale(11) * 2.8,
       ),
       itemCount: AppTheme.presetColors.length,
       itemBuilder: (context, i) {
@@ -330,8 +331,12 @@ class _ThemeColorScreenState extends State<ThemeColorScreen> {
               const SizedBox(height: 6),
               Text(
                 name,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11,
+                  height: 1.4,
                   fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                   color: isSelected ? color : Theme.of(context).textTheme.bodySmall?.color,
                 ),

@@ -1289,10 +1289,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
     final bioCtrl = TextEditingController(text: user?['author_bio'] ?? '');
 
     final socialLinks = user?['author_social_links'] ?? user?['social_links'];
-    Map<String, dynamic> links = {};
-    if (socialLinks != null) {
-      links = socialLinks is String ? jsonDecode(socialLinks) : Map<String, dynamic>.from(socialLinks);
-    }
+    final links = _parseSocialLinks(socialLinks);
 
     final igCtrl = TextEditingController(text: _extractUrl(links, 'instagram'));
     final tiktokCtrl = TextEditingController(text: _extractUrl(links, 'tiktok'));

@@ -266,9 +266,10 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     // tab never crashes on a null cast.
     final raw = _data!;
     final user = (raw['user'] as Map<String, dynamic>?) ?? raw;
-    final xp =
-        (raw['xp'] as Map<String, dynamic>?) ??
-        <String, dynamic>{
+    final rawXp = raw['xp'];
+    final xp = rawXp is Map<String, dynamic>
+        ? rawXp
+        : <String, dynamic>{
           'level': raw['level'] ?? user['level'] ?? 1,
           'current_xp': raw['xp_in_level'] ??
               user['xp_in_level'] ??
@@ -1316,10 +1317,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     final bioCtrl = TextEditingController(text: user?['bio'] ?? '');
 
     final socialLinks = user?['social_links'];
-    Map<String, dynamic> links = {};
-    if (socialLinks != null) {
-      links = socialLinks is String ? jsonDecode(socialLinks) : Map<String, dynamic>.from(socialLinks);
-    }
+    final links = _parseSocialLinks(socialLinks);
 
     final igCtrl = TextEditingController(text: _extractUrl(links, 'instagram'));
     final tiktokCtrl = TextEditingController(text: _extractUrl(links, 'tiktok'));

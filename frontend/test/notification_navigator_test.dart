@@ -129,4 +129,15 @@ void main() {
   test('ClassicFase6Logic.sanitizeText strips em dash characters', () {
     expect(ClassicFase6Logic.sanitizeText('Teks \u2014 bersih'), 'Teks - bersih');
   });
+
+  test('foreground push catch-up and repeated realtime frames do not count the same alert twice', () {
+    final provider = NotificationProvider();
+    addTearDown(provider.dispose);
+    const frame = '{"type":"notification","data":{"id":99,"type":"new_follower","title":"Fixture","data":{"follower_id":10}}}';
+    provider.handleWebSocketMessageForTest(frame);
+    provider.dismissPopup();
+    provider.handleWebSocketMessageForTest(frame);
+    expect(provider.unreadCount, 1);
+    expect(provider.activePopup, isNull);
+  });
 }

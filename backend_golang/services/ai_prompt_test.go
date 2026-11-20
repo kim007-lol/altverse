@@ -52,6 +52,16 @@ func TestAIProviderReceivesExplicitTaskAndOriginalInlineStructure(t *testing.T) 
 			if actual["target_original"] == nil || actual["anchor_original"] != nil {
 				t.Error("inline original scope changed")
 			}
+			example, _ := actual["example_canvas"].(map[string]any)
+			scenes, _ := example["scenes"].([]any)
+			if len(scenes) != 1 {
+				t.Fatal("inline example must contain exactly the selected scene, without a generated ending")
+			}
+			exampleRaw, _ := json.Marshal(scenes[0])
+			targetRaw, _ := json.Marshal(actual["target_original"])
+			if string(exampleRaw) != string(targetRaw) || !strings.Contains(actual["task"].(string), "tepat satu") {
+				t.Error("inline example or instructions disagree with the compiler target contract")
+			}
 		} else if actual["action"] == "generate" {
 			if actual["anchor_original"] == nil || actual["target_original"] != nil || actual["anchor_choice_index"] != float64(0) {
 				t.Error("selected-edge continuity source absent")
@@ -85,6 +95,30 @@ func TestAIProviderReceivesExplicitTaskAndOriginalInlineStructure(t *testing.T) 
 	}
 	if captured != 2 {
 		t.Fatal("provider fixture did not capture both inline and selected-edge generation")
+	}
+}
+
+func TestAIInlineExampleCanCompileTextChangeWithoutChangingFlow(t *testing.T) {
+	current := json.RawMessage(`{"format_version":2,"phone":{"format_version":2,"characters":{"owner":{"id":"me","name":"Laras"}}},"script":{"format_version":2,"flow":{"start":"selected","scenes":[{"id":"selected","type":"chat","next":"end","custom":"keep","messages":[{"id":"message-1","sender":"me","text":"Teks lama","reaction":"love"}]},{"id":"end","type":"ending","text":"Penutup tetap"}]}}}`)
+	packet := map[string]any{}
+	snap := &repositories.AICanvasSnapshot{Series: models.Series{AuType: "modern"}}
+	if err := aiPromptDetails(packet, snap, current, aiauthor.CompileOptions{}, AIStartInput{TargetID: "selected"}, "inline"); err != nil {
+		t.Fatal(err)
+	}
+	raw, _ := json.Marshal(packet["example_canvas"])
+	var proposal map[string]any
+	if err := json.Unmarshal(raw, &proposal); err != nil {
+		t.Fatal(err)
+	}
+	scenes := proposal["scenes"].([]any)
+	scenes[0].(map[string]any)["messages"].([]any)[0].(map[string]any)["text"] = "Teks diperbaiki."
+	raw, _ = json.Marshal(proposal)
+	result, err := aiauthor.CompileInlineModern(current, raw, "selected", aiauthor.CompileOptions{})
+	if err != nil {
+		t.Fatalf("model-facing inline example cannot satisfy the real compiler: %v", err)
+	}
+	if !strings.Contains(string(result.Document), "Teks diperbaiki.") || !strings.Contains(string(result.Document), "Penutup tetap") || !strings.Contains(string(result.Document), `"reaction":"love"`) {
+		t.Fatal("inline example changed content outside the selected text")
 	}
 }
 

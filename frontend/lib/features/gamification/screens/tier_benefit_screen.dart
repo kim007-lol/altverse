@@ -13,6 +13,7 @@ class TierBenefitScreen extends StatefulWidget {
 class _TierBenefitScreenState extends State<TierBenefitScreen> {
   Map<String, dynamic> _data = {};
   bool _isLoading = true;
+  String? _error;
 
   @override
   void initState() {
@@ -21,17 +22,22 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
   }
 
   Future<void> _fetch() async {
+    if (mounted) setState(() { _isLoading = true; _error = null; });
     try {
-      final res = await ApiService.get(ApiEndpoints.tierProgress);
-      if (res.success) {
+      final res = await ApiService.get(ApiEndpoints.tierProgress, forceRefresh: true);
+      final payload = res.payload;
+      if (res.success && payload is Map<String, dynamic> && payload['current_tier'] is String && (payload['current_tier'] as String).isNotEmpty) {
         if (mounted) {
           setState(() {
-            _data = res.payload;
-            _isLoading = false;
+            _data = payload;
           });
         }
+      } else if (mounted) {
+        setState(() => _error = 'Manfaat tier belum dapat dimuat. Coba lagi.');
       }
     } catch (_) {
+      if (mounted) setState(() => _error = 'Manfaat tier belum dapat dimuat. Coba lagi.');
+    } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
@@ -53,6 +59,15 @@ class _TierBenefitScreenState extends State<TierBenefitScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                FilledButton.icon(onPressed: _fetch, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+              ]),
+            ))
           : RefreshIndicator(
               onRefresh: _fetch,
               child: SingleChildScrollView(

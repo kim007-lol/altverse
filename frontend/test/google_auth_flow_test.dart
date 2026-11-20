@@ -264,7 +264,7 @@ void main() {
   });
 
   group('AuthProvider.googleSignIn()', () {
-    test('client tanpa token => false senyap, TANPA sesi, TANPA POST', () async {
+    test('client tidak tersedia => pesan perangkat, TANPA sesi, TANPA POST', () async {
       final api = _FakeAuthApi(
         googleConfig: _ok({'enabled': true, 'client_id': 'cid.apps.googleusercontent.com'}),
         googleSignIn: _ok(_session()),
@@ -277,8 +277,8 @@ void main() {
       expect(await provider.googleSignIn(), isFalse);
       expect(provider.isLoggedIn, isFalse);
       expect(provider.token, isNull);
-      expect(provider.errorMessage, isNull,
-          reason: 'tanpa token (batal/tak tersedia) bukan error yang perlu ditampilkan');
+      expect(provider.errorMessage, contains('perangkat'),
+          reason: 'platform tidak tersedia harus dibedakan dari user membatalkan');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
       expect(sessionSnapshot(), {
         'auth_token': null,
@@ -612,6 +612,25 @@ void main() {
       expect(find.text('or'), findsNothing);
     });
 
+    testWidgets('backend aktif tetapi client lokal tidak tersedia => tombol tersembunyi', (tester) async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+      );
+      final provider = AuthProvider(
+        googleAuthClient: const UnconfiguredGoogleAuthClient(),
+        http: api,
+      );
+      await provider.refreshGoogleAuthConfig();
+
+      await tester.pumpWidget(section(provider));
+      await tester.pumpAndSettle();
+
+      expect(provider.googleAuthEnabledOnServer, isTrue);
+      expect(provider.googleSignInEnabled, isFalse);
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.text('Continue with Google'), findsNothing);
+    });
+
     testWidgets('backend 404 (route belum ada) => tetap tersembunyi, tanpa exception', (tester) async {
       final api = _FakeAuthApi(googleConfig: _err(404, 'Not Found'));
       final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: api);
@@ -757,6 +776,22 @@ void main() {
   });
 
   group('GoogleAuthFailure & account linking', () {
+    test('client tautan Google tidak tersedia => pesan perangkat tanpa POST', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+      );
+      final provider = AuthProvider(
+        googleAuthClient: const UnconfiguredGoogleAuthClient(),
+        http: api,
+      );
+
+      expect(await provider.linkGoogleAccount(), isFalse);
+      expect(provider.errorMessage, contains('perangkat'));
+      expect(api.called('POST', ApiEndpoints.googleLink), isFalse);
+      expect(provider.googleLinked, isFalse);
+      expect(provider.isLoading, isFalse);
+    });
+
     test('GoogleAuthFailure memunculkan errorMessage yang jelas dan menjaga sesi tetap kosong', () async {
       final api = _FakeAuthApi(
         googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),

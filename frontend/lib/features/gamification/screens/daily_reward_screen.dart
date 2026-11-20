@@ -12,6 +12,7 @@ class DailyRewardScreen extends StatefulWidget {
 class _DailyRewardScreenState extends State<DailyRewardScreen> {
   Map<String, dynamic> _data = {};
   bool _isLoading = true;
+  String? _error;
   bool _isClaiming = false;
 
   @override
@@ -21,24 +22,28 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
   }
 
   Future<void> _fetchStatus() async {
+    if (mounted) setState(() { _isLoading = true; _error = null; });
     try {
-      final res = await ApiService.get(ApiEndpoints.dailyStatus);
-      if (res.success) {
-        final json = res.payload;
+      final res = await ApiService.get(ApiEndpoints.dailyStatus, forceRefresh: true);
+      final json = res.payload;
+      if (res.success && json is Map<String, dynamic> && json['claimed_today'] is bool && json['level'] is num) {
         if (mounted) {
           setState(() {
             _data = json;
-            _isLoading = false;
           });
         }
+      } else if (mounted) {
+        setState(() => _error = 'Status hadiah harian belum dapat dimuat. Coba lagi.');
       }
     } catch (_) {
+      if (mounted) setState(() => _error = 'Status hadiah harian belum dapat dimuat. Coba lagi.');
+    } finally {
       if (mounted) setState(() => _isLoading = false);
     }
   }
 
   Future<void> _claimReward() async {
-    if (_isClaiming) return;
+    if (_isClaiming || _isLoading || _error != null || _data.isEmpty) return;
     setState(() => _isClaiming = true);
     try {
       final res = await ApiService.post(ApiEndpoints.dailyReward, body: {});
@@ -97,6 +102,15 @@ class _DailyRewardScreenState extends State<DailyRewardScreen> {
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
+          : _error != null
+          ? Center(child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: Column(mainAxisSize: MainAxisSize.min, children: [
+                Text(_error!, textAlign: TextAlign.center),
+                const SizedBox(height: 12),
+                FilledButton.icon(onPressed: _fetchStatus, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+              ]),
+            ))
           : RefreshIndicator(
               onRefresh: _fetchStatus,
               child: SingleChildScrollView(

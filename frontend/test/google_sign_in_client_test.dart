@@ -1,8 +1,29 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:google_sign_in_platform_interface/google_sign_in_platform_interface.dart';
 
 import 'package:au_reader/core/services/google_auth_client.dart';
+
+class _RecordingGooglePlatform extends GoogleSignInPlatform {
+  final initialized = <InitParameters>[];
+
+  @override
+  Future<void> init(InitParameters params) async => initialized.add(params);
+
+  @override
+  bool supportsAuthenticate() => true;
+
+  @override
+  Future<AuthenticationResults> authenticate(
+    AuthenticateParameters params,
+  ) async {
+    throw const GoogleSignInException(code: GoogleSignInExceptionCode.canceled);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// Client asli hanya boleh menganggap dirinya siap saat:
 /// ada `GOOGLE_CLIENT_ID`, bukan web, dan platformnya Android.
@@ -63,4 +84,34 @@ void main() {
     client.updateServerClientId('backend-cid.apps.googleusercontent.com');
     expect(client.isConfigured, isTrue);
   });
+
+  test(
+    'backend client id dipakai SDK meski bundle menyimpan client id lama',
+    () async {
+      dotenv.testLoad(
+        fileInput: 'GOOGLE_CLIENT_ID=old-bundled.apps.googleusercontent.com',
+      );
+      debugDefaultTargetPlatformOverride = TargetPlatform.android;
+      final originalPlatform = GoogleSignInPlatform.instance;
+      final platform = _RecordingGooglePlatform();
+      GoogleSignInPlatform.instance = platform;
+      addTearDown(() => GoogleSignInPlatform.instance = originalPlatform);
+      final client = GoogleSignInAuthClient()
+        ..updateServerClientId('current-server.apps.googleusercontent.com');
+
+      expect(await client.requestIdToken(), isNull);
+      expect(
+        platform.initialized.single.serverClientId,
+        'current-server.apps.googleusercontent.com',
+      );
+
+      client.updateServerClientId('next-server.apps.googleusercontent.com');
+      expect(await client.requestIdToken(), isNull);
+      expect(
+        platform.initialized.last.serverClientId,
+        'next-server.apps.googleusercontent.com',
+      );
+      expect(platform.initialized, hasLength(2));
+    },
+  );
 }

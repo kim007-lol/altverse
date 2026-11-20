@@ -81,8 +81,7 @@ class GoogleAuthFailure implements Exception {
   String toString() => message;
 }
 
-/// Kunci env yang dibaca seam ini. `GOOGLE_CLIENT_ID` adalah satu-satunya
-/// sumber client id di sisi app; backend menyimpan pasangannya sendiri.
+/// Fallback client id dari bundle sebelum konfigurasi backend tersedia.
 const String googleClientIdEnvKey = 'GOOGLE_CLIENT_ID';
 
 /// Override debug-only: paksa tombol Google tetap tampil walau backend masih
@@ -149,7 +148,7 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
   }
 
   String? get _clientId =>
-      googleEnvValue(googleClientIdEnvKey) ?? _serverClientIdOverride;
+      _serverClientIdOverride ?? googleEnvValue(googleClientIdEnvKey);
 
   @override
   bool get isConfigured {

@@ -206,6 +206,7 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
       final category = (dataMap['category'] ?? notifType).toString();
       final rawId = envelope['id'];
       final serverId = rawId is num ? rawId.toInt() : int.tryParse((rawId ?? '').toString()) ?? 0;
+      if (serverId > 0 && serverId <= _lastSeenNotifId) return;
 
       if (serverId > _lastSeenNotifId) {
         _lastSeenNotifId = serverId;

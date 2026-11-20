@@ -9,6 +9,11 @@ import {
 } from "@/lib/bff-cookies";
 import { isSafeApiProxyPath } from "@/lib/proxy-security";
 
+const PRIVATE_RESPONSE_HEADERS = {
+  "Cache-Control": "no-store, private",
+  Pragma: "no-cache",
+};
+
 async function handleProxy(
   req: NextRequest,
   context: { params: Promise<{ path: string[] }> }
@@ -20,7 +25,7 @@ async function handleProxy(
   if (!isSafeApiProxyPath(joinedPath)) {
     return NextResponse.json(
       { success: false, message: "Path tidak valid" },
-      { status: 400 }
+      { status: 400, headers: PRIVATE_RESPONSE_HEADERS }
     );
   }
 
@@ -104,6 +109,7 @@ async function handleProxy(
         }
         const outRes = NextResponse.json(parsed, {
           status: upstreamResp.status,
+          headers: PRIVATE_RESPONSE_HEADERS,
         });
         if (rotated?.accessToken) {
           setAuthCookies(outRes, rotated.accessToken, rotated.refreshToken);
@@ -114,7 +120,7 @@ async function handleProxy(
       }
     }
 
-    const outHeaders = new Headers();
+    const outHeaders = new Headers(PRIVATE_RESPONSE_HEADERS);
     outHeaders.set("Content-Type", respContentType);
     const disposition = upstreamResp.headers.get("content-disposition");
     if (disposition) outHeaders.set("Content-Disposition", disposition);
@@ -130,7 +136,7 @@ async function handleProxy(
   } catch {
     return NextResponse.json(
       { success: false, message: "Gagal terhubung ke server backend" },
-      { status: 502 }
+      { status: 502, headers: PRIVATE_RESPONSE_HEADERS }
     );
   }
 }

@@ -129,6 +129,15 @@ func aiPromptDetails(packet map[string]any, snap *repositories.AICanvasSnapshot,
 			return aiError(422, "source_changed", "Panel atau adegan yang dipilih sudah tidak ada. Muat ulang studio.")
 		}
 		packet["target_original"] = target
+		if action == "inline" {
+			if snap.Series.AuType == "classic" {
+				packet["example_canvas"] = map[string]any{"panels": []any{target}}
+				packet["task"] = "Poles teks pada target_original saja. canvas_json harus string JSON {panels:[tepat satu panel target]}. Jangan menambah panel; pertahankan mode, skin, jumlah/urutan pesan, ID, pembicara, media, dan metadata. Ubah tulisan yang diminta saja."
+			} else {
+				packet["example_canvas"] = map[string]any{"scenes": []any{target}}
+				packet["task"] = "Poles teks pada target_original saja. canvas_json harus string JSON {scenes:[tepat satu adegan target]}; tanpa phone, script, flow, atau adegan penutup tambahan. Pertahankan jumlah/urutan pesan, ID, pembicara, media, next, dan metadata. Ubah tulisan yang diminta saja."
+			}
+		}
 	}
 	return nil
 }

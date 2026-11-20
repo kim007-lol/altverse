@@ -1,6 +1,8 @@
 package com.altverse.app
 
 import android.content.ContentValues
+import android.app.NotificationChannel
+import android.app.NotificationManager
 import android.os.Build
 import android.os.Environment
 import android.provider.MediaStore
@@ -17,6 +19,12 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                "altverse_high_importance", "Notifikasi Altverse", NotificationManager.IMPORTANCE_HIGH
+            ).apply { enableVibration(true) }
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, MEDIA_CHANNEL)
             .setMethodCallHandler { call, result ->
                 if (call.method == "savePngToGallery") {

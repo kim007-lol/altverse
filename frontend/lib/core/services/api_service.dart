@@ -147,8 +147,11 @@ class ApiService {
     return _instance._patch(endpoint, body: body);
   }
 
-  static Future<ApiResponse> delete(String endpoint) async {
-    return _instance._delete(endpoint);
+  static Future<ApiResponse> delete(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _instance._delete(endpoint, body: body);
   }
 
   @visibleForTesting
@@ -484,11 +487,11 @@ class ApiService {
     ).then((res) => _completeMutation(endpoint, res));
   }
 
-  Future<ApiResponse> _delete(String endpoint) {
+  Future<ApiResponse> _delete(String endpoint, {Map<String, dynamic>? body}) {
     _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
     return _send(
-      () => _client.delete(uri, headers: _headers).timeout(_timeout),
+      () => _client.delete(uri, headers: _headers, body: body == null ? null : jsonEncode(body)).timeout(_timeout),
     ).then((res) => _completeMutation(endpoint, res));
   }
 

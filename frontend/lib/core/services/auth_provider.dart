@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 import 'google_auth_client.dart';
+import 'push_token_service.dart';
 import 'websocket_service.dart';
 import '../theme/app_theme.dart';
 import '../constants/api_endpoints.dart';
@@ -76,6 +77,7 @@ class AuthProvider extends ChangeNotifier {
   /// Seam token Google. Defaultnya [UnconfiguredGoogleAuthClient] - lihat
   /// `google_auth_client.dart` untuk cara menggantinya.
   final GoogleAuthClient _googleAuthClient;
+  final AuthPushLifecycle? _pushLifecycle;
 
   bool _googleAuthEnabledOnServer = false;
   bool _googleAuthConfigChecked = false;
@@ -84,8 +86,9 @@ class AuthProvider extends ChangeNotifier {
   String? _googleClientId;
   String? _googleLinkedEmail;
 
-  AuthProvider({GoogleAuthClient? googleAuthClient, AuthApi? http})
+  AuthProvider({GoogleAuthClient? googleAuthClient, AuthApi? http, AuthPushLifecycle? pushLifecycle})
     : _googleAuthClient = googleAuthClient ?? defaultGoogleAuthClient,
+      _pushLifecycle = pushLifecycle,
       _http = http ?? const ApiServiceAuthApi() {
     _loadLocalTheme();
     // Expired credentials must be cleared locally. Calling logout() here
@@ -149,7 +152,8 @@ class AuthProvider extends ChangeNotifier {
   /// itu tetap lewat [googleSignIn] dan tetap kena gerbang backend, jadi tidak
   /// ada login "palsu" yang bisa terjadi.
   bool get googleSignInEnabled =>
-      _googleAuthEnabledOnServer || googleAuthButtonDebugOverride;
+      (_googleAuthEnabledOnServer && _googleAuthClient.isConfigured) ||
+      googleAuthButtonDebugOverride;
 
   /// Tanya backend apakah Google sign-in aktif.
   ///
@@ -209,9 +213,13 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
 
-      // (b) Token dari seam. null = user membatalkan atau platform tidak
-      // tersedia. Keduanya BUKAN error: kembali diam-diam tanpa snackbar
-      // (spinner tetap dimatikan oleh finally).
+      if (!_googleAuthClient.isConfigured) {
+        _errorMessage = 'Login Google belum tersedia pada perangkat ini.';
+        notifyListeners();
+        return false;
+      }
+
+      // (b) Client siap, jadi token null berarti user membatalkan.
       final idToken = await _googleAuthClient.requestIdToken();
       if (idToken == null || idToken.trim().isEmpty) {
         return false;
@@ -296,6 +304,12 @@ class AuthProvider extends ChangeNotifier {
           : await refreshGoogleAuthConfig();
       if (!enabled) {
         _errorMessage = 'Tautan Google belum diaktifkan di server.';
+        notifyListeners();
+        return false;
+      }
+
+      if (!_googleAuthClient.isConfigured) {
+        _errorMessage = 'Tautan Google belum tersedia pada perangkat ini.';
         notifyListeners();
         return false;
       }
@@ -566,6 +580,7 @@ class AuthProvider extends ChangeNotifier {
         await _saveSession(); // refresh user data
         // Connect to Go WebSocket for real-time notifications
         _http.connectRealtime();
+        _bindPushSession();
         notifyListeners();
         return true;
       }
@@ -581,6 +596,7 @@ class AuthProvider extends ChangeNotifier {
     if (sessionVersion != _sessionVersion || _api.token == null) return false;
     _token = _api.token;
     _isLoggedIn = true;
+    _bindPushSession();
     notifyListeners();
     return true;
   }
@@ -627,6 +643,9 @@ class AuthProvider extends ChangeNotifier {
   /// Logout
   Future<void> logout() async {
     final sessionVersion = _sessionVersion;
+    try {
+      await _pushLifecycle?.beforeLogout();
+    } catch (_) {}
     try {
       await _http.post(ApiEndpoints.logout, body: {});
     } catch (_) {
@@ -740,6 +759,11 @@ class AuthProvider extends ChangeNotifier {
     if (accessToken.isEmpty) {
       throw const FormatException('access_token kosong');
     }
+    if (_isLoggedIn && _user?['id'].toString() != (payload['user'] as Map?)?['id'].toString()) {
+      try {
+        await _pushLifecycle?.beforeLogout();
+      } catch (_) {}
+    }
     _sessionVersion++;
     _token = accessToken;
     _user = payload['user'];
@@ -761,7 +785,17 @@ class AuthProvider extends ChangeNotifier {
     // Sesi baru = hubungkan WebSocket notifikasi (Go), lewat seam supaya test
     // tidak membuka socket sungguhan.
     _http.connectRealtime();
+    _bindPushSession();
     notifyListeners();
+  }
+
+  void _bindPushSession() {
+    final rawId = _user?['id'];
+    final id = rawId is num ? rawId.toInt() : int.tryParse('$rawId') ?? 0;
+    if (!_isLoggedIn || id <= 0) return;
+    try {
+      _pushLifecycle?.onSessionStarted(id);
+    } catch (_) {}
   }
 
   /// ApiService owns token persistence; profile/theme saves only store the user.
@@ -776,6 +810,9 @@ class AuthProvider extends ChangeNotifier {
   /// Clear saved session
   Future<void> _clearSession() async {
     _sessionVersion++;
+    try {
+      _pushLifecycle?.onSessionCleared();
+    } catch (_) {}
     _token = null;
     _user = null;
     _isLoggedIn = false;
