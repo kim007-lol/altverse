@@ -9,11 +9,7 @@ Mulai dari [panduan audit QC Altverse 21 November](QC_ALTVERSE_2026-11-21.md) un
 
 | Dokumen | Isi |
 | --- | --- |
-| [Panduan audit QC Altverse](QC_ALTVERSE_2026-11-21.md) | Versi Web, API, Admin dan APK, inventaris commit, bukti pengujian, serta panduan QC per area. |
-| [QC Author Studio dan Reader](qc/AU_STUDIO_2026-11-21.md) | Classic, Modern, discovery, reader, publikasi, dan regresi UI. |
-| [QC QRIS, seri, dan Author Pro](qc/QRIS_SERI_DAN_AUTHOR_PRO_2026-11-21.md) | Pembayaran manual, bukti, seri dan kategori, verifikasi Admin, serta aturan paket. |
-| [QC AI Author dan Router](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md) | Alur penulisan, memori, provider, rotasi, fallback, dan kesehatan. |
-| [QC akun, notifikasi, dan layar](qc/AKUN_NOTIFIKASI_DAN_LAYAR_2026-11-21.md) | Google, Firebase, isolasi akun, regresi layar, serta cache. |
+| [Panduan audit QC Altverse](QC_ALTVERSE_2026-11-21.md) | Versi Web, API, Admin dan APK, inventaris commit, bukti pengujian, dan 89 skenario QC dalam satu file. |
 | [Audit keterbacaan dan layout Studio AU](STUDIO_UI_AUDIT_2026-11-21.md) | Perbaikan Classic dan Modern di Flutter dan Web, bukti uji tema dan layar sempit, APK, serta status rilis. |
 | [Hasil deploy Firebase dan Google](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md) | Bukti API/Web terbaru, FCM aktif, client Google baru, rollback, validasi server, dan batas uji perangkat. |
 | [Audit live dan perbaikan mobile](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) | Hasil endpoint publik/server, episode AI Modern/Classic, penyebab blank Profile, Google origin mismatch, notifikasi, perbaikan source, dan batas pengujian. |

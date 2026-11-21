@@ -1,6 +1,6 @@
 # Handoff AI Author Studio
 
-Dokumen ini menyimpan hasil implementasi lokal sebelum rilis dan pemasangan pool provider. [Penggunaan AI di produksi dan temuan audit live](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md)
+Dokumen ini menyimpan hasil implementasi lokal sebelum rilis dan pemasangan pool provider. [Penggunaan AI di produksi dan temuan audit live](QC_ALTVERSE_2026-11-21.md#ai-author-studio-dan-router)
 Pengerjaan dan riset dimulai 19 November 2026; verifikasi akhir berlanjut pada
 20 November 2026, WIB. Branch: `kim007-lol/feat/author-studio-cross-platform`.
 

@@ -1,6 +1,6 @@
 # Penerimaan provider AI dan inventory key, 20 November 2026
 
-Dokumen ini memuat penerimaan lokal sebelum impor. Snapshot produksi setelah impor mencatat Token Harbor dan AnyModel aktif, sementara XingchiAPI, OneAI, dan Gemini dijeda. [Status impor dan QC router](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md)
+Dokumen ini memuat penerimaan lokal sebelum impor. Snapshot produksi setelah impor mencatat Token Harbor dan AnyModel aktif, sementara XingchiAPI, OneAI, dan Gemini dijeda. [Status impor dan QC router](QC_ALTVERSE_2026-11-21.md#ai-author-studio-dan-router)
 
 Status: diuji dari mesin lokal dengan credential owner yang diberikan langsung.
 Pendaftaran hanya dilakukan pada Go/PostgreSQL/Redis QC lokal. Tidak ada deploy,

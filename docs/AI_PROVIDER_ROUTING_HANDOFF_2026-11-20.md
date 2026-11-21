@@ -1,6 +1,6 @@
 # Handoff provider AI, rotasi key, dan keamanan Admin
 
-Router dirilis dan impor pool tercatat pada 20 November. Snapshot impor, provider yang dijeda, dan bukti uji fallback tersedia di [QC AI Author dan Router](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md).
+Router dirilis dan impor pool tercatat pada 20 November. Snapshot impor, provider yang dijeda, dan bukti uji fallback tersedia di [QC AI Author dan Router](QC_ALTVERSE_2026-11-21.md#ai-author-studio-dan-router).
 
 Tanggal: 20 November 2026, WIB.
 Branch: `kim007-lol/feat/author-studio-cross-platform`.

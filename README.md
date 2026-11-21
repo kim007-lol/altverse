@@ -58,7 +58,7 @@ altverse/
 ### A. AU Modern Phone Studio & AU Classic iFake-Grade Studio
 * **AU Modern (`modern`)**: Simulasi ponsel virtual utuh (Lockscreen, Passcode 4-8 digit + clue, Homescreen 26 `KnownApps`, 21 `SceneTypes` diterima termasuk 17 tipe author canonical, chat app ganda, feed sosial, Bank, YouTube, Shopee, Notes Unlock, Blackout, Atmosphere, draft ketik-lalu-hapus, nama pembaca `{{reader_name}}`, BGM, & Test Rig interaktif).
 * **AU Classic (`classic`)**: Composer 1-layar gaya iFake untuk Web (`ClassicStudioWorkspace`) & Flutter (`ClassicStudioScreen` + paritas QC-9) yang mendukung **11 kategori, 13 mode panel, 46 skin resmi**, Live-Linked Cast (`classic_characters`), Album Aset Serial, 4 rasio kanvas seragam `1080px` (`4:5`, `1:1`, `3:4`, `9:16`), render-upload 1:1 ke Cloudflare R2 + `cnt_pages`, **Horizontal Carousel Reader** (dengan bookmark & komentar per `panel_uid`), export ZIP promo, serta R2 Garbage Collector (`sys_media_objects`, deduplikasi SHA-256).
-* [Matriks QC Studio dan Reader lintas Web dan Flutter](docs/qc/AU_STUDIO_2026-11-21.md)
+* [Matriks QC Studio dan Reader lintas Web dan Flutter](docs/QC_ALTVERSE_2026-11-21.md#studio-classic-modern-dan-reader)
 
 ### B. Sistem Turnamen Musim Leaderboard & Engine Finalize
 Musim kompetisi resmi berlangsung secara periodik per 90 hari:

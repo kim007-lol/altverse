@@ -28,7 +28,7 @@ dengan sistem coin, gamifikasi, aplikasi Flutter, dan panel admin Next.js.
 | Mobile | Flutter | Konsumen API, tidak dideploy ke server ini |
 | Database | PostgreSQL (saat ini Supabase) | Lihat Bab 9 |
 | Storage file | Cloudflare R2 | Bukan disk server |
-| Pembayaran | QRIS manual untuk top-up koin dan Author Pro | Unggah bukti dan verifikasi. [Alur dan QC pembayaran](../docs/qc/QRIS_SERI_DAN_AUTHOR_PRO_2026-11-21.md) |
+| Pembayaran | QRIS manual untuk top-up koin dan Author Pro | Unggah bukti dan verifikasi. [Alur dan QC pembayaran](../docs/QC_ALTVERSE_2026-11-21.md#qris-manual-pengelolaan-seri-dan-author-pro) |
 
 Domain dan rute publik:
 
@@ -651,7 +651,7 @@ dan Bab 8.1 menjadi pertimbangan pertama.
       `GET /wallet` membalas angka yang masuk akal.
 - [ ] Dalam staging, katalog paket QRIS manual dapat dibuka, order dapat
       dibuat, bukti dapat diunggah, dan verifikasi memperbarui saldo atau Pro
-      satu kali. [QC pembayaran](../docs/qc/QRIS_SERI_DAN_AUTHOR_PRO_2026-11-21.md)
+      satu kali. [QC pembayaran](../docs/QC_ALTVERSE_2026-11-21.md#qris-manual-pengelolaan-seri-dan-author-pro)
 - [ ] Sistem tetangga tidak tersentuh: sekilas `docker ps` umum
       menunjukkan container `tracker` dan `bangunkode` tetap Up
       seperti sebelum deploy. Cukup lihat, jangan diubah.

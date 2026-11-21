@@ -1,6 +1,6 @@
 # Arsitektur, Alur, dan Implementasi Sistem AU Modern (AltVerse)
 
-Cakupan implementasi 21 November, bukti per platform, dan kasus yang masih terbuka tersedia di [QC Studio dan Reader](qc/AU_STUDIO_2026-11-21.md).
+Cakupan implementasi 21 November, bukti per platform, dan kasus yang masih terbuka tersedia di [QC Studio dan Reader](QC_ALTVERSE_2026-11-21.md#studio-classic-modern-dan-reader).
 
 Dokumen ini memetakan arsitektur teknis, model data, kontrak skema, alur Author Studio, pipeline media/penyimpanan, serta alur eksekusi di sisi Reader untuk fitur **AU Modern (Simulasi Ponsel Interaktif)** di seluruh stack AltVerse (**Backend Golang**, **Aplikasi Mobile Flutter**, dan **Web Next.js**).
 

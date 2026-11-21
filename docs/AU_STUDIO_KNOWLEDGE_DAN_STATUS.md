@@ -7,9 +7,9 @@ description: Arsitektur dan riwayat AU Studio dengan rujukan stage QC 21 Novembe
 
 Dokumen ini menjelaskan arsitektur, riwayat, dan tujuan AU Studio Classic dan Modern. Rincian implementasi di bawah menggunakan snapshot 19 November 2026. [Status rilis, perubahan berikutnya, dan kriteria QC](QC_ALTVERSE_2026-11-21.md)
 
-Gate server sebelum PIN sudah diterapkan untuk dokumen Modern canonical. Cakupan per scene, aplikasi, dan batas isolasi spoiler dicatat di [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). [Langkah uji lintas klien](qc/AU_STUDIO_2026-11-21.md)
+Gate server sebelum PIN sudah diterapkan untuk dokumen Modern canonical. Cakupan per scene, aplikasi, dan batas isolasi spoiler dicatat di [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). [Langkah uji lintas klien](QC_ALTVERSE_2026-11-21.md#studio-classic-modern-dan-reader)
 
-AI Author Studio kini mencakup memori per seri, Diskusi, Blueprint, proposal, terapkan dan undo, digest foto/link, job persisten, serta kuota Free/Pro. [Cara menguji AI Author dan Router](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md)
+AI Author Studio kini mencakup memori per seri, Diskusi, Blueprint, proposal, terapkan dan undo, digest foto/link, job persisten, serta kuota Free/Pro. [Cara menguji AI Author dan Router](QC_ALTVERSE_2026-11-21.md#ai-author-studio-dan-router)
 
 Tambahan implementasi 19 November: AU Modern memiliki pilihan **Modern Studio** atau **tautan cerita eksternal** per episode. Sumber eksternal baru/berubah selalu menunggu review manual, termasuk hosting populer; URL sumber dan BGM hanya keluar melalui DTO berizin setelah akses reader diperiksa. Web memakai iframe terisolasi atau fallback yang menghormati kebijakan sumber, Flutter memakai WebView dengan origin lock. Musik episode sekarang tersedia pada keempat jalur author Classic Upload, Classic Studio, Modern Studio, dan Modern External Link. Kontrak endpoint, revisi, domain policy, qualified read 15 detik dan batas paywall URL publik terdapat pada [plan implementasi yang direkonsiliasi](plans/2026-11-19-au-modern-external-link-wrapper-plan.md).
 
