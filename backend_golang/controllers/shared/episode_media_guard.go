@@ -48,6 +48,14 @@ func (h *ImageProxyController) WithEpisodeMediaGuard(db *gorm.DB, unlocks servic
 		if err != nil {
 			return false, err
 		}
+		if len(entries) == 0 {
+			// UploadMedia also stores public inspector photos and Modern app
+			// assets under episodes/. A registered active upload is not a page.
+			// Page/render references above always take priority over this case.
+			var registered int64
+			err := db.WithContext(ctx).Table("sys_media_objects").Where("r2_key = ? AND status = 'active'", key).Count(&registered).Error
+			return registered > 0, err
+		}
 		for _, entry := range entries {
 			if entry.Deleted {
 				continue

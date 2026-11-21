@@ -90,8 +90,15 @@ func TestEpisodeMediaGuardPostgresFixture(t *testing.T) {
 	if err := tx.Create(&models.EpisodeUnlock{UserID: reader.ID, EpisodeID: premium, CoinsSpent: 10}).Error; err != nil {
 		t.Fatal(err)
 	}
-	ctrl, bucket := newProxyTBucket(t, map[string][]byte{keys[2]: []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 50))},
-		map[string]string{keys[2]: "image/png"})
+	asset := "episodes/" + stamp + "/inspector.png"
+	for _, key := range append(append([]string{}, keys...), asset) {
+		if err := tx.Create(&models.SysMediaObject{R2Key: key, SHA256: strings.Repeat("a", 64), MIME: "image/png", RefCount: 1, Status: models.MediaStatusActive}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	png := []byte("\x89PNG\r\n\x1a\n" + strings.Repeat("x", 50))
+	ctrl, bucket := newProxyTBucket(t, map[string][]byte{keys[2]: png, asset: png},
+		map[string]string{keys[2]: "image/png", asset: "image/png"})
 	ctrl.WithEpisodeMediaGuard(tx, fixtureStoredUnlock{db: tx})
 	for _, scenario := range []struct {
 		key     string
@@ -107,12 +114,17 @@ func TestEpisodeMediaGuardPostgresFixture(t *testing.T) {
 		{keys[3], 0, false, false},
 		{keys[3], author.ID, false, true},
 		{keys[4], 0, false, false},
+		{asset, author.ID, false, true},
+		{asset, 0, false, true}, // UploadMedia's public app/inspector asset, not a page.
 		{"episodes/" + stamp + "/absent.png", author.ID, true, false},
 	} {
 		allowed, err := ctrl.episodeMediaGuard(context.Background(), scenario.key, scenario.user, scenario.admin)
 		if err != nil || allowed != scenario.allowed {
 			t.Fatalf("guard %q user=%d admin=%t allowed=%t want=%t err=%v", scenario.key, scenario.user, scenario.admin, allowed, scenario.allowed, err)
 		}
+	}
+	if response := doGet(ctrl, "/images/"+asset, nil); response.Code != 200 {
+		t.Fatalf("registered inspector photo before render failed: %d", response.Code)
 	}
 	response := doGet(ctrl, "/images/"+keys[2], nil)
 	if response.Code != 200 {
