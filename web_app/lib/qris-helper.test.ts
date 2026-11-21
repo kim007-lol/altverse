@@ -6,6 +6,8 @@ import {
   generateDynamicQris,
   formatRupiah,
   isUploadedProofUrl,
+  paymentRemainingSeconds,
+  formatPaymentCountdown,
 } from "./qris-helper.ts";
 
 test("QRIS Helper Parity with Flutter", async (t) => {
@@ -38,5 +40,16 @@ test("QRIS Helper Parity with Flutter", async (t) => {
     assert.equal(formatRupiah(10000), "10.000");
     assert.equal(formatRupiah(249000), "249.000");
   });
+});
+
+test("QRIS deadline resumes from absolute server expiry and never becomes negative", () => {
+  const deadline = "2026-11-22T08:00:00Z";
+  assert.equal(paymentRemainingSeconds(deadline, Date.parse("2026-11-22T07:00:00Z")), 3600);
+  assert.equal(paymentRemainingSeconds(deadline, Date.parse("2026-11-22T07:59:59.500Z")), 1);
+  assert.equal(paymentRemainingSeconds(deadline, Date.parse(deadline)), 0);
+  assert.equal(paymentRemainingSeconds(deadline, Date.parse("2026-11-23T08:00:00Z")), 0);
+  assert.equal(paymentRemainingSeconds(undefined, Date.now()), null);
+  assert.equal(paymentRemainingSeconds("broken", Date.now()), null);
+  assert.equal(formatPaymentCountdown(3601), "01:00:01");
 });
 

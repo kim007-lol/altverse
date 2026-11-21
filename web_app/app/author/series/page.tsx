@@ -30,8 +30,9 @@ import {
 } from "@/lib/api-client";
 import { useThemeStore } from "@/lib/theme-store";
 import { useAuthStore } from "@/lib/auth-store";
-import { loadLocalClassicDraft, type LocalClassicDraft } from "@/lib/classic-local-draft";
-import { prepareClassicPlaygroundSync } from "@/lib/classic-playground-sync";
+import { CLASSIC_LOCAL_DRAFT_CHANGED, loadLocalClassicDraft, type LocalClassicDraft } from "@/lib/classic-local-draft";
+import { prepareClassicPlaygroundSync, type ClassicPlaygroundDestination } from "@/lib/classic-playground-sync";
+import { ClassicPlaygroundImportDialog, findEmptyClassicPlaygroundEpisode, validateClassicPlaygroundDestination } from "@/components/studio/classic/ClassicPlaygroundImportDialog";
 import { formatApiErrorMessage } from "@/lib/error-helper";
 
 export default function AuthorSeriesManagementPage() {
@@ -44,6 +45,7 @@ export default function AuthorSeriesManagementPage() {
     if (Array.isArray(d)) return d;
     if (Array.isArray(d.series)) return d.series;
     if (Array.isArray(d.items)) return d.items;
+    if (Array.isArray(d.data)) return d.data;
     return [];
   };
 
@@ -57,6 +59,8 @@ export default function AuthorSeriesManagementPage() {
     Array.isArray(cachedGenres?.data) ? cachedGenres.data : []
   );
   const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [loadError, setLoadError] = useState("");
+  const [showImportDialog, setShowImportDialog] = useState(false);
   const [isLoading, setIsLoading] = useState<boolean>(
     extractList(cachedSeries?.data).length === 0
   );
@@ -88,11 +92,14 @@ export default function AuthorSeriesManagementPage() {
   const [playgroundError, setPlaygroundError] = useState("");
   const playgroundSyncActive = useRef(false);
   useEffect(() => {
-    const draft = loadLocalClassicDraft();
-    if (draft?.panels.length) setPlaygroundDraft(draft);
+    const refresh = () => { const draft = loadLocalClassicDraft(); setPlaygroundDraft(draft?.panels.length ? draft : null); };
+    refresh();
+    window.addEventListener(CLASSIC_LOCAL_DRAFT_CHANGED, refresh);
+    window.addEventListener("storage", refresh);
+    return () => { window.removeEventListener(CLASSIC_LOCAL_DRAFT_CHANGED, refresh); window.removeEventListener("storage", refresh); };
   }, []);
 
-  const continuePlayground = async () => {
+  const continuePlayground = async (destination?: ClassicPlaygroundDestination) => {
     if (!playgroundDraft || !user || playgroundSyncActive.current) return;
     const accountId = user.id;
     const checkAccount = () => {
@@ -105,6 +112,8 @@ export default function AuthorSeriesManagementPage() {
     setPlaygroundError("");
     try {
       const target = await prepareClassicPlaygroundSync(playgroundDraft, accountId, {
+        validateDestination: validateClassicPlaygroundDestination,
+        findEmptyEpisode: findEmptyClassicPlaygroundEpisode,
         series: async (payload) => {
           checkAccount();
           const r = await apiPost<{ id?: number; series?: { id?: number } }>("author/series", payload);
@@ -122,7 +131,7 @@ export default function AuthorSeriesManagementPage() {
           const r = await apiPost("author/series/" + seriesId + "/classic-characters", payload);
           if (!r.success) throw new Error(formatApiErrorMessage(r));
         },
-      });
+      }, undefined, destination);
       checkAccount();
       router.push("/author/episodes/" + target.episodeId + "/classic-studio?seriesId=" + target.seriesId + "&import=classic-playground");
     } catch (error) {
@@ -135,18 +144,24 @@ export default function AuthorSeriesManagementPage() {
   };
 
   const loadSeries = async (force = false) => {
+    const accountId = user?.id;
+    if (!accountId) return;
+    setIsLoading(true);
+    setLoadError("");
     const [sRes, gRes] = await Promise.all([
-      apiGet("author/series", undefined, { forceRefresh: force }),
+      apiGet("author/series", { per_page: 100 }, { forceRefresh: force, allowStaleFallback: false }),
       apiGet("public/genres"),
     ]);
+    if (useAuthStore.getState().user?.id !== accountId) return;
     if (sRes.success) setSeriesList(extractList(sRes.data));
+    else setLoadError(sRes.message || "Karya belum dapat dimuat. Coba lagi.");
     if (gRes.success && Array.isArray(gRes.data)) setGenres(gRes.data);
     setIsLoading(false);
   };
 
   useEffect(() => {
-    loadSeries();
-  }, []);
+    void loadSeries(true);
+  }, [user?.id]);
 
   const openCreateModal = () => {
     setEditingSeries(null);
@@ -299,12 +314,13 @@ export default function AuthorSeriesManagementPage() {
           <p className="mt-2 text-sm" style={{ color: tokens.textSecondary }}>
             {playgroundDraft.title} ({playgroundDraft.panels.length} slide). Draf tersimpan di browser sampai slide selesai dirender di Studio.
           </p>
-          <button className="pop-btn-primary mt-4 px-4 py-3 text-sm" disabled={syncingPlayground} onClick={() => void continuePlayground()}>
+          <button className="pop-btn-primary mt-4 px-4 py-3 text-sm" disabled={syncingPlayground} onClick={() => playgroundDraft.cloudTarget?.seriesId ? void continuePlayground() : setShowImportDialog(true)}>
             {syncingPlayground ? "Menyiapkan episode..." : "Lanjutkan ke Studio"}
           </button>
           {playgroundError && <p role="alert" className="mt-3 text-sm text-red-500">{playgroundError}</p>}
         </section>
       )}
+      {showImportDialog && <ClassicPlaygroundImportDialog series={seriesList} busy={syncingPlayground} error={playgroundError} onClose={() => setShowImportDialog(false)} onConfirm={(destination) => void continuePlayground(destination)} />}
 
       <div className="space-y-6">
         <div className="flex flex-wrap items-center justify-between gap-4">
@@ -363,6 +379,8 @@ export default function AuthorSeriesManagementPage() {
               />
             ))}
           </div>
+        ) : loadError ? (
+          <div role="alert" className="pop-card space-y-3 p-6 text-sm"><p>{loadError}</p><button type="button" onClick={() => void loadSeries(true)} className="pop-btn-outline px-4 py-2">Coba lagi</button></div>
         ) : filtered.length === 0 ? (
           <div className="pop-card p-10 text-center space-y-3">
             <div className="font-display font-bold text-sm">

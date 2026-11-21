@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import { X, Copy, Check, Upload, QrCode, Download, MessageCircle } from "lucide-react";
 import { toast } from "sonner";
-import { generateDynamicQris, formatRupiah, isUploadedProofUrl } from "@/lib/qris-helper";
+import { generateDynamicQris, formatRupiah, isUploadedProofUrl, QRIS_MERCHANT_NAME, QRIS_NMID, paymentRemainingSeconds, formatPaymentCountdown } from "@/lib/qris-helper";
 import { useThemeStore } from "@/lib/theme-store";
 
 interface QrisPaymentModalProps {
@@ -18,11 +18,13 @@ interface QrisPaymentModalProps {
   onUploadProof?: (file: File) => Promise<boolean>;
   isUploadingProof?: boolean;
   proofUploadMessage?: string;
+  expiresAt?: string | null;
+  serverTime?: string | null;
 }
 
 export function QrisPaymentModal({
   isOpen, onClose, title, packageName, amountIdr, userName = "User",
-  orderId, initialProofUrl, onUploadProof, isUploadingProof = false, proofUploadMessage,
+  orderId, initialProofUrl, onUploadProof, isUploadingProof = false, proofUploadMessage, expiresAt,
 }: QrisPaymentModalProps) {
   const tokens = useThemeStore((s) => s.tokens);
   const [copied, setCopied] = useState(false);
@@ -34,10 +36,23 @@ export function QrisPaymentModal({
   const [isDownloadingQr, setIsDownloadingQr] = useState(false);
   const submittingProof = useRef(false);
   const fileInput = useRef<HTMLInputElement | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const remaining = paymentRemainingSeconds(expiresAt, now);
+  const expired = remaining === 0;
   const busy = isUploadingProof || isSubmittingProof;
   const hasSubmittedProof = proofSent;
   const hasOrder = typeof orderId === "string" && orderId.trim().length > 0;
   const dynamicPayload = isOpen && hasOrder ? generateDynamicQris(amountIdr) : "";
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const update = () => setNow(Date.now());
+    update();
+    const timer = window.setInterval(update, 1000);
+    window.addEventListener("focus", update);
+    document.addEventListener("visibilitychange", update);
+    return () => { window.clearInterval(timer); window.removeEventListener("focus", update); document.removeEventListener("visibilitychange", update); };
+  }, [isOpen, orderId, expiresAt]);
 
   useEffect(() => {
     setProofSent(isUploadedProofUrl(initialProofUrl));
@@ -91,7 +106,7 @@ export function QrisPaymentModal({
   const qrImageUrl = "https://api.qrserver.com/v1/create-qr-code/?size=260x260&margin=10&data=" +
     encodeURIComponent(dynamicPayload);
   const handleDownloadQr = async () => {
-    if (isDownloadingQr) return;
+    if (isDownloadingQr || expired) return;
     setIsDownloadingQr(true);
     try {
       const response = await fetch(qrImageUrl);
@@ -167,11 +182,15 @@ export function QrisPaymentModal({
           </div>
 
           <div className="flex flex-col items-center gap-2">
+            {remaining !== null && <div role="timer" aria-label="Sisa waktu pembayaran" className="text-center text-sm font-bold tabular-nums">{expired ? "Waktu pembayaran berakhir" : `Sisa waktu pembayaran ${formatPaymentCountdown(remaining)}`}</div>}
+            {!expired && <>
             <div className="rounded-xl border bg-white p-2" style={{ borderColor: tokens.border }}>
               <div className="mb-1 flex items-center justify-center gap-1.5 text-xs font-bold text-zinc-900">
                 <QrCode className="size-4" /> QRIS
               </div>
               <img src={qrImageUrl} alt="QRIS pembayaran Altverse" className="size-44 object-contain sm:size-52" />
+              <p className="mt-2 text-center text-sm font-bold text-zinc-900">{QRIS_MERCHANT_NAME}</p>
+              <p className="text-center text-xs text-zinc-700">NMID: {QRIS_NMID}</p>
             </div>
             <p className="font-display text-xl font-extrabold tabular-nums" style={{ color: tokens.accent }}>Rp {formatRupiah(amountIdr)}</p>
             <button type="button" onClick={handleDownloadQr} disabled={isDownloadingQr}
@@ -179,10 +198,14 @@ export function QrisPaymentModal({
               style={{ borderColor: tokens.border }}>
               <Download className="size-4" /> {isDownloadingQr ? "Mengunduh..." : "Download QRIS"}
             </button>
+            </>}
           </div>
 
           <p className="text-pretty text-center text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>
-            Scan atau simpan QRIS, bayar sesuai nominal, lalu kirim screenshot bukti transfer.
+            {expired ? "Jangan lakukan pembayaran baru untuk pesanan ini. Jika sudah membayar, tetap kirim buktinya di bawah atau hubungi admin." : "Scan atau simpan QRIS, bayar sesuai nominal, lalu kirim screenshot bukti transfer."}
+          </p>
+          <p className="text-center text-xs leading-relaxed" style={{ color: tokens.textSecondary }}>
+            {remaining === null ? "Waktu pembayaran belum tersedia. Muat ulang pesanan sebelum membayar." : "Batas pembayaran 24 jam sejak pesanan dibuat. Bukti pembayaran tetap dapat dikirim untuk diverifikasi."}
           </p>
 
           {proofFile && (
@@ -199,10 +222,18 @@ export function QrisPaymentModal({
 
         <footer className="shrink-0 space-y-2 border-t px-3 pt-3 sm:px-4"
           style={{ borderColor: tokens.border, backgroundColor: tokens.surface, paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))" }}>
-          <input ref={fileInput} type="file" accept="image/*" aria-label="Bukti transfer" className="hidden" disabled={busy}
+          <label htmlFor="qris-proof-file" className={`flex min-h-10 items-center justify-center rounded-lg border px-3 text-xs font-bold ${busy ? "pointer-events-none opacity-50" : "cursor-pointer"}`} style={{ borderColor: tokens.border }}>Pilih foto bukti transfer</label>
+          <input id="qris-proof-file" ref={fileInput} type="file" accept="image/jpeg,image/png,image/webp" aria-label="Pilih foto bukti transfer" className="sr-only" disabled={busy}
             onChange={(event) => {
               if (!busy && !submittingProof.current && event.target.files?.[0]) {
-                setProofFile(event.target.files[0]);
+                const file = event.target.files[0];
+                const imageType = ["image/jpeg", "image/png", "image/webp"].includes(file.type) || (!file.type && /\.(?:jpe?g|png|webp)$/i.test(file.name));
+                if (!imageType || file.size > 5 * 1024 * 1024) {
+                  setProofError("Pilih foto JPG, PNG, atau WebP dengan ukuran maksimal 5 MB.");
+                  event.target.value = "";
+                  return;
+                }
+                setProofFile(file);
                 setProofError("");
               }
             }} />

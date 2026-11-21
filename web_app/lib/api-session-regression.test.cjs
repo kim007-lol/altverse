@@ -45,6 +45,17 @@ function modules() {
   return { api, auth, queue };
 }
 
+test("role changes invalidate cached author data for the same account", async () => {
+  const { api, auth, queue } = modules();
+  auth.getState().setUser({ id: 1, role: "author" });
+  const pending = api.apiGet("author/series");
+  queue[0].resolve(response([{ id: 5 }]));
+  await pending;
+  assert.ok(api.getCached("author/series"));
+  auth.getState().setUser({ id: 1, role: "reader" });
+  assert.equal(api.getCached("author/series"), null);
+});
+
 test("late account A response cannot replace account B cache or its pending request", async () => {
   const { api, queue } = modules();
   const old = api.apiGet("author/episodes/8/modern-studio");

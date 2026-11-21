@@ -34,6 +34,17 @@ type TopUp struct {
 	User User `gorm:"foreignKey:UserID" json:"user,omitempty"`
 }
 
+// ManualQRISPaymentWindow is the deadline for starting a manual payment.
+// Receipts remain uploadable afterwards so money already sent can be verified.
+const ManualQRISPaymentWindow = 24 * time.Hour
+
+func ManualQRISExpiresAt(createdAt time.Time) time.Time {
+	if createdAt.IsZero() {
+		return time.Time{}
+	}
+	return createdAt.Add(ManualQRISPaymentWindow)
+}
+
 func (TopUp) TableName() string { return "trx_top_ups" }
 
 type Withdrawal struct {

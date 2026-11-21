@@ -612,7 +612,7 @@ func (s *authService) RefreshTokens(refreshTokenStr string) (*TokenPair, error) 
 
 	_ = s.userRepo.DeleteRefreshToken(claims.ID)
 
-	return s.issueTokenPair(user, claims.GoogleVerifiedAt)
+	return createTokenPair(user, claims.GoogleVerifiedAt, s.userRepo.CreateRefreshToken, helper.TokenSessionStart(claims))
 }
 
 func (s *authService) Logout(jti string) error {
@@ -775,19 +775,26 @@ func (s *authService) issueTokenPair(user *models.User, googleProof ...int64) (*
 	return createTokenPair(user, verifiedAt, s.userRepo.CreateRefreshToken)
 }
 
-func createTokenPair(user *models.User, verifiedAt int64, store func(*models.RefreshToken) error) (*TokenPair, error) {
+func createTokenPair(user *models.User, verifiedAt int64, store func(*models.RefreshToken) error, authTime ...int64) (*TokenPair, error) {
 	epoch := middleware.SessionEpoch(user.TokenValidAfter)
-	accessToken, err := helper.GenerateSessionAccessToken(uint(user.ID), user.Role, epoch, verifiedAt)
+	accessToken, err := helper.GenerateSessionAccessToken(uint(user.ID), user.Role, epoch, verifiedAt, authTime...)
 	if err != nil {
 		return nil, errorhandler.NewInternalError("failed to generate access token")
 	}
 
-	refreshTokenStr, jti, err := helper.GenerateSessionRefreshToken(uint(user.ID), user.Role, epoch, verifiedAt)
+	refreshTokenStr, jti, err := helper.GenerateSessionRefreshToken(uint(user.ID), user.Role, epoch, verifiedAt, authTime...)
 	if err != nil {
 		return nil, errorhandler.NewInternalError("failed to generate refresh token")
 	}
 
 	expiry := time.Now().Add(time.Duration(config.App.JWTRefreshExpDays) * 24 * time.Hour)
+	if user.Role == "admin" {
+		claims, parseErr := helper.ParseToken(refreshTokenStr)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		expiry = claims.ExpiresAt.Time
+	}
 	if err := store(&models.RefreshToken{
 		UserID:    user.ID,
 		TokenID:   jti,

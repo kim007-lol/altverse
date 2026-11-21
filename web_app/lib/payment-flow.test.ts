@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
-import { isUploadedProofUrl } from "./qris-helper.ts";
+import { isUploadedProofUrl, paymentRemainingSeconds, formatPaymentCountdown, QRIS_MERCHANT_NAME, QRIS_NMID } from "./qris-helper.ts";
 
 // Execute the actual TSX event handlers without a DOM or additional dependencies.
 // Only React hooks/JSX and external services are substituted; payment logic is not.
@@ -41,7 +41,7 @@ function harness(file: string, overrides: Record<string, any> = {}) {
     "@/lib/api-client": services,
     "@/lib/auth-store": { useAuthStore: () => ({ user: { name: "Tester" }, refreshProfile: async () => {} }) },
     "@/lib/theme-store": { useThemeStore: (select: any) => select({ tokens: {} }) },
-    "@/lib/qris-helper": { generateDynamicQris: () => "unchanged-payload", formatRupiah: String, isUploadedProofUrl },
+    "@/lib/qris-helper": { generateDynamicQris: () => "unchanged-payload", formatRupiah: String, isUploadedProofUrl, paymentRemainingSeconds, formatPaymentCountdown, QRIS_MERCHANT_NAME, QRIS_NMID },
     "@/components/layout/app-shell": { AppShell: "shell" },
     "@/components/shared/qris-payment-modal": { QrisPaymentModal: "payment-modal" },
   };
@@ -198,6 +198,14 @@ test("Pro reads days_left from status", async () => {
 
 const modalFile = "../components/shared/qris-payment-modal.tsx";
 const modalProps = { isOpen: true, orderId: "ORDER-1", title: "Payment", packageName: "Package", amountIdr: 29000 };
+test("expired QRIS hides new payment but retains receipt submission", () => {
+  const h = harness(modalFile);
+  const tree = h.render({ ...modalProps, expiresAt: "2020-01-01T00:00:00Z", onUploadProof: async () => true });
+  assert.ok(text(tree).includes("Waktu pembayaran berakhir"));
+  assert.ok(!nodes(tree).some(n => n.type === "img" && n.props.alt === "QRIS pembayaran Altverse"));
+  assert.equal(button(tree, "Kirim bukti transfer").disabled, false);
+  assert.ok(text(tree).includes("Jika sudah membayar"));
+});
 for (const result of [false, undefined, true, "throw"]) {
   test(`modal clears proof only on explicit success (${String(result)})`, async () => {
     const h = harness(modalFile);

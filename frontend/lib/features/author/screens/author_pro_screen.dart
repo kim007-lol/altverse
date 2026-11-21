@@ -430,6 +430,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
         itemLabel: packageName,
         amountIdr: amount,
         orderOrRefId: reference,
+        expiresAt: QrisHelper.paymentDeadline(order['expires_at']),
         initialProofUrl: order['proof_url']?.toString(),
         onDone: () => _fetchStatus(),
       ),

@@ -410,6 +410,10 @@ func (h *ReadingController) TrackRead(c *gin.Context) {
 
 // TrackView menerima event episode-opened (POST /track/view di root).
 func (h *ReadingController) TrackView(c *gin.Context) {
+	if h.trackingSvc == nil || h.unlockSvc == nil || h.episodeSvc == nil {
+		helper.NoContent(c, "ignored")
+		return
+	}
 	var req struct {
 		EpisodeID uint64 `json:"episode_id"`
 	}
@@ -429,7 +433,11 @@ func (h *ReadingController) TrackView(c *gin.Context) {
 		if access.Status == "published" || access.IsOwn || middleware.GetUserRole(c) == "admin" {
 			series, seriesErr := h.episodeSvc.GetSeriesByID(access.SeriesID)
 			if seriesErr == nil && canAccessSeries(c, series, access) {
-				_ = h.trackingSvc.LogView(req.EpisodeID, &userID, c.ClientIP())
+				var viewer *uint64
+				if userID != 0 {
+					viewer = &userID
+				}
+				_ = h.trackingSvc.LogView(req.EpisodeID, viewer, c.ClientIP())
 			}
 		}
 	}

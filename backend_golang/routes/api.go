@@ -323,14 +323,14 @@ func Register(r *gin.Engine, ctrl Controllers) {
 	// ── Tracking (best-effort, dipanggil klien di root, bukan /api/v1) ─────────
 	// Keranjang sendiri karena klien mengirim ini sering (setiap view/halaman)
 	// dan kehilangan satu event tidak boleh memblokir aksi user.
-	track := r.Group("/track", middleware.Auth(), middleware.Limit(middleware.BucketTrack))
+	track := r.Group("/track", middleware.OptionalAuth(), middleware.Limit(middleware.BucketTrack))
 	{
-		track.POST("/read", ctrl.Reading.TrackRead)
+		track.POST("/read", middleware.Auth(), ctrl.Reading.TrackRead)
 		track.POST("/view", ctrl.Reading.TrackView)
 	}
-	v1Track := v1.Group("/track", middleware.Auth(), middleware.Limit(middleware.BucketTrack))
+	v1Track := v1.Group("/track", middleware.OptionalAuth(), middleware.Limit(middleware.BucketTrack))
 	{
-		v1Track.POST("/read", ctrl.Reading.TrackRead)
+		v1Track.POST("/read", middleware.Auth(), ctrl.Reading.TrackRead)
 		v1Track.POST("/view", ctrl.Reading.TrackView)
 	}
 

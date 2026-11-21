@@ -226,6 +226,9 @@ func (h *WalletController) CreateTopUp(c *gin.Context) {
 		"amount_idr":  topup.AmountIDR,
 		"coins":       topup.CoinsRequested,
 		"bonus":       bonus,
+		"created_at":  topup.CreatedAt,
+		"expires_at":  models.ManualQRISExpiresAt(topup.CreatedAt),
+		"server_time": time.Now().UTC(),
 	})
 }
 
@@ -489,6 +492,8 @@ func (h *WalletController) GetTopupHistory(c *gin.Context) {
 		ProofURL       *string    `gorm:"column:proof_url"       json:"proof_url"`
 		PaidAt         *time.Time `gorm:"column:paid_at"         json:"paid_at"`
 		CreatedAt      time.Time  `gorm:"column:created_at"      json:"created_at"`
+		ExpiresAt      time.Time  `gorm:"-" json:"expires_at"`
+		ServerTime     time.Time  `gorm:"-" json:"server_time"`
 	}
 
 	var total int64
@@ -501,6 +506,10 @@ func (h *WalletController) GetTopupHistory(c *gin.Context) {
 		Order("created_at DESC, id DESC").
 		Offset((page - 1) * perPage).Limit(perPage).
 		Scan(&items)
+	for i := range items {
+		items[i].ExpiresAt = models.ManualQRISExpiresAt(items[i].CreatedAt)
+		items[i].ServerTime = time.Now().UTC()
+	}
 
 	helper.Paginated(c, "Top-up history fetched", items, page, perPage, total)
 }

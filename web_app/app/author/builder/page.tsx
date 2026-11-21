@@ -15,15 +15,18 @@ import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, getCached, resolveMediaUrl } from "@/lib/api-client";
 import { auSeriesFormat, authorStudioPath, supportsQuickPageEditor } from "@/lib/au-studio-navigation";
 import { useThemeStore } from "@/lib/theme-store";
+import { useAuthStore } from "@/lib/auth-store";
 
 export default function AuBuilderHubPage() {
   const tokens = useThemeStore((s) => s.tokens);
+  const accountId = useAuthStore((s) => s.user?.id);
 
   const extractList = (d: any): any[] => {
     if (!d) return [];
     if (Array.isArray(d)) return d;
     if (Array.isArray(d.series)) return d.series;
     if (Array.isArray(d.items)) return d.items;
+    if (Array.isArray(d.data)) return d.data;
     return [];
   };
 
@@ -34,6 +37,10 @@ export default function AuBuilderHubPage() {
   const [selectedSeriesId, setSelectedSeriesId] = useState<number | null>(null);
   const [episodes, setEpisodes] = useState<any[]>([]);
   const [episodesSeriesId, setEpisodesSeriesId] = useState<number | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
+  const [episodeError, setEpisodeError] = useState("");
+  const [reload, setReload] = useState(0);
   const selectedSeries = seriesList.find(
     (item) => Number(item.id) === selectedSeriesId,
   );
@@ -41,16 +48,23 @@ export default function AuBuilderHubPage() {
   const isModernSeries = selectedFormat === "modern";
 
   useEffect(() => {
-    apiGet("author/series").then((res) => {
+    if (!accountId) return;
+    let active = true;
+    setLoading(true);
+    setLoadError("");
+    apiGet("author/series", { per_page: 100 }, { forceRefresh: true, allowStaleFallback: false }).then((res) => {
+      if (!active) return;
       if (res.success) {
         const list = extractList(res.data);
         setSeriesList(list);
-        if (list.length > 0 && !selectedSeriesId) {
-          setSelectedSeriesId(list[0].id);
-        }
+        setSelectedSeriesId((previous) => list.some((s) => Number(s.id) === previous) ? previous : list.length ? Number(list[0].id) : null);
+      } else {
+        setLoadError(res.message || "Karya belum dapat dimuat. Coba lagi.");
       }
+      setLoading(false);
     });
-  }, []);
+    return () => { active = false; };
+  }, [accountId, reload]);
 
   useEffect(() => {
     if (!selectedSeriesId) {
@@ -59,9 +73,11 @@ export default function AuBuilderHubPage() {
       return;
     }
     let active = true;
+    setEpisodeError("");
     setEpisodesSeriesId(null);
     apiGet(`author/series/${selectedSeriesId}/episodes`).then((res) => {
       if (!active) return;
+      if (!res.success) setEpisodeError(res.message || "Episode belum dapat dimuat. Coba lagi.");
       const list = res.success
         ? Array.isArray(res.data)
           ? res.data
@@ -74,10 +90,11 @@ export default function AuBuilderHubPage() {
     }).catch(() => {
       if (!active) return;
       setEpisodes([]);
+      setEpisodeError("Episode belum dapat dimuat. Periksa koneksi dan coba lagi.");
       setEpisodesSeriesId(selectedSeriesId);
     });
     return () => { active = false; };
-  }, [selectedSeriesId]);
+  }, [selectedSeriesId, reload]);
 
   return (
     <AppShell>
@@ -150,6 +167,9 @@ export default function AuBuilderHubPage() {
               Pilih Karya untuk Diedit:
             </label>
             <div className="flex flex-wrap gap-2">
+              {loading && <p role="status" className="text-sm">Memuat karya...</p>}
+              {!loading && loadError && <div role="alert" className="space-y-2 text-sm"><p>{loadError}</p><button type="button" className="pop-btn-outline px-3 py-2" onClick={() => setReload((v) => v + 1)}>Coba lagi</button></div>}
+              {!loading && !loadError && seriesList.length === 0 && <p className="text-sm">Belum ada karya. Pilih Buat / Kelola Karya untuk memulai cerita pertamamu.</p>}
               {seriesList.map((s: any) => {
                 const active = selectedSeriesId === s.id;
                 return (
@@ -202,6 +222,8 @@ export default function AuBuilderHubPage() {
                 <div className="py-6 text-center text-xs" style={{ color: tokens.textSecondary }}>
                   Memuat episode untuk karya yang dipilih...
                 </div>
+              ) : episodeError ? (
+                <div role="alert" className="space-y-2 py-6 text-sm"><p>{episodeError}</p><button type="button" className="pop-btn-outline px-3 py-2" onClick={() => setReload((v) => v + 1)}>Coba lagi</button></div>
               ) : episodes.length === 0 ? (
                 <div className="py-6 text-center text-xs">
                   Karya ini belum memiliki episode.{" "}

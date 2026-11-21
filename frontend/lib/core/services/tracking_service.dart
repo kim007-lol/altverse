@@ -47,7 +47,7 @@ class TrackingService {
     Future(() async {
       try {
         final token = ApiService().token;
-        if (token == null) return;
+        if (token == null && endpoint != '/track/view') return;
 
         final uri = Uri.parse('${ApiConstants.imageBaseUrl}$endpoint');
         await http
@@ -56,7 +56,7 @@ class TrackingService {
               headers: {
                 'Content-Type': 'application/json',
                 'Accept': 'application/json',
-                'Authorization': 'Bearer $token',
+                if (token != null) 'Authorization': 'Bearer $token',
               },
               body: jsonEncode(body),
             )

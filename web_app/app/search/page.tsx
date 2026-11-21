@@ -72,6 +72,8 @@ export default function SearchPage() {
   }, [user]);
 
   useEffect(() => {
+    let active = true;
+    setIsLoading(true);
     const timer = setTimeout(async () => {
       const trimmed = query.trim();
       if (!trimmed && !selectedGenre) {
@@ -80,6 +82,7 @@ export default function SearchPage() {
           sort: sortBy,
           ...(selectedAuType !== "all" ? { au_type: selectedAuType } : {}),
         });
+        if (!active) return;
         if (res.success) {
           setSeriesResults(extractSeries(res.data));
           setAuthorResults([]);
@@ -101,6 +104,7 @@ export default function SearchPage() {
         params.au_type = selectedAuType;
       }
       const res = await apiGet(endpoint, params);
+      if (!active) return;
       if (res.success) {
         setSeriesResults(extractSeries(res.data));
         const authorsList = Array.isArray(res.data?.authors)
@@ -109,11 +113,15 @@ export default function SearchPage() {
           ? res.data.users
           : [];
         setAuthorResults(authorsList);
+      } else {
+        setSeriesResults([]);
+        setAuthorResults([]);
       }
       setIsLoading(false);
 
       if (trimmed.length >= 2 && user) {
         apiGet("reader/search/suggestions", { q: trimmed }).then((sugRes) => {
+          if (!active) return;
           if (sugRes.success && Array.isArray(sugRes.data)) {
             setSuggestions(
               sugRes.data
@@ -128,7 +136,7 @@ export default function SearchPage() {
       }
     }, 300);
 
-    return () => clearTimeout(timer);
+    return () => { active = false; clearTimeout(timer); };
   }, [query, selectedGenre, selectedAuType, sortBy, user]);
 
   const handleClearHistory = async () => {

@@ -51,7 +51,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     authGeneration++;
     const prevId = get().user?.id ?? null;
     const nextId = user?.id ?? null;
-    if (prevId !== nextId) {
+    if (prevId !== nextId || get().user?.role !== user?.role) {
       clearAllApiCaches();
     }
     const mode =

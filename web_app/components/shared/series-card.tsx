@@ -24,7 +24,8 @@ export function SeriesCard({ series }: { series: any }) {
   const auType = String(series?.au_type || "classic").toLowerCase();
   const genres = Array.isArray(series?.genres) ? series.genres : [];
 
-  const [imgError, setImgError] = React.useState(false);
+  const [failedCover, setFailedCover] = React.useState("");
+  const imgError = failedCover === cover;
 
   const rawGenre = genres[0];
   const genreLabel =
@@ -48,9 +49,12 @@ export function SeriesCard({ series }: { series: any }) {
             src={cover}
             alt={title}
             loading="lazy"
+            onLoad={(event) => {
+              if (event.currentTarget.naturalWidth <= 1 || event.currentTarget.naturalHeight <= 1) setFailedCover(cover);
+            }}
             onError={(e) => {
               if (!applyMediaFallbackOnError(e.currentTarget)) {
-                setImgError(true);
+                setFailedCover(cover);
               }
             }}
             className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"

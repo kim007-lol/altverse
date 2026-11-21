@@ -153,6 +153,7 @@ class _WalletScreenState extends State<WalletScreen> {
     String? orderId;
     String? errMsg;
     var confirmedAmountIdr = priceIdr;
+    DateTime? expiresAt;
 
     try {
       final response = await ApiService.post(
@@ -166,6 +167,7 @@ class _WalletScreenState extends State<WalletScreen> {
           orderId = srvOrder;
         }
         confirmedAmountIdr = (data['amount_idr'] as num?)?.toInt() ?? priceIdr;
+        expiresAt = QrisHelper.paymentDeadline(data['expires_at']);
       } else {
         errMsg = response.message.isNotEmpty
             ? response.message
@@ -211,6 +213,7 @@ class _WalletScreenState extends State<WalletScreen> {
         itemLabel: '$pkgName ($totalCoins Coins)',
         amountIdr: confirmedAmountIdr,
         orderOrRefId: confirmedOrderId,
+        expiresAt: expiresAt,
         onDone: () {
           _loadData();
         },
@@ -594,6 +597,7 @@ class _WalletScreenState extends State<WalletScreen> {
                     itemLabel: itemLabel,
                     amountIdr: amountIdr,
                     orderOrRefId: orderId,
+                    expiresAt: QrisHelper.paymentDeadline(h['expires_at']),
                     initialProofUrl: proofUrl,
                     onDone: _loadData,
                   ),

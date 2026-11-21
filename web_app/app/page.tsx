@@ -142,6 +142,7 @@ export default function HomePage() {
   }, [user]);
 
   // Featured Carousel auto-tick (5s)
+  const [featuredPaused, setFeaturedPaused] = useState(false);
   const featured = Array.isArray(fyp?.featured)
     ? fyp.featured
     : Array.isArray(fyp?.trending)
@@ -149,12 +150,12 @@ export default function HomePage() {
     : extractList(fyp).slice(0, 5);
 
   useEffect(() => {
-    if (featured.length <= 1) return;
+    if (featured.length <= 1 || featuredPaused) return;
     const interval = setInterval(() => {
       setCarouselIndex((prev) => (prev + 1) % featured.length);
     }, 5000);
     return () => clearInterval(interval);
-  }, [featured.length]);
+  }, [featured.length, featuredPaused]);
 
   const filterByFormat = (list: any[]) => {
     if (!Array.isArray(list)) return [];
@@ -339,7 +340,7 @@ export default function HomePage() {
 
         {/* ─── Featured Carousel ─── */}
         {featured.length > 0 && activeFeatured && (
-          <div className="pop-card relative overflow-hidden p-6 sm:p-8 flex flex-col justify-between min-h-[250px] shadow-[4px_4px_0px_rgba(29,22,17,0.25)]">
+          <div key={activeFeatured.id} className="pop-card relative overflow-hidden p-6 sm:p-8 flex flex-col justify-between min-h-[250px] shadow-[4px_4px_0px_rgba(29,22,17,0.25)]" onPointerEnter={() => setFeaturedPaused(true)} onPointerLeave={() => setFeaturedPaused(false)} onFocusCapture={() => setFeaturedPaused(true)} onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFeaturedPaused(false); }}>
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-6 z-10">
               <div className="space-y-3 max-w-xl">
                 <span

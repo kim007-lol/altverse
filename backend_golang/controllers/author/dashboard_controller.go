@@ -50,6 +50,7 @@ type authorStats struct {
 	CompletedSeries   int64
 	Followers         int64
 	PublishedEpisodes int64
+	TotalEpisodes     int64
 	TotalLikes        int64 // like seri (denormalisasi) + like episode
 }
 
@@ -64,6 +65,7 @@ func (h *DashboardController) statsFor(authorID uint64) authorStats {
 		CompletedSeries   int64 `gorm:"column:completed_series"`
 		Followers         int64 `gorm:"column:followers"`
 		PublishedEpisodes int64 `gorm:"column:published_episodes"`
+		TotalEpisodes     int64 `gorm:"column:total_episodes"`
 		EpisodeLikes      int64 `gorm:"column:episode_likes"`
 	}
 	h.db.Raw(`
@@ -84,12 +86,17 @@ func (h *DashboardController) statsFor(authorID uint64) authorStats {
 				WHERE s.author_id = ? AND e.status = 'published' AND e.deleted_at IS NULL AND s.deleted_at IS NULL
 			) AS published_episodes,
 			(
+				SELECT COUNT(*) FROM cnt_episodes e
+				JOIN cnt_series s ON s.id = e.series_id
+				WHERE s.author_id = ? AND e.deleted_at IS NULL AND s.deleted_at IS NULL
+			) AS total_episodes,
+			(
 				SELECT COUNT(*) FROM soc_episode_likes el
 				JOIN cnt_episodes e ON e.id = el.episode_id
 				JOIN cnt_series s ON s.id = e.series_id
 				WHERE s.author_id = ? AND e.deleted_at IS NULL AND s.deleted_at IS NULL
 			) AS episode_likes
-	`, authorID, authorID, authorID, authorID, authorID, authorID, authorID).Scan(&row)
+	`, authorID, authorID, authorID, authorID, authorID, authorID, authorID, authorID).Scan(&row)
 
 	return authorStats{
 		TotalViews:        row.TotalViews,
@@ -97,6 +104,7 @@ func (h *DashboardController) statsFor(authorID uint64) authorStats {
 		CompletedSeries:   row.CompletedSeries,
 		Followers:         row.Followers,
 		PublishedEpisodes: row.PublishedEpisodes,
+		TotalEpisodes:     row.TotalEpisodes,
 		TotalLikes:        row.SeriesLikes + row.EpisodeLikes,
 	}
 }
@@ -143,11 +151,12 @@ func (h *DashboardController) Dashboard(c *gin.Context) {
 
 	helper.OK(c, "Dashboard fetched", gin.H{
 		"stats": gin.H{
-			"total_views":    s.TotalViews,
-			"followers":      s.Followers,
-			"total_series":   s.TotalSeries,
-			"total_episodes": s.PublishedEpisodes,
-			"total_likes":    s.TotalLikes,
+			"total_views":        s.TotalViews,
+			"followers":          s.Followers,
+			"total_series":       s.TotalSeries,
+			"total_episodes":     s.TotalEpisodes,
+			"published_episodes": s.PublishedEpisodes,
+			"total_likes":        s.TotalLikes,
 		},
 		"author_pro": gin.H{
 			"is_active": isPro,
@@ -486,6 +495,8 @@ func (h *DashboardController) AuthorProStatus(c *gin.Context) {
 				"proof_url":     topup.PaymentURL,
 				"status":        topup.Status,
 				"created_at":    topup.CreatedAt,
+				"expires_at":    models.ManualQRISExpiresAt(topup.CreatedAt),
+				"server_time":   time.Now().UTC(),
 			}
 		}
 	}
@@ -550,14 +561,15 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 		helper.ServiceUnavailable(c, "Pemesanan Author Pro belum tersedia. Coba lagi nanti.")
 		return
 	}
-	if err := h.db.Create(&models.TopUp{
+	topup := models.TopUp{
 		UserID:          authorID,
 		CoinsRequested:  selected.DurationDays,
 		AmountIDR:       float64(basePrice),
 		MidtransOrderID: refCode,
 		PaymentURL:      &proofURL,
 		Status:          "pending",
-	}).Error; err != nil {
+	}
+	if err := h.db.Create(&topup).Error; err != nil {
 		helper.InternalError(c, "Pesanan Author Pro gagal dibuat. Jangan melakukan pembayaran; coba lagi nanti.")
 		return
 	}
@@ -576,5 +588,8 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 		"payment_note":       note,
 		"proof_url":          proofURL,
 		"status":             "pending_verification",
+		"created_at":         topup.CreatedAt,
+		"expires_at":         models.ManualQRISExpiresAt(topup.CreatedAt),
+		"server_time":        time.Now().UTC(),
 	})
 }

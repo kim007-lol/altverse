@@ -85,6 +85,8 @@ export default function AuthorProPage() {
     package_name: string;
     total_transfer_idr: number;
     proof_url?: string | null;
+    expires_at?: string | null;
+    server_time?: string | null;
   } | null>(null);
   const [isUploadingProof, setIsUploadingProof] = useState(false);
   const [proofUploadMessage, setProofUploadMessage] = useState('');
@@ -134,6 +136,8 @@ export default function AuthorProPage() {
         package_name: res.data.package_name || selectedPackage.name,
         total_transfer_idr: amount,
         proof_url: res.data?.proof_url,
+        expires_at: res.data?.expires_at,
+        server_time: res.data?.server_time,
       });
       setQrisModalOpen(true);
     } catch {
@@ -192,6 +196,11 @@ export default function AuthorProPage() {
   return (
     <AppShell>
       <div className="max-w-4xl mx-auto space-y-6">
+        <section className="pop-card p-4 text-sm" role="status">
+          {!status ? "Memuat status langganan..." : isPro
+            ? `Author Pro aktif${status.is_lifetime ? " selamanya" : expiryDate ? ` sampai ${expiryDate} (${daysLeft} hari lagi)` : ""}.`
+            : "Akunmu menggunakan Author Free. Fitur dasar Studio tetap bisa dipakai. Author Pro membuka batas dan fitur tambahan."}
+        </section>
         {status?.pending_order?.order_id && Number(status.pending_order.amount_idr) > 0 && (
           <section className="pop-card flex flex-wrap items-center justify-between gap-3 p-4">
             <div>
@@ -204,7 +213,7 @@ export default function AuthorProPage() {
               const pending = status.pending_order;
               setActiveOrder({ order_id: String(pending.order_id),
                 package_name: pending.package_name || `Author Pro (${pending.duration_days} hari)`,
-                total_transfer_idr: Number(pending.amount_idr), proof_url: pending.proof_url });
+                total_transfer_idr: Number(pending.amount_idr), proof_url: pending.proof_url, expires_at: pending.expires_at, server_time: pending.server_time });
               setQrisModalOpen(true);
             }}>Lanjutkan pembayaran</button>
           </section>
@@ -523,6 +532,8 @@ export default function AuthorProPage() {
         amountIdr={activeOrder?.total_transfer_idr ?? 0}
         userName={user?.display_name || user?.name || user?.username || "Author"}
         orderId={activeOrder?.order_id}
+        expiresAt={activeOrder?.expires_at}
+        serverTime={activeOrder?.server_time}
         initialProofUrl={activeOrder?.proof_url}
         onUploadProof={handleUploadProof}
         isUploadingProof={isUploadingProof}

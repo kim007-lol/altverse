@@ -78,7 +78,7 @@ func (s *authService) rotateRefreshToken(claims *helper.Claims) (*TokenPair, err
 		if removed.RowsAffected != 1 {
 			return errorhandler.NewUnauthorized("Sesi telah berakhir. Silakan masuk lagi.")
 		}
-		pair, err = createTokenPair(user, claims.GoogleVerifiedAt, func(row *models.RefreshToken) error { return tx.Create(row).Error })
+		pair, err = createTokenPair(user, claims.GoogleVerifiedAt, func(row *models.RefreshToken) error { return tx.Create(row).Error }, helper.TokenSessionStart(claims))
 		return err
 	})
 	return pair, safeSessionDBError(err)

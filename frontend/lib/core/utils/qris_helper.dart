@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:flutter/material.dart';
@@ -87,6 +88,15 @@ class QrisHelper {
       RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
       (m) => '${m[1]}.',
     );
+  }
+
+  static DateTime? paymentDeadline(dynamic value) =>
+      value is String ? DateTime.tryParse(value)?.toUtc() : null;
+
+  static String paymentCountdown(DateTime deadline, DateTime now) {
+    final remaining = deadline.difference(now).inSeconds;
+    if (remaining <= 0) return '00:00:00';
+    return '${(remaining ~/ 3600).toString().padLeft(2, '0')}:${((remaining % 3600) ~/ 60).toString().padLeft(2, '0')}:${(remaining % 60).toString().padLeft(2, '0')}';
   }
 
   static Uri buildSupportEmailUri({String? subject, String? body}) {
@@ -1099,6 +1109,7 @@ class QrisPaymentBottomSheet extends StatefulWidget {
   final String? initialProofUrl;
   final ValueChanged<String>? onProofUploaded;
   final VoidCallback? onDone;
+  final DateTime? expiresAt;
 
   const QrisPaymentBottomSheet({
     super.key,
@@ -1109,13 +1120,15 @@ class QrisPaymentBottomSheet extends StatefulWidget {
     this.initialProofUrl,
     this.onProofUploaded,
     this.onDone,
+    this.expiresAt,
   });
 
   @override
   State<QrisPaymentBottomSheet> createState() => _QrisPaymentBottomSheetState();
 }
 
-class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
+class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet>
+    with WidgetsBindingObserver {
   final ImagePicker _picker = ImagePicker();
   bool _isUploadingProof = false;
   String? _uploadedProofUrl;
@@ -1123,14 +1136,54 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
   bool _hasPendingLocalFile = false;
   bool _proofUploadSucceeded = false;
   String? _proofError;
+  Timer? _deadlineTimer;
+  DateTime _now = DateTime.now();
+
+  void _refreshDeadline() {
+    if (mounted) setState(() => _now = DateTime.now());
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _refreshDeadline();
+  }
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    if (widget.expiresAt != null) {
+      _deadlineTimer = Timer.periodic(
+        const Duration(seconds: 1),
+        (_) => _refreshDeadline(),
+      );
+    }
     if (QrisHelper.isUploadedProofUrl(widget.initialProofUrl)) {
       _uploadedProofUrl = widget.initialProofUrl!.trim();
       _proofUploadSucceeded = true;
     }
+  }
+
+  @override
+  void didUpdateWidget(covariant QrisPaymentBottomSheet oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.expiresAt != widget.expiresAt) {
+      _now = DateTime.now();
+      _deadlineTimer?.cancel();
+      _deadlineTimer = widget.expiresAt == null
+          ? null
+          : Timer.periodic(
+              const Duration(seconds: 1),
+              (_) => _refreshDeadline(),
+            );
+    }
+  }
+
+  @override
+  void dispose() {
+    _deadlineTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _pickProofImage() async {
@@ -1227,6 +1280,8 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
     final tokens = AppTheme.tokensOf(context);
     final formatted = QrisHelper.formatRupiah(widget.amountIdr);
     final isProofSubmitted = _proofUploadSucceeded;
+    final expired =
+        widget.expiresAt != null && !widget.expiresAt!.isAfter(_now);
     final canSubmitLocalFile =
         _localProofFile != null &&
         (!_proofUploadSucceeded || _hasPendingLocalFile);
@@ -1350,21 +1405,41 @@ class _QrisPaymentBottomSheetState extends State<QrisPaymentBottomSheet> {
                         ],
                       ),
                       const SizedBox(height: 10),
-                      QrisDynamicCard(
-                        amountIdr: widget.amountIdr,
-                        itemLabel: widget.itemLabel,
-                        compact: true,
-                      ),
-                      const SizedBox(height: 12),
-                      Text(
-                        'Bayar Rp $formatted, lalu kirim screenshot bukti transfer.',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.4,
-                          color: tokens.textSecondary,
+                      if (widget.expiresAt != null)
+                        Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: Text(
+                            expired
+                                ? 'Waktu pembayaran berakhir. Jika sudah membayar, tetap kirim bukti transfer untuk verifikasi. Jika belum, buat pesanan baru.'
+                                : 'Bayar sebelum ${widget.expiresAt!.toLocal().day}/${widget.expiresAt!.toLocal().month}/${widget.expiresAt!.toLocal().year} ${widget.expiresAt!.toLocal().hour.toString().padLeft(2, '0')}:${widget.expiresAt!.toLocal().minute.toString().padLeft(2, '0')}\nSisa waktu ${QrisHelper.paymentCountdown(widget.expiresAt!, _now)}',
+                            key: const ValueKey('payment-countdown'),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: expired
+                                  ? tokens.textPrimary
+                                  : tokens.accent,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
                         ),
-                      ),
+                      if (!expired)
+                        QrisDynamicCard(
+                          amountIdr: widget.amountIdr,
+                          itemLabel: widget.itemLabel,
+                          compact: true,
+                        ),
+                      const SizedBox(height: 12),
+                      if (!expired)
+                        Text(
+                          'Bayar Rp $formatted, lalu kirim screenshot bukti transfer.',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.4,
+                            color: tokens.textSecondary,
+                          ),
+                        ),
                       if (_localProofFile != null) ...[
                         const SizedBox(height: 12),
                         ClipRRect(

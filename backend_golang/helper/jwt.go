@@ -26,6 +26,7 @@ type Claims struct {
 	Type             TokenType `json:"type"`
 	SessionEpoch     int64     `json:"session_epoch,omitempty"`
 	GoogleVerifiedAt int64     `json:"google_verified_at,omitempty"`
+	AuthenticatedAt  int64     `json:"auth_time,omitempty"`
 	jwt.RegisteredClaims
 }
 
@@ -34,8 +35,8 @@ func GenerateAccessToken(userID uint, role string) (string, error) {
 	return GenerateSessionAccessToken(userID, role, 0, 0)
 }
 
-func GenerateSessionAccessToken(userID uint, role string, epoch, googleVerifiedAt int64) (string, error) {
-	signed, _, err := issueSessionToken(userID, role, AccessToken, epoch, googleVerifiedAt, time.Duration(config.App.JWTAccessExpMinutes)*time.Minute)
+func GenerateSessionAccessToken(userID uint, role string, epoch, googleVerifiedAt int64, authTime ...int64) (string, error) {
+	signed, _, err := issueSessionToken(userID, role, AccessToken, epoch, googleVerifiedAt, time.Duration(config.App.JWTAccessExpMinutes)*time.Minute, authTime...)
 	return signed, err
 }
 
@@ -43,12 +44,40 @@ func GenerateRefreshToken(userID uint, role string) (string, string, error) {
 	return GenerateSessionRefreshToken(userID, role, 0, 0)
 }
 
-func GenerateSessionRefreshToken(userID uint, role string, epoch, googleVerifiedAt int64) (string, string, error) {
-	return issueSessionToken(userID, role, RefreshToken, epoch, googleVerifiedAt, time.Duration(config.App.JWTRefreshExpDays)*24*time.Hour)
+func GenerateSessionRefreshToken(userID uint, role string, epoch, googleVerifiedAt int64, authTime ...int64) (string, string, error) {
+	return issueSessionToken(userID, role, RefreshToken, epoch, googleVerifiedAt, time.Duration(config.App.JWTRefreshExpDays)*24*time.Hour, authTime...)
 }
 
-func issueSessionToken(userID uint, role string, kind TokenType, epoch, googleVerifiedAt int64, duration time.Duration) (string, string, error) {
+const AdminSessionMaxAge = 8 * time.Hour
+
+// TokenSessionStart keeps the original authentication time through refresh.
+// Legacy credentials use their signed issue time, never client storage.
+func TokenSessionStart(claims *Claims) int64 {
+	if claims.AuthenticatedAt > 0 {
+		return claims.AuthenticatedAt
+	}
+	if claims.IssuedAt != nil {
+		return claims.IssuedAt.Unix()
+	}
+	return 0
+}
+
+func issueSessionToken(userID uint, role string, kind TokenType, epoch, googleVerifiedAt int64, duration time.Duration, authTime ...int64) (string, string, error) {
 	now := time.Now()
+	started := now.Unix()
+	if len(authTime) > 0 && authTime[0] > 0 {
+		started = authTime[0]
+	}
+	expires := now.Add(duration)
+	if role == "admin" {
+		deadline := time.Unix(started, 0).Add(AdminSessionMaxAge)
+		if !deadline.After(now) {
+			return "", "", errors.New("admin reauthentication required")
+		}
+		if deadline.Before(expires) {
+			expires = deadline
+		}
+	}
 	jti := uuid.NewString()
 	claims := &Claims{
 		UserID:           userID,
@@ -56,10 +85,11 @@ func issueSessionToken(userID uint, role string, kind TokenType, epoch, googleVe
 		Type:             kind,
 		SessionEpoch:     epoch,
 		GoogleVerifiedAt: googleVerifiedAt,
+		AuthenticatedAt:  started,
 		RegisteredClaims: jwt.RegisteredClaims{
 			ID:        jti,
 			Subject:   fmt.Sprintf("%d", userID),
-			ExpiresAt: jwt.NewNumericDate(now.Add(duration)),
+			ExpiresAt: jwt.NewNumericDate(expires),
 			IssuedAt:  jwt.NewNumericDate(now),
 			Issuer:    "aureader",
 		},
@@ -85,6 +115,12 @@ func ParseToken(tokenString string) (*Claims, error) {
 	claims, ok := token.Claims.(*Claims)
 	if !ok || !token.Valid {
 		return nil, errors.New("invalid token")
+	}
+	if claims.Role == "admin" {
+		started := TokenSessionStart(claims)
+		if started <= 0 || !time.Unix(started, 0).Add(AdminSessionMaxAge).After(time.Now()) {
+			return nil, errors.New("admin reauthentication required")
+		}
 	}
 
 	return claims, nil

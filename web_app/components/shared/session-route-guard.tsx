@@ -8,9 +8,11 @@ import { useAuthStore } from "@/lib/auth-store";
 export function SessionRouteGuard({
   children,
   entry = false,
+  requiredRole,
 }: {
   children: ReactNode;
   entry?: boolean;
+  requiredRole?: "author";
 }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -35,10 +37,12 @@ export function SessionRouteGuard({
     if (!userId) {
       const next = pathname + window.location.search + window.location.hash;
       router.replace(`/login?next=${encodeURIComponent(next)}`);
+    } else if (requiredRole && role !== requiredRole) {
+      router.replace("/?notice=author-required");
     }
-  }, [entry, isInitialized, pathname, role, router, userId]);
+  }, [entry, isInitialized, pathname, requiredRole, role, router, userId]);
 
-  if (!isInitialized || (entry ? userId : !userId)) {
+  if (!isInitialized || (entry ? userId : !userId) || (!entry && requiredRole && role !== requiredRole)) {
     return <p className="p-4 text-center text-sm" role="status">Memeriksa sesi akun...</p>;
   }
 

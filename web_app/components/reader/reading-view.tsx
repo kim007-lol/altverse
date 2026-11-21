@@ -88,6 +88,7 @@ export function ReadingView({
   const [savedCarouselPage, setSavedCarouselPage] = useState<number | null>(null);
   const [carouselVersion, setCarouselVersion] = useState(0);
   const [isLoading, setIsLoading] = useState<boolean>(true);
+  const trackedView = useRef("");
   const [readerDarkOverride, setReaderDarkOverride] = useState<boolean | null>(
     null
   );
@@ -98,6 +99,14 @@ export function ReadingView({
   const externalReadBusy = useRef<string | null>(null);
   const externalReadRefreshes = useRef(0);
   const externalReadContext = useRef("");
+
+  useEffect(() => {
+    if (isLoading || !episode?.id || isLocked || modernPasscodeRequired || legacyPasscodeRequired || episode.modern_source_type === "external_link") return;
+    const key = `${episode.id}:${user?.id ?? "guest"}`;
+    if (trackedView.current === key) return;
+    trackedView.current = key;
+    void apiPost("track/view", { episode_id: Number(episode.id) });
+  }, [isLoading, episode?.id, episode?.modern_source_type, isLocked, modernPasscodeRequired, legacyPasscodeRequired, user?.id]);
 
   // Comment Drawer state
   const [showComments, setShowComments] = useState(false);
@@ -589,11 +598,13 @@ export function ReadingView({
             setPhoneConfig(document.phone);
             setAuScript(document.script);
             setCharacters(characterList(document.phone));
+            void apiPost("track/view", { episode_id: actualEpisodeId });
           }}
           onLegacyStoryLoaded={({ phone, script, characters }) => {
             setPhoneConfig(phone);
             setAuScript(script);
             setCharacters(parseJsonSafe(characters, []));
+            void apiPost("track/view", { episode_id: actualEpisodeId });
           }}
           fullScreen={true}
           onBack={() => router.push(`/series/${seriesSlug}`)}

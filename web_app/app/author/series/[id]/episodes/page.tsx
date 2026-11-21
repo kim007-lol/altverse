@@ -55,8 +55,17 @@ export default function AuthorEpisodeManagementPage() {
   // Create Episode Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [editingEpisode, setEditingEpisode] = useState<any>(null);
+  const externalEntryConsumed = useRef(false);
   const hasSeriesFormat = Boolean(user && isInitialized) && (series?.au_type === "classic" || series?.au_type === "modern");
   const isModernSeries = series?.au_type === "modern";
+  useEffect(() => {
+    if (!isModernSeries || externalEntryConsumed.current) return;
+    if (new URLSearchParams(window.location.search).get("newSource") !== "external") return;
+    externalEntryConsumed.current = true;
+    setEditingEpisode({ modern_source_type: "external_link" });
+    setShowCreateModal(true);
+    window.history.replaceState(null, "", window.location.pathname);
+  }, [isModernSeries]);
 
   const loadData = async (force = false) => {
     if (!isInitialized || !user || !seriesId) return;

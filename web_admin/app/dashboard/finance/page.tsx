@@ -263,13 +263,19 @@ export default function FinancePage() {
   const processTopupMut = useMutation({
     mutationFn: ({ id, approved }: { id: number; approved: boolean }) =>
       api.post(`/admin/topups/${id}/process`, { approved }),
-    onSuccess: (_, { approved }) => {
+    onSuccess: async (_, { approved, id }) => {
+      // Patch every cached filter immediately; an old pending row must not
+      // offer a second approval while the background fetch is in flight.
+      qc.setQueriesData<{ data: TopUpRow[]; meta: PageMeta }>({ queryKey: ["admin-topups"] }, (old) => old ? {
+        ...old,
+        data: old.data.map((row) => row.id === id ? { ...row, status: approved ? "success" as const : "failed" as const } : row),
+      } : old);
       toast.success(
         approved
           ? "Pembayaran QRIS disetujui dan otomatis diaktifkan ke akun user"
           : "Pesanan pembayaran QRIS ditolak"
       );
-      qc.invalidateQueries({ queryKey: ["admin-topups"] });
+      await qc.invalidateQueries({ queryKey: ["admin-topups"] });
       qc.invalidateQueries({ queryKey: ["admin-topup-detail"] });
       qc.invalidateQueries({ queryKey: ["finance-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-overview"] });

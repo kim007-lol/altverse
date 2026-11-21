@@ -27,6 +27,8 @@ export default function WalletPage() {
   const cachedTier = getCached('wallet/tier-progress');
 
   const [wallet, setWallet] = useState<any>(() => cachedWallet?.data ?? null);
+  const [walletLoading, setWalletLoading] = useState(!cachedWallet?.success);
+  const [walletError, setWalletError] = useState('');
   const [packages, setPackages] = useState<any[]>(() => {
     const d = cachedPackages?.data;
     if (Array.isArray(d)) return d;
@@ -55,11 +57,14 @@ export default function WalletPage() {
     amountIdr: number;
     orderId: string;
     proofUrl?: string | null;
+    expiresAt?: string | null;
+    serverTime?: string | null;
   } | null>(null);
 
   useEffect(() => {
     if (!user) return;
     let mounted = true;
+    setWalletLoading(true);
     Promise.all([
       apiGet('wallet'),
       apiGet('reader/topup/packages'),
@@ -68,6 +73,8 @@ export default function WalletPage() {
     ]).then(([wRes, pRes, tRes, hRes]) => {
       if (!mounted) return;
       if (wRes.success && wRes.data) setWallet(wRes.data);
+      setWalletError(wRes.success ? '' : wRes.message || 'Riwayat koin belum dapat dimuat. Coba muat ulang.');
+      setWalletLoading(false);
       if (pRes.success && pRes.data) {
         const list = Array.isArray(pRes.data)
           ? pRes.data
@@ -129,6 +136,8 @@ export default function WalletPage() {
         packageName: pkg.name || `${pkg.coins} Koin Altverse`,
         amountIdr: amount,
         orderId,
+        expiresAt: res.data?.expires_at,
+        serverTime: res.data?.server_time,
       });
 
       // Refresh failures do not invalidate an order already accepted by the server.
@@ -373,6 +382,8 @@ export default function WalletPage() {
                               amountIdr: Number(ord.amount_idr ?? 0),
                               orderId: String(orderId),
                               proofUrl: isUploadedProofUrl(ord.proof_url) ? ord.proof_url : null,
+                              expiresAt: ord.expires_at,
+                              serverTime: ord.server_time,
                             })
                           }
                           style={{
@@ -403,7 +414,7 @@ export default function WalletPage() {
             <History style={{ color: tokens.accent }} className="w-4 h-4" />
             <span>Riwayat Mutasi Koin</span>
           </h2>
-          {transactions.length === 0 ? (
+          {walletLoading ? <p role="status" className="py-6 text-center text-xs">Memuat mutasi koin...</p> : walletError ? <p role="alert" className="py-6 text-center text-xs">{walletError}</p> : transactions.length === 0 ? (
             <div
               style={{ color: tokens.textSecondary }}
               className="py-6 text-center text-xs"
@@ -525,6 +536,8 @@ export default function WalletPage() {
           amountIdr={qrisModalData.amountIdr}
           orderId={qrisModalData.orderId}
           initialProofUrl={qrisModalData.proofUrl}
+          expiresAt={qrisModalData.expiresAt}
+          serverTime={qrisModalData.serverTime}
           userName={
             user?.display_name || user?.name || user?.username || 'Reader'
           }
