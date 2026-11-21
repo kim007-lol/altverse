@@ -21,6 +21,30 @@ class _RegisterScreenState extends State<RegisterScreen> {
   final _pageController = PageController();
   int _currentStep = 0;
   bool _acceptedTerms = false;
+  bool _showConsentError = false;
+
+  static const _consentMessage =
+      'Centang persetujuan usia dan syarat layanan sebelum membuat akun.';
+
+  bool _checkConsent() {
+    if (_acceptedTerms) return true;
+    setState(() => _showConsentError = true);
+    return false;
+  }
+
+  Widget _buildConsent(int step) {
+    final auth = context.watch<AuthProvider>();
+    return RegistrationConsent(
+      key: ValueKey('registration-consent-step-$step'),
+      value: _acceptedTerms,
+      enabled: !auth.isLoading,
+      errorText: _showConsentError ? _consentMessage : null,
+      onChanged: (value) => setState(() {
+        _acceptedTerms = value;
+        _showConsentError = false;
+      }),
+    );
+  }
 
   // Step 1: Basic Data
   final _nameCtrl = TextEditingController();
@@ -64,6 +88,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   void _nextStep() {
+    if (context.read<AuthProvider>().isLoading) return;
     if (_currentStep == 0) {
       if (_nameCtrl.text.trim().isEmpty) {
         _showError('Nama lengkap wajib diisi!');
@@ -97,6 +122,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         _showError('Kata sandi dan konfirmasi tidak cocok!');
         return;
       }
+      if (!_checkConsent()) return;
 
       _pageController.nextPage(
         duration: const Duration(milliseconds: 300),
@@ -124,15 +150,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
   void _showError(String msg) {
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(msg),
-        backgroundColor: AppTheme.errorColor,
-      ),
+      SnackBar(content: Text(msg), backgroundColor: AppTheme.errorColor),
     );
   }
 
   Future<void> _handleRegister() async {
-    if (!_acceptedTerms) return;
+    if (context.read<AuthProvider>().isLoading || !_checkConsent()) return;
     if (_nameCtrl.text.trim().isEmpty ||
         _usernameCtrl.text.trim().isEmpty ||
         _emailCtrl.text.trim().isEmpty ||
@@ -211,7 +234,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   );
 
   Future<void> _handleGoogleSignIn() async {
-    if (!_acceptedTerms) return;
+    if (context.read<AuthProvider>().isLoading || !_checkConsent()) return;
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final success = await authProvider.googleSignIn(
       signup: true,
@@ -263,9 +286,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Clean Illustration Hero Banner
-              const ComicAuthBanner(
-                icon: Icons.person_add_rounded,
-              ),
+              const ComicAuthBanner(icon: Icons.person_add_rounded),
 
               Text(
                 'Create Account',
@@ -328,7 +349,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 tokens: tokens,
                 suffixIcon: IconButton(
                   icon: Icon(
-                    _obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    _obscurePass
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
                     size: 20,
                     color: tokens.textSecondary,
                   ),
@@ -346,14 +369,20 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 tokens: tokens,
                 suffixIcon: IconButton(
                   icon: Icon(
-                    _obscureConfirm ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                    _obscureConfirm
+                        ? Icons.visibility_outlined
+                        : Icons.visibility_off_outlined,
                     size: 20,
                     color: tokens.textSecondary,
                   ),
-                  onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+                  onPressed: () =>
+                      setState(() => _obscureConfirm = !_obscureConfirm),
                 ),
               ),
               const SizedBox(height: 22),
+
+              _buildConsent(0),
+              const SizedBox(height: 12),
 
               // Primary Continue Button
               SizedBox(
@@ -381,19 +410,14 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
 
               // Google Auth Button
-              RegistrationConsent(
-                value: _acceptedTerms,
-                onChanged: (value) => setState(() => _acceptedTerms = value),
-              ),
-              GoogleAuthSection(
-                onPressed: _acceptedTerms ? _handleGoogleSignIn : null,
-              ),
+              GoogleAuthSection(onPressed: _handleGoogleSignIn),
 
               const SizedBox(height: 24),
 
               // Simple Clean Link to Login
-              Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              Wrap(
+                alignment: WrapAlignment.center,
+                crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
                   Text(
                     'Already have an account? ',
@@ -437,9 +461,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               // Clean Illustration Hero Banner
-              const ComicAuthBanner(
-                icon: Icons.auto_stories_rounded,
-              ),
+              const ComicAuthBanner(icon: Icons.auto_stories_rounded),
 
               Text(
                 'Choose Your Role',
@@ -495,10 +517,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                 decoration: BoxDecoration(
                   color: tokens.surface,
                   borderRadius: BorderRadius.circular(16),
-                  border: Border.all(
-                    color: tokens.border,
-                    width: 1.2,
-                  ),
+                  border: Border.all(color: tokens.border, width: 1.2),
                 ),
                 padding: const EdgeInsets.all(18),
                 child: Column(
@@ -519,13 +538,31 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     if (_selectedRole == 'reader') ...[
                       _buildBulletItem('Read unlimited AU stories', tokens),
                       _buildBulletItem('Follow your favorite authors', tokens),
-                      _buildBulletItem('Get personalized recommendations', tokens),
-                      _buildBulletItem('Collect achievements & rewards', tokens),
+                      _buildBulletItem(
+                        'Get personalized recommendations',
+                        tokens,
+                      ),
+                      _buildBulletItem(
+                        'Collect achievements & rewards',
+                        tokens,
+                      ),
                     ] else ...[
-                      _buildBulletItem('Upload & publish your AU stories', tokens),
-                      _buildBulletItem('Build your follower base & community', tokens),
-                      _buildBulletItem('Track reader analytics & performance', tokens),
-                      _buildBulletItem('Collect achievements & author rewards', tokens),
+                      _buildBulletItem(
+                        'Upload & publish your AU stories',
+                        tokens,
+                      ),
+                      _buildBulletItem(
+                        'Build your follower base & community',
+                        tokens,
+                      ),
+                      _buildBulletItem(
+                        'Track reader analytics & performance',
+                        tokens,
+                      ),
+                      _buildBulletItem(
+                        'Collect achievements & author rewards',
+                        tokens,
+                      ),
                     ],
                   ],
                 ),
@@ -553,25 +590,32 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     fontSize: 14,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Tuliskan sedikit tentang karya atau dunia AU-mu...',
+                    hintText:
+                        'Tuliskan sedikit tentang karya atau dunia AU-mu...',
                     hintStyle: TextStyle(
                       color: tokens.textSecondary.withAlpha(140),
                       fontSize: 14,
                     ),
                     filled: true,
-                    fillColor: tokens.isDark ? tokens.surface : const Color(0xFFF3F4F6),
+                    fillColor: tokens.isDark
+                        ? tokens.surface
+                        : const Color(0xFFF3F4F6),
                     contentPadding: const EdgeInsets.all(14),
                     border: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(
-                        color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                        color: tokens.isDark
+                            ? tokens.border
+                            : const Color(0xFFE5E7EB),
                         width: 1,
                       ),
                     ),
                     enabledBorder: OutlineInputBorder(
                       borderRadius: BorderRadius.circular(12),
                       borderSide: BorderSide(
-                        color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                        color: tokens.isDark
+                            ? tokens.border
+                            : const Color(0xFFE5E7EB),
                         width: 1,
                       ),
                     ),
@@ -585,6 +629,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
               const SizedBox(height: 24),
 
+              _buildConsent(1),
+              const SizedBox(height: 12),
+
               // Dual Action Row: [ Back ] & [ Create Account ]
               Row(
                 children: [
@@ -596,11 +643,15 @@ class _RegisterScreenState extends State<RegisterScreen> {
                       child: OutlinedButton(
                         onPressed: _previousStep,
                         style: OutlinedButton.styleFrom(
-                          backgroundColor: tokens.isDark ? tokens.surface : const Color(0xFFF3F4F6),
+                          backgroundColor: tokens.isDark
+                              ? tokens.surface
+                              : const Color(0xFFF3F4F6),
                           foregroundColor: tokens.textPrimary,
                           elevation: 0,
                           side: BorderSide(
-                            color: tokens.isDark ? tokens.border : const Color(0xFFE5E7EB),
+                            color: tokens.isDark
+                                ? tokens.border
+                                : const Color(0xFFE5E7EB),
                             width: 1,
                           ),
                           shape: RoundedRectangleBorder(
@@ -627,7 +678,9 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     child: SizedBox(
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: authProvider.isLoading || !_acceptedTerms ? null : _handleRegister,
+                        onPressed: authProvider.isLoading
+                            ? null
+                            : _handleRegister,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: tokens.accent,
                           foregroundColor: AppTheme.onColor(tokens.accent),
@@ -715,9 +768,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     width: 44,
                     height: 44,
                     decoration: BoxDecoration(
-                      color: isSelected
-                          ? tokens.accent
-                          : tokens.surfaceAlt,
+                      color: isSelected ? tokens.accent : tokens.surfaceAlt,
                       borderRadius: BorderRadius.circular(12),
                     ),
                     child: Icon(
@@ -831,7 +882,10 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         filled: true,
         fillColor: tokens.isDark ? tokens.surface : const Color(0xFFF3F4F6),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 16,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
           borderSide: BorderSide(
@@ -848,10 +902,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(12),
-          borderSide: BorderSide(
-            color: tokens.accent,
-            width: 1.5,
-          ),
+          borderSide: BorderSide(color: tokens.accent, width: 1.5),
         ),
         suffixIcon: suffixIcon,
       ),

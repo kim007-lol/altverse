@@ -59,6 +59,10 @@ class ApiServiceAuthApi implements AuthApi {
 
 class AuthProvider extends ChangeNotifier {
   bool _isLoading = false;
+  bool _authenticationInFlight = false;
+  int _authAttemptVersion = 0;
+  String? _googleSignInProgress;
+  bool _deletingAccount = false;
   bool _isLoggedIn = false;
   int _sessionVersion = 0;
   String? _token;
@@ -78,6 +82,8 @@ class AuthProvider extends ChangeNotifier {
   /// `google_auth_client.dart` untuk cara menggantinya.
   final GoogleAuthClient _googleAuthClient;
   final AuthPushLifecycle? _pushLifecycle;
+  final Duration _googleRequestTimeout;
+  final Duration _authRequestTimeout;
 
   bool _googleAuthEnabledOnServer = false;
   bool _googleAuthConfigChecked = false;
@@ -86,10 +92,17 @@ class AuthProvider extends ChangeNotifier {
   String? _googleClientId;
   String? _googleLinkedEmail;
 
-  AuthProvider({GoogleAuthClient? googleAuthClient, AuthApi? http, AuthPushLifecycle? pushLifecycle})
-    : _googleAuthClient = googleAuthClient ?? defaultGoogleAuthClient,
-      _pushLifecycle = pushLifecycle,
-      _http = http ?? const ApiServiceAuthApi() {
+  AuthProvider({
+    GoogleAuthClient? googleAuthClient,
+    AuthApi? http,
+    AuthPushLifecycle? pushLifecycle,
+    Duration googleRequestTimeout = const Duration(minutes: 2),
+    Duration authRequestTimeout = const Duration(seconds: 40),
+  }) : _googleAuthClient = googleAuthClient ?? defaultGoogleAuthClient,
+       _pushLifecycle = pushLifecycle,
+       _googleRequestTimeout = googleRequestTimeout,
+       _authRequestTimeout = authRequestTimeout,
+       _http = http ?? const ApiServiceAuthApi() {
     _loadLocalTheme();
     // Expired credentials must be cleared locally. Calling logout() here
     // sends another authenticated request and can recursively trigger a 401.
@@ -102,6 +115,7 @@ class AuthProvider extends ChangeNotifier {
 
   // Getters
   bool get isLoading => _isLoading;
+  String? get googleSignInProgress => _googleSignInProgress;
   bool get isLoggedIn => _isLoggedIn;
   String? get token => _token;
   Map<String, dynamic>? get user => _user;
@@ -167,7 +181,9 @@ class AuthProvider extends ChangeNotifier {
     bool? enabled;
     String? clientId;
     try {
-      final response = await _http.get(ApiEndpoints.googleConfig);
+      final response = await _http
+          .get(ApiEndpoints.googleConfig)
+          .timeout(_authRequestTimeout);
       if (response.success) {
         final payload = _payload(response.data);
         enabled = _isTruthy(payload['enabled']);
@@ -197,7 +213,18 @@ class AuthProvider extends ChangeNotifier {
   /// session; (d) simpan sesi lewat [_persistSession] - jalur yang SAMA persis
   /// dengan [login], termasuk WebSocket.
   Future<bool> googleSignIn({bool? signup, bool acceptedTerms = false}) async {
+    if (_authenticationInFlight) return false;
+    if (signup == true && !acceptedTerms) {
+      _errorMessage =
+          'Centang persetujuan usia dan syarat layanan sebelum membuat akun.';
+      notifyListeners();
+      return false;
+    }
+    final attempt = ++_authAttemptVersion;
+    final sessionVersion = _sessionVersion;
+    _authenticationInFlight = true;
     _isLoading = true;
+    _googleSignInProgress = 'Membuka pilihan akun Google…';
     _errorMessage = null;
     _lastGoogleNewAccount = false;
     notifyListeners();
@@ -207,8 +234,13 @@ class AuthProvider extends ChangeNotifier {
       final enabled = _googleAuthConfigChecked
           ? _googleAuthEnabledOnServer
           : await refreshGoogleAuthConfig();
+      if (attempt != _authAttemptVersion || sessionVersion != _sessionVersion) {
+        return false;
+      }
       if (!enabled) {
-        _errorMessage = 'Google sign-in belum diaktifkan di server.';
+        _errorMessage = _googleAuthConfigChecked
+            ? 'Login Google belum diaktifkan. Gunakan email dan kata sandi.'
+            : 'Pengaturan login Google belum dapat dimuat. Periksa koneksi lalu coba lagi.';
         notifyListeners();
         return false;
       }
@@ -220,30 +252,46 @@ class AuthProvider extends ChangeNotifier {
       }
 
       // (b) Client siap, jadi token null berarti user membatalkan.
-      final idToken = await _googleAuthClient.requestIdToken();
+      final idToken = await _googleAuthClient.requestIdToken().timeout(
+        _googleRequestTimeout,
+      );
+      if (attempt != _authAttemptVersion || sessionVersion != _sessionVersion) {
+        return false;
+      }
       if (idToken == null || idToken.trim().isEmpty) {
+        _errorMessage =
+            'Login Google belum diselesaikan. Silakan pilih akun lagi atau gunakan email dan kata sandi.';
         return false;
       }
 
       // (c) Tukar ID token dengan session (backend yang memverifikasi token).
-      final response = await _http.post(
-        ApiEndpoints.googleSignIn,
-        body: {
-          'id_token': idToken,
-          'signup': ?signup,
-          if (acceptedTerms) 'tos_accepted': true,
-          if (acceptedTerms) 'age_confirmed': true,
-        },
-      );
+      _googleSignInProgress = 'Memverifikasi akun Google…';
+      notifyListeners();
+      final response = await _http
+          .post(
+            ApiEndpoints.googleSignIn,
+            body: {
+              'id_token': idToken,
+              'signup': ?signup,
+              if (acceptedTerms) 'tos_accepted': true,
+              if (acceptedTerms) 'age_confirmed': true,
+            },
+          )
+          .timeout(_authRequestTimeout);
+      if (attempt != _authAttemptVersion || sessionVersion != _sessionVersion) {
+        return false;
+      }
       final data = response.data;
 
       if (response.success) {
         // (d) Persis jalur login email/password: satu tempat persist sesi.
         final payload = _payload(data);
         _lastGoogleNewAccount = _isTruthy(payload['new_account']);
+        _googleSignInProgress = 'Menyiapkan akunmu…';
+        notifyListeners();
         await _persistSession(payload, applyServerTheme: true);
         notifyListeners();
-        return true;
+        return attempt == _authAttemptVersion && _isLoggedIn;
       } else {
         _errorMessage = data == null
             ? userMessage(response)
@@ -252,30 +300,41 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
     } on GoogleAuthFailure catch (e) {
+      if (attempt != _authAttemptVersion) return false;
       _errorMessage = e.message;
       notifyListeners();
       return false;
     } on SocketException {
+      if (attempt != _authAttemptVersion) return false;
       _errorMessage =
           'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
       notifyListeners();
       return false;
     } on TimeoutException {
-      _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
+      if (attempt != _authAttemptVersion) return false;
+      _errorMessage =
+          'Login Google belum selesai. Periksa koneksi lalu coba lagi, atau gunakan email dan kata sandi.';
       notifyListeners();
       return false;
     } on FormatException {
-      _errorMessage = 'Format response tidak valid.';
+      if (attempt != _authAttemptVersion) return false;
+      _errorMessage =
+          'Sesi Google belum dapat disimpan. Silakan coba masuk lagi.';
       notifyListeners();
       return false;
-    } catch (e) {
-      _errorMessage = 'Terjadi kesalahan: ${e.toString()}';
-      debugPrint('Google sign-in error: $e');
+    } catch (_) {
+      if (attempt != _authAttemptVersion) return false;
+      _errorMessage =
+          'Login Google belum berhasil. Silakan coba lagi atau gunakan email dan kata sandi.';
       notifyListeners();
       return false;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (attempt == _authAttemptVersion) {
+        _authenticationInFlight = false;
+        _isLoading = false;
+        _googleSignInProgress = null;
+        notifyListeners();
+      }
     }
   }
 
@@ -290,8 +349,9 @@ class AuthProvider extends ChangeNotifier {
         final payload = _payload(response.data);
         _googleLinked = _isTruthy(payload['linked']);
         final rawEmail = payload['email']?.toString().trim();
-        _googleLinkedEmail =
-            (rawEmail == null || rawEmail.isEmpty) ? null : rawEmail;
+        _googleLinkedEmail = (rawEmail == null || rawEmail.isEmpty)
+            ? null
+            : rawEmail;
         notifyListeners();
       }
     } catch (_) {
@@ -402,6 +462,16 @@ class AuthProvider extends ChangeNotifier {
     String? bio,
     bool acceptedTerms = false,
   }) async {
+    if (_authenticationInFlight) return false;
+    if (!acceptedTerms) {
+      _errorMessage =
+          'Centang persetujuan usia dan syarat layanan sebelum membuat akun.';
+      notifyListeners();
+      return false;
+    }
+    final attempt = ++_authAttemptVersion;
+    final sessionVersion = _sessionVersion;
+    _authenticationInFlight = true;
     _isLoading = true;
     _errorMessage = null;
     _lastGoogleNewAccount = false;
@@ -423,14 +493,19 @@ class AuthProvider extends ChangeNotifier {
         if (bio != null && bio.isNotEmpty) body['bio'] = bio;
       }
 
-      final response = await _http.post(ApiEndpoints.register, body: body);
+      final response = await _http
+          .post(ApiEndpoints.register, body: body)
+          .timeout(_authRequestTimeout);
+      if (attempt != _authAttemptVersion || sessionVersion != _sessionVersion) {
+        return false;
+      }
       final data = response.data;
 
       if (response.success) {
         // Jalur persist sesi yang sama dengan login/google (tema lokal tidak
         // boleh tertimpa saat registrasi).
         await _persistSession(_payload(data), applyServerTheme: false);
-        return true;
+        return attempt == _authAttemptVersion && _isLoggedIn;
       } else {
         _errorMessage = data == null
             ? userMessage(response)
@@ -438,34 +513,47 @@ class AuthProvider extends ChangeNotifier {
         notifyListeners();
         return false;
       }
-    } catch (e) {
+    } catch (_) {
+      if (attempt != _authAttemptVersion) return false;
       _errorMessage =
-          'Tidak dapat terhubung ke server. Pastikan backend berjalan.';
+          'Registrasi belum berhasil. Periksa koneksi lalu coba lagi.';
       notifyListeners();
       return false;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (attempt == _authAttemptVersion) {
+        _authenticationInFlight = false;
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
   /// Login with email & password
   Future<bool> login({required String email, required String password}) async {
+    if (_authenticationInFlight) return false;
+    final attempt = ++_authAttemptVersion;
+    final sessionVersion = _sessionVersion;
+    _authenticationInFlight = true;
     _isLoading = true;
     _errorMessage = null;
     _lastGoogleNewAccount = false;
     notifyListeners();
 
     try {
-      final response = await _http.post(
-        ApiEndpoints.login,
-        body: {'email': email, 'password': password},
-      );
+      final response = await _http
+          .post(
+            ApiEndpoints.login,
+            body: {'email': email, 'password': password},
+          )
+          .timeout(_authRequestTimeout);
+      if (attempt != _authAttemptVersion || sessionVersion != _sessionVersion) {
+        return false;
+      }
       final data = response.data;
 
       if (response.success) {
         await _persistSession(_payload(data), applyServerTheme: true);
-        return true;
+        return attempt == _authAttemptVersion && _isLoggedIn;
       } else {
         _errorMessage = data == null
             ? userMessage(response)
@@ -474,26 +562,32 @@ class AuthProvider extends ChangeNotifier {
         return false;
       }
     } on SocketException {
+      if (attempt != _authAttemptVersion) return false;
       _errorMessage =
           'Tidak dapat terhubung ke server. Periksa koneksi internet Anda.';
       notifyListeners();
       return false;
     } on TimeoutException {
+      if (attempt != _authAttemptVersion) return false;
       _errorMessage = 'Koneksi timeout. Silakan coba lagi.';
       notifyListeners();
       return false;
     } on FormatException {
+      if (attempt != _authAttemptVersion) return false;
       _errorMessage = 'Format response tidak valid.';
       notifyListeners();
       return false;
-    } catch (e) {
-      _errorMessage = 'Terjadi kesalahan: ${e.toString()}';
-      debugPrint('Login error: $e');
+    } catch (_) {
+      if (attempt != _authAttemptVersion) return false;
+      _errorMessage = 'Login belum berhasil. Periksa koneksi lalu coba lagi.';
       notifyListeners();
       return false;
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (attempt == _authAttemptVersion) {
+        _authenticationInFlight = false;
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 
@@ -688,16 +782,29 @@ class AuthProvider extends ChangeNotifier {
     if (sessionVersion == _sessionVersion) await _clearSession();
   }
 
-  Future<String?> deleteAccount({required Map<String, dynamic> confirmation}) async {
+  Future<String?> deleteAccount({
+    required Map<String, dynamic> confirmation,
+  }) async {
+    if (_deletingAccount) {
+      return 'Penghapusan akun sedang diproses. Tunggu sebentar.';
+    }
+    if (!_isLoggedIn) return 'Sesi sudah berakhir. Silakan masuk kembali.';
+    _deletingAccount = true;
     final generation = _sessionVersion;
-    final response = await ApiService.delete(
-      ApiEndpoints.deleteAccount,
-      body: confirmation,
-    );
-    if (generation != _sessionVersion) return 'Sesi sudah berubah.';
-    if (!response.success) return userMessage(response);
-    await _clearSession();
-    return null;
+    try {
+      final response = await ApiService.delete(
+        ApiEndpoints.deleteAccount,
+        body: confirmation,
+      ).timeout(_authRequestTimeout);
+      if (generation != _sessionVersion) return 'Sesi sudah berubah.';
+      if (!response.success) return userMessage(response);
+      await _clearSession();
+      return null;
+    } catch (_) {
+      return 'Status penghapusan belum dapat dikonfirmasi. Periksa koneksi lalu coba lagi.';
+    } finally {
+      _deletingAccount = false;
+    }
   }
 
   // Profile existence helpers.
@@ -868,12 +975,17 @@ class AuthProvider extends ChangeNotifier {
   /// ApiService owns token persistence; profile/theme saves only store the user.
   Future<void> _saveSession() async {
     _token = _api.token;
-    if (_user != null) await SessionStorage.write('auth_user', jsonEncode(_user));
+    if (_user != null) {
+      await SessionStorage.write('auth_user', jsonEncode(_user));
+    }
   }
 
   /// Clear saved session
   Future<void> _clearSession() async {
     _sessionVersion++;
+    _authAttemptVersion++;
+    _authenticationInFlight = false;
+    _googleSignInProgress = null;
     try {
       _pushLifecycle?.onSessionCleared();
     } catch (_) {}

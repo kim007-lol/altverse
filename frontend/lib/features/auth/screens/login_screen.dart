@@ -64,6 +64,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleLogin() async {
+    if (context.read<AuthProvider>().isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -82,6 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleGoogleSignIn() async {
+    if (context.read<AuthProvider>().isLoading) return;
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final success = await authProvider.googleSignIn(signup: false);
 
@@ -121,9 +123,7 @@ class _LoginScreenState extends State<LoginScreen> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // ─── Clean Illustration Hero Banner ───
-                  const ComicAuthBanner(
-                    icon: Icons.auto_stories_rounded,
-                  ),
+                  const ComicAuthBanner(icon: Icons.auto_stories_rounded),
                   TextButton(
                     onPressed: () => context.push(classicPlaygroundPath),
                     child: const Text('Coba AU Classic tanpa masuk'),
@@ -317,7 +317,9 @@ class _LoginScreenState extends State<LoginScreen> {
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: isLoading ? null : _openForgotPasswordSheet,
+                            onPressed: isLoading
+                                ? null
+                                : _openForgotPasswordSheet,
                             style: TextButton.styleFrom(
                               foregroundColor: tokens.accent,
                               padding: const EdgeInsets.symmetric(
@@ -385,8 +387,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 24),
 
                   // ─── Simple Clean Footer (No pill wrapper) ───
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
                         "Don't have an account? ",
@@ -528,6 +531,18 @@ class GoogleAuthSection extends StatelessWidget {
                   ),
           ),
         ),
+        if (authProvider.googleSignInProgress != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                authProvider.googleSignInProgress!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+              ),
+            ),
+          ),
       ],
     );
   }

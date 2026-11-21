@@ -17,7 +17,7 @@ import 'package:au_reader/core/services/push_token_service.dart';
 import 'package:au_reader/features/auth/screens/login_screen.dart';
 import 'package:au_reader/features/auth/screens/register_screen.dart';
 
-/// ─── Fakes ──────────────────────────────────────────────────────────────────
+/// â”€â”€â”€ Fakes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 /// Tidak ada satu pun request sungguhan: [AuthProvider] diberi [AuthApi] palsu
 /// lewat seam-nya, dan device token push lewat callback palsu.
 
@@ -427,20 +427,25 @@ void main() {
       expect(provider.isLoading, isFalse);
     });
 
-    test('user membatalkan (token null) => false tanpa POST dan tanpa pesan error', () async {
-      final api = _FakeAuthApi(
-        googleConfig: _ok({'enabled': true}),
-        googleSignIn: _ok(_session()),
-      );
-      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(token: null), http: api);
+    test(
+      'selection not completed gives visible guidance without POST',
+      () async {
+        final api = _FakeAuthApi(
+          googleConfig: _ok({'enabled': true}),
+          googleSignIn: _ok(_session()),
+        );
+        final provider = AuthProvider(
+          googleAuthClient: _FakeGoogleClient(token: null),
+          http: api,
+        );
 
-      expect(await provider.googleSignIn(), isFalse);
-      expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
-      expect(provider.isLoggedIn, isFalse);
-      expect(provider.errorMessage, isNull,
-          reason: 'membatalkan pilihan akun bukan error; layar tidak boleh menampilkan snackbar');
-      expect(provider.isLoading, isFalse);
-    });
+        expect(await provider.googleSignIn(), isFalse);
+        expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
+        expect(provider.isLoggedIn, isFalse);
+        expect(provider.errorMessage, contains('belum diselesaikan'));
+        expect(provider.isLoading, isFalse);
+      },
+    );
 
     test('server tidak terjangkau saat POST => false, tidak melempar exception', () async {
       final api = _FakeAuthApi(
@@ -475,6 +480,7 @@ void main() {
 
       expect(
         await provider.register(
+          acceptedTerms: true,
           name: 'Budi',
           username: 'budi',
           email: 'budi@example.com',
@@ -506,6 +512,46 @@ void main() {
       provider.clearGoogleNewAccount();
       expect(provider.lastGoogleNewAccount, isFalse);
     });
+    test(
+      'unchecked Google registration never opens the SDK or submits consent',
+      () async {
+        final api = _FakeAuthApi(googleConfig: _ok({'enabled': true}));
+        final client = _FakeGoogleClient();
+        final provider = AuthProvider(googleAuthClient: client, http: api);
+        expect(await provider.googleSignIn(signup: true), isFalse);
+        expect(client.requestCount, 0);
+        expect(api.calls, isEmpty);
+        expect(provider.errorMessage, contains('Centang persetujuan'));
+        expect(provider.isLoading, isFalse);
+      },
+    );
+
+    test(
+      'late Google completion after timeout cannot restore a session',
+      () async {
+        final api = _FakeAuthApi(
+          googleConfig: _ok({'enabled': true}),
+          googleSignIn: _ok(_session()),
+        );
+        final client = _ControllableGoogleClient();
+        final provider = AuthProvider(
+          googleAuthClient: client,
+          http: api,
+          googleRequestTimeout: const Duration(milliseconds: 10),
+        );
+        final first = provider.googleSignIn(signup: false);
+        expect(await provider.googleSignIn(signup: false), isFalse);
+        expect(await first, isFalse);
+        expect(provider.isLoading, isFalse);
+        expect(provider.googleSignInProgress, isNull);
+        expect(provider.errorMessage, contains('belum selesai'));
+        expect(client.requestCount, 1);
+        client.finish('late-google-token');
+        await Future<void>.delayed(Duration.zero);
+        expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
+        expect(provider.isLoggedIn, isFalse);
+      },
+    );
   });
 
   group('PushTokenService', () {
@@ -716,7 +762,7 @@ void main() {
       expect(provider.errorMessage, contains('belum diaktifkan'));
     });
 
-    // ─── Integrasi layar ───
+    // â”€â”€â”€ Integrasi layar â”€â”€â”€
     // LoginScreen di-pump utuh dengan textScaler kecil: tanpa scaler, baris
     // "Don't have an account? Register" milik layar lama overflow karena font
     // test (Ahem) jauh lebih lebar dari Roboto - bukan regresi Google.

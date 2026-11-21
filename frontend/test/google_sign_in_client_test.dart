@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -7,6 +9,8 @@ import 'package:au_reader/core/services/google_auth_client.dart';
 
 class _RecordingGooglePlatform extends GoogleSignInPlatform {
   final initialized = <InitParameters>[];
+  Future<AuthenticationResults> Function()? authentication;
+  int authenticationCalls = 0;
 
   @override
   Future<void> init(InitParameters params) async => initialized.add(params);
@@ -18,6 +22,8 @@ class _RecordingGooglePlatform extends GoogleSignInPlatform {
   Future<AuthenticationResults> authenticate(
     AuthenticateParameters params,
   ) async {
+    authenticationCalls++;
+    if (authentication != null) return authentication!();
     throw const GoogleSignInException(code: GoogleSignInExceptionCode.canceled);
   }
 
@@ -114,4 +120,61 @@ void main() {
       expect(platform.initialized, hasLength(2));
     },
   );
+
+  test('interrupted native selection gives an actionable failure', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final original = GoogleSignInPlatform.instance;
+    final platform = _RecordingGooglePlatform()
+      ..authentication = () async => throw const GoogleSignInException(
+        code: GoogleSignInExceptionCode.interrupted,
+      );
+    GoogleSignInPlatform.instance = platform;
+    addTearDown(() => GoogleSignInPlatform.instance = original);
+    final client = GoogleSignInAuthClient()
+      ..updateServerClientId('fixture.apps.googleusercontent.com');
+    await expectLater(
+      client.requestIdToken(),
+      throwsA(
+        isA<GoogleAuthFailure>().having(
+          (e) => e.message,
+          'message',
+          contains('terputus'),
+        ),
+      ),
+    );
+  });
+
+  test('native timeout never launches a second concurrent picker', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    final original = GoogleSignInPlatform.instance;
+    final pending = Completer<AuthenticationResults>();
+    final platform = _RecordingGooglePlatform()
+      ..authentication = () => pending.future;
+    GoogleSignInPlatform.instance = platform;
+    addTearDown(() => GoogleSignInPlatform.instance = original);
+    final client = GoogleSignInAuthClient(
+      authenticationTimeout: const Duration(milliseconds: 10),
+    )..updateServerClientId('fixture.apps.googleusercontent.com');
+    await expectLater(
+      client.requestIdToken(),
+      throwsA(isA<GoogleAuthFailure>()),
+    );
+    await expectLater(
+      client.requestIdToken(),
+      throwsA(
+        isA<GoogleAuthFailure>().having(
+          (e) => e.message,
+          'message',
+          contains('sebelumnya'),
+        ),
+      ),
+    );
+    expect(platform.authenticationCalls, 1);
+    pending.completeError(
+      const GoogleSignInException(code: GoogleSignInExceptionCode.canceled),
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(await client.requestIdToken(), isNull);
+    expect(platform.authenticationCalls, 2);
+  });
 }

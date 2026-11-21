@@ -78,6 +78,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       return;
     }
     final data = response.payload as Map;
+    final router = GoRouter.of(context);
     final deleted = await showDialog<bool>(
       context: context,
       barrierDismissible: false,
@@ -93,7 +94,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         },
       ),
     );
-    if (deleted == true && mounted) context.go('/login');
+    if (deleted == true && !auth.isLoggedIn) router.go('/login');
   }
 
   Future<void> _loadPrefs() async {
@@ -526,6 +527,8 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
       setState(() => _error = 'Sesi berubah. Buka pengaturan lagi.');
       return;
     }
+    final ownRoute = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
     setState(() {
       _submitting = true;
       _error = null;
@@ -540,7 +543,11 @@ class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
     }
     if (!mounted) return;
     if (error == null) {
-      Navigator.of(context).pop(true);
+      // Auth redirects may already have removed this dialog while keychain
+      // cleanup was finishing. Never pop the new login page from an old context.
+      if (ownRoute?.isCurrent == true && navigator.mounted) {
+        navigator.pop(true);
+      }
     } else {
       setState(() {
         _submitting = false;
