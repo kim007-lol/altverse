@@ -328,8 +328,12 @@ func airoutingFinishUpdates(outcome aiauthor.RouteOutcome, now, startedAt time.T
 	updates := airoutingOutcomeUpdates(outcome, now)
 	// An accepted older request may complete after another parallel request has
 	// discovered a rate limit. Its success must not clear the newer cooldown.
+	// A refusal or truncated response also proves the credential is usable, but
+	// is a failed request. Preserve that newer ready observation without relying
+	// on LastSuccessAt, which only records usable output.
 	newerSuccess := outcome.State != "ready" && key.LastSuccessAt != nil && key.LastSuccessAt.After(startedAt) && (key.LastFailureAt == nil || key.LastSuccessAt.After(*key.LastFailureAt))
-	preserve := outcome.State == "cancelled" || newerSuccess || (outcome.State == "ready" && key.LastFailureAt != nil && key.LastFailureAt.After(startedAt))
+	newerReady := key.Status == "ready" && ((key.LastSuccessAt != nil && key.LastSuccessAt.After(startedAt)) || (key.LastFailureAt != nil && key.LastFailureAt.After(startedAt)))
+	preserve := outcome.State == "cancelled" || newerSuccess || newerReady || (outcome.State == "ready" && key.LastFailureAt != nil && key.LastFailureAt.After(startedAt))
 	if preserve {
 		updates["status"] = key.Status
 		updates["last_code"] = key.LastCode
@@ -350,8 +354,12 @@ func airoutingOutcomeUpdates(outcome aiauthor.RouteOutcome, now time.Time) map[s
 	state := outcome.State
 	if !allowed[state] {
 		state = "provider_error"
+		outcome.Code = ""
 	}
-	updates := map[string]any{"status": state, "last_code": state, "updated_at": now}
+	code := airoutingOutcomeCode(state, outcome.Code)
+	updates := map[string]any{"status": state, "last_code": code, "updated_at": now,
+		"input_tokens":  gorm.Expr("input_tokens + ?", max(0, outcome.InputTokens)),
+		"output_tokens": gorm.Expr("output_tokens + ?", max(0, outcome.OutputTokens))}
 	if !outcome.RetryAt.IsZero() {
 		retry := outcome.RetryAt
 		if retry.Before(now) {
@@ -361,16 +369,33 @@ func airoutingOutcomeUpdates(outcome aiauthor.RouteOutcome, now time.Time) map[s
 	} else {
 		updates["cooldown_until"] = nil
 	}
-	if state == "ready" {
+	// Credential eligibility is independent from whether the request produced
+	// usable output. Refusals and truncation must not appear as successful jobs
+	// or disable otherwise valid credentials. Consumed tokens count either way.
+	if state == "ready" && code == "ready" {
 		updates["last_success_at"] = now
 		updates["consecutive_failures"] = 0
 		updates["successes"] = gorm.Expr("successes + 1")
-		updates["input_tokens"] = gorm.Expr("input_tokens + ?", max(0, outcome.InputTokens))
-		updates["output_tokens"] = gorm.Expr("output_tokens + ?", max(0, outcome.OutputTokens))
 	} else if state != "cancelled" {
 		updates["last_failure_at"] = now
 		updates["consecutive_failures"] = gorm.Expr("consecutive_failures + 1")
 		updates["failures"] = gorm.Expr("failures + 1")
 	}
 	return updates
+}
+
+// Codes are fixed server classifications, never arbitrary upstream text. Match
+// the state as well so a mismatched code cannot misclassify a successful call.
+func airoutingOutcomeCode(state, code string) string {
+	switch state + ":" + code {
+	case "ready:incomplete_output", "ready:provider_refused",
+		"invalid:invalid_credential", "forbidden:permission_denied",
+		"unsupported:invalid_configuration", "unsupported:capability_mismatch",
+		"unsupported:unsupported_configuration", "unsupported:redirect_rejected", "unsupported:probe_invalid_output",
+		"provider_error:connection_failed", "provider_error:invalid_output",
+		"unknown_result:ambiguous_result", "cancelled:request_cancelled":
+		return code
+	default:
+		return state
+	}
 }

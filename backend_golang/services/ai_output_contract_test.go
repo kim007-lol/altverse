@@ -1,8 +1,10 @@
 package services
 
 import (
+	"aureader/backend/models"
 	"aureader/backend/pkg/aiauthor"
 	"aureader/backend/pkg/r2"
+	"aureader/backend/repositories"
 	"context"
 	"encoding/json"
 	"errors"
@@ -61,6 +63,55 @@ func TestAIActionOutputRejectsMissingActionContent(t *testing.T) {
 	for _, tc := range []struct{ action, raw string }{{"chat", `{"reply_text":"Ide cerita yang jelas"}`}, {"digest", `{"summary":"Pertemuan di perpustakaan","detected_characters":["Rani"]}`}, {"blueprint", `{"reply_text":"Rencana awal","blueprint_json":{"title":"Pertemuan","beats":[{"id":"first","title":"Di perpustakaan"}]}}`}} {
 		if _, err := aiDecodeActionOutput(tc.action, json.RawMessage(tc.raw)); err != nil {
 			t.Fatalf("valid %s rejected: %v", tc.action, err)
+		}
+	}
+}
+
+func TestAIInlineEndingContractPreservesOrderedCallTranscriptAcrossBothCompiles(t *testing.T) {
+	current := json.RawMessage(`{"format_version":2,"phone":{"format_version":2},"script":{"format_version":2,"flow":{"start":"qc_call","scenes":[{"id":"qc_call","type":"call","title":"Panggilan privat QC","transcript":[{"sender":"Arka","text":"Halo, bukunya ada di perpustakaan?"},{"sender":"Rani","text":"Ada, aku sedang menunggumu di sini."}],"next":"qc_end"},{"id":"qc_end","type":"ending","text":"Mereka sepakat bertemu di perpustakaan."}],"endings":{}}}}`)
+	original := string(current)
+	ex, err := aiauthor.ExtractModern(current)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snap := &repositories.AICanvasSnapshot{Series: models.Series{AuType: "modern"}}
+	command := AIStartInput{InsertMode: "append", TargetID: "qc_end", Instruction: "Poles hanya teks adegan penutup."}
+	packet := map[string]any{}
+	if err := aiPromptDetails(packet, snap, current, aiauthor.CompileOptions{}, command, "inline"); err != nil {
+		t.Fatal(err)
+	}
+	canvas := map[string]any{"scenes": []any{map[string]any{"id": "qc_end", "type": "ending", "text": "Arka menutup panggilan sambil tersenyum. Rani menunggunya di perpustakaan."}}}
+	encoded, _ := json.Marshal(canvas)
+	for _, value := range []any{string(encoded), canvas} {
+		raw, _ := json.Marshal(map[string]any{"canvas_json": value, "summary": "Penutup diperhalus."})
+		parsed, err := aiDecodeActionOutput("inline", raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var first json.RawMessage
+		for pass := 0; pass < 2; pass++ {
+			_, compiled, err := compileAIProposal(snap, json.RawMessage(parsed.CanvasJSON), command, aiauthor.CompileOptions{}, ex, current)
+			if err != nil {
+				t.Fatalf("inline validation pass %d rejected safe ending rewrite: %v", pass+1, err)
+			}
+			if first != nil && string(first) != string(compiled) {
+				t.Fatal("router validation and final proposal validation disagree")
+			}
+			first = compiled
+			var doc map[string]any
+			if err := json.Unmarshal(compiled, &doc); err != nil {
+				t.Fatal(err)
+			}
+			scenes := doc["script"].(map[string]any)["flow"].(map[string]any)["scenes"].([]any)
+			transcript, ok := scenes[0].(map[string]any)["transcript"].([]any)
+			if len(scenes) != 2 || !ok || len(transcript) != 2 || transcript[0].(map[string]any)["sender"] != "Arka" ||
+				transcript[1].(map[string]any)["text"] != "Ada, aku sedang menunggumu di sini." ||
+				scenes[1].(map[string]any)["text"] != "Arka menutup panggilan sambil tersenyum. Rani menunggunya di perpustakaan." {
+				t.Fatal("inline ending rewrite changed the call transcript or flow")
+			}
+		}
+		if string(current) != original {
+			t.Fatal("validation mutated the original native document")
 		}
 	}
 }

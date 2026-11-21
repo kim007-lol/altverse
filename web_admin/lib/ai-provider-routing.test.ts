@@ -3,6 +3,25 @@ import assert from "node:assert/strict";
 import {readRoutingState, routingStatus, providerFormError, keyFormError, routingFailure, routingWrite, secureRoutingTransport, ROUTING_PROVIDER_DEFAULTS} from "./ai-provider-routing.ts";
 import * as routing from "./ai-provider-routing.ts";
 
+test("last outcome is whitelisted and does not turn incomplete or refused output into success",()=>{
+  for(const code of ["incomplete_output","provider_refused"]){
+    const key=readRoutingState({providers:[{id:1,kind:"openai_compatible",keys:[{id:2,enabled:true,status:"ready",health_status:"ready",last_code:code}]}]}).providers[0].keys[0];
+    assert.equal(key.status,"ready");assert.equal(key.health_status,"ready");assert.equal(key.last_code,code);
+    assert.equal(routingStatus(key).description.includes("berhasil"),false);
+    const outcome=routing.routingLastOutcome(key.last_code);
+    assert.ok(outcome);assert.equal(outcome.tone,"warning");
+    if(code==="incomplete_output"){
+      assert.match(outcome.description,/hasil parsial tidak diterapkan/);
+      assert.match(outcome.description,/jika masih ada waktu dan jatah percobaan/);
+      assert.equal(outcome.description.includes("tidak diulang otomatis"),false);
+    }
+  }
+  const state=readRoutingState({providers:[{id:1,kind:"openai_compatible",keys:[{id:2,last_code:"secret-provider-detail"}]}]});
+  assert.equal(state.providers[0].keys[0].last_code,"");
+  assert.equal(JSON.stringify(state).includes("secret-provider-detail"),false);
+  assert.equal(routing.routingLastOutcome("secret-provider-detail"),null);
+});
+
 test("Responses protocol is available without accepting unknown provider formats",()=>{
   const kind="openai_responses";
   const state=readRoutingState({supported_kinds:[kind,"unknown"],providers:[{id:1,kind,endpoint:"https://api.openai.com/v1/responses",keys:[]}]});

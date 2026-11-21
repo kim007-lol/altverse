@@ -1,5 +1,5 @@
 export type AIProviderKind="openai_compatible"|"openai_compatible_system"|"openai_responses"|"anthropic"|"gemini";
-export interface RoutingKey {id:number;provider_id:number;label:string;masked_key:string;enabled:boolean;max_concurrent:number;revision:number;status:string;health_status:string;status_message:string;cooldown_until:string|null;last_used_at:string|null;last_success_at:string|null;last_failure_at:string|null;consecutive_failures:number;total_requests:number;successes:number;failures:number;input_tokens:number;output_tokens:number;in_flight:number}
+export interface RoutingKey {id:number;provider_id:number;label:string;masked_key:string;enabled:boolean;max_concurrent:number;revision:number;status:string;health_status:string;last_code?:string;status_message:string;cooldown_until:string|null;last_used_at:string|null;last_success_at:string|null;last_failure_at:string|null;consecutive_failures:number;total_requests:number;successes:number;failures:number;input_tokens:number;output_tokens:number;in_flight:number}
 export interface RoutingProvider {id:number;name:string;kind:AIProviderKind;endpoint:string;model:string;enabled:boolean;supports_vision:boolean;max_output_tokens:number;timeout_seconds:number;revision:number;keys:RoutingKey[]}
 export type RoutingPoolState="ready"|"degraded"|"busy"|"limited"|"exhausted"|"unavailable"|"paused"|"unconfigured";
 export interface RoutingPool {state:RoutingPoolState;eligible_keys:number;waiting_keys:number;busy_keys:number;invalid_keys:number;disabled_keys:number;unsupported_keys:number;text_eligible_keys:number;vision_eligible_keys:number;next_retry_at:string|null}
@@ -33,6 +33,7 @@ const integer=(value:unknown,fallback=0)=>typeof value==="number"&&Number.isSafe
 const date=(value:unknown)=>typeof value==="string"&&value.length<=64&&Number.isFinite(Date.parse(value))?value:null;
 const knownKind=(value:unknown):value is AIProviderKind=>typeof value==="string"&&Object.hasOwn(ROUTING_KINDS,value);
 const knownStatuses=new Set(["unknown","ready","rate_limited","quota_exhausted","invalid","forbidden","unsupported","provider_error","unknown_result","cancelled"]);
+const knownLastCodes=new Set(["unknown","ready","incomplete_output","provider_refused","rate_limited","quota_exhausted","invalid","invalid_credential","forbidden","permission_denied","unsupported","invalid_configuration","capability_mismatch","unsupported_configuration","redirect_rejected","probe_invalid_output","provider_error","connection_failed","invalid_output","unknown_result","ambiguous_result","cancelled","request_cancelled"]);
 const knownPoolStates=new Set<RoutingPoolState>(["ready","degraded","busy","limited","exhausted","unavailable","paused","unconfigured"]);
 const boundedKeyCount=(value:unknown)=>Math.min(200,integer(value));
 function endpoint(value:unknown):string {
@@ -52,8 +53,9 @@ export function readRoutingState(raw:unknown):RoutingState {
       if(keyCount>=200)break;const k=object(row);if(!integer(k.id))continue;keyCount++;
       const masked=typeof k.masked_key==="string"&&/^(?:••••|\*{4})[!-~]{4}$/.test(k.masked_key)?k.masked_key:"Key tersimpan";
       const status=typeof k.status==="string"&&(knownStatuses.has(k.status)||k.status==="disabled")?k.status:"unknown",enabled=k.enabled===true;
+      const last_code=typeof k.last_code==="string"&&knownLastCodes.has(k.last_code)?k.last_code:"";
       const health_status=typeof k.health_status==="string"&&knownStatuses.has(k.health_status)?k.health_status:knownStatuses.has(status)?status:"unknown";
-      keys.push({id:integer(k.id),provider_id:integer(k.provider_id,integer(p.id)),label:text(k.label,80),masked_key:masked,enabled,max_concurrent:integer(k.max_concurrent,1),revision:integer(k.revision),status,health_status,status_message:routingStatus({enabled,status}).description,cooldown_until:date(k.cooldown_until),last_used_at:date(k.last_used_at),last_success_at:date(k.last_success_at),last_failure_at:date(k.last_failure_at),consecutive_failures:integer(k.consecutive_failures),total_requests:integer(k.total_requests),successes:integer(k.successes),failures:integer(k.failures),input_tokens:integer(k.input_tokens),output_tokens:integer(k.output_tokens),in_flight:integer(k.in_flight)});
+      keys.push({id:integer(k.id),provider_id:integer(k.provider_id,integer(p.id)),label:text(k.label,80),masked_key:masked,enabled,max_concurrent:integer(k.max_concurrent,1),revision:integer(k.revision),status,health_status,last_code,status_message:routingStatus({enabled,status}).description,cooldown_until:date(k.cooldown_until),last_used_at:date(k.last_used_at),last_success_at:date(k.last_success_at),last_failure_at:date(k.last_failure_at),consecutive_failures:integer(k.consecutive_failures),total_requests:integer(k.total_requests),successes:integer(k.successes),failures:integer(k.failures),input_tokens:integer(k.input_tokens),output_tokens:integer(k.output_tokens),in_flight:integer(k.in_flight)});
     }
     providers.push({id:integer(p.id),name:text(p.name,80),kind:p.kind,endpoint:endpoint(p.endpoint),model:text(p.model,128),enabled:p.enabled===true,supports_vision:p.supports_vision===true,max_output_tokens:integer(p.max_output_tokens,6000),timeout_seconds:integer(p.timeout_seconds,90),revision:integer(p.revision),keys});
   }
@@ -78,11 +80,17 @@ export function routingPoolStatus(pool:RoutingPool|null):RoutingStatusCopy {
   }
 }
 
+export function routingLastOutcome(code?:string):RoutingStatusCopy|null {
+  if(code==="incomplete_output")return {label:"Respons terhenti",description:"Respons terakhir belum selesai dan hasil parsial tidak diterapkan. Router dapat mencoba provider lain jika masih ada waktu dan jatah percobaan.",tone:"warning"};
+  if(code==="provider_refused")return {label:"Permintaan ditolak",description:"Provider menolak permintaan terakhir. Periksa instruksi sebelum mengirim permintaan baru.",tone:"warning"};
+  return null;
+}
+
 export function routingStatus(value:{enabled:boolean;status:string;cooldown_until?:string|null},now=Date.now()):RoutingStatusCopy {
   if(!value.enabled)return {label:"Nonaktif",description:"Key ini tidak dipilih untuk permintaan baru.",tone:"neutral"};
   if(value.cooldown_until&&date(value.cooldown_until)&&Date.parse(value.cooldown_until)<=now&&["rate_limited","quota_exhausted","provider_error","unknown_result"].includes(value.status))return {label:"Siap dicoba lagi",description:"Jeda percobaan telah lewat. Router boleh mencoba kembali, tetapi ini belum menjamin kuota atau layanan provider sudah pulih.",tone:"neutral"};
   switch(value.status){
-    case "ready":return {label:"Aktif",description:"Permintaan terakhir dengan key ini berhasil.",tone:"good"};
+    case "ready":return {label:"Aktif",description:"Key siap dipilih untuk permintaan baru.",tone:"good"};
     case "rate_limited":return {label:"Limit sementara",description:"Key sedang beristirahat mengikuti batas provider. Router dapat memakai key lain yang siap.",tone:"warning"};
     case "quota_exhausted":return {label:"Kuota habis",description:"Provider melaporkan kuota atau saldo tidak mencukupi. Periksa akun provider atau ganti key.",tone:"warning"};
     case "invalid":return {label:"Key ditolak",description:"Kredensial ditolak oleh provider. Ganti key yang valid sebelum digunakan lagi.",tone:"danger"};

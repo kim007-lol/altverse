@@ -10,6 +10,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -298,5 +299,142 @@ func TestRouterProviderOutputBudgetCapsRequestedMaximum(t *testing.T) {
 	_, err := NewRouter(store, nil, RouterConfig{AllowLocalEndpoint: true}).Generate(context.Background(), in)
 	if err != nil || seen != 512 {
 		t.Fatal("provider cap excluded rather than limiting desired budget", err, seen)
+	}
+}
+
+const routingTruncated = `{"choices":[{"finish_reason":"length","message":{"content":"{\"reply_text\":"}}],"usage":{"prompt_tokens":11,"completion_tokens":100}}`
+
+func TestRouterTerminalTruncationUsesDifferentProviderAndSameRequestBudget(t *testing.T) {
+	var badCalls, goodCalls atomic.Int32
+	requests := make(chan map[string]any, 2)
+	requestIDs := make(chan string, 2)
+	handler := func(response string, calls *atomic.Int32) http.HandlerFunc {
+		return func(w http.ResponseWriter, r *http.Request) {
+			calls.Add(1)
+			var body map[string]any
+			if json.NewDecoder(r.Body).Decode(&body) != nil {
+				t.Error("invalid provider request")
+			}
+			requests <- body
+			requestIDs <- r.Header.Get("X-Client-Request-Id")
+			_, _ = w.Write([]byte(response))
+		}
+	}
+	bad := httptest.NewServer(handler(routingTruncated, &badCalls))
+	defer bad.Close()
+	good := httptest.NewServer(handler(routingSuccess, &goodCalls))
+	defer good.Close()
+	first, sibling, other := routingKey(1, bad.URL), routingKey(2, bad.URL), routingKey(3, good.URL)
+	sibling.ProviderID = first.ProviderID
+	store := &routingFixtureStore{managed: true, keys: []RouteCandidate{first, sibling, other}}
+	in := routingRequest()
+	validated := 0
+	in.ValidateOutput = func(raw json.RawMessage) error {
+		validated++
+		if string(raw) != `{"reply_text":"baik"}` {
+			t.Error("partial output reached action validation")
+		}
+		return nil
+	}
+	result, err := NewRouter(store, nil, RouterConfig{AllowLocalEndpoint: true, MaxAttempts: 2}).Generate(context.Background(), in)
+	if err != nil || string(result.JSON) != `{"reply_text":"baik"}` || badCalls.Load() != 1 || goodCalls.Load() != 1 || validated != 1 ||
+		len(store.acquired) != 2 || store.acquired[1] != other.ID {
+		t.Fatal("terminal truncation did not use exactly one different provider", err, store.acquired)
+	}
+	for i := 0; i < 2; i++ {
+		body := <-requests
+		if body["max_completion_tokens"] != float64(in.MaxOutputTokens) || <-requestIDs != in.RequestID {
+			t.Fatal("fallback increased the output budget or changed request identity")
+		}
+		messages := body["messages"].([]any)
+		content := messages[1].(map[string]any)["content"].([]any)
+		if content[0].(map[string]any)["text"] != string(in.InputJSON) {
+			t.Fatal("fallback changed the original request or continued partial output")
+		}
+	}
+	if len(store.outcomes) != 2 || store.outcomes[0].State != "ready" || store.outcomes[0].Code != "incomplete_output" ||
+		store.outcomes[0].InputTokens != 11 || store.outcomes[0].OutputTokens != 100 || store.outcomes[1].State != "ready" || store.outcomes[1].Code != "" {
+		t.Fatal("truncated and successful route usage were not recorded independently", store.outcomes)
+	}
+}
+
+func TestRouterTerminalTruncationStopsAtAttemptLimitOrWithoutDifferentProvider(t *testing.T) {
+	for _, sameProvider := range []bool{false, true} {
+		t.Run(fmt.Sprintf("same_provider_%t", sameProvider), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				_, _ = w.Write([]byte(routingTruncated))
+			}))
+			defer server.Close()
+			keys := []RouteCandidate{routingKey(1, server.URL), routingKey(2, server.URL), routingKey(3, server.URL)}
+			if sameProvider {
+				keys[1].ProviderID, keys[2].ProviderID = 1, 1
+			}
+			store := &routingFixtureStore{managed: true, keys: keys}
+			result, err := NewRouter(store, nil, RouterConfig{AllowLocalEndpoint: true, MaxAttempts: 2}).Generate(context.Background(), routingRequest())
+			wantCalls := int32(2)
+			if sameProvider {
+				wantCalls = 1
+			}
+			if !errors.Is(err, ErrIncomplete) || len(result.JSON) != 0 || calls.Load() != wantCalls || len(store.outcomes) != int(wantCalls) {
+				t.Fatal("truncation exceeded its bound or exposed partial output", err, calls.Load())
+			}
+		})
+	}
+}
+
+type routingAfterFinishStore struct {
+	*routingFixtureStore
+	afterFinish func()
+}
+
+func (s routingAfterFinishStore) Finish(ctx context.Context, lease RouteLease, outcome RouteOutcome) error {
+	err := s.routingFixtureStore.Finish(ctx, lease, outcome)
+	if s.afterFinish != nil {
+		s.afterFinish()
+	}
+	return err
+}
+
+func TestRouterTerminalTruncationStopsWhenFinishFailsOrContextEnds(t *testing.T) {
+	for _, cancelled := range []bool{false, true} {
+		t.Run(fmt.Sprintf("cancelled_%t", cancelled), func(t *testing.T) {
+			var calls atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				calls.Add(1)
+				_, _ = w.Write([]byte(routingTruncated))
+			}))
+			defer server.Close()
+			store := routingAfterFinishStore{routingFixtureStore: &routingFixtureStore{managed: true, keys: []RouteCandidate{routingKey(1, server.URL), routingKey(2, server.URL)}}}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if cancelled {
+				store.afterFinish = cancel
+			} else {
+				store.finishErr = errors.New("owned fixture unavailable")
+			}
+			_, err := NewRouter(store, nil, RouterConfig{AllowLocalEndpoint: true, MaxAttempts: 2}).Generate(ctx, routingRequest())
+			if err == nil || calls.Load() != 1 || len(store.acquired) != 1 || len(store.outcomes) != 1 {
+				t.Fatal("truncation retried after cancellation or failed outcome persistence", err, calls.Load())
+			}
+		})
+	}
+}
+
+func TestRouterTruncationFallbackDoesNotBypassProviderRefusal(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		if calls.Add(1) == 1 {
+			_, _ = w.Write([]byte(routingTruncated))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"finish_reason":"length","message":{"refusal":"private refusal","content":""}}]}`))
+	}))
+	defer server.Close()
+	store := &routingFixtureStore{managed: true, keys: []RouteCandidate{routingKey(1, server.URL), routingKey(2, server.URL), routingKey(3, server.URL)}}
+	_, err := NewRouter(store, nil, RouterConfig{AllowLocalEndpoint: true, MaxAttempts: 3}).Generate(context.Background(), routingRequest())
+	if !errors.Is(err, ErrRefused) || calls.Load() != 2 || len(store.outcomes) != 2 || store.outcomes[1].Code != "provider_refused" {
+		t.Fatal("terminal truncation fallback bypassed a refusal", err, calls.Load())
 	}
 }

@@ -32,7 +32,7 @@
   "memory_bible_fields": ["premise", "tone", "world_rules", "pinned_notes", "character_notes", "open_threads"],
   "beat_fields": ["id", "title", "description", "type", "character_keys"],
   "proposal_fields": ["id", "summary", "kind", "content", "insert_mode", "target_id", "anchor_scene_id", "anchor_choice_index"],
-  "error_codes": ["needs_recap", "source_changed", "revision_conflict", "quota_exhausted", "provider_unconfigured", "provider_unavailable", "provider_timeout", "provider_refused", "invalid_output", "job_active", "attachment_expired", "attachment_limit", "context_too_large", "feature_disabled", "not_found", "forbidden", "unauthorized"],
+  "error_codes": ["needs_recap", "source_changed", "revision_conflict", "quota_exhausted", "provider_unconfigured", "provider_unavailable", "provider_timeout", "provider_refused", "incomplete_output", "invalid_output", "job_active", "attachment_expired", "attachment_limit", "context_too_large", "feature_disabled", "not_found", "forbidden", "unauthorized"],
   "invariants": [
     "Every state, memory, attachment, job and proposal is authorized by live author ownership of its series and episode.",
     "Provider output never changes pinned author facts, canvas, publication or external source mode without explicit author approval.",

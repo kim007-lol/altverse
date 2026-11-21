@@ -82,9 +82,59 @@ def run(browser, width):
     context.close()
     return {'width':width,'physical_keyboard':'pass','guest_resume_after_pin':'pass','three_widgets':'pass','missing_date_placeholder':'pass','zero_temperature':'pass','page_errors':errors}
 
+def run_external_entry(browser):
+    context = browser.new_context(viewport={'width':390,'height':900}, reduced_motion='reduce')
+    doc = copy.deepcopy(DOCUMENT)
+    doc['phone']['meta'] = {'title':'Studio QC10'}
+    user = {'id':901,'name':'Author QC','role':'author','is_author_pro':True}
+    errors, submitted = [], []
+    page=context.new_page()
+    page.on('pageerror',lambda error:errors.append(str(error)))
+    def fixture(route):
+        request=route.request
+        parsed=urlsplit(request.url)
+        path=parsed.path
+        if parsed.netloc != urlsplit(BASE).netloc: return route.abort()
+        if not path.startswith('/api/'): return route.continue_()
+        data={}
+        if path=='/api/auth/session': data={'user':user}
+        elif path.endswith('/auth/me'): data=user
+        elif path.endswith('/modern-studio'): data={'document':doc,'revision':7,'series_id':9}
+        elif path.endswith('/author/episodes/7'): data={'episode':{'id':7,'series_id':9,'title':'Studio QC10'}}
+        elif path.endswith('/author/series/9'): data={'id':9,'title':'Seri QC10','au_type':'modern'}
+        elif path.endswith('/check-external-url'): data={'normalized_url':'https://example.com/story','external_url':'https://example.com/story#chapter-3','domain':'example.com','embeddable':False,'review_status':'pending_review'}
+        elif path.endswith('/episodes'):
+            if request.method=='POST':
+                payload=json.loads(request.post_data)
+                assert payload['modern_source_type']=='external_link'
+                assert payload['external_url']=='https://example.com/story#chapter-3'
+                submitted.append(payload)
+                data={'id':8,**payload,'external_review_status':'pending_review'}
+            else: data=[]
+        route.fulfill(json={'success':True,'data':data})
+    context.route('**/*',fixture)
+    page.goto(BASE+'/author/episodes/7/modern-studio?seriesId=9',wait_until='domcontentloaded')
+    expect(page.get_by_role('heading',name='Studio QC10',exact=True)).to_be_visible(timeout=30000)
+    page.get_by_role('button',name='Buat episode tautan eksternal',exact=True).click()
+    dialog=page.get_by_role('dialog',name='Tambah episode',exact=True)
+    expect(dialog).to_be_visible()
+    expect(page.get_by_label('Tautan cerita publik',exact=True)).to_be_visible()
+    page.get_by_label('Judul episode',exact=True).fill('Episode sumber eksternal QC10')
+    page.get_by_label('Tautan cerita publik',exact=True).fill('https://example.com/story#chapter-3')
+    page.get_by_role('button',name='Cek tautan',exact=True).click()
+    expect(page.get_by_text('Tautan baru dan perubahan alamat menunggu peninjauan',exact=False)).to_be_visible()
+    page.screenshot(path=str(OUT/'modern-external-entry-390.png'),full_page=True)
+    page.get_by_role('button',name='Buat episode',exact=True).click()
+    expect(dialog).to_be_hidden()
+    assert len(submitted)==1,submitted
+    assert not errors,errors
+    context.close()
+    return {'external_story_studio_entry':'pass','external_submission_pending_review':'pass','fragment_preserved':'pass','page_errors':errors}
+
 with sync_playwright() as pw:
     browser=pw.chromium.launch()
     results=[run(browser,width) for width in (390,1440)]
+    results.append(run_external_entry(browser))
     browser.close()
 (OUT/'modern-browser.json').write_text(json.dumps(results,indent=2),encoding='utf-8')
 print(json.dumps(results,indent=2))

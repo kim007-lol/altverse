@@ -28,6 +28,24 @@ void main() {
       throwsFormatException,
     );
   });
+  test('incomplete AI output has a safe actionable explanation', () {
+    final message = aiFailureMessage(
+      ApiResponse(
+        success: false,
+        message: 'sensitive-upstream-canary',
+        data: {'code': 'incomplete_output'},
+      ),
+    );
+    expect(message, contains('terhenti sebelum selesai'));
+    expect(message, contains('Drafmu belum diubah'));
+    expect(message, contains('lebih singkat'));
+    expect(
+      RegExp(
+        r'sensitive-upstream-canary|provider|token|6000|API',
+      ).hasMatch(message),
+      isFalse,
+    );
+  });
   test(
     'unconfigured provider fails closed without disabling manual memory',
     () {

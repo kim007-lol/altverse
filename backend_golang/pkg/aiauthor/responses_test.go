@@ -81,14 +81,14 @@ func TestResponsesStrictStructuredVisionRequestAndUsage(t *testing.T) {
 	}
 }
 
-func TestResponsesTerminalStatesDoNotRetryPaidRequests(t *testing.T) {
+func TestResponsesManagedRouterRetriesOnlySafeTerminalFailures(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, state string
 		want              error
 		retry             bool
 	}{
 		{"refusal", `{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"private upstream refusal"}]}]}`, "ready", ErrRefused, false},
-		{"token_limit", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, "ready", ErrIncomplete, false},
+		{"token_limit", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, "ready", ErrIncomplete, true},
 		{"content_filter", `{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}`, "ready", ErrRefused, false},
 		{"failed", `{"status":"failed","error":{"code":"server_error","message":"private upstream failure"}}`, "provider_error", ErrProvider, false},
 		{"queued", `{"status":"queued"}`, "unknown_result", ErrProvider, false},

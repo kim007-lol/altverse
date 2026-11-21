@@ -35,6 +35,19 @@ func TestAIRoutingPublicKeySanitizesHealthBeforePause(t *testing.T) {
 	}
 }
 
+func TestAIRoutingPublicKeyKeepsSafeOutcomeSeparateFromReadyHealth(t *testing.T) {
+	for _, code := range []string{"incomplete_output", "provider_refused"} {
+		key := publicAIRoutingKey(models.AIProviderCredential{Enabled: true, Status: "ready", LastCode: code}, 0)
+		if key.Status != "ready" || key.HealthStatus != "ready" || key.LastCode != code || strings.Contains(key.StatusMessage, "Berhasil") {
+			t.Fatalf("last nonusable outcome misrepresented: %+v", key)
+		}
+	}
+	key := publicAIRoutingKey(models.AIProviderCredential{Enabled: true, Status: "ready", LastCode: "secret-provider-detail"}, 0)
+	if key.LastCode != "" {
+		t.Fatal("unknown stored diagnostics entered the Admin projection")
+	}
+}
+
 func TestAIRoutingPublicKeyTreatsStoredDisabledAsUnverifiedHealth(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		key := publicAIRoutingKey(models.AIProviderCredential{Enabled: enabled, Status: "disabled", MaxConcurrent: 1}, 0)

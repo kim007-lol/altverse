@@ -12,7 +12,7 @@ import {Card, CardContent, CardDescription, CardHeader, CardTitle} from "@/compo
 import {Input} from "@/components/ui/input";
 import {Label} from "@/components/ui/label";
 import {Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle} from "@/components/ui/dialog";
-import {ROUTING_KINDS, ROUTING_PROVIDER_DEFAULTS, keyFormError, providerFormError, readRoutingState, routingFailure, routingPoolStatus, routingStatus, routingWrite, secureRoutingTransport, RoutingRequestError, type AIProviderKind, type RoutingCommand, type RoutingKey, type RoutingPool, type RoutingProvider, type RoutingProviderForm} from "@/lib/ai-provider-routing";
+import {ROUTING_KINDS, ROUTING_PROVIDER_DEFAULTS, keyFormError, providerFormError, readRoutingState, routingFailure, routingPoolStatus, routingStatus, routingLastOutcome, routingWrite, secureRoutingTransport, RoutingRequestError, type AIProviderKind, type RoutingCommand, type RoutingKey, type RoutingPool, type RoutingProvider, type RoutingProviderForm} from "@/lib/ai-provider-routing";
 
 type ProviderEditor={provider:RoutingProvider|null;form:RoutingProviderForm};
 type KeyEditor={provider:RoutingProvider;key:RoutingKey|null;label:string;enabled:boolean;max_concurrent:number};
@@ -194,9 +194,11 @@ function KeyRow({value,providerEnabled,busy,onEdit,onToggle,onDelete,onTest}:{va
   const paused=!value.enabled||!providerEnabled;
   const status=routingStatus({...value,enabled:!paused});
   const observed=routingStatus({enabled:true,status:value.health_status});
+  const outcome=routingLastOutcome(value.last_code);
   return <article className="space-y-3 rounded-lg bg-muted/40 p-3" aria-label={`Key ${value.label}`}>
     <div className="flex flex-wrap items-center justify-between gap-2"><div className="min-w-0"><h4 className="break-words text-balance text-sm font-medium">{value.label}</h4><p className="font-mono text-xs">{value.masked_key}</p></div><span className={cn("rounded-md border px-2 py-1 text-xs font-medium",status.tone==="danger"?"border-destructive/40 text-destructive":status.tone==="good"?"border-primary/40 text-primary":"border-border text-foreground")}>{status.label}</span></div>
     <p className="text-pretty text-xs text-muted-foreground">{status.description}</p>
+    {outcome&&<p aria-label="Hasil permintaan terakhir" className="text-pretty text-xs text-foreground"><strong>{outcome.label}.</strong> {outcome.description}</p>}
     {!providerEnabled&&<p className="text-pretty text-xs text-muted-foreground">Provider dijeda. Aktifkan provider agar key ini dapat ikut dipilih kembali.</p>}
     {(paused||status.label==="Siap dicoba lagi")&&<p className="text-pretty text-xs">Status terakhir: {observed.label}.</p>}
     {value.cooldown_until&&<p className="text-pretty text-xs">Batas jeda percobaan: <span className="tabular-nums">{when(value.cooldown_until)} WIB</span>. Ini bukan kepastian kuota pulih.{paused?" Provider dan key tetap harus diaktifkan untuk menerima permintaan.":" Router memeriksa kembali saat ada permintaan baru."}</p>}

@@ -12,6 +12,13 @@ test('configured provider health independently disables AI while preserving manu
   assert.match(aiFriendlyError('not_found'), /tidak ditemukan/);
   assert.equal(aiFriendlyError('not_found').includes('format'), false);
 });
+test('incomplete AI output has an actionable message without upstream details', () => {
+  const message = aiFriendlyError('incomplete_output', 'sensitive-upstream-canary');
+  assert.match(message, /terhenti sebelum selesai/);
+  assert.match(message, /Drafmu belum diubah/);
+  assert.match(message, /lebih singkat/);
+  assert.doesNotMatch(message, /sensitive-upstream-canary|provider|token|6000|API/);
+});
 test('AI Web states, guards and bible follow the shared server contract', () => {
   const contract = JSON.parse(readFileSync(new URL('../../contracts/ai-studio-contract.json', import.meta.url), 'utf8'));
   assert.deepEqual(AI_STAGES, contract.stages); assert.deepEqual(AI_JOB_STATUSES, contract.job_statuses); assert.deepEqual(AI_BIBLE_FIELDS, contract.memory_bible_fields);

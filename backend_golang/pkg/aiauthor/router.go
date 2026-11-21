@@ -160,17 +160,19 @@ func (r *Router) Generate(ctx context.Context, in GenerateRequest) (GenerateResu
 		}
 		last = generateErr
 		requirements.DeprioritizeProviders = append(requirements.DeprioritizeProviders, lease.Candidate.ProviderID)
-		if outcome.State == "unsupported" || errors.Is(generateErr, ErrInvalidOutput) {
+		terminalTruncation := errors.Is(generateErr, ErrIncomplete)
+		if outcome.State == "unsupported" || errors.Is(generateErr, ErrInvalidOutput) || terminalTruncation {
 			requirements.ExcludeProviders = append(requirements.ExcludeProviders, lease.Candidate.ProviderID)
 		}
 		if finishErr != nil {
 			return empty, ErrProvider
 		}
 		var failure *routingFailure
-		// A complete but invalid response is a known unusable result. Trying a
-		// different provider is safe for the draft and stays in the same quota
-		// reservation. Ambiguous network failures and refusals are never replayed.
-		if !errors.As(generateErr, &failure) || !failure.retry || ctx.Err() != nil {
+		// Terminal truncation and complete but invalid output are known unusable
+		// results. Another provider may finish within the same attempt, timeout,
+		// token and author-quota bounds; partial output is never applied. Refusals
+		// and ambiguous network/lifecycle failures are never replayed.
+		if ctx.Err() != nil || (!terminalTruncation && (!errors.As(generateErr, &failure) || !failure.retry)) {
 			return empty, generateErr
 		}
 	}

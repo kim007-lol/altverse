@@ -611,6 +611,8 @@ func aiProviderFailure(err error) (string, string) {
 		return "provider_timeout", aiauthor.ErrTimeout.Error()
 	case errors.Is(err, aiauthor.ErrRefused):
 		return "provider_refused", aiauthor.ErrRefused.Error()
+	case errors.Is(err, aiauthor.ErrIncomplete):
+		return "incomplete_output", "Jawaban AI terhenti sebelum selesai. Drafmu belum diubah. Coba minta perubahan yang lebih singkat."
 	case errors.Is(err, aiauthor.ErrUnavailable):
 		return "provider_unconfigured", aiauthor.ErrUnavailable.Error()
 	case errors.Is(err, aiauthor.ErrProvider), errors.Is(err, aiauthor.ErrRateLimited):

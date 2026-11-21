@@ -151,6 +151,8 @@ String aiFailureMessage(ApiResponse response) {
         'AI belum selesai merespons. Periksa pekerjaan yang berjalan sebelum mencoba lagi.',
     'provider_refused':
         'Permintaan ini belum dapat diproses AI. Ubah instruksi lalu coba kembali.',
+    'incomplete_output':
+        'Jawaban AI terhenti sebelum selesai. Drafmu belum diubah. Coba minta perubahan yang lebih singkat.',
     'invalid_output':
         'Hasil AI belum memenuhi aturan Studio. Kanvas belum diubah; coba revisi blueprint.',
     'job_active':

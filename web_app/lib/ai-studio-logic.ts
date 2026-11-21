@@ -87,6 +87,7 @@ const AI_ERRORS: Record<string, string> = {
   unauthorized: "Sesimu sudah berakhir. Masuk lagi untuk melanjutkan.",
   provider_timeout: "AI belum selesai merespons. Tulisanmu tetap aman; periksa status atau coba lagi nanti.",
   provider_refused: "AI belum dapat membantu permintaan ini. Ubah penjelasanmu lalu coba lagi.",
+  incomplete_output: "Jawaban AI terhenti sebelum selesai. Drafmu belum diubah. Coba minta perubahan yang lebih singkat.",
   invalid_output: "Usulan AI belum memenuhi format studio. Drafmu belum diubah; coba susun ulang permintaan.",
   job_active: "Masih ada permintaan AI yang diproses. Tunggu atau batalkan permintaan itu terlebih dahulu.",
   attachment_expired: "Screenshot sudah kedaluwarsa. Pilih ulang file sebelum melanjutkan.",

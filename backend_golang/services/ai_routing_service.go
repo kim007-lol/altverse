@@ -54,6 +54,7 @@ type AIRoutingKeyView struct {
 	Revision            int64      `json:"revision"`
 	Status              string     `json:"status"`
 	HealthStatus        string     `json:"health_status"`
+	LastCode            string     `json:"last_code"`
 	StatusMessage       string     `json:"status_message"`
 	CooldownUntil       *time.Time `json:"cooldown_until"`
 	LastUsedAt          *time.Time `json:"last_used_at"`
@@ -243,8 +244,17 @@ func (s *AIRoutingService) RoutingAvailability(ctx context.Context) (aiauthor.Pr
 	}
 	return aiauthor.ProviderAvailability{Configured: view.Configured, Available: view.Pool.EligibleKeys > 0, State: view.Pool.State, RetryAt: view.Pool.NextRetryAt}, view.Managed, nil
 }
+func publicAIRoutingLastCode(code string) string {
+	switch code {
+	case "unknown", "ready", "incomplete_output", "provider_refused", "rate_limited", "quota_exhausted", "invalid", "invalid_credential", "forbidden", "permission_denied", "unsupported", "invalid_configuration", "capability_mismatch", "unsupported_configuration", "redirect_rejected", "probe_invalid_output", "provider_error", "connection_failed", "invalid_output", "unknown_result", "ambiguous_result", "cancelled", "request_cancelled":
+		return code
+	default:
+		return ""
+	}
+}
+
 func publicAIRoutingKey(k models.AIProviderCredential, active int) AIRoutingKeyView {
-	messages := map[string]string{"unknown": "Belum diperiksa. Otomatis ikut rotasi saat diperlukan.", "ready": "Berhasil digunakan.", "rate_limited": "Limit sementara. Otomatis dicoba lagi setelah waktu tunggu.", "quota_exhausted": "Kuota atau saldo provider habis. Periksa akun provider.", "invalid": "API key ditolak. Ganti key atau periksa kredensial.", "forbidden": "Akses provider ditolak. Periksa izin akun dan model.", "unsupported": "Model atau format API belum sesuai. Periksa konfigurasi provider.", "provider_error": "Provider sedang bermasalah. Permintaan baru memakai key lain yang tersedia.", "unknown_result": "Hasil permintaan belum dapat dipastikan. Tidak diulang otomatis untuk menghindari tagihan ganda.", "cancelled": "Permintaan terakhir dibatalkan.", "disabled": "Dinonaktifkan dan tidak ikut rotasi."}
+	messages := map[string]string{"unknown": "Belum diperiksa. Otomatis ikut rotasi saat diperlukan.", "ready": "Key siap dipilih untuk permintaan baru.", "rate_limited": "Limit sementara. Otomatis dicoba lagi setelah waktu tunggu.", "quota_exhausted": "Kuota atau saldo provider habis. Periksa akun provider.", "invalid": "API key ditolak. Ganti key atau periksa kredensial.", "forbidden": "Akses provider ditolak. Periksa izin akun dan model.", "unsupported": "Model atau format API belum sesuai. Periksa konfigurasi provider.", "provider_error": "Provider sedang bermasalah. Permintaan baru memakai key lain yang tersedia.", "unknown_result": "Hasil permintaan belum dapat dipastikan. Tidak diulang otomatis untuk menghindari tagihan ganda.", "cancelled": "Permintaan terakhir dibatalkan.", "disabled": "Dinonaktifkan dan tidak ikut rotasi."}
 	healthStatus := k.Status
 	if _, ok := messages[healthStatus]; !ok || healthStatus == "disabled" {
 		healthStatus = "provider_error"
@@ -253,7 +263,7 @@ func publicAIRoutingKey(k models.AIProviderCredential, active int) AIRoutingKeyV
 	if !k.Enabled {
 		status = "disabled"
 	}
-	return AIRoutingKeyView{ID: k.ID, ProviderID: k.ProviderID, Label: k.Label, MaskedKey: k.MaskedKey, Enabled: k.Enabled, MaxConcurrent: k.MaxConcurrent, Revision: k.Revision, Status: status, HealthStatus: healthStatus, StatusMessage: messages[status], CooldownUntil: k.CooldownUntil, LastUsedAt: k.LastUsedAt, LastSuccessAt: k.LastSuccessAt, LastFailureAt: k.LastFailureAt, ConsecutiveFailures: k.ConsecutiveFailures, TotalRequests: k.TotalRequests, Successes: k.Successes, Failures: k.Failures, InputTokens: k.InputTokens, OutputTokens: k.OutputTokens, InFlight: active}
+	return AIRoutingKeyView{ID: k.ID, ProviderID: k.ProviderID, Label: k.Label, MaskedKey: k.MaskedKey, Enabled: k.Enabled, MaxConcurrent: k.MaxConcurrent, Revision: k.Revision, Status: status, HealthStatus: healthStatus, LastCode: publicAIRoutingLastCode(k.LastCode), StatusMessage: messages[status], CooldownUntil: k.CooldownUntil, LastUsedAt: k.LastUsedAt, LastSuccessAt: k.LastSuccessAt, LastFailureAt: k.LastFailureAt, ConsecutiveFailures: k.ConsecutiveFailures, TotalRequests: k.TotalRequests, Successes: k.Successes, Failures: k.Failures, InputTokens: k.InputTokens, OutputTokens: k.OutputTokens, InFlight: active}
 }
 func publicAIRoutingProvider(p models.AIProviderConfig) AIRoutingProviderView {
 	return AIRoutingProviderView{ID: p.ID, Name: p.Name, Kind: p.Kind, Endpoint: p.Endpoint, Model: p.Model, Enabled: p.Enabled, SupportsVision: p.SupportsVision, MaxOutputTokens: p.MaxOutputTokens, TimeoutSeconds: p.TimeoutSeconds, Revision: p.Revision, Keys: []AIRoutingKeyView{}}
