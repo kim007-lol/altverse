@@ -987,22 +987,22 @@ class _ModernCanonicalPhonePlayerState
                   ),
                 if (widget.isTestRig)
                   Container(
-                    color: const Color(0xFFF7F8FA),
+                    color: appTokens.surface,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 16,
                       vertical: 3,
                     ),
-                    child: Row(
+                    child: Wrap(
+                      alignment: WrapAlignment.spaceBetween,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Expanded(
-                          child: Text(
-                            'TEST RIG',
-                            style: TextStyle(
-                              color: Color(0xFF596174),
-                              fontSize: 10,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: 1.2,
-                            ),
+                        Text(
+                          'TEST RIG',
+                          style: TextStyle(
+                            color: appTokens.textSecondary,
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: 1.2,
                           ),
                         ),
                         TextButton(
@@ -1012,15 +1012,17 @@ class _ModernCanonicalPhonePlayerState
                               _screen = 'home';
                             });
                           },
+                          style: TextButton.styleFrom(
+                            foregroundColor: appTokens.textPrimary,
+                            padding: const EdgeInsets.symmetric(horizontal: 8),
+                          ),
                           child: const Text('BYPASS PIN'),
                         ),
                         IconButton(
                           tooltip: 'Mulai ulang',
                           onPressed: _restart,
-                          icon: const Icon(
-                            Icons.restart_alt,
-                            color: Color(0xFF596174),
-                          ),
+                          color: appTokens.textPrimary,
+                          icon: const Icon(Icons.restart_alt),
                         ),
                       ],
                     ),
@@ -1138,143 +1140,155 @@ class _ModernCanonicalPhonePlayerState
     child: Container(
       width: double.infinity,
       color: Colors.transparent,
-      child: Column(
-        children: [
-          const SizedBox(height: 34),
-          Text(
-            '${device['start_date'] ?? ''}',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Color(0xFFE8E7FB),
-              fontFamily: '.SF Pro Text',
-              fontSize: 18,
-              fontWeight: FontWeight.w500,
-            ),
+      child: widget.isTestRig
+          ? LayoutBuilder(
+              builder: (context, constraints) {
+                final shortPreview =
+                    constraints.maxHeight < 450 ||
+                    MediaQuery.textScalerOf(context).scale(14) > 19;
+                if (shortPreview) {
+                  return SingleChildScrollView(
+                    child: _lockContents(scrollable: true),
+                  );
+                }
+                return _lockContents();
+              },
+            )
+          : _lockContents(),
+    ),
+  );
+
+  Widget _lockContents({bool scrollable = false}) => Column(
+    children: [
+      const SizedBox(height: 34),
+      Text(
+        '${device['start_date'] ?? ''}',
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: const TextStyle(
+          color: Color(0xFFE8E7FB),
+          fontFamily: '.SF Pro Text',
+          fontSize: 18,
+          fontWeight: FontWeight.w500,
+        ),
+      ),
+      const SizedBox(height: 4),
+      LayoutBuilder(
+        builder: (context, bounds) => Text(
+          clock,
+          style: TextStyle(
+            color: const Color(0xFFE9E7FB),
+            fontFamily: '.SF Pro Text',
+            fontSize: (bounds.maxWidth * .235).clamp(60, 100),
+            fontWeight: FontWeight.w300,
+            letterSpacing: -4,
+            height: 1.12,
           ),
-          const SizedBox(height: 4),
-          LayoutBuilder(
-            builder: (context, bounds) => Text(
-              clock,
-              style: TextStyle(
-                color: const Color(0xFFE9E7FB),
-                fontFamily: '.SF Pro Text',
-                fontSize: (bounds.maxWidth * .235).clamp(60, 100),
-                fontWeight: FontWeight.w300,
-                letterSpacing: -4,
-                height: 1.12,
+        ),
+      ),
+      const SizedBox(height: 10),
+      Text(
+        '${device['name'] ?? 'HP $owner'}',
+        style: const TextStyle(color: Colors.white70, fontSize: 11),
+      ),
+      if (scrollable) const SizedBox(height: 24) else const Spacer(),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(25),
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+            child: Container(
+              padding: const EdgeInsets.all(13),
+              decoration: BoxDecoration(
+                color: const Color(0xFFE9ECFF).withValues(alpha: .80),
+                border: Border.all(color: Colors.white.withValues(alpha: .8)),
+                borderRadius: BorderRadius.circular(25),
               ),
-            ),
-          ),
-          const SizedBox(height: 10),
-          Text(
-            '${device['name'] ?? 'HP $owner'}',
-            style: const TextStyle(color: Colors.white70, fontSize: 11),
-          ),
-          const Spacer(),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 14),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(25),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  padding: const EdgeInsets.all(13),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFE9ECFF).withValues(alpha: .80),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: .8),
-                    ),
-                    borderRadius: BorderRadius.circular(25),
-                  ),
-                  child: Row(
-                    children: [
-                      const AppIcon(appKey: 'whatsapp', size: 38),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+              child: Row(
+                children: [
+                  const AppIcon(appKey: 'whatsapp', size: 38),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
                           children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    _name(_runtime.current['contact']).isEmpty
-                                        ? 'Pesan'
-                                        : _name(_runtime.current['contact']),
-                                    style: const TextStyle(
-                                      color: Color(0xFF161923),
-                                      fontWeight: FontWeight.w700,
-                                      fontSize: 13,
-                                    ),
-                                  ),
+                            Expanded(
+                              child: Text(
+                                _name(_runtime.current['contact']).isEmpty
+                                    ? 'Pesan'
+                                    : _name(_runtime.current['contact']),
+                                style: const TextStyle(
+                                  color: Color(0xFF161923),
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
                                 ),
-                                const Text(
-                                  'sekarang',
-                                  style: TextStyle(
-                                    color: Color(0xFF576071),
-                                    fontSize: 9,
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              _text(
-                                _runtime.messages.firstOrNull?['text'] ??
-                                    'Buka ponsel untuk melanjutkan cerita',
                               ),
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFF252A37),
-                                fontSize: 12,
+                            ),
+                            const Text(
+                              'sekarang',
+                              style: TextStyle(
+                                color: Color(0xFF576071),
+                                fontSize: 9,
                               ),
                             ),
                           ],
                         ),
-                      ),
-                    ],
+                        const SizedBox(height: 3),
+                        Text(
+                          _text(
+                            _runtime.messages.firstOrNull?['text'] ??
+                                'Buka ponsel untuk melanjutkan cerita',
+                          ),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF252A37),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
+                ],
               ),
             ),
           ),
-          const SizedBox(height: 28),
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 30),
-            child: Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                _lockShortcut(
-                  _flashlight
-                      ? Icons.flashlight_on
-                      : Icons.flashlight_on_outlined,
-                  () => setState(() => _flashlight = !_flashlight),
-                ),
-                const Expanded(
-                  child: Text(
-                    'Ketuk untuk membuka',
-                    maxLines: 2,
-                    textAlign: TextAlign.center,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(color: Colors.white70, fontSize: 11),
-                  ),
-                ),
-                _lockShortcut(Icons.camera_alt_outlined, () {
-                  if (_unlocked) {
-                    _open('camera');
-                  } else {
-                    setState(() => _screen = 'passcode');
-                  }
-                }),
-              ],
-            ),
-          ),
-          const SizedBox(height: 12),
-        ],
+        ),
       ),
-    ),
+      const SizedBox(height: 28),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 30),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            _lockShortcut(
+              _flashlight ? Icons.flashlight_on : Icons.flashlight_on_outlined,
+              () => setState(() => _flashlight = !_flashlight),
+            ),
+            const Expanded(
+              child: Text(
+                'Ketuk untuk membuka',
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(color: Colors.white70, fontSize: 11),
+              ),
+            ),
+            _lockShortcut(Icons.camera_alt_outlined, () {
+              if (_unlocked) {
+                _open('camera');
+              } else {
+                setState(() => _screen = 'passcode');
+              }
+            }),
+          ],
+        ),
+      ),
+      const SizedBox(height: 12),
+    ],
   );
   Widget _lockShortcut(IconData icon, VoidCallback onPressed) => IconButton(
     onPressed: onPressed,
@@ -1443,6 +1457,7 @@ class _ModernCanonicalPhonePlayerState
               id;
     dock.removeWhere((id) => !used.add(appIdentity(id)));
     home.removeWhere((id) => !used.add(appIdentity(id)));
+    final scaledAppLabel = MediaQuery.textScalerOf(context).scale(11);
     return Column(
       children: [
         Expanded(
@@ -1462,11 +1477,16 @@ class _ModernCanonicalPhonePlayerState
                   ],
                 ),
               const SizedBox(height: 16),
-              GridView.count(
-                crossAxisCount: 4,
-                childAspectRatio: .75,
-                mainAxisSpacing: 18,
-                crossAxisSpacing: 8,
+              GridView(
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 4,
+                  childAspectRatio: .75,
+                  mainAxisExtent: widget.isTestRig && scaledAppLabel > 16
+                      ? 56 + scaledAppLabel * 1.3
+                      : null,
+                  mainAxisSpacing: 18,
+                  crossAxisSpacing: 8,
+                ),
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 children: home.map((id) => _appIcon(id)).toList(),

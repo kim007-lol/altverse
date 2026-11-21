@@ -24,6 +24,20 @@ import { DetailEditor, CastEditor } from "./detail-editor";
 import { SceneEditor } from "./scene-editor";
 import { AppEditor } from "./app-editor";
 import s from "./modern-studio.module.css";
+
+function primaryTextColor(accent: string): string {
+  const hex = /^#([0-9a-f]{6})$/i.exec(accent)?.[1];
+  if (!hex) return "#fff";
+  const channel = (offset: number) => {
+    const value = Number.parseInt(hex.slice(offset, offset + 2), 16) / 255;
+    return value <= 0.04045
+      ? value / 12.92
+      : ((value + 0.055) / 1.055) ** 2.4;
+  };
+  const luminance = 0.2126 * channel(0) + 0.7152 * channel(2) + 0.0722 * channel(4);
+  // Use the foreground with the higher WCAG contrast against this accent.
+  return luminance > Math.sqrt(0.05 * 1.05) - 0.05 ? "#000" : "#fff";
+}
 const steps = ["Detail", "Karakter", "Tulis cerita", "Coba baca", "Terbitkan"];
 export function ModernStudio() {
   const params = useParams();
@@ -83,6 +97,7 @@ export function ModernStudio() {
     "--m-muted": tokens.textSecondary,
     "--m-line": tokens.border,
     "--m-accent": tokens.accent,
+    "--m-on-accent": primaryTextColor(tokens.accent),
     "--m-danger": tokens.danger,
     "--font-display": tokens.fontDisplay,
   } as React.CSSProperties;

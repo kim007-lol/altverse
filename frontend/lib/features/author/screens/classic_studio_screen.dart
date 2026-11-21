@@ -28,9 +28,10 @@ import '../studio/classic_qc_carousel_sheet.dart';
 import '../studio/classic_slide_canvas.dart';
 import '../studio/classic_studio_logic.dart';
 import '../studio/classic_studio_sheets.dart';
+import '../studio/classic_studio_theme.dart';
 import '../studio/classic_message_editor.dart';
 
-class ClassicStudioScreen extends StatefulWidget {
+class ClassicStudioScreen extends StatelessWidget {
   final int seriesId;
   final int episodeId;
   final String episodeTitle;
@@ -49,10 +50,26 @@ class ClassicStudioScreen extends StatefulWidget {
   });
 
   @override
-  State<ClassicStudioScreen> createState() => _ClassicStudioScreenState();
+  Widget build(BuildContext context) =>
+      ClassicStudioTheme(child: _ClassicStudioContent(this));
 }
 
-class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
+class _ClassicStudioContent extends StatefulWidget {
+  const _ClassicStudioContent(this.screen);
+
+  final ClassicStudioScreen screen;
+  int get seriesId => screen.seriesId;
+  int get episodeId => screen.episodeId;
+  String get episodeTitle => screen.episodeTitle;
+  dynamic get initialAuScript => screen.initialAuScript;
+  dynamic get initialCharacters => screen.initialCharacters;
+  ClassicLocalDraft? get playgroundDraft => screen.playgroundDraft;
+
+  @override
+  State<_ClassicStudioContent> createState() => _ClassicStudioScreenState();
+}
+
+class _ClassicStudioScreenState extends State<_ClassicStudioContent> {
   static const List<Map<String, String>> _chatSkins = [
     {'id': 'imessage_glass', 'label': 'iMessage Glass'},
     {'id': 'imessage', 'label': 'iMessage Classic'},
@@ -1602,6 +1619,30 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
     if (url is String) setState(() => _composerPhotos.add(url));
   }
 
+  void _openCarouselPreview() {
+    showDialog<void>(
+      context: context,
+      builder: (_) => Dialog.fullscreen(
+        backgroundColor: const Color(0xFF0E1017),
+        child: SafeArea(
+          child: ClassicQcCarouselPreviewSheet(
+            title: 'QC Carousel Slide',
+            aspectRatio: _aspectRatio,
+            watermarkText: _watermarkCtrl.text,
+            panels: _panels,
+            cast: _cast,
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _undo() => setState(() => _history = _history.undo());
+
+  void _redo() => setState(() => _history = _history.redo());
+
+  void _togglePreview() => setState(() => _isPreviewMode = !_isPreviewMode);
+
   @override
   Widget build(BuildContext context) {
     final cur = _selectedPanel;
@@ -1618,17 +1659,41 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
         : (cur['panel_uid'] ?? cur['client_uid'] ?? '$_selectedIdx').toString();
     final curErr = curKey.isNotEmpty ? _panelErrors[curKey] : null;
     final compact = MediaQuery.sizeOf(context).width < 760;
+    final toolbarButtonStyle = TextButton.styleFrom(
+      minimumSize: const Size(48, 48),
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700),
+    );
+    final saveAction = TextButton(
+      style: toolbarButtonStyle,
+      onPressed: _loading || _saving ? null : _syncAndRenderDirty,
+      child: Text(_saving ? 'Menyimpan…' : 'Simpan'),
+    );
+    final publishAction = TextButton(
+      style: toolbarButtonStyle,
+      onPressed: _loading || _saving ? null : _publishEpisode,
+      child: const Text('Publish'),
+    );
     return Scaffold(
       backgroundColor: const Color(0xFF0D0F14),
       appBar: AppBar(
         backgroundColor: const Color(0xFF12151E),
         foregroundColor: Colors.white,
+        centerTitle: false,
+        titleSpacing: compact ? 8 : null,
         title: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(widget.episodeTitle, style: const TextStyle(fontSize: 15)),
+            Text(
+              widget.episodeTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(fontSize: 15, color: Colors.white),
+            ),
             Text(
               statusSubtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 11,
                 color: _panelErrors.isNotEmpty
@@ -1638,73 +1703,71 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
             ),
           ],
         ),
+        bottom: compact
+            ? PreferredSize(
+                preferredSize: const Size.fromHeight(48),
+                child: Row(
+                  children: [
+                    Expanded(child: saveAction),
+                    Expanded(child: publishAction),
+                  ],
+                ),
+              )
+            : null,
         actions: [
-          IconButton(
-            onPressed: _history.past.isEmpty
-                ? null
-                : () => setState(() => _history = _history.undo()),
-            icon: const Icon(Icons.undo_rounded),
-          ),
-          IconButton(
-            onPressed: _history.future.isEmpty
-                ? null
-                : () => setState(() => _history = _history.redo()),
-            icon: const Icon(Icons.redo_rounded),
-          ),
-          IconButton(
-            onPressed: _openOutlineQuickPaste,
-            icon: const Icon(Icons.assignment_outlined),
-            tooltip: 'Quick Paste Outline',
-          ),
-          IconButton(
-            onPressed: cur == null || _saving || _exportingZip
-                ? null
-                : _exportSingleSlidePng,
-            icon: const Icon(Icons.download_outlined),
-            tooltip: 'Unduh / Bagikan PNG Slide Ini',
-          ),
-          IconButton(
-            onPressed: _panels.isEmpty
-                ? null
-                : () {
-                    showDialog<void>(
-                      context: context,
-                      builder: (ctx) => Dialog.fullscreen(
-                        backgroundColor: const Color(0xFF0E1017),
-                        child: SafeArea(
-                          child: ClassicQcCarouselPreviewSheet(
-                            title: 'QC Carousel Slide',
-                            aspectRatio: _aspectRatio,
-                            watermarkText: _watermarkCtrl.text,
-                            panels: _panels,
-                            cast: _cast,
-                          ),
-                        ),
-                      ),
-                    );
-                  },
-            icon: const Icon(Icons.view_carousel_rounded),
-            tooltip: 'QC Carousel Pembaca',
-          ),
-          IconButton(
-            onPressed: () => setState(() => _isPreviewMode = !_isPreviewMode),
-            icon: Icon(
-              _isPreviewMode ? Icons.edit_outlined : Icons.visibility_outlined,
+          if (!compact) ...[
+            IconButton(
+              onPressed: _history.past.isEmpty ? null : _undo,
+              icon: const Icon(Icons.undo_rounded),
+              tooltip: 'Urungkan perubahan',
             ),
-            tooltip: 'Pratinjau Pembaca',
-          ),
-          TextButton(
-            onPressed: _saving ? null : _syncAndRenderDirty,
-            child: Text(_saving ? '...' : 'Simpan'),
-          ),
-          TextButton(
-            onPressed: _saving ? null : _publishEpisode,
-            child: const Text('Publish'),
-          ),
+            IconButton(
+              onPressed: _history.future.isEmpty ? null : _redo,
+              icon: const Icon(Icons.redo_rounded),
+              tooltip: 'Ulangi perubahan',
+            ),
+            IconButton(
+              onPressed: _openOutlineQuickPaste,
+              icon: const Icon(Icons.assignment_outlined),
+              tooltip: 'Quick Paste Outline',
+            ),
+            IconButton(
+              onPressed: cur == null || _saving || _exportingZip
+                  ? null
+                  : _exportSingleSlidePng,
+              icon: const Icon(Icons.download_outlined),
+              tooltip: 'Unduh / Bagikan PNG Slide Ini',
+            ),
+            IconButton(
+              onPressed: _panels.isEmpty ? null : _openCarouselPreview,
+              icon: const Icon(Icons.view_carousel_rounded),
+              tooltip: 'QC Carousel Pembaca',
+            ),
+            IconButton(
+              onPressed: _togglePreview,
+              icon: Icon(
+                _isPreviewMode
+                    ? Icons.edit_outlined
+                    : Icons.visibility_outlined,
+              ),
+              tooltip: 'Pratinjau Pembaca',
+            ),
+          ],
+          if (!compact) ...[saveAction, publishAction],
           PopupMenuButton<String>(
             tooltip: 'Menu Lanjutan',
             onSelected: (val) {
-              if (val == 'single_png') {
+              if (val == 'undo') {
+                _undo();
+              } else if (val == 'redo') {
+                _redo();
+              } else if (val == 'outline') {
+                _openOutlineQuickPaste();
+              } else if (val == 'carousel') {
+                _openCarouselPreview();
+              } else if (val == 'preview') {
+                _togglePreview();
+              } else if (val == 'single_png') {
                 _exportSingleSlidePng();
               } else if (val == 'promo_zip') {
                 _exportPromoPackZip();
@@ -1726,6 +1789,33 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
               }
             },
             itemBuilder: (_) => [
+              if (compact) ...[
+                PopupMenuItem(
+                  value: 'undo',
+                  enabled: _history.past.isNotEmpty,
+                  child: const Text('Urungkan perubahan'),
+                ),
+                PopupMenuItem(
+                  value: 'redo',
+                  enabled: _history.future.isNotEmpty,
+                  child: const Text('Ulangi perubahan'),
+                ),
+                const PopupMenuItem(
+                  value: 'outline',
+                  child: Text('Tempel outline'),
+                ),
+                PopupMenuItem(
+                  value: 'carousel',
+                  enabled: _panels.isNotEmpty,
+                  child: const Text('QC Carousel Pembaca'),
+                ),
+                PopupMenuItem(
+                  value: 'preview',
+                  child: Text(
+                    _isPreviewMode ? 'Kembali ke Editor' : 'Pratinjau Pembaca',
+                  ),
+                ),
+              ],
               const PopupMenuItem(
                 value: 'episode_music',
                 child: Text('Musik latar episode'),
@@ -2614,6 +2704,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                                 : skinOptions.first['id']!;
                             return DropdownButton<String>(
                               value: activeSkin,
+                              isExpanded: true,
                               dropdownColor: const Color(0xFF1C202B),
                               style: const TextStyle(color: Colors.white),
                               items: skinOptions
@@ -2728,8 +2819,9 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            Wrap(
+                              spacing: 8,
+                              crossAxisAlignment: WrapCrossAlignment.center,
                               children: [
                                 const Text(
                                   'Rasio Episode & Status Bar',
@@ -2776,6 +2868,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                                 Expanded(
                                   child: DropdownButtonFormField<String>(
                                     initialValue: _aspectRatio,
+                                    isExpanded: true,
                                     dropdownColor: const Color(0xFF1C202B),
                                     style: const TextStyle(
                                       color: Colors.white,
@@ -2828,6 +2921,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                                     initialValue: messageArea == 'sms'
                                         ? 'sms'
                                         : 'imessage',
+                                    isExpanded: true,
                                     dropdownColor: const Color(0xFF1C202B),
                                     style: const TextStyle(
                                       color: Colors.white,
@@ -2977,6 +3071,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                                             network == 'Wi-Fi'
                                         ? network
                                         : 'Wi-Fi',
+                                    isExpanded: true,
                                     dropdownColor: const Color(0xFF1C202B),
                                     style: const TextStyle(
                                       color: Colors.white,
@@ -3012,6 +3107,7 @@ class _ClassicStudioScreenState extends State<ClassicStudioScreen> {
                                 Expanded(
                                   child: DropdownButtonFormField<int>(
                                     initialValue: signalBars,
+                                    isExpanded: true,
                                     dropdownColor: const Color(0xFF1C202B),
                                     style: const TextStyle(
                                       color: Colors.white,

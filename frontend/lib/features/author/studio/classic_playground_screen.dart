@@ -9,6 +9,7 @@ import '../../../core/services/auth_provider.dart';
 import '../screens/classic_studio_screen.dart';
 import 'classic_local_draft.dart';
 import 'classic_panel_tokens.dart';
+import 'classic_studio_theme.dart';
 
 /// Offline/unauthenticated AU Classic playground ("Coba Tanpa Login").
 /// Persists edits to SharedPreferences so authors can test slides before signing in.
@@ -222,7 +223,12 @@ class _ClassicPlaygroundScreenState extends State<ClassicPlaygroundScreen> {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) =>
+      ClassicStudioTheme(child: Builder(builder: _buildPlayground));
+
+  Widget _buildPlayground(BuildContext context) {
+    final theme = Theme.of(context);
+    final compact = MediaQuery.sizeOf(context).width < 400;
     final auth = context.watch<AuthProvider>();
     final palette = ClassicPanelTokens.chatPalette(_skin, dark: _darkTheme);
     final spec = ClassicPanelTokens.ratioSpec(_aspectRatio);
@@ -235,14 +241,26 @@ class _ClassicPlaygroundScreenState extends State<ClassicPlaygroundScreen> {
       appBar: AppBar(
         backgroundColor: const Color(0xFF151822),
         foregroundColor: Colors.white,
-        title: const Text('AU Classic Playground'),
+        titleSpacing: compact ? 8 : null,
+        title: Text(
+          'AU Classic Playground',
+          maxLines: compact ? 2 : 1,
+          overflow: TextOverflow.ellipsis,
+        ),
         actions: [
           TextButton.icon(
             onPressed: _loading || _syncing
                 ? null
                 : () => unawaited(_continue(auth)),
             icon: const Icon(Icons.cloud_upload_outlined, size: 18),
-            label: Text(_syncing ? 'Menyiapkan...' : 'Lanjut ke Studio'),
+            label: Text(
+              _syncing
+                  ? 'Menyiapkan...'
+                  : compact
+                  ? 'Lanjut'
+                  : 'Lanjut ke Studio',
+              semanticsLabel: _syncing ? null : 'Lanjut ke Studio',
+            ),
           ),
         ],
       ),
@@ -290,10 +308,12 @@ class _ClassicPlaygroundScreenState extends State<ClassicPlaygroundScreen> {
                     Row(
                       children: [
                         Expanded(
+                          flex: 2,
                           child: DropdownButtonFormField<String>(
                             initialValue: _skin,
-                            dropdownColor: const Color(0xFF1C202B),
-                            style: const TextStyle(color: Colors.white),
+                            isExpanded: true,
+                            dropdownColor: theme.colorScheme.surface,
+                            style: theme.textTheme.bodyMedium,
                             decoration: const InputDecoration(
                               labelText: 'Skin Chat',
                               border: OutlineInputBorder(),
@@ -331,8 +351,9 @@ class _ClassicPlaygroundScreenState extends State<ClassicPlaygroundScreen> {
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: _aspectRatio,
-                            dropdownColor: const Color(0xFF1C202B),
-                            style: const TextStyle(color: Colors.white),
+                            isExpanded: true,
+                            dropdownColor: theme.colorScheme.surface,
+                            style: theme.textTheme.bodyMedium,
                             decoration: const InputDecoration(
                               labelText: 'Rasio',
                               border: OutlineInputBorder(),

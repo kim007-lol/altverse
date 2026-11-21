@@ -1376,17 +1376,17 @@ export function ClassicStudioWorkspace() {
         {/* Top Studio Toolbar */}
         <header className="sticky top-0 z-30 border-b border-white/10 bg-[#12151E]/95 px-4 py-2.5 backdrop-blur">
           <div className="mx-auto flex max-w-[1440px] flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+            <div className="flex min-w-0 max-w-full items-center gap-3">
               <button
                 type="button"
                 onClick={() => router.back()}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 hover:bg-white/5"
+                className="inline-flex size-11 shrink-0 items-center justify-center rounded-xl border border-white/10 hover:bg-white/5"
                 aria-label="Kembali"
               >
                 <ArrowLeft className="h-4 w-4" />
               </button>
-              <div>
-                <h1 className="text-sm font-semibold text-white">
+              <div className="min-w-0">
+                <h1 className="text-sm font-semibold text-white [overflow-wrap:anywhere]">
                   {episodeTitle}
                 </h1>
                 <p className="text-[11px] text-slate-400">

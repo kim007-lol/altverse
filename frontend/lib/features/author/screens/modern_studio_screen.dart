@@ -496,10 +496,18 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(
-      title: Text(widget.episodeTitle),
+  PreferredSizeWidget _appBar(BuildContext context) {
+    final width = MediaQuery.sizeOf(context).width;
+    final scaledLabel = MediaQuery.textScalerOf(context).scale(14);
+    final compact = width < 400 || (width < 560 && scaledLabel > 20);
+    return AppBar(
+      leadingWidth: compact ? 48 : null,
+      titleSpacing: compact ? 8 : null,
+      title: Text(
+        widget.episodeTitle,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
       actions: [
         IconButton(
           tooltip: 'Teman Diskusi AI',
@@ -511,10 +519,17 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
           onPressed: () => _tabs.animateTo(3),
           icon: const Icon(Icons.play_circle_outline),
         ),
-        TextButton(
-          onPressed: _saving ? null : _save,
-          child: Text(_saving ? 'Menyimpan...' : 'Simpan draf'),
-        ),
+        if (compact)
+          IconButton(
+            tooltip: _saving ? 'Menyimpan draf' : 'Simpan draf',
+            onPressed: _saving ? null : _save,
+            icon: const Icon(Icons.save_outlined),
+          )
+        else
+          TextButton(
+            onPressed: _saving ? null : _save,
+            child: Text(_saving ? 'Menyimpan...' : 'Simpan draf'),
+          ),
       ],
       bottom: TabBar(
         controller: _tabs,
@@ -525,29 +540,82 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
             Tab(text: '${i + 1}. ${kModernStudioSteps[i]}'),
         ],
       ),
-    ),
+    );
+  }
+
+  Widget _draftStatus(BuildContext context) {
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 0;
+    final action = _requiresAuthorPro
+        ? TextButton(
+            onPressed: _openAuthorPro,
+            child: const Text('Lihat paket Pro'),
+          )
+        : _dirty
+        ? TextButton(
+            onPressed: _saving ? null : _save,
+            child: const Text('Sinkronkan lagi'),
+          )
+        : null;
+    final compact =
+        MediaQuery.sizeOf(context).width < 400 ||
+        MediaQuery.textScalerOf(context).scale(14) > 20;
+    final revisions = Text('Draf $_revision • Terbit $_publishedRevision');
+    return Material(
+      color: Theme.of(context).colorScheme.surfaceContainerLow,
+      child: keyboardOpen
+          ? Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 4),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Tooltip(
+                      message:
+                          '$_status. Draf $_revision • Terbit $_publishedRevision',
+                      child: Text(
+                        _status,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                  if (action != null)
+                    IconButton(
+                      tooltip: _requiresAuthorPro
+                          ? 'Lihat paket Pro'
+                          : 'Sinkronkan lagi',
+                      onPressed: _requiresAuthorPro
+                          ? _openAuthorPro
+                          : (_saving ? null : _save),
+                      icon: Icon(
+                        _requiresAuthorPro
+                            ? Icons.workspace_premium_outlined
+                            : Icons.sync,
+                      ),
+                    ),
+                ],
+              ),
+            )
+          : ListTile(
+              dense: true,
+              title: Text(_status),
+              subtitle: compact && action != null
+                  ? Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [revisions, action],
+                    )
+                  : revisions,
+              trailing: compact ? null : action,
+            ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: _appBar(context),
     body: Column(
       children: [
         if (_loading) const LinearProgressIndicator(),
-        Material(
-          color: Theme.of(context).colorScheme.surfaceContainerLow,
-          child: ListTile(
-            dense: true,
-            title: Text(_status),
-            subtitle: Text('Draf $_revision • Terbit $_publishedRevision'),
-            trailing: _requiresAuthorPro
-                ? TextButton(
-                    onPressed: _openAuthorPro,
-                    child: const Text('Lihat paket Pro'),
-                  )
-                : _dirty
-                ? TextButton(
-                    onPressed: _saving ? null : _save,
-                    child: const Text('Sinkronkan lagi'),
-                  )
-                : null,
-          ),
-        ),
+        _draftStatus(context),
         if (_recovery != null)
           MaterialBanner(
             content: const Text('Draf lokal berbeda dari versi server.'),
