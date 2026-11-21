@@ -1,6 +1,8 @@
 package repositories
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"regexp"
@@ -33,11 +35,19 @@ type statementTap struct {
 	conflict *clause.OnConflict
 }
 
+type statementTapConn struct{ deadConnPool }
+
+func (conn statementTapConn) BeginTx(context.Context, *sql.TxOptions) (gorm.ConnPool, error) {
+	return conn, nil
+}
+func (statementTapConn) Commit() error   { return nil }
+func (statementTapConn) Rollback() error { return nil }
+
 func newStatementTapDB(t *testing.T) (*gorm.DB, *statementTap) {
 	t.Helper()
 
 	tap := &statementTap{}
-	db, err := gorm.Open(postgres.New(postgres.Config{Conn: deadConnPool{}}), &gorm.Config{
+	db, err := gorm.Open(postgres.New(postgres.Config{Conn: statementTapConn{}}), &gorm.Config{
 		DryRun:                 true,
 		DisableAutomaticPing:   true,
 		SkipDefaultTransaction: true,
@@ -100,6 +110,10 @@ func TestDeviceTokenUpsertTargetsUniquePair(t *testing.T) {
 	}
 
 	sql := tap.find(t, `INSERT INTO "ntf_device_tokens"`)
+	ownerLock := tap.find(t, `FROM "usr_users"`)
+	if !strings.Contains(ownerLock, "deleted_at IS NULL") || !strings.Contains(ownerLock, "FOR UPDATE") {
+		t.Fatalf("device registration did not lock active owner: %s", ownerLock)
+	}
 	if tap.conflict == nil {
 		t.Fatal("Upsert tidak memakai clause ON CONFLICT")
 	}

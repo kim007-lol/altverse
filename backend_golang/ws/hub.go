@@ -6,11 +6,13 @@ import (
 	"log"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"aureader/backend/helper"
+	"aureader/backend/middleware"
 
 	"github.com/coder/websocket"
 	"github.com/coder/websocket/wsjson"
@@ -24,6 +26,7 @@ type wsClient struct {
 	send   chan map[string]interface{}
 	ctx    context.Context
 	cancel context.CancelFunc
+	claims *helper.Claims
 }
 
 // Hub manages all active WebSocket connections keyed by user ID.
@@ -66,18 +69,16 @@ func NewHub(rdb *redis.Client, allowedOrigins []string) *Hub {
 }
 
 // GinHandler returns a Gin-compatible handler for GET /ws.
-// Auth via JWT Bearer query param: /ws?token=<JWT>
+// Authentication uses a short-lived, single-use ticket.
 func (h *Hub) GinHandler() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		token := c.Query("token")
-		if token == "" {
-			helper.Unauthorized(c, "token query param required")
+		claims, err := consumeTicket(c.Request.Context(), h.redis, c.Query("ticket"))
+		if err != nil {
+			helper.Unauthorized(c, "Tiket notifikasi tidak berlaku.")
 			return
 		}
-
-		claims, err := helper.ParseToken(token)
-		if err != nil || claims.Type != helper.AccessToken {
-			helper.Unauthorized(c, "invalid or expired token")
+		if valid, _ := middleware.ValidateSession(c.Request.Context(), claims); !valid {
+			helper.Unauthorized(c, "Sesi notifikasi tidak berlaku.")
 			return
 		}
 		userID := uint64(claims.UserID)
@@ -101,15 +102,16 @@ func (h *Hub) GinHandler() gin.HandlerFunc {
 			send:   make(chan map[string]interface{}, 64),
 			ctx:    clientCtx,
 			cancel: clientCancel,
+			claims: claims,
 		}
 
 		h.mu.Lock()
-		if old, ok := h.clients[userID]; ok {
-			old.cancel()
-			old.conn.Close(websocket.StatusGoingAway, "replaced")
-		}
+		old := h.clients[userID]
 		h.clients[userID] = client
 		h.mu.Unlock()
+		if old != nil {
+			old.cancel()
+		}
 
 		log.Printf("[WS] User %d connected (total: %d)", userID, h.Count())
 
@@ -135,11 +137,27 @@ func (h *Hub) GinHandler() gin.HandlerFunc {
 }
 
 func (h *Hub) writePump(c *wsClient) {
+	defer c.cancel()
+	check := time.NewTicker(15 * time.Second)
+	defer check.Stop()
+	verify := func() bool {
+		ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
+		defer cancel()
+		valid, err := middleware.ValidateSession(ctx, c.claims)
+		return valid && err == nil
+	}
 	for {
 		select {
 		case <-c.ctx.Done():
 			return
+		case <-check.C:
+			if !verify() {
+				return
+			}
 		case msg := <-c.send:
+			if !verify() {
+				return
+			}
 			ctx, cancel := context.WithTimeout(c.ctx, 5*time.Second)
 			err := wsjson.Write(ctx, c.conn, msg)
 			cancel()
@@ -148,6 +166,33 @@ func (h *Hub) writePump(c *wsClient) {
 				return
 			}
 		}
+	}
+}
+
+const sessionRevocationChannel = "ws:session-revoked"
+
+// DisconnectUserSessions removes the current local connection immediately and
+// asks other instances to recheck their sessions against the database.
+func (h *Hub) DisconnectUserSessions(userID uint64) {
+	h.recheckUserSession(userID)
+	if h.redis != nil {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		defer cancel()
+		_ = h.redis.Publish(ctx, sessionRevocationChannel, strconv.FormatUint(userID, 10)).Err()
+	}
+}
+
+func (h *Hub) recheckUserSession(userID uint64) {
+	h.mu.RLock()
+	client := h.clients[userID]
+	h.mu.RUnlock()
+	if client == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(client.ctx, 3*time.Second)
+	defer cancel()
+	if valid, _ := middleware.ValidateSession(ctx, client.claims); !valid {
+		client.cancel()
 	}
 }
 
@@ -199,6 +244,9 @@ func (h *Hub) Count() int {
 // StartRedisSubscriber listens on the "notifications" pub/sub channel
 // and routes messages to the appropriate WebSocket client.
 func (h *Hub) StartRedisSubscriber(ctx context.Context) {
+	if h.redis == nil {
+		return
+	}
 	helper.SafeGo("ws-redis-subscriber", func() {
 		log.Println("[WS-SUB] Starting Redis subscriber on channel: notifications")
 		for {
@@ -208,7 +256,7 @@ func (h *Hub) StartRedisSubscriber(ctx context.Context) {
 			default:
 			}
 
-			sub := h.redis.Subscribe(ctx, "notifications")
+			sub := h.redis.Subscribe(ctx, "notifications", sessionRevocationChannel)
 			ch := sub.Channel()
 			func() {
 				defer sub.Close()
@@ -226,6 +274,12 @@ func (h *Hub) StartRedisSubscriber(ctx context.Context) {
 					case msg, ok := <-ch:
 						if !ok {
 							return
+						}
+						if msg.Channel == sessionRevocationChannel {
+							if userID, err := strconv.ParseUint(msg.Payload, 10, 64); err == nil {
+								h.recheckUserSession(userID)
+							}
+							continue
 						}
 						var payload map[string]interface{}
 						if err := json.Unmarshal([]byte(msg.Payload), &payload); err != nil {

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"aureader/backend/helper"
 	"aureader/backend/models"
 
 	"gorm.io/gorm"
@@ -208,7 +209,7 @@ func (r *seriesRepository) FindAll(f SeriesFilter) ([]models.Series, int64, erro
 		q = q.Where("cnt_series.au_type = ?", f.AuType)
 	}
 	if f.Search != "" {
-		q = q.Where("cnt_series.title ILIKE ?", "%"+f.Search+"%")
+		q = q.Where("cnt_series.title ILIKE ?", helper.ContainsILike(f.Search))
 	}
 	if f.GenreID != nil {
 		q = q.Joins("JOIN cnt_series_genres sg ON sg.series_id = cnt_series.id").

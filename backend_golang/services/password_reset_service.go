@@ -28,6 +28,7 @@ import (
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
+	"aureader/backend/middleware"
 	"aureader/backend/models"
 	"aureader/backend/repositories"
 
@@ -222,6 +223,17 @@ func (s *PasswordResetService) ConfirmReset(ctx context.Context, token, newPassw
 		return errorhandler.NewInternalError("")
 	}
 	user.Password = hashed
+	passwordAuth := true
+	user.PasswordAuth = &passwordAuth
+	if repo, ok := s.users.(interface {
+		ResetAccountPassword(context.Context, uint64, string) error
+	}); ok {
+		if err := repo.ResetAccountPassword(ctx, user.ID, hashed); err != nil {
+			return errorhandler.NewInternalError("")
+		}
+		middleware.NotifySessionRevoked(user.ID)
+		return nil
+	}
 	if err := s.users.Update(user); err != nil {
 		return errorhandler.NewInternalError("")
 	}

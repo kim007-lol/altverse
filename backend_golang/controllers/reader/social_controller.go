@@ -1,6 +1,7 @@
 package reader
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
+	"gorm.io/gorm/clause"
 )
 
 type SocialController struct {
@@ -184,6 +186,10 @@ func (h *SocialController) GetFollowing(c *gin.Context) {
 	userID, err := strconv.ParseUint(c.Param("id"), 10, 64)
 	if err != nil {
 		helper.BadRequest(c, "invalid user id", nil)
+		return
+	}
+	if userID != uint64(middleware.GetUserID(c)) {
+		helper.Forbidden(c, "Daftar yang diikuti hanya dapat dibuka oleh pemilik akun.")
 		return
 	}
 	page, perPage := controllers.PaginationParams(c)
@@ -870,9 +876,9 @@ func (h *SocialController) CreateReport(c *gin.Context) {
 		targetType = strings.ToLower(strings.TrimSpace(req.ReportableType))
 	}
 	switch targetType {
-	case "series", "episode", "comment", "user":
+	case "series", "episode", "comment", "panel_comment", "user":
 	default:
-		helper.UnprocessableEntity(c, gin.H{"target_type": "target_type wajib diisi (series, episode, comment, atau user)."})
+		helper.UnprocessableEntity(c, gin.H{"target_type": "Jenis konten yang dilaporkan tidak didukung."})
 		return
 	}
 
@@ -886,6 +892,10 @@ func (h *SocialController) CreateReport(c *gin.Context) {
 	}
 
 	reason := strings.TrimSpace(req.Reason)
+	if reason == "" {
+		helper.UnprocessableEntity(c, gin.H{"reason": "Pilih alasan laporan."})
+		return
+	}
 	if desc := strings.TrimSpace(req.Description); desc != "" {
 		reason += ": " + desc
 	}
@@ -900,11 +910,42 @@ func (h *SocialController) CreateReport(c *gin.Context) {
 		Reason:     reason,
 		Status:     "pending",
 	}
-	if err := h.db.Create(&report).Error; err != nil {
-		helper.InternalError(c, "failed to submit report")
+	if targetType == "user" && targetID == report.ReporterID {
+		helper.BadRequest(c, "Kamu tidak bisa melaporkan akun sendiri.", nil)
 		return
 	}
-	helper.Created(c, "Report submitted", report)
+	duplicate := errors.New("pending report exists")
+	err := h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		// Serialize submissions by this reporter without altering historical reports.
+		var reporter models.User
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Select("id").Where("id = ? AND deleted_at IS NULL", report.ReporterID).Take(&reporter).Error; err != nil {
+			return err
+		}
+		tables := map[string]string{"series": "cnt_series", "episode": "cnt_episodes", "comment": "soc_comments", "panel_comment": "classic_panel_comments", "user": "usr_users"}
+		var target struct{ ID uint64 }
+		if err := tx.Table(tables[targetType]).Select("id").Where("id = ? AND deleted_at IS NULL", targetID).Take(&target).Error; err != nil {
+			return err
+		}
+		var existing models.Report
+		err := tx.Select("id").Where("reporter_id = ? AND target_type = ? AND target_id = ? AND status = 'pending'", report.ReporterID, targetType, targetID).Take(&existing).Error
+		if err == nil {
+			return duplicate
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		return tx.Create(&report).Error
+	})
+	switch {
+	case errors.Is(err, duplicate):
+		helper.Conflict(c, "Laporan kamu sedang ditinjau.")
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		helper.NotFound(c, "Konten yang dilaporkan tidak ditemukan.")
+	case err != nil:
+		helper.InternalError(c, "Laporan belum terkirim. Coba lagi.")
+	default:
+		helper.Created(c, "Laporan terkirim.", report)
+	}
 }
 
 // GetMyReports returns the current user's own submitted content reports.

@@ -4,6 +4,7 @@ import (
 	"aureader/backend/errorhandler"
 	"aureader/backend/models"
 	"aureader/backend/pkg/aiauthor"
+	"aureader/backend/pkg/moderation"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/repositories"
 	"context"
@@ -401,6 +402,10 @@ func (s *AIStudioService) processJob(parent context.Context, job *models.AIJob) 
 	var parsed aiModelOutput
 	if json.Unmarshal(output.JSON, &parsed) != nil {
 		fail("invalid_output", "Format jawaban AI belum dapat dipakai. Draf tidak diubah.")
+		return
+	}
+	if err := moderation.CheckFields(&parsed.ReplyText, &parsed.Summary, &parsed.TailText, &parsed.CanvasJSON, &parsed.BlueprintJSON, &parsed.MemoryProposalJSON); err != nil {
+		fail("provider_refused", "Jawaban AI tidak sesuai aturan komunitas. Sesuaikan permintaan lalu coba lagi.")
 		return
 	}
 	result := map[string]any{}

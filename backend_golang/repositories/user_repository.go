@@ -2,6 +2,7 @@ package repositories
 
 import (
 	"aureader/backend/models"
+	"context"
 
 	"gorm.io/gorm"
 )
@@ -69,7 +70,7 @@ func (r *userRepository) UpdateColumns(userID uint64, values map[string]any) err
 	if len(values) == 0 {
 		return nil
 	}
-	res := r.db.Model(&models.User{}).Where("id = ?", userID).Updates(values)
+	res := r.db.Model(&models.User{}).Where("id = ? AND deleted_at IS NULL", userID).Updates(values)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -125,6 +126,26 @@ func (r *userRepository) DeleteRefreshToken(jti string) error {
 
 func (r *userRepository) DeleteAllRefreshTokens(userID uint64) error {
 	return r.db.Where("user_id = ?", userID).Delete(&models.RefreshToken{}).Error
+}
+
+// ResetAccountPassword sets a new credential and invalidates existing sessions
+// atomically. The deleted_at predicate prevents an erased account from being
+// restored by an already-open password reset flow.
+func (r *userRepository) ResetAccountPassword(ctx context.Context, userID uint64, hash string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.User{}).Where("id = ? AND deleted_at IS NULL", userID).
+			Updates(map[string]any{
+				"password": hash, "password_auth": true,
+				"token_valid_after": gorm.Expr("GREATEST(clock_timestamp(), token_valid_after + interval '1 microsecond')"),
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Where("user_id = ?", userID).Delete(&models.RefreshToken{}).Error
+	})
 }
 
 func (r *userRepository) FindPopularAuthors(limit int) ([]models.User, error) {

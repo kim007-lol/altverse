@@ -10,6 +10,7 @@ import (
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
 	"aureader/backend/models"
+	"aureader/backend/pkg/moderation"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
 	"aureader/backend/repositories"
@@ -279,6 +280,9 @@ func normalizeAndValidateSourceURL(raw *string) (*string, error) {
 }
 
 func (s *seriesService) Create(authorID uint64, input CreateSeriesInput) (*models.Series, error) {
+	if err := moderation.CheckFields(&input.Title, input.Synopsis); err != nil {
+		return nil, errorhandler.NewValidation(err.Error())
+	}
 	if err := validateOptionalMediaRef(input.CoverURL, "cover"); err != nil {
 		return nil, err
 	}
@@ -413,6 +417,9 @@ func (s *seriesService) uniqueSlugForUpdate(base string, selfID uint64, currentS
 }
 
 func (s *seriesService) Update(id, authorID uint64, input UpdateSeriesInput) (*models.Series, error) {
+	if err := moderation.CheckFields(input.Title, input.Synopsis); err != nil {
+		return nil, errorhandler.NewValidation(err.Error())
+	}
 	if err := validateOptionalMediaRef(input.CoverURL, "cover"); err != nil {
 		return nil, err
 	}

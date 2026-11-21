@@ -299,9 +299,24 @@ func Load() *Config {
 		if err := productionJWTSecretError(App.JWTSecret); err != nil {
 			log.Fatalf("[CONFIG] %v", err)
 		}
+		if err := productionAllowedOriginsError(App.AllowedOrigins); err != nil {
+			log.Fatalf("[CONFIG] %v", err)
+		}
 	}
 
 	return App
+}
+
+func productionAllowedOriginsError(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		origin := strings.TrimSpace(part)
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+			u.User != nil || u.Path != "" || strings.ContainsAny(origin, "*?#") {
+			return errors.New("ALLOWED_ORIGINS production harus berisi daftar origin HTTPS tanpa wildcard atau path")
+		}
+	}
+	return nil
 }
 
 // productionJWTSecretError menolak secret yang tidak layak untuk production:

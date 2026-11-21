@@ -26,7 +26,7 @@ func captureCreateSQL(t *testing.T, db *gorm.DB) *[]string {
 // Model yang tidak punya nilai. Akibatnya switch-role tidak pernah menyimpan
 // profil, dan akun tidak pernah dianggap punya profil author.
 func TestRoleProfileUpsertEmitsInsertOnConflict(t *testing.T) {
-	db, _ := newDryRunDB(t)
+	db, _ := newStatementTapDB(t)
 	stmts := captureCreateSQL(t, db)
 
 	if err := NewRoleProfileRepository(db).Upsert(7, "author", map[string]any{
@@ -54,7 +54,7 @@ func TestRoleProfileUpsertEmitsInsertOnConflict(t *testing.T) {
 // tanpa mengisi profil apa pun tetap harus membuat baris, karena keberadaan
 // baris itulah yang menandai akun punya profil author.
 func TestRoleProfileUpsertWithEmptyValuesStillCreatesRow(t *testing.T) {
-	db, _ := newDryRunDB(t)
+	db, _ := newStatementTapDB(t)
 	stmts := captureCreateSQL(t, db)
 
 	if err := NewRoleProfileRepository(db).Upsert(8, "reader", map[string]any{}); err != nil {

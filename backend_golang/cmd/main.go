@@ -94,7 +94,7 @@ func main() {
 	// gagal tertutup (503) dan tombol Google di aplikasi tidak pernah bisa masuk.
 	authSvc := services.NewAuthService(userRepo,
 		services.WithSocialAccountStore(services.NewSocialAccountStore(db)),
-		services.WithRoleProfiles(roleProfileRepo))
+		services.WithRoleProfiles(roleProfileRepo), services.WithSessionDB(db))
 	// Google Sign-In hidup dalam keadaan MATI selama kredensial kosong:
 	// Enabled() false, /auth/google/config tetap 200 {enabled:false}, tiga
 	// endpoint alur membalas 503, dan tidak ada satu pun koneksi jaringan dibuat.
@@ -195,6 +195,9 @@ func main() {
 	// Dipasang dari klien R2 yang sama: dulu proxy membuat klien kedua sehingga
 	// konfigurasi bucket bisa berbeda tanpa ketahuan.
 	imageCtrl := sharedCtrl.NewImageProxyController(storage, cfg.ImageCacheMB)
+	if imageCtrl != nil {
+		imageCtrl.WithEpisodeMediaGuard(db, unlockSvc)
+	}
 
 	mediaRepo := repositories.NewMediaObjectRepository(db)
 
@@ -244,6 +247,7 @@ func main() {
 	}
 
 	authCtrl := sharedCtrl.NewAuthController(authSvc, userRepo, activitySvc)
+	middleware.SetUserStatusChecker(middleware.UserStatusFromDB(db))
 	if rdb != nil {
 		authCtrl.SetRedis(rdb)
 		middleware.SetTokenBlacklistRedis(rdb)
@@ -324,7 +328,7 @@ func main() {
 		_ = r.SetTrustedProxies([]string{"127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"})
 	}
 	r.Use(gin.Recovery())
-	r.Use(gin.Logger())
+	r.Use(gin.LoggerWithConfig(gin.LoggerConfig{SkipPaths: []string{"/ws"}}))
 	r.Use(middleware.SecurityHeaders())
 	r.Use(middleware.SanitizeAndBotGuard())
 
@@ -385,12 +389,13 @@ func main() {
 		{Name: "database", Check: func(probeCtx context.Context) error { return sqlDB.PingContext(probeCtx) }},
 		{Name: "redis", Check: func(probeCtx context.Context) error { return rdb.Ping(probeCtx).Err() }},
 	}, 0, queueSnapshot)
-	r.GET("/health/ready", ready.Handle)
+	r.GET("/health/ready", middleware.Auth(), middleware.AdminOnly(), ready.Handle)
 
 	// ── WebSocket hub ─────────────────────────────────────────────────────────
 	wsHub := ws.NewHub(rdb, allowedOrigins)
+	middleware.SetSessionDisconnectHook(wsHub.DisconnectUserSessions)
 	r.GET("/ws", wsHub.GinHandler())
-	r.GET("/ws/stats", wsHub.StatsHandler())
+	r.GET("/ws/stats", middleware.Auth(), middleware.AdminOnly(), wsHub.StatsHandler())
 
 	// ── Background services (require context for graceful shutdown) ───────────
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)

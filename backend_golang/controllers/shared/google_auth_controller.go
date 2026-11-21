@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/url"
@@ -109,7 +110,10 @@ func (h *GoogleAuthController) SignIn(c *gin.Context) {
 		// IdToken, bukan IDToken: validator memakai nama field Go, dan
 		// helper.toSnake mengubah "IDToken" menjadi "i_d_token". Nama ini
 		// membuat key error binding konsisten dengan JSON body ("id_token").
-		IdToken string `json:"id_token" binding:"required"`
+		IdToken      string `json:"id_token" binding:"required"`
+		Signup       *bool  `json:"signup"`
+		TosAccepted  bool   `json:"tos_accepted"`
+		AgeConfirmed bool   `json:"age_confirmed"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
@@ -124,7 +128,17 @@ func (h *GoogleAuthController) SignIn(c *gin.Context) {
 		return
 	}
 
-	result, err := h.google.SignInWithIDToken(c.Request.Context(), idToken)
+	var result *services.GoogleLoginResult
+	var err error
+	if withConsent, ok := h.google.(interface {
+		SignInWithConsent(context.Context, string, services.GoogleSignupConsent) (*services.GoogleLoginResult, error)
+	}); ok {
+		result, err = withConsent.SignInWithConsent(c.Request.Context(), idToken, services.GoogleSignupConsent{
+			Signup: req.Signup, TosAccepted: req.TosAccepted, AgeConfirmed: req.AgeConfirmed,
+		})
+	} else {
+		result, err = h.google.SignInWithIDToken(c.Request.Context(), idToken)
+	}
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return

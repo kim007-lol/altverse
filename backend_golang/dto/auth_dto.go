@@ -6,9 +6,16 @@ type RegisterRequest struct {
 	Email    string `json:"email"    binding:"required,email"`
 	Password string `json:"password" binding:"required,min=8"`
 	// Klien punya pilihan daftar sebagai author. Role admin hanya lewat seeder.
-	Role    string `json:"role"     binding:"omitempty,oneof=reader author"`
-	PenName string `json:"pen_name" binding:"omitempty,max=255"`
-	Bio     string `json:"bio"      binding:"omitempty,max=2000"`
+	Role         string `json:"role"     binding:"omitempty,oneof=reader author"`
+	PenName      string `json:"pen_name" binding:"omitempty,max=255"`
+	Bio          string `json:"bio"      binding:"omitempty,max=2000"`
+	TosAccepted  bool   `json:"tos_accepted"`
+	AgeConfirmed bool   `json:"age_confirmed"`
+}
+
+type DeleteAccountRequest struct {
+	Password     string `json:"password" binding:"omitempty,max=72"`
+	Confirmation string `json:"confirmation" binding:"omitempty,max=20"`
 }
 
 type LoginRequest struct {

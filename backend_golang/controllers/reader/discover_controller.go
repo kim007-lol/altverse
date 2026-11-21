@@ -4,11 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"aureader/backend/config"
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
@@ -425,12 +427,12 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 	isSelf := viewerID == authorID
 
 	var (
-		author         *models.User
-		authorErr      error
-		authorProf     models.UserRoleProfile
-		hasAuthorProf  bool
-		series         []models.Series
-		rawSupporters  []struct {
+		author        *models.User
+		authorErr     error
+		authorProf    models.UserRoleProfile
+		hasAuthorProf bool
+		series        []models.Series
+		rawSupporters []struct {
 			UserID     uint64  `gorm:"column:user_id"`
 			Name       string  `gorm:"column:name"`
 			PenName    *string `gorm:"column:pen_name"`
@@ -630,7 +632,8 @@ func (h *DiscoverController) Search(c *gin.Context) {
 	users := make([]userCard, 0)
 	if q != "" {
 		var rawUsers []models.User
-		h.db.Where("(name ILIKE ? OR pen_name ILIKE ?) AND role != 'admin' AND deleted_at IS NULL", "%"+q+"%", "%"+q+"%").
+		pattern := helper.ContainsILike(q)
+		h.db.Where("(name ILIKE ? OR pen_name ILIKE ?) AND role != 'admin' AND deleted_at IS NULL", pattern, pattern).
 			Limit(10).Find(&rawUsers)
 
 		authorIDs := make(map[uint64]bool, len(rawUsers))
@@ -1151,7 +1154,7 @@ func (h *DiscoverController) GetSearchSuggestions(c *gin.Context) {
 	}
 	titles := make([]string, 0)
 	h.db.Model(&models.Series{}).
-		Where("title ILIKE ? AND status <> 'draft' AND deleted_at IS NULL", "%"+q+"%").
+		Where("title ILIKE ? AND status <> 'draft' AND deleted_at IS NULL", helper.ContainsILike(q)).
 		Limit(8).Pluck("title", &titles)
 	helper.OK(c, "Suggestions fetched", gin.H{"data": titles})
 }
@@ -1300,6 +1303,9 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 	}()
 	go func() {
 		defer wg.Done()
+		if !isSelf {
+			return
+		}
 		h.db.Table("soc_follows f").
 			Select("u.id, u.name, COALESCE(NULLIF(rp.pen_name, ''), NULLIF(rp.display_name, ''), u.pen_name) AS pen_name, rp.display_name, COALESCE(NULLIF(rp.avatar_url, ''), u.avatar_url) AS avatar_url, u.author_tier").
 			Joins("JOIN usr_users u ON u.id = f.followed_id").
@@ -1411,13 +1417,13 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 		calcLevel = target.Level
 	}
 
-	helper.OK(c, "Reader profile fetched", gin.H{
+	profile := gin.H{
 		"id":                 target.ID,
 		"name":               displayName,
 		"username":           readerUsername,
 		"pen_name":           nil,
-		"avatar_url":         readerAvatar,
-		"banner_url":         readerBanner,
+		"avatar_url":         readerProfileMediaURL(readerAvatar),
+		"banner_url":         readerProfileMediaURL(readerBanner),
 		"bio":                readerBio,
 		"social_links":       readerSocial,
 		"level":              calcLevel,
@@ -1431,19 +1437,35 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 		"nameplate_id":       target.NameplateID,
 		"author_tier":        target.AuthorTier,
 		"is_author_pro":      target.IsAuthorPro(),
-		"author_pro_until":   target.AuthorProUntil,
 		"has_author_profile": hasAuthorProfile,
 		// Reader tidak memiliki fitur pengikut / tidak dapat di-follow.
-		"followers_count":   int64(0),
-		"following_count":   followingCount,
-		"bookmarks_count":   bookmarksCount,
-		"unlocked_count":    unlockedCount,
-		"badges":            badges,
-		"following_authors": followingAuthors,
-		"is_following":      false,
-		"is_self":           isSelf,
-		"joined_at":         target.CreatedAt,
-	})
+		"followers_count": int64(0),
+		"following_count": followingCount,
+		"badges":          badges,
+		"is_following":    false,
+		"is_self":         isSelf,
+		"joined_at":       target.CreatedAt,
+	}
+	if isSelf {
+		profile["author_pro_until"] = target.AuthorProUntil
+		profile["bookmarks_count"] = bookmarksCount
+		profile["unlocked_count"] = unlockedCount
+		profile["following_authors"] = followingAuthors
+	}
+	helper.OK(c, "Reader profile fetched", profile)
+}
+
+func readerProfileMediaURL(value *string) *string {
+	if value == nil || config.App == nil || config.App.R2PublicURL == "" {
+		return value
+	}
+	parsed, err := url.Parse(*value)
+	if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(parsed.Hostname(), ".r2.dev") ||
+		(!strings.HasPrefix(parsed.Path, "/avatars/") && !strings.HasPrefix(parsed.Path, "/banners/")) {
+		return value
+	}
+	resolved := strings.TrimRight(config.App.R2PublicURL, "/") + parsed.EscapedPath()
+	return &resolved
 }
 
 func buildContinueReadingItem(entry models.ReadingHistory) gin.H {

@@ -6,6 +6,7 @@ import (
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/models"
+	"aureader/backend/pkg/moderation"
 	"aureader/backend/repositories"
 
 	"gorm.io/gorm"
@@ -140,6 +141,9 @@ func (s *userService) GetProfile(userID uint64) (*models.User, error) {
 // menulis ulang seluruh baris dari snapshot lama, sehingga kolom yang berubah
 // bersamaan (mis. `coins` dari webhook top-up) ikut kembali ke nilai lama.
 func (s *userService) UpdateProfile(userID uint64, input UpdateProfileInput) (*models.User, error) {
+	if err := moderation.CheckFields(input.Bio); err != nil {
+		return nil, errorhandler.NewValidation(err.Error())
+	}
 	currentUser, err := s.userRepo.FindByID(userID)
 	if err != nil {
 		return nil, errorhandler.NewNotFound("Pengguna tidak ditemukan.")

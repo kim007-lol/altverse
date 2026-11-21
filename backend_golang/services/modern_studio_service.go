@@ -256,6 +256,10 @@ func (s *episodeService) VerifyEpisodePasscode(seriesID, episodeID uint64, pin s
 }
 
 func (s *episodeService) VerifyPublishedModernPasscode(ep *models.Episode, pin string) (modernau.Document, bool, error) {
+	return s.VerifyPublishedModernPasscodeForSubject(ep, pin, "")
+}
+
+func (s *episodeService) VerifyPublishedModernPasscodeForSubject(ep *models.Episode, pin, subject string) (modernau.Document, bool, error) {
 	if ep == nil || ep.ModernPublished == nil {
 		return nil, false, errorhandler.NewNotFound("Dokumen cerita tidak ditemukan.")
 	}
@@ -263,7 +267,8 @@ func (s *episodeService) VerifyPublishedModernPasscode(ep *models.Episode, pin s
 		return nil, false, errorhandler.NewValidation("Passcode tidak valid.")
 	}
 	now := time.Now()
-	if checkSeriesPinLocked(ep.SeriesID, now) {
+	scope := seriesPinScope{ep.SeriesID, subject}
+	if checkSeriesPinLocked(scope, now) {
 		return nil, false, &errorhandler.AppError{Code: 429, Message: "Terlalu banyak percobaan PIN. Silakan tunggu beberapa menit."}
 	}
 	doc, err := s.PublishedModern(ep)
@@ -272,7 +277,7 @@ func (s *episodeService) VerifyPublishedModernPasscode(ep *models.Episode, pin s
 	}
 	expected := modernau.Passcode(string(doc["phone"]))
 	matched := expected == "" || subtle.ConstantTimeCompare([]byte(strings.TrimSpace(pin)), []byte(expected)) == 1
-	recordSeriesPinAttempt(ep.SeriesID, matched, now)
+	recordSeriesPinAttempt(scope, matched, now)
 	if !matched {
 		return nil, false, nil
 	}

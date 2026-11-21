@@ -81,7 +81,12 @@ func (s *socialAccountStore) FindByUserID(provider string, userID uint64) (*mode
 }
 
 func (s *socialAccountStore) Create(account *models.SocialAccount) error {
-	return s.db.Create(account).Error
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		if _, err := lockSessionUser(tx, account.UserID); err != nil {
+			return err
+		}
+		return tx.Create(account).Error
+	})
 }
 
 // CreateUserWithSocialAccount membuat user lalu tautan dalam satu transaksi:
@@ -268,6 +273,16 @@ func (s *googleAuthService) WarmUpAsync() {
 
 // SignInWithIDToken memverifikasi lalu menyerahkannya ke keputusan akun.
 func (s *googleAuthService) SignInWithIDToken(ctx context.Context, idToken string) (*GoogleLoginResult, error) {
+	return s.SignInWithConsent(ctx, idToken, GoogleSignupConsent{})
+}
+
+type GoogleSignupConsent struct {
+	Signup       *bool
+	TosAccepted  bool
+	AgeConfirmed bool
+}
+
+func (s *googleAuthService) SignInWithConsent(ctx context.Context, idToken string, consent GoogleSignupConsent) (*GoogleLoginResult, error) {
 	if !s.Enabled() {
 		return nil, errorhandler.NewServiceUnavailable(msgGoogleDisabled)
 	}
@@ -276,7 +291,7 @@ func (s *googleAuthService) SignInWithIDToken(ctx context.Context, idToken strin
 	if err != nil {
 		return nil, mapGoogleVerifyError(err)
 	}
-	return s.signIn(ctx, identity)
+	return s.signIn(ctx, identity, consent)
 }
 
 func (s *googleAuthService) LinkStatus(_ context.Context, userID uint64) (*GoogleLinkStatus, error) {
@@ -401,9 +416,13 @@ func (s *googleAuthService) CompleteAuthorization(ctx context.Context, code, sta
 }
 
 // signIn adalah satu-satunya tempat identity bertemu keputusan akun.
-func (s *googleAuthService) signIn(ctx context.Context, identity *googleauth.Identity) (*GoogleLoginResult, error) {
+func (s *googleAuthService) signIn(_ context.Context, identity *googleauth.Identity, acceptance ...GoogleSignupConsent) (*GoogleLoginResult, error) {
 	if identity == nil {
 		return nil, errorhandler.NewUnauthorized("Token Google tidak valid.")
+	}
+	consent := GoogleSignupConsent{}
+	if len(acceptance) > 0 {
+		consent = acceptance[0]
 	}
 	return s.authSvc.LoginWithGoogle(GoogleLoginInput{
 		Provider:       ProviderGoogle,
@@ -412,6 +431,10 @@ func (s *googleAuthService) signIn(ctx context.Context, identity *googleauth.Ide
 		Name:           identity.Name,
 		AvatarURL:      identity.Picture,
 		EmailVerified:  identity.EmailVerified,
+		Signup:         consent.Signup,
+		TosAccepted:    consent.TosAccepted,
+		AgeConfirmed:   consent.AgeConfirmed,
+		VerifiedAt:     identity.IssuedAt.Unix(),
 	})
 }
 

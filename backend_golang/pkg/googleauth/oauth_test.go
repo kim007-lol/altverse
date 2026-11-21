@@ -683,8 +683,8 @@ func TestStateStoreSizeCapped(t *testing.T) {
 	if _, err := store.Issue(StateData{}); err != nil {
 		t.Fatalf("Issue ke-4: %v", err)
 	}
-	if got := store.Len(); got != 1 {
-		t.Errorf("setelah melewati plafon len = %d, ingin 1 (store dikosongkan ulang)", got)
+	if got := store.Len(); got != 3 {
+		t.Errorf("setelah melewati plafon len = %d, ingin 3", got)
 	}
 }
 

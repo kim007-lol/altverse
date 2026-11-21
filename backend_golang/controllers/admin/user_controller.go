@@ -91,6 +91,11 @@ func (h *UserController) ListUsers(c *gin.Context) {
 // Body: {"status": "active" | "banned"}
 func (h *UserController) UpdateUserStatus(c *gin.Context) {
 	userID := c.Param("id")
+	id, err := strconv.ParseUint(userID, 10, 64)
+	if err != nil || id == 0 {
+		helper.BadRequest(c, "ID akun tidak valid.", nil)
+		return
+	}
 
 	var body struct {
 		Status string `json:"status" binding:"required"`
@@ -100,7 +105,7 @@ func (h *UserController) UpdateUserStatus(c *gin.Context) {
 		return
 	}
 
-	if userID == strconv.FormatUint(uint64(middleware.GetUserID(c)), 10) {
+	if id == uint64(middleware.GetUserID(c)) {
 		helper.BadRequest(c, "tidak bisa mengubah status akun sendiri", nil)
 		return
 	}
@@ -113,28 +118,16 @@ func (h *UserController) UpdateUserStatus(c *gin.Context) {
 
 	// Perubahan status dan pencabutan refresh token harus bersama: akun yang
 	// di-ban tetapi refresh token-nya masih hidup bisa terus memperpanjang sesi.
-	err := h.db.Transaction(func(tx *gorm.DB) error {
-		var res *gorm.DB
+	err = h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if banning {
-			res = tx.Exec("UPDATE usr_users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", time.Now(), userID)
-		} else {
-			res = tx.Exec("UPDATE usr_users SET deleted_at = NULL WHERE id = ?", userID)
+			return services.RevokeAccountSessions(tx, id, true)
 		}
+		res := tx.Exec("UPDATE usr_users SET deleted_at = NULL WHERE id = ? AND account_erased_at IS NULL", id)
 		if res.Error != nil {
 			return res.Error
 		}
 		if res.RowsAffected == 0 {
-			// Mungkin statusnya sudah sama; bedakan dari user yang tidak ada.
-			var count int64
-			if err := tx.Table("usr_users").Where("id = ?", userID).Count(&count).Error; err != nil {
-				return err
-			}
-			if count == 0 {
-				return gorm.ErrRecordNotFound
-			}
-		}
-		if banning {
-			return tx.Exec("DELETE FROM usr_refresh_tokens WHERE user_id = ?", userID).Error
+			return gorm.ErrRecordNotFound
 		}
 		return nil
 	})
@@ -147,6 +140,9 @@ func (h *UserController) UpdateUserStatus(c *gin.Context) {
 		return
 	}
 
+	if banning {
+		middleware.NotifySessionRevoked(id)
+	}
 	helper.OK(c, "User status updated", gin.H{"user_id": userID, "status": body.Status})
 }
 

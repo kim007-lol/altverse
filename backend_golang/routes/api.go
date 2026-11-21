@@ -71,6 +71,8 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		auth.POST("/login", strict, ctrl.Auth.Login)
 		auth.POST("/refresh", strict, ctrl.Auth.Refresh)
 		auth.POST("/logout", middleware.Auth(), ctrl.Auth.Logout)
+		auth.GET("/account", middleware.Auth(), ctrl.Auth.AccountDeletionStatus)
+		auth.DELETE("/account", middleware.Auth(), strict, ctrl.Auth.DeleteAccount)
 		auth.POST("/logout-all", middleware.Auth(), ctrl.Auth.LogoutAll)
 		// Flutter contract aliases
 		auth.GET("/me", middleware.Auth(), ctrl.Profile.Me)
@@ -88,7 +90,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		auth.POST("/google", strict, ctrl.Google.SignIn)
 		auth.GET("/google/status", middleware.Auth(), ctrl.Google.Status)
 		auth.POST("/google/link", middleware.Auth(), strict, ctrl.Google.Link)
-		auth.GET("/google/url", ctrl.Google.AuthorizeURL)
+		auth.GET("/google/url", strict, ctrl.Google.AuthorizeURL)
 		auth.GET("/google/callback", ctrl.Google.Callback)
 
 		// ── Lupa password (reset lewat email) ─────────────────────────────────
@@ -99,7 +101,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 		if ctrl.PasswordReset != nil {
 			auth.POST("/forgot-password", strict, ctrl.PasswordReset.ForgotPassword)
 			auth.POST("/reset-password", strict, ctrl.PasswordReset.ResetPassword)
-			auth.GET("/reset-password/validate", ctrl.PasswordReset.ValidateResetToken)
+			auth.GET("/reset-password/validate", strict, ctrl.PasswordReset.ValidateResetToken)
 		}
 	}
 
@@ -161,6 +163,7 @@ func Register(r *gin.Engine, ctrl Controllers) {
 
 	// ── Authenticated: Reader ────────────────────────────────────────────────
 	authed := v1.Group("", middleware.Auth())
+	authed.POST("/ws/ticket", middleware.Limit(middleware.BucketAPI), ctrl.Auth.IssueWebSocketTicket)
 	writeLim := middleware.Limit(middleware.BucketWrite)
 	finLim := middleware.Limit(middleware.BucketFinancial)
 	{
@@ -469,7 +472,8 @@ func Register(r *gin.Engine, ctrl Controllers) {
 	if ctrl.Image != nil {
 		images := middleware.Limit(middleware.BucketImage)
 		// Stats path must NOT share the /images/* catch-all prefix (Gin panics otherwise).
-		r.GET("/image-cache/stats", images, ctrl.Image.CacheStats)
-		r.GET("/images/*filepath", images, ctrl.Image.Serve)
+		r.GET("/image-cache/stats", middleware.Auth(), middleware.AdminOnly(), middleware.Limit(middleware.BucketAdmin), ctrl.Image.CacheStats)
+		r.GET("/images/*filepath", images, middleware.OptionalAuth(), ctrl.Image.Serve)
+		r.HEAD("/images/*filepath", images, middleware.OptionalAuth(), ctrl.Image.Serve)
 	}
 }

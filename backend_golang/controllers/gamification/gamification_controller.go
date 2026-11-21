@@ -276,13 +276,7 @@ func (h *Controller) GetTopSupporters(c *gin.Context) {
 			Where("u.deleted_at IS NULL AND u.role != 'admin'").
 			Group("ss.user_id, u.name, u.username, u.avatar_url")
 		base.Session(&gorm.Session{}).Order("coins_spent DESC, ss.user_id ASC").Offset(offset).Limit(perPage).Scan(&rows)
-		if len(rows) == 0 && page == 1 {
-			h.db.Table("usr_users u").
-				Select("u.id AS user_id, u.name, u.username, u.avatar_url, COALESCE(u.coins, 0) AS coins_spent").
-				Where("u.deleted_at IS NULL AND u.role != 'admin'").
-				Order("u.coins DESC, u.id ASC").Limit(perPage).Scan(&rows)
-			total = int64(len(rows))
-		} else if page == 1 && len(rows) < perPage {
+		if page == 1 && len(rows) < perPage {
 			total = int64(len(rows))
 		} else {
 			base.Session(&gorm.Session{}).Count(&total)

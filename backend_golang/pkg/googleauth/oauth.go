@@ -293,6 +293,7 @@ type StateStore struct {
 	now  func() time.Time
 	mu   sync.Mutex
 	data map[string]StateData
+	fifo []string
 }
 
 // defaultMaxState membatangi ukuran map; setiap entri kecil, tapi tanpa batas
@@ -328,13 +329,12 @@ func (s *StateStore) Issue(data StateData) (string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.purgeLocked()
-	// Tabel masih penuh setelah pembersihan: buang isinya lalu mulai lagi. State
-	// yang ikut terbuang hanya membuat satu login harus diulang - jauh lebih baik
-	// daripada memori tumbuh tanpa batas karena satu bots.
 	if len(s.data) >= s.max {
-		s.data = map[string]StateData{}
+		delete(s.data, s.fifo[0])
+		s.fifo = s.fifo[1:]
 	}
 	s.data[value] = data
+	s.fifo = append(s.fifo, value)
 	return value, nil
 }
 
@@ -387,11 +387,17 @@ func (s *StateStore) Len() int {
 // harus dijaga helper.SafeGo.
 func (s *StateStore) purgeLocked() {
 	cutoff := s.now().Add(-s.ttl)
-	for key, data := range s.data {
-		if data.CreatedAt.Before(cutoff) {
+	active := s.fifo[:0]
+	for _, key := range s.fifo {
+		data, ok := s.data[key]
+		if !ok || data.CreatedAt.Before(cutoff) {
 			delete(s.data, key)
+			continue
 		}
+		active = append(active, key)
 	}
+	clear(s.fifo[len(active):])
+	s.fifo = active
 }
 
 // RandomValue mengembalikan nonce 32 byte base64url (tanpa padding) dari

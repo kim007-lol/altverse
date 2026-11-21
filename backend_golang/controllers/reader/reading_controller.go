@@ -87,7 +87,7 @@ func (h *ReadingController) ReadEpisode(c *gin.Context) {
 	}
 
 	episodeMetadata := readerEpisodeMetadata(ep)
-	resp := gin.H{"episode": &episodeMetadata, "locked": !access.HasAccess(), "series_slug": series.Slug}
+	resp := gin.H{"episode": &episodeMetadata, "locked": !access.HasAccess(), "series_slug": series.Slug, "age_rating": series.AgeRating}
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
 	if c.IsAborted() {
 		return
@@ -168,6 +168,7 @@ func (h *ReadingController) ReadEpisodeNested(c *gin.Context) {
 		"like_count":     likeCount,
 		"episode":        &episodeMetadata,
 		"series_slug":    series.Slug,
+		"age_rating":     series.AgeRating,
 	}
 
 	h.attachAuPayload(c, resp, series, ep, access.HasAccess())
@@ -557,6 +558,12 @@ func (h *ReadingController) attachAuPayload(
 		if series.PhoneConfig != nil && *series.PhoneConfig != "" && series.AuType == "modern" {
 			sanitizedPhone = sanitizePhoneConfig(*series.PhoneConfig)
 		}
+		if sanitizedPhone["has_passcode"] == true {
+			resp["phone_config"] = lockPhoneConfig(sanitizedPhone)
+			resp["modern_passcode_required"] = true
+			resp["legacy_passcode_required"] = true
+			return
+		}
 		if series.Characters != nil {
 			resp["characters"] = json.RawMessage(*series.Characters)
 		}
@@ -736,6 +743,19 @@ func (h *ReadingController) VerifyPasscode(c *gin.Context) {
 	var ok bool
 	var document modernau.Document
 	var revision int64
+	var legacy gin.H
+	subject := "ip:" + c.ClientIP()
+	if userID := middleware.GetUserID(c); userID > 0 {
+		subject = "user:" + strconv.FormatUint(uint64(userID), 10)
+	}
+	verifySeries := func() (bool, error) {
+		if svc, supported := h.episodeSvc.(interface {
+			VerifySeriesPasscodeForSubject(uint64, string, string) (bool, error)
+		}); supported {
+			return svc.VerifySeriesPasscodeForSubject(seriesID, body.Passcode, subject)
+		}
+		return h.episodeSvc.VerifySeriesPasscode(seriesID, body.Passcode)
+	}
 	if body.EpisodeID > 0 {
 		access, accessErr := checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, uint64(middleware.GetUserID(c)), seriesID, body.EpisodeID)
 		if accessErr != nil {
@@ -765,9 +785,18 @@ func (h *ReadingController) VerifyPasscode(c *gin.Context) {
 			return
 		}
 		if ep.ModernPublished == nil {
-			// Legacy readers already received their script through GET. Keep their
-			// historical verification response instead of normalizing old payloads.
-			ok, err = h.episodeSvc.VerifySeriesPasscode(seriesID, body.Passcode)
+			ok, err = verifySeries()
+			if ok && err == nil && series.PhoneConfig != nil && sanitizePhoneConfig(*series.PhoneConfig)["has_passcode"] == true {
+				legacy = gin.H{"phone_config": sanitizePhoneConfig(*series.PhoneConfig)}
+				if series.Characters != nil && json.Valid([]byte(*series.Characters)) {
+					legacy["characters"] = json.RawMessage(*series.Characters)
+				}
+				if ep.AuScript != nil && json.Valid([]byte(*ep.AuScript)) {
+					legacy["au_script"] = json.RawMessage(*ep.AuScript)
+				} else {
+					legacy["au_script"] = json.RawMessage(`{}`)
+				}
+			}
 		} else {
 			svc, ready := h.episodeSvc.(services.ModernPublishedPasscodeService)
 			if !ready {
@@ -778,16 +807,28 @@ func (h *ReadingController) VerifyPasscode(c *gin.Context) {
 			published := *ep.ModernPublished
 			snapshot.ModernPublished = &published
 			revision = snapshot.ModernPublishedRevision
-			document, ok, err = svc.VerifyPublishedModernPasscode(&snapshot, body.Passcode)
+			if scoped, supported := svc.(interface {
+				VerifyPublishedModernPasscodeForSubject(*models.Episode, string, string) (modernau.Document, bool, error)
+			}); supported {
+				document, ok, err = scoped.VerifyPublishedModernPasscodeForSubject(&snapshot, body.Passcode, subject)
+			} else {
+				document, ok, err = svc.VerifyPublishedModernPasscode(&snapshot, body.Passcode)
+			}
 		}
 	} else {
-		ok, err = h.episodeSvc.VerifySeriesPasscode(seriesID, body.Passcode)
+		ok, err = verifySeries()
 	}
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
 	response := gin.H{"valid": ok}
+	if ok && (legacy != nil || document != nil) {
+		c.Header("Cache-Control", "private, no-store")
+	}
+	for key, value := range legacy {
+		response[key] = value
+	}
 	if ok && document != nil {
 		safe := modernau.ReaderDocument(document, revision)
 		response["reader_document"] = safe

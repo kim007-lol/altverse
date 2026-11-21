@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"aureader/backend/helper"
 
@@ -194,25 +195,72 @@ func Limit(b Bucket) gin.HandlerFunc {
 	}
 
 	instance := limiter.New(limiterStore, rate)
+	fallback := newLocalRateFallback()
+	reject := func(c *gin.Context) {
+		if b == BucketAuth || b == BucketPasscode || b == BucketFinancial || b == BucketWrite {
+			RecordStrike(c.ClientIP())
+		}
+		helper.TooManyRequests(c, retryAfterSeconds(b))
+		c.Abort()
+	}
 	mw := ginlimiter.NewMiddleware(
 		instance,
 		ginlimiter.WithKeyGetter(keyForBucket(b)),
-		ginlimiter.WithLimitReachedHandler(func(c *gin.Context) {
-			if b == BucketAuth || b == BucketPasscode || b == BucketFinancial || b == BucketWrite {
-				RecordStrike(c.ClientIP())
-			}
-			helper.TooManyRequests(c, retryAfterSeconds(b))
-			c.Abort()
-		}),
+		ginlimiter.WithLimitReachedHandler(reject),
 		ginlimiter.WithErrorHandler(func(c *gin.Context, err error) {
-			// Fail-open: Redis sempat tidak terjangkau bukan alasan untuk
-			// menghentikan reader yang sedang membaca.
-			log.Printf("[RATELIMIT] store error (request diloloskan): %v", err)
+			switch b {
+			case BucketAuth, BucketPasscode, BucketFinancial, BucketWrite, BucketAdmin, BucketUpload:
+				if !fallback.allow(subjectKey(c), rate, time.Now()) {
+					reject(c)
+					return
+				}
+			}
 			c.Next()
 		}),
 	)
 	limiterHandlers[b] = mw
 	return mw
+}
+
+type localRateWindow struct {
+	count int64
+	until time.Time
+}
+
+type localRateFallback struct {
+	mu      sync.Mutex
+	windows map[string]localRateWindow
+	sweepAt time.Time
+}
+
+func newLocalRateFallback() *localRateFallback {
+	return &localRateFallback{windows: make(map[string]localRateWindow)}
+}
+
+func (f *localRateFallback) allow(key string, rate limiter.Rate, now time.Time) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if !now.Before(f.sweepAt) {
+		for key, window := range f.windows {
+			if !now.Before(window.until) {
+				delete(f.windows, key)
+			}
+		}
+		f.sweepAt = now.Add(time.Second)
+	}
+	window, exists := f.windows[key]
+	if !exists && len(f.windows) >= 8192 {
+		return false
+	}
+	if !now.Before(window.until) {
+		window = localRateWindow{until: now.Add(rate.Period)}
+	}
+	if window.count >= rate.Limit {
+		return false
+	}
+	window.count++
+	f.windows[key] = window
+	return true
 }
 
 // keyForBucket memastikan tiap keranjang punya kunci sendiri, dan memakai ID

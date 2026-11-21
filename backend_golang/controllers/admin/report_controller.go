@@ -8,6 +8,7 @@ import (
 
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
+	"aureader/backend/middleware"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -18,6 +19,8 @@ type ReportController struct {
 	db       *gorm.DB
 	notifSvc services.NotificationService
 }
+
+var errSelfModeration = errors.New("cannot moderate own account")
 
 func NewReportController(db *gorm.DB, notif ...services.NotificationService) *ReportController {
 	var ns services.NotificationService
@@ -70,6 +73,7 @@ func (h *ReportController) ListReports(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT s.title || ' [' || s.status || CASE WHEN s.deleted_at IS NOT NULL THEN ' • TAKEDOWN' ELSE '' END || ']' FROM cnt_series s WHERE s.id = r.target_id), '[Series #' || r.target_id || ' tidak ditemukan]')
 		          WHEN 'episode' THEN COALESCE((SELECT 'Ep ' || e.episode_number || ': ' || e.title || ' (' || COALESCE(s.title, 'Series') || CASE WHEN e.deleted_at IS NOT NULL THEN ' • DIHAPUS' ELSE '' END || ')' FROM cnt_episodes e LEFT JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), '[Episode #' || r.target_id || ' tidak ditemukan]')
 		          WHEN 'comment' THEN COALESCE((SELECT '"' || LEFT(c.content, 180) || '"' FROM soc_comments c WHERE c.id = r.target_id), '[Komentar #' || r.target_id || ' sudah dihapus]')
+		          WHEN 'panel_comment' THEN COALESCE((SELECT LEFT(c.body, 180) FROM classic_panel_comments c WHERE c.id = r.target_id AND c.deleted_at IS NULL), '[Komentar panel sudah dihapus]')
 		          WHEN 'user' THEN COALESCE((SELECT u2.name || ' (' || u2.email || CASE WHEN u2.deleted_at IS NOT NULL THEN ' • BANNED' ELSE '' END || ')' FROM usr_users u2 WHERE u2.id = r.target_id), '[User #' || r.target_id || ' tidak ditemukan]')
 		          ELSE r.target_type || ' #' || r.target_id
 		        END AS target_preview,
@@ -77,6 +81,7 @@ func (h *ReportController) ListReports(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT s.author_id FROM cnt_series s WHERE s.id = r.target_id), 0)
 		          WHEN 'episode' THEN COALESCE((SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), 0)
 		          WHEN 'comment' THEN COALESCE((SELECT c.user_id FROM soc_comments c WHERE c.id = r.target_id), 0)
+		          WHEN 'panel_comment' THEN COALESCE((SELECT c.user_id FROM classic_panel_comments c WHERE c.id = r.target_id), 0)
 		          WHEN 'user' THEN r.target_id
 		          ELSE 0
 		        END AS target_user_id,
@@ -84,6 +89,7 @@ func (h *ReportController) ListReports(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT u2.name FROM cnt_series s JOIN usr_users u2 ON u2.id = s.author_id WHERE s.id = r.target_id), '')
 		          WHEN 'episode' THEN COALESCE((SELECT u2.name FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id JOIN usr_users u2 ON u2.id = s.author_id WHERE e.id = r.target_id), '')
 		          WHEN 'comment' THEN COALESCE((SELECT u2.name FROM soc_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
+		          WHEN 'panel_comment' THEN COALESCE((SELECT u2.name FROM classic_panel_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
 		          WHEN 'user' THEN COALESCE((SELECT u2.name FROM usr_users u2 WHERE u2.id = r.target_id), '')
 		          ELSE ''
 		        END AS target_user_name`).
@@ -127,8 +133,9 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 	}
 	var rep repInfo
 	var targetOwnerID uint64
+	var revokedID uint64
 
-	err := h.db.Transaction(func(tx *gorm.DB) error {
+	err := h.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Table("soc_reports").
 			Select("id, reporter_id, target_type, target_id, reason").
 			Where("id = ?", reportID).
@@ -147,6 +154,10 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 			_ = tx.Raw("SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = ?", rep.TargetID).Scan(&targetOwnerID).Error
 		case "comment":
 			_ = tx.Raw("SELECT user_id FROM soc_comments WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error
+		case "panel_comment":
+			if err := tx.Raw("SELECT user_id FROM classic_panel_comments WHERE id = ?", rep.TargetID).Scan(&targetOwnerID).Error; err != nil {
+				return err
+			}
 		case "user":
 			targetOwnerID = rep.TargetID
 		}
@@ -167,25 +178,35 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 				if err := tx.Exec("DELETE FROM soc_comments WHERE id = ? OR parent_id = ?", rep.TargetID, rep.TargetID).Error; err != nil {
 					return err
 				}
-			case "user":
-				if err := tx.Exec("UPDATE usr_users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, rep.TargetID).Error; err != nil {
+			case "panel_comment":
+				if err := tx.Exec("UPDATE classic_panel_comments SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, rep.TargetID).Error; err != nil {
 					return err
 				}
-				_ = tx.Exec("DELETE FROM usr_refresh_tokens WHERE user_id = ?", rep.TargetID).Error
+			case "user":
+				revokedID = rep.TargetID
 			}
 		}
 
 		if body.Action == "ban_user" && targetOwnerID > 0 {
-			if err := tx.Exec("UPDATE usr_users SET deleted_at = ? WHERE id = ? AND deleted_at IS NULL", now, targetOwnerID).Error; err != nil {
+			revokedID = targetOwnerID
+		}
+		if revokedID > 0 {
+			if revokedID == uint64(middleware.GetUserID(c)) {
+				return errSelfModeration
+			}
+			if err := services.RevokeAccountSessions(tx, revokedID, true); err != nil {
 				return err
 			}
-			_ = tx.Exec("DELETE FROM usr_refresh_tokens WHERE user_id = ?", targetOwnerID).Error
 		}
 
 		return tx.Exec("UPDATE soc_reports SET status = ?, updated_at = ? WHERE id = ?",
 			body.Status, now, rep.ID).Error
 	})
 	if err != nil {
+		if errors.Is(err, errSelfModeration) {
+			helper.BadRequest(c, "Tidak bisa memblokir akun sendiri.", nil)
+			return
+		}
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			helper.NotFound(c, "report not found")
 			return
@@ -193,6 +214,7 @@ func (h *ReportController) ResolveReport(c *gin.Context) {
 		helper.InternalError(c, "failed to resolve report")
 		return
 	}
+	middleware.NotifySessionRevoked(revokedID)
 
 	if h.notifSvc != nil {
 		rInfo := rep
@@ -270,6 +292,7 @@ func (h *ReportController) GetReportDetail(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT s.title || ' [' || s.status || CASE WHEN s.deleted_at IS NOT NULL THEN ' • TAKEDOWN' ELSE '' END || ']' FROM cnt_series s WHERE s.id = r.target_id), '[Series #' || r.target_id || ' tidak ditemukan]')
 		          WHEN 'episode' THEN COALESCE((SELECT 'Ep ' || e.episode_number || ': ' || e.title || ' (' || COALESCE(s.title, 'Series') || CASE WHEN e.deleted_at IS NOT NULL THEN ' • DIHAPUS' ELSE '' END || ')' FROM cnt_episodes e LEFT JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), '[Episode #' || r.target_id || ' tidak ditemukan]')
 		          WHEN 'comment' THEN COALESCE((SELECT '"' || c.content || '"' FROM soc_comments c WHERE c.id = r.target_id), '[Komentar #' || r.target_id || ' sudah dihapus]')
+		          WHEN 'panel_comment' THEN COALESCE((SELECT c.body FROM classic_panel_comments c WHERE c.id = r.target_id AND c.deleted_at IS NULL), '[Komentar panel sudah dihapus]')
 		          WHEN 'user' THEN COALESCE((SELECT u2.name || ' (' || u2.email || CASE WHEN u2.deleted_at IS NOT NULL THEN ' • BANNED' ELSE '' END || ')' FROM usr_users u2 WHERE u2.id = r.target_id), '[User #' || r.target_id || ' tidak ditemukan]')
 		          ELSE r.target_type || ' #' || r.target_id
 		        END AS target_preview,
@@ -277,6 +300,7 @@ func (h *ReportController) GetReportDetail(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT s.author_id FROM cnt_series s WHERE s.id = r.target_id), 0)
 		          WHEN 'episode' THEN COALESCE((SELECT s.author_id FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id WHERE e.id = r.target_id), 0)
 		          WHEN 'comment' THEN COALESCE((SELECT c.user_id FROM soc_comments c WHERE c.id = r.target_id), 0)
+		          WHEN 'panel_comment' THEN COALESCE((SELECT c.user_id FROM classic_panel_comments c WHERE c.id = r.target_id), 0)
 		          WHEN 'user' THEN r.target_id
 		          ELSE 0
 		        END AS target_user_id,
@@ -284,6 +308,7 @@ func (h *ReportController) GetReportDetail(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT u2.name FROM cnt_series s JOIN usr_users u2 ON u2.id = s.author_id WHERE s.id = r.target_id), '')
 		          WHEN 'episode' THEN COALESCE((SELECT u2.name FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id JOIN usr_users u2 ON u2.id = s.author_id WHERE e.id = r.target_id), '')
 		          WHEN 'comment' THEN COALESCE((SELECT u2.name FROM soc_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
+		          WHEN 'panel_comment' THEN COALESCE((SELECT u2.name FROM classic_panel_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
 		          WHEN 'user' THEN COALESCE((SELECT u2.name FROM usr_users u2 WHERE u2.id = r.target_id), '')
 		          ELSE ''
 		        END AS target_user_name,
@@ -291,6 +316,7 @@ func (h *ReportController) GetReportDetail(c *gin.Context) {
 		          WHEN 'series' THEN COALESCE((SELECT u2.email FROM cnt_series s JOIN usr_users u2 ON u2.id = s.author_id WHERE s.id = r.target_id), '')
 		          WHEN 'episode' THEN COALESCE((SELECT u2.email FROM cnt_episodes e JOIN cnt_series s ON s.id = e.series_id JOIN usr_users u2 ON u2.id = s.author_id WHERE e.id = r.target_id), '')
 		          WHEN 'comment' THEN COALESCE((SELECT u2.email FROM soc_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
+		          WHEN 'panel_comment' THEN COALESCE((SELECT u2.email FROM classic_panel_comments c JOIN usr_users u2 ON u2.id = c.user_id WHERE c.id = r.target_id), '')
 		          WHEN 'user' THEN COALESCE((SELECT u2.email FROM usr_users u2 WHERE u2.id = r.target_id), '')
 		          ELSE ''
 		        END AS target_user_email`).

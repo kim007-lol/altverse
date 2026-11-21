@@ -239,9 +239,14 @@ type seriesPinEntry struct {
 	lockedUntil time.Time
 }
 
+type seriesPinScope struct {
+	seriesID uint64
+	subject  string
+}
+
 var (
 	seriesPinMu       sync.Mutex
-	seriesPinAttempts = map[uint64]*seriesPinEntry{}
+	seriesPinAttempts = map[seriesPinScope]*seriesPinEntry{}
 )
 
 const (
@@ -253,31 +258,41 @@ const (
 // ResetSeriesPasscodeLockoutForTest clears in-memory series PIN lockout counters.
 func ResetSeriesPasscodeLockoutForTest() {
 	seriesPinMu.Lock()
-	seriesPinAttempts = map[uint64]*seriesPinEntry{}
+	seriesPinAttempts = map[seriesPinScope]*seriesPinEntry{}
 	seriesPinMu.Unlock()
 }
 
-func checkSeriesPinLocked(seriesID uint64, now time.Time) bool {
+func checkSeriesPinLocked(scope seriesPinScope, now time.Time) bool {
 	seriesPinMu.Lock()
 	defer seriesPinMu.Unlock()
-	entry, ok := seriesPinAttempts[seriesID]
+	entry, ok := seriesPinAttempts[scope]
 	if !ok {
 		return false
 	}
 	return now.Before(entry.lockedUntil)
 }
 
-func recordSeriesPinAttempt(seriesID uint64, success bool, now time.Time) {
+func recordSeriesPinAttempt(scope seriesPinScope, success bool, now time.Time) {
 	seriesPinMu.Lock()
 	defer seriesPinMu.Unlock()
 	if success {
-		delete(seriesPinAttempts, seriesID)
+		delete(seriesPinAttempts, scope)
 		return
 	}
-	entry, ok := seriesPinAttempts[seriesID]
+	entry, ok := seriesPinAttempts[scope]
 	if !ok || now.Sub(entry.windowStart) > seriesPinAttemptWindow {
+		if !ok && len(seriesPinAttempts) >= 8192 {
+			for key, candidate := range seriesPinAttempts {
+				if now.Sub(candidate.windowStart) > seriesPinAttemptWindow && !now.Before(candidate.lockedUntil) {
+					delete(seriesPinAttempts, key)
+				}
+			}
+			if len(seriesPinAttempts) >= 8192 {
+				return
+			}
+		}
 		entry = &seriesPinEntry{count: 0, windowStart: now}
-		seriesPinAttempts[seriesID] = entry
+		seriesPinAttempts[scope] = entry
 	}
 	entry.count++
 	if entry.count >= seriesPinMaxFailedAttempts {
@@ -286,12 +301,17 @@ func recordSeriesPinAttempt(seriesID uint64, success bool, now time.Time) {
 }
 
 func (s *episodeService) VerifySeriesPasscode(seriesID uint64, pin string) (bool, error) {
+	return s.VerifySeriesPasscodeForSubject(seriesID, pin, "")
+}
+
+func (s *episodeService) VerifySeriesPasscodeForSubject(seriesID uint64, pin, subject string) (bool, error) {
 	trimmedPin := strings.TrimSpace(pin)
 	if len(trimmedPin) > 32 {
 		return false, errorhandler.NewValidation("Passcode tidak valid.")
 	}
 	now := time.Now()
-	if checkSeriesPinLocked(seriesID, now) {
+	scope := seriesPinScope{seriesID, subject}
+	if checkSeriesPinLocked(scope, now) {
 		return false, &errorhandler.AppError{
 			Code:    429,
 			Message: "Terlalu banyak percobaan PIN yang gagal. Silakan tunggu beberapa menit.",
@@ -322,7 +342,7 @@ func (s *episodeService) VerifySeriesPasscode(seriesID uint64, pin string) (bool
 		return true, nil
 	}
 	matched := trimmedPin == expected
-	recordSeriesPinAttempt(seriesID, matched, now)
+	recordSeriesPinAttempt(scope, matched, now)
 	return matched, nil
 }
 
