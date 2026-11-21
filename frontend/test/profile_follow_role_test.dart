@@ -410,6 +410,21 @@ void main() {
 
     expect(find.text('Edit Profile'), findsOneWidget);
     expect(find.text('Lihat & Kelola Followers (5)'), findsOneWidget);
+    for (final label in ['Pusat Bantuan', 'Laporan Saya']) {
+      final shortcut = find.text(label);
+      expect(shortcut, findsOneWidget);
+      final tile = tester.widget<ListTile>(find.ancestor(of: shortcut, matching: find.byType(ListTile)));
+      tile.onTap!();
+      await tester.pump();
+      if (label == 'Laporan Saya') {
+        await waitFor(tester, () => find.text('Belum ada report').evaluate().isNotEmpty);
+      } else {
+        await tester.pumpAndSettle();
+        expect(find.text('Help Center'), findsOneWidget);
+      }
+      Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets(

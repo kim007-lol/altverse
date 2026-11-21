@@ -1,5 +1,7 @@
 import '../../../core/utils/safe_https_url.dart';
 import '../../shared/screens/settings_screen.dart';
+import '../../shared/screens/help_center_screen.dart';
+import '../../shared/screens/reports_screen.dart';
 import '../../shared/widgets/report_dialog.dart';
 import 'dart:convert';
 import 'package:go_router/go_router.dart';
@@ -707,6 +709,18 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                     iconColor: tokens.accent,
                     title: 'Pengaturan, Privasi & Hapus Akun',
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                  ),
+                  _buildSettingsTile(
+                    icon: Icons.help_outline_rounded,
+                    iconColor: tokens.accent,
+                    title: 'Pusat Bantuan',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HelpCenterScreen())),
+                  ),
+                  _buildSettingsTile(
+                    icon: Icons.flag_outlined,
+                    iconColor: tokens.accent,
+                    title: 'Laporan Saya',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const ReportsScreen())),
                   ),
                   _buildSettingsTile(
                     icon: Icons.published_with_changes_rounded,
