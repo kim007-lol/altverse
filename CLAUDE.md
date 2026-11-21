@@ -23,11 +23,14 @@
 - Flutter Mobile: `cd frontend && flutter analyze && flutter test`
 
 ## 5. ACTIVE DOCUMENTATION REFERENCES
+- Stage terkini dan matriks audit lintas stack (`2026-11-21`): `docs/QC_ALTVERSE_2026-11-21.md`
+- Bukti perbaikan keterbacaan Studio, APK, dan rilis Web: `docs/STUDIO_UI_AUDIT_2026-11-21.md`
+- Bukti deploy API, konfigurasi Google dan Firebase: `docs/DEPLOY_FIREBASE_GOOGLE_2026-11-20.md`
 - Hot AI provider/key routing and security (`2026-11-20`): `docs/AI_PROVIDER_ROUTING_HANDOFF_2026-11-20.md`
 - AI Author Studio code/flow/UI audit (`2026-11-20`): `docs/AI_AUTHOR_STUDIO_REVIEW_2026-11-20.md`
 - AI Author Studio handoff (`2026-11-20`): `docs/AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md`
 - AI Author Studio research: `docs/research/2026-11-19-ai-author-studio-architecture.md`
-- AU Studio handoff terbaru (`2026-11-19`): `docs/AU_STUDIO_HANDOFF_2026-11-19.md`
+- Handoff implementasi Studio (`2026-11-19`): `docs/AU_STUDIO_HANDOFF_2026-11-19.md`
 - AU Studio Knowledge Base: `docs/AU_STUDIO_KNOWLEDGE_DAN_STATUS.md`
 - Matriks kemampuan AU Modern: `docs/research/2026-11-19-modern-capability-matrix.md`
 - Web User Final & QC Guide: `docs/DOKUMENTASI_FINAL_WEB_USER_QC.md`

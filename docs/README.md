@@ -5,8 +5,15 @@ root repo.
 
 ## Dokumen aktif (sumber kebenaran)
 
+Mulai dari [panduan audit QC Altverse 21 November](QC_ALTVERSE_2026-11-21.md) untuk melihat stage rilis, daftar perubahan, dan matriks penerimaan. Dokumen bertanggal lebih awal menyimpan bukti dari stage masing-masing.
+
 | Dokumen | Isi |
 | --- | --- |
+| [Panduan audit QC Altverse](QC_ALTVERSE_2026-11-21.md) | Versi Web, API, Admin dan APK, inventaris commit, bukti pengujian, serta panduan QC per area. |
+| [QC Author Studio dan Reader](qc/AU_STUDIO_2026-11-21.md) | Classic, Modern, discovery, reader, publikasi, dan regresi UI. |
+| [QC QRIS, seri, dan Author Pro](qc/QRIS_SERI_DAN_AUTHOR_PRO_2026-11-21.md) | Pembayaran manual, bukti, seri dan kategori, verifikasi Admin, serta aturan paket. |
+| [QC AI Author dan Router](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md) | Alur penulisan, memori, provider, rotasi, fallback, dan kesehatan. |
+| [QC akun, notifikasi, dan layar](qc/AKUN_NOTIFIKASI_DAN_LAYAR_2026-11-21.md) | Google, Firebase, isolasi akun, regresi layar, serta cache. |
 | [Audit keterbacaan dan layout Studio AU](STUDIO_UI_AUDIT_2026-11-21.md) | Perbaikan Classic dan Modern di Flutter dan Web, bukti uji tema dan layar sempit, APK, serta status rilis. |
 | [Hasil deploy Firebase dan Google](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md) | Bukti API/Web terbaru, FCM aktif, client Google baru, rollback, validasi server, dan batas uji perangkat. |
 | [Audit live dan perbaikan mobile](LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md) | Hasil endpoint publik/server, episode AI Modern/Classic, penyebab blank Profile, Google origin mismatch, notifikasi, perbaikan source, dan batas pengujian. |
@@ -18,9 +25,9 @@ root repo.
 | [Handoff AI Author Studio 20 November](AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md) | Implementasi lokal AI lintas Go/Web/Flutter/Admin, workflow author, memori, privasi, konfigurasi provider, dan bukti pengujian. |
 | [Riset arsitektur AI Author Studio](research/2026-11-19-ai-author-studio-architecture.md) | Sumber primer, memori per series, workflow Blueprint/proposal, privasi, kontinuitas multi-sumber, dan batas evaluasi AI. |
 | [Rencana AI Author Studio](plans/2026-11-19-ai-author-studio-series-memory-plan.md) | Rencana lintas Go, Web/Admin, Flutter yang diperbarui dengan job persisten, R2 terenkripsi, dan apply/undo server. |
-| [AU_STUDIO_KNOWLEDGE_DAN_STATUS.md](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md) | Knowledge base & status terbaru per 18 November 2026: cara kerja AU Studio (Modern & Classic), riwayat revisi, paritas 4 stack, gap nyata, serta target ideal produk. |
+| [AU_STUDIO_KNOWLEDGE_DAN_STATUS.md](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md) | Arsitektur, riwayat, dan tujuan AU Studio, dengan rujukan status rilis 21 November. |
 | [AU_STUDIO_HANDOFF_2026-11-18.md](AU_STUDIO_HANDOFF_2026-11-18.md) | Handoff teknis sesi 18 November 2026: konteks owner, riset iFake/Jeanverseis, implementasi aktual, test terakhir, gap, dan urutan kerja berikutnya. |
-| [AU_STUDIO_HANDOFF_2026-11-19.md](AU_STUDIO_HANDOFF_2026-11-19.md) | Handoff terbaru 19 November: perubahan Classic/Modern pada Go, Next.js, dan Flutter; verifikasi lokal/browser; batas parity dan pekerjaan terbuka. |
+| [AU_STUDIO_HANDOFF_2026-11-19.md](AU_STUDIO_HANDOFF_2026-11-19.md) | Snapshot implementasi 19 November untuk Go, Next.js, dan Flutter, beserta bukti lokal dan browser. |
 | [Matriks kemampuan AU Modern](research/2026-11-19-modern-capability-matrix.md) | Matriks bukti per 21 scene dan 26 aplikasi, meliputi Go, Web, Flutter, gating, keterbatasan dan perilaku yang belum diuji. |
 | [DOKUMENTASI_FINAL_WEB_USER_QC.md](DOKUMENTASI_FINAL_WEB_USER_QC.md) | Panduan serah-terima & checklist QC aplikasi Web User (`web_app`), termasuk Google Sign-In/Sign-Up serta perbaikan QC-8 & QC-9. |
 | [ARSITEKTUR_DAN_ALUR_AU_MODERN.md](ARSITEKTUR_DAN_ALUR_AU_MODERN.md) | Rancangan mendalam arsitektur AU Modern (Kontrak Skema v2, Backend Go + Cloudflare R2, Author Studio & Reader Player). |

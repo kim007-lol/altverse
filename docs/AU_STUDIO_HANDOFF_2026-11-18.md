@@ -1,5 +1,7 @@
 # Handoff AU Studio Author Altverse
 
+Snapshot implementasi dan riset 18 November. Rilis berikutnya serta langkah penerimaan lintas platform tercatat pada [panduan audit QC 21 November](QC_ALTVERSE_2026-11-21.md).
+
 Tanggal handoff: 18 November 2026, WIB
 
 **Status:** snapshot historis. Status terbaru, perubahan setelah snapshot ini, dan gap yang masih aktif ada di [handoff 19 November](AU_STUDIO_HANDOFF_2026-11-19.md). Jangan memakai bagian gap/urutan berikut sebagai kondisi terkini tanpa membaca handoff terbaru.

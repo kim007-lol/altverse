@@ -2,9 +2,9 @@
 
 Platform baca dan kreasi cerita Alternative Universe (AU Classic dan AU Modern Phone interaktif) dengan sistem monetisasi koin berbayar, gamifikasi kompetitif (XP, level, misi, badge koleksi, hadiah turnamen musim), aplikasi mobile Flutter untuk reader dan author, web app Next.js untuk reader dan creator studio, serta panel administrasi Next.js.
 
-> **Status Pembaruan Terakhir**: 20 November 2026 (implementasi lokal).
-> AI Author Studio menambahkan memori per series, Diskusi -> Blueprint -> proposal -> Terapkan, digest foto/link terkonfirmasi, serta kuota dan job persisten lintas Go, Web, Flutter, dan Admin. Generasi nyata memerlukan konfigurasi provider server; baca [handoff AI Author Studio](docs/AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md) untuk konfigurasi dan bukti pengujian. Pembaruan ini belum dideploy.
-> AU Studio Classic dan Modern menerima implementasi dan QC tambahan lintas Go, Next.js, dan Flutter. Perubahan sesi ini diuji lokal; bukan berarti perubahan sudah di-deploy. Tag deployment terakhir yang tercatat tetap `2026.11.16.1`. Untuk hasil rinci, keterbatasan dan langkah lanjut, baca [handoff AU Studio 19 November](docs/AU_STUDIO_HANDOFF_2026-11-19.md), [matriks kemampuan AU Modern](docs/research/2026-11-19-modern-capability-matrix.md), dan [indeks dokumentasi](docs/README.md). Dokumen historis di `docs/archive/legacy-laravel/` berasal dari era prototipe Laravel dan **tidak lagi menjadi acuan**. Source code serta kontrak tetap sumber kebenaran.
+> **Status QC per 21 November 2026 WIB.** Rilis terakhir yang terverifikasi memakai Web `2026.11.21.1`, API `2026.11.20.2-ae688cb`, dan Admin `2026.11.20.1`. APK bertanda tangan `1.0.1+2` siap untuk QC Android. Login Google interaktif dan penerimaan push fisik masih perlu diuji. [Panduan audit dan status rilis](docs/QC_ALTVERSE_2026-11-21.md)
+
+Batch ini mencakup Studio Classic/Modern dan Reader, QRIS manual, edit seri, aturan Free/Pro, AI penulisan dengan memori seri, dan panel pengelolaan provider AI. [Indeks dokumentasi](docs/README.md)
 
 ---
 
@@ -31,7 +31,7 @@ altverse/
 │   ├── controllers/      # HTTP handlers: admin, author, reader, gamification, shared
 │   ├── dto/              # Data Transfer Objects & JSON projection filters
 │   ├── internal/database # Inisialisasi DB, indeks performa, dan migrasi additive
-│   ├── migrations/       # Skrip SQL migration berurutan (hingga 000030, termasuk metadata AI additive)
+│   ├── migrations/       # Skrip migrasi hingga 000031, termasuk AI Studio dan provider routing
 │   ├── models/           # Definisi entitas GORM (content, user, tracking, finance, gamification)
 │   ├── pkg/              # Library internal: classic, modernau, aiauthor, media, cache, r2, r2gc, midtrans, platformsettings
 │   ├── repositories/     # Abstraksi akses basis data dengan GORM
@@ -58,7 +58,7 @@ altverse/
 ### A. AU Modern Phone Studio & AU Classic iFake-Grade Studio
 * **AU Modern (`modern`)**: Simulasi ponsel virtual utuh (Lockscreen, Passcode 4-8 digit + clue, Homescreen 26 `KnownApps`, 21 `SceneTypes` diterima termasuk 17 tipe author canonical, chat app ganda, feed sosial, Bank, YouTube, Shopee, Notes Unlock, Blackout, Atmosphere, draft ketik-lalu-hapus, nama pembaca `{{reader_name}}`, BGM, & Test Rig interaktif).
 * **AU Classic (`classic`)**: Composer 1-layar gaya iFake untuk Web (`ClassicStudioWorkspace`) & Flutter (`ClassicStudioScreen` + paritas QC-9) yang mendukung **11 kategori, 13 mode panel, 46 skin resmi**, Live-Linked Cast (`classic_characters`), Album Aset Serial, 4 rasio kanvas seragam `1080px` (`4:5`, `1:1`, `3:4`, `9:16`), render-upload 1:1 ke Cloudflare R2 + `cnt_pages`, **Horizontal Carousel Reader** (dengan bookmark & komentar per `panel_uid`), export ZIP promo, serta R2 Garbage Collector (`sys_media_objects`, deduplikasi SHA-256).
-* Lihat ringkasan arsitektur, riwayat revisi, dan status gap aktual di [`docs/AU_STUDIO_KNOWLEDGE_DAN_STATUS.md`](docs/AU_STUDIO_KNOWLEDGE_DAN_STATUS.md) serta panduan QC Web di [`docs/DOKUMENTASI_FINAL_WEB_USER_QC.md`](docs/DOKUMENTASI_FINAL_WEB_USER_QC.md).
+* [Matriks QC Studio dan Reader lintas Web dan Flutter](docs/qc/AU_STUDIO_2026-11-21.md)
 
 ### B. Sistem Turnamen Musim Leaderboard & Engine Finalize
 Musim kompetisi resmi berlangsung secara periodik per 90 hari:

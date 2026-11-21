@@ -1,5 +1,7 @@
 # Audit live, Google login, notifikasi, dan layar kosong
 
+Stage berikutnya memasang Web `2026.11.21.1` dan menghasilkan APK `1.0.1+2`. Hasil live di bawah tetap mengikuti lingkungan dan waktu uji masing-masing. [Panduan audit QC 21 November](QC_ALTVERSE_2026-11-21.md)
+
 **Pembaruan setelah deploy:** API/Web dan Firebase sudah diterapkan pada
 20 November 2026. Lihat [hasil deploy aktual](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md).
 Pernyataan belum deploy di bawah merupakan snapshot sebelum tindakan tersebut.

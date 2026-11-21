@@ -1,0 +1,58 @@
+# QC akun, notifikasi, dan stabilitas layar Altverse
+
+Snapshot 21 November 2026 WIB. Perubahan utama berada di `5809042`, `ae688cb`, dan `cd19014`. Perbaikan editor pada `716e363` punya matriks tersendiri. [QC Author Studio dan Reader](AU_STUDIO_2026-11-21.md)
+
+## Perubahan yang bisa diperiksa
+
+| Area | Masalah yang ditemukan | Implementasi sekarang |
+| --- | --- | --- |
+| Google Web | `400 origin_mismatch` dari Google sebelum kredensial mencapai Altverse. | Owner menyimpan origin `https://altverse.web.id` pada OAuth Web client. Google Identity Services memberi ID token ke BFF `/api/auth/login` dengan mode Google. BFF meneruskan ke `POST /api/v1/auth/google` dan menyimpan sesi lewat cookie. |
+| Google Android | ID build lama bisa menimpa konfigurasi runtime. Tombol bisa muncul pada platform yang belum siap. | Client ID runtime diprioritaskan. Tombol mengikuti kesiapan platform. Pembatalan picker ditangani sebagai pembatalan pengguna. Kesalahan konfigurasi punya pesan yang bisa dipahami. |
+| Notifikasi Android | Plugin dan registrasi background belum terhubung. Produksi sebelumnya fallback ke sender tanpa pengiriman saat file Firebase tidak terbaca. | Firebase terhubung pada lifecycle aplikasi dan sender FCM aktif melalui credential server yang dipasang read-only. Android meminta izin dan membuat channel `altverse_high_importance`. Integrasi menangani foreground, background, cold start, serta tap notifikasi. |
+| Target FCM dan sesi | Request registrasi terlambat bisa berjalan melewati logout. Kesalahan payload bisa memicu pembersihan target yang masih valid. | Registrasi yang sudah mulai ditunggu sebelum DELETE dan pergantian bearer. Target FID baru dan token lama didukung. Penghapusan target otomatis mengikuti kode FCM `UNREGISTERED` terstruktur. |
+| Navigasi notifikasi | Event realtime dan catch-up bisa menduplikasi hitungan. Metadata tap yang tertinggal perlu diperiksa terhadap akun aktif. | Notifikasi dideduplikasi dengan ID. Sebelum navigasi dari tap yang tersimpan, aplikasi memeriksa notifikasi pada sesi aktif. Kegagalan pemeriksaan atau status sudah dibaca dapat membuka inbox sebagai fallback aman. |
+| Profile abu-abu | Widget meng-cast `xp` angka menjadi Map sebelum layar selesai dibangun. Editor profil juga mengasumsikan `social_links` selalu objek. | Profile menangani XP flat Go dan bentuk nested lama. Parser editor menerima objek yang valid dan menangani bentuk lain dengan aman. Tile swatch tema punya ruang untuk label. |
+| Loading dan tampilan kosong | Beberapa layar menahan loading setelah API gagal atau memperlihatkan empty state untuk kegagalan jaringan. | Data kosong dan error dipisahkan pada layar yang diaudit. `TierBenefit` dan `DailyReward` mengakhiri loading serta menawarkan coba lagi. Leaderboard menjaga status per tab. |
+| Daftar pembelian dan koleksi | Library bisa kehilangan metadata seri. Pembelian perlu membaca respons Go dengan struktur `EpisodeUnlock`. | API memuat metadata seri yang diperlukan kartu Library. Flutter menangani envelope koleksi, hasil unlock nested, dan `coins_spent`. |
+| Author dan layar kecil | Teks panjang, keyboard, angka JSON, respons terlambat, dan jaringan gagal bisa merusak layout atau state. | Dashboard, Analytics, pengelolaan seri, editor halaman, notifikasi author, panduan, hub Studio, Author Pro dan withdrawal diperbaiki sesuai masalah yang ditemukan. Layar bersama seperti onboarding, bantuan, laporan, dan pemilih peran mendapat perbaikan layout atau state sesuai kasusnya. |
+| Pergantian akun atau role | Widget dan respons async dapat membawa data sesi sebelumnya. | Tab aplikasi dibentuk ulang berdasarkan akun dan role. Hasil auth/role yang terlambat diperiksa sebelum dipakai. Preferensi notifikasi disimpan berurutan dan dikembalikan ke nilai sebelumnya jika server menolak. |
+| Wallet dan Author Pro | Paket lokal bisa ditampilkan ketika katalog server gagal. Riwayat Wallet bisa ikut hilang walau berhasil dimuat. | Checkout memakai paket server yang valid. Riwayat yang tersedia tetap terlihat, termasuk transaksi pending yang bisa dilanjutkan. |
+| Cache Web | Proxy membentuk respons baru dan kehilangan policy privat. Policy HTML umum juga bisa menimpa header API. | Proxy mengirim `no-store, private` dan `Pragma: no-cache`. Aturan Next.js memisahkan `/api/*` dari header cache halaman. HTML publik yang dicek memakai `no-cache, must-revalidate`. |
+
+## Skenario penerimaan
+
+Siapkan APK `1.0.1+2`, perangkat Android API 24+, dua akun QC berbeda, akun Google uji, dan lingkungan uji dengan data Reader dan Author. Gunakan notifikasi yang ditujukan ke akun uji. Uji kondisi API gagal melalui fixture atau staging.
+
+| ID | Langkah | Hasil yang diharapkan |
+| --- | --- | --- |
+| AUTH-01 | Buka halaman login Web dari domain produksi. Pilih Google, lanjutkan dengan akun uji, lalu buka halaman yang memerlukan sesi. Muat ulang halaman. | Picker berfungsi tanpa `origin_mismatch`. Sesi tetap aktif sesuai kebijakan aplikasi. Respons JSON login tidak mengekspos token autentikasi mentah. |
+| AUTH-02 | Ulangi Google pada APK final. Batalkan percobaan pertama, lalu ulangi dan selesaikan. | Pembatalan mengembalikan pengguna ke form. Percobaan berikutnya bisa login dan menampilkan akun yang dipilih. |
+| AUTH-03 | Dalam staging, uji Web dengan konfigurasi Google yang tidak tersedia. Pada APK, uji respons disabled atau platform tanpa konfigurasi. | Jalur login utama tetap berfungsi. Tombol Google menyesuaikan kesiapan platform dan kegagalan tampil dalam bahasa pengguna. |
+| AUTH-04 | Login Reader A, buka Profile dan Home, lalu keluar dan login Reader B. Ulangi untuk Author di Dashboard. Dengan fixture, tunda respons akun A sampai akun B aktif. | Profil, konten, dan navigasi mengikuti akun aktif. Respons lama tidak memulihkan sesi atau data akun A. |
+| AUTH-05 | Pindah role dan buka lagi tab yang sebelumnya tampil. Ulangi sambil request sesi ditunda pada fixture. | Shell dan halaman memakai role terbaru. Data privat dan navigasi role sebelumnya tidak muncul. |
+| PUSH-01 | Instal APK, login, beri izin OS, dan periksa `GET /api/v1/notifications/device-token` untuk akun uji. Ulangi dengan izin ditolak. | Registrasi terlihat sebagai metadata yang disamarkan saat izin dan konfigurasi siap. Penolakan izin tidak menghalangi login atau akses inbox. |
+| PUSH-02 | Biarkan aplikasi terbuka. Picu satu notifikasi terarah. Buka inbox dan cek jumlah belum dibaca. | Satu event menghasilkan satu item dan pembaruan hitungan yang sesuai. Peristiwa yang diterima kembali tidak menggandakan item. |
+| PUSH-03 | Kirim satu notifikasi saat aplikasi di-background. Ulangi setelah swipe dari recent apps. Ketuk notifikasi pada masing-masing kondisi. | Perilaku delivery dicatat terpisah untuk masing-masing perangkat dan keadaan OS. Saat pesan diterima, tap membuka tujuan berizin atau inbox. Catat `force stop` dari Settings sebagai kondisi tersendiri karena OS dapat menunda penerimaan sampai aplikasi dibuka lagi. |
+| PUSH-04 | Logout akun A setelah target perangkat terdaftar. Masuk sebagai B dan picu event uji untuk A lalu B. Uji juga logout saat registrasi tertunda pada fixture. | Binding A tidak dipakai lagi sesudah logout berhasil. Pengguna B hanya mendapat data B. Urutan registrasi yang sudah berjalan dan DELETE tidak memasang kembali binding A. |
+| PUSH-05 | Pada staging, matikan push dari Settings, paksa simpan gagal lalu ulangi berhasil. Tutup layar saat penyimpanan valid berjalan, lalu buka kembali. | Kegagalan memulihkan toggle sebelumnya dan dapat dicoba ulang. Hasil simpan yang berhasil terbaca kembali. Operasi akun lama tidak menimpa akun baru. |
+| UI-01 | Buka profil sendiri dan profil publik dengan fixture XP flat dan nested. Berpindah Home lalu kembali ke Profile. Uji bentuk `social_links` kosong atau nonobjek. | Halaman tetap tampil dan progres benar. Fixture `xp: 10` dari target `100` menampilkan `10 / 100 XP`. Editor tetap bisa dibuka. |
+| UI-02 | Jawab permintaan DailyReward, TierBenefit, Library, koleksi, atau satu tab Leaderboard dengan 503. Ulangi dengan 200 setelah menekan coba lagi. | Loading berhenti dan error dapat ditindaklanjuti. Tab yang sukses tetap dapat digunakan. Respons koleksi kosong yang valid tampil sebagai kosong. |
+| UI-03 | Pada layar 320 px dan teks 1,3×, buka onboarding, Settings, pemilih warna, dan layar author yang ditangani. Masukkan judul panjang dan buka keyboard. | Label, tombol, dan konten tetap terlihat atau dapat dijangkau dengan scroll. Tidak ada layar abu-abu atau overflow. |
+| UI-04 | Buka Wallet dengan katalog gagal tetapi riwayat sukses dan memiliki transaksi pending. Ulangi pada Author Pro. | Checkout baru hanya tersedia untuk paket server yang valid. Wallet menampilkan riwayat yang berhasil dan pengguna dapat melanjutkan transaksi pending. |
+| WEB-01 | Periksa header respons `/api/auth/session`, `/api/proxy/wallet`, dan `/api/proxy/auth/google/config` melalui browser. Periksa juga HTML halaman. | API privat mempertahankan `Cache-Control: no-store, private`. Halaman HTML dapat direvalidasi. Keluar dan masuk dengan akun lain menampilkan data sesi baru. |
+
+## Acuan teknis
+
+| Area | Implementasi dan tes |
+| --- | --- |
+| OAuth Web dan API | [BFF login](../../web_app/app/api/auth/login/route.ts), [tombol Google](../../web_app/components/shared/google-sign-in-button.tsx), [rute Go](../../backend_golang/routes/api.go) |
+| OAuth Flutter dan sesi | [GoogleAuthClient](../../frontend/lib/core/services/google_auth_client.dart), [AuthProvider](../../frontend/lib/core/services/auth_provider.dart), [tes pergantian akun](../../frontend/test/auth_account_race_test.dart), [tes alur Google](../../frontend/test/google_auth_flow_test.dart) |
+| Notifikasi | [Bootstrap Firebase](../../frontend/lib/main.dart), [FirebasePushService](../../frontend/lib/core/services/firebase_push_service.dart), [PushTokenService](../../frontend/lib/core/services/push_token_service.dart), [pemeriksaan pemilik notifikasi](../../frontend/lib/core/services/push_notification_ownership.dart), [sender Go](../../backend_golang/services/fcm_push_sender.go), [tes lifecycle](../../frontend/test/push_lifecycle_test.dart) |
+| Ketahanan layar | [Profile Reader](../../frontend/lib/features/reader/screens/reader_profile_screen.dart), [MasterScreen](../../frontend/lib/shared/widgets/master_screen.dart), [tes Reader](../../frontend/test/reader_screen_audit_test.dart), [tes Author](../../frontend/test/author_screen_resilience_test.dart), [tes preferensi](../../frontend/test/notification_preferences_lifecycle_test.dart), [tes proyeksi Library](../../backend_golang/repositories/episode_unlock_library_test.go) |
+| Cache | [Proxy Web](../../web_app/app/api/proxy/%5B...path%5D/route.ts), [Next config](../../web_app/next.config.ts), [regresi cache](../../web_app/lib/bff-cache-policy.test.cjs) |
+
+## Bukti dan kondisi yang terbuka
+
+- Audit layar sebelumnya mencatat 555 tes Flutter lulus, analyzer bersih, serta `go test ./...` dan `go vet ./...` lulus. Batch terbaru mencatat 567 tes Flutter dan 322 tes Web lulus. Hasil berasal dari batch yang berbeda. [Audit layar](../LIVE_E2E_DAN_FIX_MOBILE_2026-11-20.md), [audit UI terbaru](../STUDIO_UI_AUDIT_2026-11-21.md)
+- API dan BFF Google memberi HTTP 200 dengan login aktif. Server FCM melakukan `validate_only` dengan HTTP 200. Uji `AUTH-01`, `AUTH-02`, dan delivery fisik `PUSH-01` sampai `PUSH-04` masih menunggu hasil perangkat atau sesi pengguna. [Bukti deploy](../DEPLOY_FIREBASE_GOOGLE_2026-11-20.md)
+- APK release lolos pemeriksaan tanda tangan. Pada snapshot ini iOS masih memerlukan konfigurasi Firebase Runner, provisioning dan APNs yang sesuai, serta build dan uji di perangkat Apple. [Handoff push](../PUSH_NOTIFICATION_HANDOFF_2026-11-20.md)

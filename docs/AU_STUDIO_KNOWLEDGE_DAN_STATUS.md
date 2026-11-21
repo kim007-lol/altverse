@@ -1,15 +1,15 @@
 ---
 title: Knowledge Base & Status AU Studio (Modern & Classic)
-description: Panduan arsitektur, alur produk, riwayat revisi, status pengembangan aktual per 19 November 2026, serta target ideal AU Studio (AU Modern & AU Classic) di seluruh stack Altverse.
+description: Arsitektur dan riwayat AU Studio dengan rujukan stage QC 21 November 2026.
 ---
 
 # Knowledge Base & Status AU Studio (Modern & Classic)
 
-Dokumen ini disusun sebagai rujukan utama bagi AI assistant, developer, maupun tim QC untuk memahami **cara kerja AU Studio di Altverse (`classic` dan `modern`)**, bagaimana arah desainnya berevolusi, **apa yang benar-benar sudah berjalan di kode per 19 November 2026**, apa saja kesenjangan yang masih tersisa, dan **seperti apa produk akhir yang diinginkan owner**.
+Dokumen ini menjelaskan arsitektur, riwayat, dan tujuan AU Studio Classic dan Modern. Rincian implementasi di bawah menggunakan snapshot 19 November 2026. [Status rilis, perubahan berikutnya, dan kriteria QC](QC_ALTVERSE_2026-11-21.md)
 
-Untuk hasil kerja sesi terbaru dan gap aktif, baca [handoff 19 November](AU_STUDIO_HANDOFF_2026-11-19.md) dan [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). Gate server sebelum PIN sudah diterapkan untuk dokumen Modern canonical. Implementasi lokal belum membuktikan deployment, parity total, atau isolasi spoiler per cabang/adegan.
+Gate server sebelum PIN sudah diterapkan untuk dokumen Modern canonical. Cakupan per scene, aplikasi, dan batas isolasi spoiler dicatat di [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). [Langkah uji lintas klien](qc/AU_STUDIO_2026-11-21.md)
 
-Tambahan AI Author Studio 20 November: memori per series, Diskusi/Blueprint/proposal/Apply, digest foto/link terkonfirmasi, job persisten, dan kuota Free/Pro telah diimplementasikan lokal lintas Go, Web, Flutter, dan Admin. Lihat [handoff AI](AI_AUTHOR_STUDIO_HANDOFF_2026-11-20.md) serta [riset arsitektur](research/2026-11-19-ai-author-studio-architecture.md). Fitur generatif memerlukan konfigurasi provider; status lokal ini bukan bukti deployment atau kualitas model nyata.
+AI Author Studio kini mencakup memori per seri, Diskusi, Blueprint, proposal, terapkan dan undo, digest foto/link, job persisten, serta kuota Free/Pro. [Cara menguji AI Author dan Router](qc/AI_AUTHOR_DAN_ROUTER_2026-11-21.md)
 
 Tambahan implementasi 19 November: AU Modern memiliki pilihan **Modern Studio** atau **tautan cerita eksternal** per episode. Sumber eksternal baru/berubah selalu menunggu review manual, termasuk hosting populer; URL sumber dan BGM hanya keluar melalui DTO berizin setelah akses reader diperiksa. Web memakai iframe terisolasi atau fallback yang menghormati kebijakan sumber, Flutter memakai WebView dengan origin lock. Musik episode sekarang tersedia pada keempat jalur author Classic Upload, Classic Studio, Modern Studio, dan Modern External Link. Kontrak endpoint, revisi, domain policy, qualified read 15 detik dan batas paywall URL publik terdapat pada [plan implementasi yang direkonsiliasi](plans/2026-11-19-au-modern-external-link-wrapper-plan.md).
 
@@ -117,9 +117,9 @@ flowchart LR
 
 ---
 
-## 3. Status Pengembangan Aktual per 19 November 2026
+## 3. Stage rilis 21 November dan snapshot pengembangan 19 November
 
-> **Catatan Deployment Penting**: Versi yang sudah aktif di server produksi/staging (`server-kimm`) adalah tag **`2026.11.16.1`** berdasarkan catatan deployment sebelumnya. Hasil sesi 19 November ada di working tree lokal dan **belum di-deploy**. Keberadaan source atau lolosnya tes tidak memverifikasi status server.
+> Rilis yang tercatat memakai Web `2026.11.21.1`, API `2026.11.20.2-ae688cb`, Admin `2026.11.20.1`, dan APK QC bertanda tangan `1.0.1+2`. Angka tes dan status lokal di bawah mencerminkan pengamatan 19 November. [Bukti dan matriks QC terkini](QC_ALTVERSE_2026-11-21.md)
 
 ### A. Ringkasan Status & Verifikasi 4 Stack
 

@@ -1,5 +1,7 @@
 # Notifikasi perangkat ketika aplikasi ditutup
 
+APK QC terbaru adalah `1.0.1+2`. Konfigurasi Firebase server sudah terpasang dan lulus dry-run. [Matriks uji push di perangkat](qc/AKUN_NOTIFIKASI_DAN_LAYAR_2026-11-21.md)
+
 **Status terbaru:** credential Firebase sudah dipasang dan FCM server aktif.
 Hasil deploy serta batas uji perangkat ada pada
 [laporan deploy aktual](DEPLOY_FIREBASE_GOOGLE_2026-11-20.md).

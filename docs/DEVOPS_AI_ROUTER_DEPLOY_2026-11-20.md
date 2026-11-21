@@ -1,5 +1,7 @@
 # Runbook DevOps: rilis AI Router Altverse, 20 November 2026
 
+Runbook ini memuat prosedur rilis dan impor. Rilis awal serta impor owner tercatat pada 20 November. [Status rilis dan matriks QC](QC_ALTVERSE_2026-11-21.md)
+
 Status dokumen: panduan eksekusi untuk engineer DevOps. Penyusunan dan pengujian
 pada sesi ini bersifat **lokal saja**. Dokumen ini bukan bukti bahwa deployment,
 migrasi database aktif, atau pendaftaran credential produksi sudah dilakukan.

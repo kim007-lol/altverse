@@ -2,7 +2,7 @@
 
 Dokumen ini merupakan panduan serah-terima untuk tim atau agent QC guna menguji aplikasi web pengguna Altverse (`web_app/`). Pembaruan terakhir: **19 November 2026, WIB**. Perbaikan Classic/Modern Studio, external wrapper, BGM, QRIS manual, penggantian bukti bayar, serta validasi akses lintas Go, Next.js, dan Flutter telah diuji lokal sesuai cakupan di bawah. Hasil ini tidak menyatakan patch sudah di-deploy.
 
-Status `server-kimm` tag **`2026.11.16.1`** di bagian lingkungan dan smoke test adalah **snapshot pengamatan 16 November 2026**, bukan pemeriksaan ulang produksi pada 19 November. Perbaikan lokal Google Auth, QC-8, QC-9, dan Studio lanjutan tetap dibedakan dari snapshot produksi tersebut. Rujukan lanjutan: [handoff 19 November](AU_STUDIO_HANDOFF_2026-11-19.md), [Knowledge Base AU Studio](AU_STUDIO_KNOWLEDGE_DAN_STATUS.md), dan [matriks kemampuan Modern](research/2026-11-19-modern-capability-matrix.md). Status Limited dalam matriks belum dianggap selesai.
+Stage Web terakhir tercatat sebagai `2026.11.21.1`, dengan API `2026.11.20.2-ae688cb`. Panduan terkini mencakup Studio, Reader, QRIS, AI, login, dan cache privat. Bagian di bawah menyimpan snapshot pengamatan 16 November dan bukti lokal saat itu. [Panduan audit QC 21 November](QC_ALTVERSE_2026-11-21.md)
 
 ---
 

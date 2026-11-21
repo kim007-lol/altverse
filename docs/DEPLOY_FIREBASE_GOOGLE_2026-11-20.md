@@ -1,5 +1,7 @@
 # Handoff deploy Firebase, Google Login, dan perbaikan aplikasi
 
+Pada 21 November Web diperbarui ke `2026.11.21.1` dan API tetap `2026.11.20.2-ae688cb`. APK `1.0.1+2` menggantikan artefak QC terdahulu. [Bukti rilis Web dan APK](STUDIO_UI_AUDIT_2026-11-21.md)
+
 Rilis server berhasil pada **20 November 2026 pukul 19:29:57 WIB**
 (`2026-11-20T12:29:57Z`). API dan Web memakai tag
 `2026.11.20.2-ae688cb` pada rilis awal. Patch Web berikutnya diterapkan pada
