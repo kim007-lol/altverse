@@ -18,3 +18,13 @@ func TestManualQRISDeadlineNeverResetsOnResume(t *testing.T) {
 		t.Fatal("missing creation time fabricated a fresh deadline")
 	}
 }
+
+func TestManualQRISDeadlinePreservesCreationPrecision(t *testing.T) {
+	for _, nanos := range []int{123456000, 123456499, 123456789, 999999999} {
+		created := time.Date(2026, 11, 21, 8, 0, 0, nanos, time.UTC)
+		deadline := ManualQRISExpiresAt(created)
+		if deadline.Sub(created) != ManualQRISPaymentWindow || deadline.Nanosecond() != nanos {
+			t.Fatalf("deadline must remain creation plus exactly 24 hours: created=%v deadline=%v", created, deadline)
+		}
+	}
+}

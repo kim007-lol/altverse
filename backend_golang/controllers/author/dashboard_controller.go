@@ -568,6 +568,7 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 		MidtransOrderID: refCode,
 		PaymentURL:      &proofURL,
 		Status:          "pending",
+		CreatedAt:       time.Now().UTC().Truncate(time.Microsecond),
 	}
 	if err := h.db.Create(&topup).Error; err != nil {
 		helper.InternalError(c, "Pesanan Author Pro gagal dibuat. Jangan melakukan pembayaran; coba lagi nanti.")

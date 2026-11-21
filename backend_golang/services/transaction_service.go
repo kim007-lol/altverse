@@ -69,6 +69,7 @@ func (s *transactionService) CreateTopUp(userID uint64, input CreateTopUpInput) 
 		MidtransOrderID: input.OrderID,
 		PaymentURL:      &payURL,
 		Status:          "pending",
+		CreatedAt:       time.Now().UTC().Truncate(time.Microsecond),
 	}
 	if err := s.txRepo.CreateTopUp(topup); err != nil {
 		return nil, errorhandler.NewInternalError("failed to create top-up")
