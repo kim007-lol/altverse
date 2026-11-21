@@ -1,6 +1,8 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/api_endpoints.dart';
@@ -18,7 +20,8 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  static const String _appVersion = '2.0.0';
+  String _appVersion = '1.0.1';
+  bool _loadingAccount = false;
   static const String _prefKeyPushNotif = pushNotificationsPreferenceKey;
   static const String _prefKeyMissionAlert = 'pref_mission_alerts';
 
@@ -27,6 +30,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   bool _togglingTheme = false;
   bool _linkingGoogle = false;
   bool _savingNotifications = false;
+  bool _remotePrefsFailed = false;
 
   /// Preferensi per tipe dari backend; dipakai agar toggle push global tidak
   /// menimpa status enabled tiap tipe notifikasi.
@@ -36,6 +40,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadPrefs();
+    unawaited(_loadVersion());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
@@ -44,6 +49,51 @@ class _SettingsScreenState extends State<SettingsScreen> {
         unawaited(auth.fetchGoogleLinkStatus());
       }
     });
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted && info.version.isNotEmpty) {
+        setState(() => _appVersion = info.version);
+      }
+    } catch (_) {
+      // The bundled version is shown if platform information is unavailable.
+    }
+  }
+
+  Future<void> _openDeleteAccount(AuthProvider auth) async {
+    if (_loadingAccount) return;
+    setState(() => _loadingAccount = true);
+    final accountId = auth.user?['id'];
+    final messenger = ScaffoldMessenger.of(context);
+    final response = await ApiService.get(ApiEndpoints.deleteAccount, forceRefresh: true);
+    if (!mounted) return;
+    setState(() => _loadingAccount = false);
+    if (auth.user?['id'] != accountId || !auth.isLoggedIn) return;
+    if (!response.success || response.payload is! Map) {
+      messenger.showSnackBar(const SnackBar(
+        content: Text('Informasi akun belum bisa dimuat. Coba lagi.'),
+      ));
+      return;
+    }
+    final data = response.payload as Map;
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DeleteAccountDialog(
+        auth: auth,
+        accountId: accountId,
+        passwordRequired: data['password_required'] != false,
+        googleReauthRequired: data['google_reauth_required'] == true,
+        onGoogleReauthenticate: () async {
+          final ok = await auth.googleSignIn(signup: false);
+          if (!mounted || !ok || auth.user?['id'] != accountId) return;
+          await _openDeleteAccount(auth);
+        },
+      ),
+    );
+    if (deleted == true && mounted) context.go('/login');
   }
 
   Future<void> _loadPrefs() async {
@@ -62,16 +112,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _refreshRemotePrefs() async {
+    final auth = context.read<AuthProvider>();
+    final accountId = auth.user?['id'];
     try {
-      final response = await ApiService.get(ApiEndpoints.notificationPreferences);
+      final response = await ApiService.get(
+        ApiEndpoints.notificationPreferences,
+        forceRefresh: true,
+      );
       final data = response.payload;
-      if (!response.success || data is! Map) return;
-      _remotePrefs = {
+      if (!mounted || auth.user?['id'] != accountId) return;
+      final loaded = !response.success || data is! Map ? <String, bool>{} : {
         for (final entry in data.entries)
           if (entry.value is bool) entry.key.toString(): entry.value as bool,
       };
-    } catch (e) {
-      debugPrint('Notification prefs fetch failed: $e');
+      setState(() {
+        _remotePrefs = loaded;
+        _remotePrefsFailed = loaded.isEmpty && auth.isLoggedIn;
+      });
+    } catch (_) {
+      if (mounted && auth.user?['id'] == accountId) {
+        setState(() => _remotePrefsFailed = auth.isLoggedIn);
+      }
     }
   }
 
@@ -282,6 +343,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
             value: _pushEnabled,
             onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: true),
           ),
+          if (_remotePrefsFailed)
+            ListTile(
+              title: const Text('Preferensi notifikasi belum dapat dimuat.'),
+              trailing: TextButton(
+                onPressed: _savingNotifications ? null : _refreshRemotePrefs,
+                child: const Text('Muat ulang'),
+              ),
+            ),
           _buildSwitchTile(
             theme: theme,
             icon: Icons.track_changes_rounded,
@@ -319,44 +388,15 @@ class _SettingsScreenState extends State<SettingsScreen> {
               }
             },
           ),
-          _buildNavTile(
-            theme: theme,
-            icon: Icons.delete_outline_rounded,
-            iconColor: Colors.red[600]!,
-            title: 'Penghapusan Akun & Data',
-            subtitle: 'Prosedur hapus akun sesuai aturan Play Store',
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Penghapusan Akun & Data'),
-                  content: const Text(
-                    'Sesuai ketentuan Google Play Store, Anda berhak menghapus akun dan seluruh data pribadi kapan saja.\n\n'
-                    'Untuk mengajukan penghapusan akun, silakan kirim email ke support@altverse.web.id atau privacy@altverse.web.id '
-                    'menggunakan alamat email yang terdaftar pada akun AltVerse Anda. Akun dan data pribadi akan dihapus permanen dalam 30 hari.',
-                    style: TextStyle(fontSize: 13, height: 1.4),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Tutup'),
-                    ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.red[600]),
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        final uri = Uri.parse('mailto:privacy@altverse.web.id?subject=Permintaan%20Penghapusan%20Akun%20AltVerse');
-                        if (await canLaunchUrl(uri)) {
-                          await launchUrl(uri);
-                        }
-                      },
-                      child: const Text('Kirim Email', style: TextStyle(color: Colors.white)),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+          if (auth.isLoggedIn)
+            _buildNavTile(
+              theme: theme,
+              icon: Icons.delete_outline_rounded,
+              iconColor: theme.colorScheme.error,
+              title: 'Hapus Akun & Data',
+              subtitle: _loadingAccount ? 'Memuat informasi akun?' : 'Hapus akses dan data pribadi akun',
+              onTap: () => _openDeleteAccount(auth),
+            ),
           const SizedBox(height: 32),
         ],
       ),
@@ -444,6 +484,129 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       trailing: trailing,
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+    );
+  }
+}
+
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog({
+    required this.auth,
+    required this.accountId,
+    required this.passwordRequired,
+    required this.googleReauthRequired,
+    required this.onGoogleReauthenticate,
+  });
+
+  final AuthProvider auth;
+  final Object? accountId;
+  final bool passwordRequired;
+  final bool googleReauthRequired;
+  final Future<void> Function() onGoogleReauthenticate;
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _input = TextEditingController();
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final value = _input.text;
+    if (_submitting || (widget.passwordRequired ? value.isEmpty : value.trim() != 'HAPUS')) return;
+    if (widget.auth.user?['id'] != widget.accountId) {
+      setState(() => _error = 'Sesi berubah. Buka pengaturan lagi.');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      error = await widget.auth.deleteAccount(confirmation: {
+        if (widget.passwordRequired) 'password': value else 'confirmation': value.trim(),
+      });
+    } catch (_) {
+      error = 'Status penghapusan belum dapat dikonfirmasi. Coba periksa sesi kembali.';
+    }
+    if (!mounted) return;
+    if (error == null) {
+      Navigator.of(context).pop(true);
+    } else {
+      setState(() {
+        _submitting = false;
+        _error = error;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        scrollable: true,
+        title: const Text('Hapus Akun & Data'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Text('Akses akun dan data pribadi akan dihapus. Catatan transaksi dapat dipertahankan untuk audit.'),
+            if (widget.googleReauthRequired)
+              const Padding(
+                padding: EdgeInsets.only(top: 12),
+                child: Text('Masukkan kata sandi atau konfirmasikan lewat akun Google yang sama.'),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _input,
+              enabled: !_submitting,
+              obscureText: widget.passwordRequired,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => setState(() => _error = null),
+              decoration: InputDecoration(
+                labelText: widget.passwordRequired ? 'Kata sandi' : 'Ketik HAPUS',
+                errorText: _error,
+                errorMaxLines: 3,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (widget.googleReauthRequired)
+            TextButton(
+              onPressed: _submitting ? null : () {
+                Navigator.of(context).pop(false);
+                unawaited(widget.onGoogleReauthenticate());
+              },
+              child: const Text('Konfirmasi lewat Google'),
+            ),
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+            child: const Text('Batal'),
+          ),
+          FilledButton(
+            onPressed: _submitting ||
+                    (widget.passwordRequired ? _input.text.isEmpty : _input.text.trim() != 'HAPUS')
+                ? null : _submit,
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: Text(_submitting ? 'Menghapus?' : 'Hapus akun'),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -83,7 +83,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _handleGoogleSignIn() async {
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.googleSignIn();
+    final success = await authProvider.googleSignIn(signup: false);
 
     if (!mounted) return;
 
@@ -436,7 +436,7 @@ class GoogleAuthSection extends StatelessWidget {
     this.label = 'Continue with Google',
   });
 
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final String label;
 
   @override

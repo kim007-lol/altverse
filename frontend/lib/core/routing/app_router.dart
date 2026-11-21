@@ -1,3 +1,4 @@
+import 'package:flutter/widgets.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/screens/splash_screen.dart';
 import '../../features/auth/screens/login_screen.dart';
@@ -12,6 +13,7 @@ import '../../features/shared/screens/notification_screen.dart';
 import '../../shared/widgets/master_screen.dart';
 import '../services/auth_provider.dart';
 import 'classic_playground_route.dart';
+import 'series_app_link.dart';
 
 class AppRouter {
   AppRouter._();
@@ -28,7 +30,7 @@ class AppRouter {
       redirect: (context, state) {
         final location = state.matchedLocation;
         final loggedIn = auth.isLoggedIn;
-        final isPublic = location == '/' || location == '/login' || location == '/register' || location == '/onboarding' || location == classicPlaygroundPath;
+        final isPublic = location == '/' || location == '/login' || location == '/register' || location == '/onboarding' || location == classicPlaygroundPath || location.startsWith('/series/');
 
         if (!loggedIn) {
           return isPublic ? null : '/login';
@@ -80,6 +82,24 @@ class AppRouter {
         GoRoute(
           path: '/author-home',
           builder: (context, state) => const MasterScreen(role: 'author'),
+        ),
+        GoRoute(
+          path: '/series/:series',
+          builder: (context, state) => SeriesAppLink(
+            key: ValueKey(state.uri.path),
+            series: state.pathParameters['series']!,
+          ),
+          routes: [
+            GoRoute(
+              path: ':episode',
+              builder: (context, state) => SeriesAppLink(
+                key: ValueKey(state.uri.toString()),
+                series: state.pathParameters['series']!,
+                episode: state.pathParameters['episode'],
+                panelUid: state.uri.queryParameters['panel'],
+              ),
+            ),
+          ],
         ),
         GoRoute(
           path: '/reading/:seriesId/:episodeId',

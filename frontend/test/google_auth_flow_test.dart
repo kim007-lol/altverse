@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -222,10 +223,10 @@ void main() {
 
   /// Snapshot bagian sesi dari storage - persis kunci yang dibaca ulang oleh
   /// `AuthProvider.checkToken()` saat app dibuka kembali.
-  Map<String, String?> sessionSnapshot() => {
-        'auth_token': prefs.getString('auth_token'),
-        'refresh_token': prefs.getString('refresh_token'),
-        'auth_user': prefs.getString('auth_user'),
+  Future<Map<String, String?>> sessionSnapshot() async => {
+        'auth_token': await const FlutterSecureStorage().read(key: 'auth_token'),
+        'refresh_token': await const FlutterSecureStorage().read(key: 'refresh_token'),
+        'auth_user': await const FlutterSecureStorage().read(key: 'auth_user'),
       };
 
   group('ApiEndpoints (gaya relative, tanpa leading slash)', () {
@@ -280,7 +281,7 @@ void main() {
       expect(provider.errorMessage, contains('perangkat'),
           reason: 'platform tidak tersedia harus dibedakan dari user membatalkan');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': null,
         'refresh_token': null,
         'auth_user': null,
@@ -302,7 +303,7 @@ void main() {
       expect(client.requestCount, 0, reason: 'token tidak boleh diminta kalau server menolak');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
       expect(provider.isLoggedIn, isFalse);
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': null,
         'refresh_token': null,
         'auth_user': null,
@@ -378,14 +379,14 @@ void main() {
       expect(provider.userEmail, 'reader@example.com');
       expect(provider.errorMessage, isNull);
       expect(api.realtimeConnects, 1, reason: 'WebSocket disambungkan lewat jalur yang sama');
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': 'google_access',
         'refresh_token': 'google_refresh',
         'auth_user': jsonEncode(session['user']),
       });
       // token juga masuk ke ApiService (header Bearer request berikutnya).
       expect(ApiService().token, 'google_access');
-      expect(prefs.getString('refresh_token'), 'google_refresh');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'google_refresh');
 
       // Bandingkan dengan jalur email/password memakai payload yang identik.
       await prefs.clear();
@@ -397,7 +398,7 @@ void main() {
       final passwordProvider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: passwordApi);
       expect(await passwordProvider.login(email: 'reader@example.com', password: 'rahasia'), isTrue);
 
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': 'google_access',
         'refresh_token': 'google_refresh',
         'auth_user': jsonEncode(session['user']),
@@ -418,7 +419,7 @@ void main() {
       expect(provider.isLoggedIn, isFalse);
       expect(provider.token, isNull);
       expect(api.realtimeConnects, 0);
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': null,
         'refresh_token': null,
         'auth_user': null,
@@ -451,7 +452,7 @@ void main() {
       expect(await provider.googleSignIn(), isFalse);
       expect(provider.errorMessage, isNotNull);
       expect(provider.isLoggedIn, isFalse);
-      expect(prefs.getString('auth_token'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), isNull);
     });
 
     test('login password tetap bekerja lewat seam yang sama (regression)', () async {
@@ -463,7 +464,7 @@ void main() {
         'email': 'a@b.co',
         'password': 'x',
       });
-      expect(prefs.getString('auth_token'), 'pw_access');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'pw_access');
       expect(provider.role, 'reader');
       expect(api.realtimeConnects, 1);
     });
@@ -483,8 +484,8 @@ void main() {
         ),
         isTrue,
       );
-      expect(prefs.getString('auth_token'), 'reg_access');
-      expect(prefs.getString('refresh_token'), 'reg_refresh');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'reg_access');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'reg_refresh');
       expect(api.realtimeConnects, 1);
     });
 
@@ -676,8 +677,8 @@ void main() {
         'id_token': 'id-token-dari-google',
       });
       expect(provider.isLoggedIn, isTrue);
-      expect(prefs.getString('auth_token'), 'google_access');
-      expect(prefs.getString('refresh_token'), 'google_refresh');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'google_access');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'google_refresh');
       expect(api.realtimeConnects, 1);
       // Proses selesai => tombol aktif lagi (tidak ada loading nyasar).
       expect(tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed, isNotNull);
@@ -711,7 +712,7 @@ void main() {
       expect(client.requestCount, 0, reason: 'server masih menolak, token tidak diminta');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
       expect(provider.isLoggedIn, isFalse);
-      expect(prefs.getString('auth_token'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), isNull);
       expect(provider.errorMessage, contains('belum diaktifkan'));
     });
 

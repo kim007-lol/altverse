@@ -1,3 +1,4 @@
+import '../../shared/widgets/report_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
@@ -171,6 +172,7 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                                       author['username'] ??
                                       'Pembaca')
                                   .toString();
+                              final commentId = int.tryParse('${c['id']}');
                               final isOwn = widget.currentUserId != null &&
                                   author['id'] == widget.currentUserId;
                               return Container(
@@ -206,6 +208,12 @@ class _ClassicPanelCommentsSheetState extends State<ClassicPanelCommentsSheet> {
                                               size: 16,
                                               color: Colors.redAccent,
                                             ),
+                                          ),
+                                        if (!isOwn && widget.currentUserId != null && commentId != null)
+                                          IconButton(
+                                            tooltip: 'Laporkan komentar',
+                                            icon: const Icon(Icons.flag_outlined, size: 16),
+                                            onPressed: () => ReportDialog.show(context, targetType: 'panel_comment', targetId: commentId),
                                           ),
                                       ],
                                     ),

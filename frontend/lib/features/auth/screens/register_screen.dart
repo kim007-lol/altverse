@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/registration_consent.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/routing/classic_playground_route.dart';
 import 'package:provider/provider.dart';
@@ -19,6 +20,7 @@ class RegisterScreen extends StatefulWidget {
 class _RegisterScreenState extends State<RegisterScreen> {
   final _pageController = PageController();
   int _currentStep = 0;
+  bool _acceptedTerms = false;
 
   // Step 1: Basic Data
   final _nameCtrl = TextEditingController();
@@ -130,6 +132,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
   }
 
   Future<void> _handleRegister() async {
+    if (!_acceptedTerms) return;
     if (_nameCtrl.text.trim().isEmpty ||
         _usernameCtrl.text.trim().isEmpty ||
         _emailCtrl.text.trim().isEmpty ||
@@ -170,6 +173,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final success = await authProvider.register(
+      acceptedTerms: _acceptedTerms,
       name: _nameCtrl.text.trim(),
       username: _usernameCtrl.text.trim(),
       email: _emailCtrl.text.trim(),
@@ -207,8 +211,12 @@ class _RegisterScreenState extends State<RegisterScreen> {
   );
 
   Future<void> _handleGoogleSignIn() async {
+    if (!_acceptedTerms) return;
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.googleSignIn();
+    final success = await authProvider.googleSignIn(
+      signup: true,
+      acceptedTerms: _acceptedTerms,
+    );
 
     if (!mounted) return;
     if (success) {
@@ -373,7 +381,13 @@ class _RegisterScreenState extends State<RegisterScreen> {
               ),
 
               // Google Auth Button
-              GoogleAuthSection(onPressed: _handleGoogleSignIn),
+              RegistrationConsent(
+                value: _acceptedTerms,
+                onChanged: (value) => setState(() => _acceptedTerms = value),
+              ),
+              GoogleAuthSection(
+                onPressed: _acceptedTerms ? _handleGoogleSignIn : null,
+              ),
 
               const SizedBox(height: 24),
 
@@ -613,7 +627,7 @@ class _RegisterScreenState extends State<RegisterScreen> {
                     child: SizedBox(
                       height: 48,
                       child: ElevatedButton(
-                        onPressed: authProvider.isLoading ? null : _handleRegister,
+                        onPressed: authProvider.isLoading || !_acceptedTerms ? null : _handleRegister,
                         style: ElevatedButton.styleFrom(
                           backgroundColor: tokens.accent,
                           foregroundColor: AppTheme.onColor(tokens.accent),

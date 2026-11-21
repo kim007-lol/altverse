@@ -1,9 +1,9 @@
+import '../../../core/utils/safe_https_url.dart';
 // series_detail_screen.dart
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'author_profile_screen.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
@@ -832,25 +832,10 @@ class _SeriesDetailScreenState extends State<SeriesDetailScreen> {
   }
 
   Future<void> _launchSourceUrl(String rawUrl) async {
-    final trimmed = rawUrl.trim();
-    if (trimmed.isEmpty) return;
-    final normalized =
-        trimmed.startsWith('http://') || trimmed.startsWith('https://')
-            ? trimmed
-            : 'https://$trimmed';
-    final uri = Uri.tryParse(normalized);
-    if (uri == null) return;
-    try {
-      await launchUrl(uri, mode: LaunchMode.externalApplication);
-    } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('Gagal membuka link: $e'),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
+    if (!await safeLaunchHttpsUrl(rawUrl) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Tautan HTTPS tidak dapat dibuka.')),
+      );
     }
   }
 

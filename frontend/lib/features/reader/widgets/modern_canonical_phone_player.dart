@@ -1,3 +1,4 @@
+import '../../../core/utils/safe_https_url.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:ui';
@@ -27,6 +28,7 @@ class ModernCanonicalPhonePlayer extends StatefulWidget {
     this.fullScreen = false,
     this.episodeTitle,
     this.onBack,
+    this.onReport,
     this.onReaderDocumentLoaded,
   });
   final int seriesId;
@@ -36,6 +38,7 @@ class ModernCanonicalPhonePlayer extends StatefulWidget {
   final bool isTestRig, fullScreen;
   final String? episodeTitle;
   final VoidCallback? onBack;
+  final VoidCallback? onReport;
   final ValueChanged<Map<String, dynamic>>? onReaderDocumentLoaded;
   @override
   State<ModernCanonicalPhonePlayer> createState() =>
@@ -972,6 +975,13 @@ class _ModernCanonicalPhonePlayerState
                             ],
                           ),
                         ),
+                        if (widget.onReport != null)
+                          IconButton(
+                            tooltip: 'Laporkan episode',
+                            onPressed: widget.onReport,
+                            color: appTokens.textPrimary,
+                            icon: const Icon(Icons.flag_outlined, size: 20),
+                          ),
                         IconButton(
                           tooltip: 'Mulai ulang',
                           onPressed: _restart,
@@ -3536,10 +3546,7 @@ class _ModernCanonicalPhonePlayerState
     onPressed: () async {
       try {
         if (video) {
-          final uri = Uri.tryParse(url);
-          if (uri != null && ['https', 'http'].contains(uri.scheme)) {
-            await launchUrl(uri, mode: LaunchMode.inAppBrowserView);
-          }
+          await safeLaunchHttpsUrl(url, mode: LaunchMode.inAppBrowserView);
         } else {
           if (_audio.playing) {
             await _audio.pause();

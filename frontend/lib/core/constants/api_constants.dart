@@ -34,6 +34,10 @@ class ApiConstants {
       'https://img.altverse.web.id';
 
   static String get r2PublicUrl {
+    const defineUrl = String.fromEnvironment('R2_PUBLIC_URL');
+    if (defineUrl.trim().isNotEmpty) {
+      return defineUrl.trim().replaceFirst(RegExp(r'/+$'), '');
+    }
     final raw = dotenv.isInitialized ? dotenv.env['R2_PUBLIC_URL'] : null;
     final url = (raw != null && raw.trim().isNotEmpty)
         ? raw.trim()

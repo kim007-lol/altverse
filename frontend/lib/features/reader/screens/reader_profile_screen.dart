@@ -1,3 +1,5 @@
+import '../../../core/utils/safe_https_url.dart';
+import '../../shared/widgets/report_dialog.dart';
 import 'dart:convert';
 import 'package:go_router/go_router.dart';
 import 'dart:io';
@@ -6,7 +8,6 @@ import 'package:share_plus/share_plus.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
-import 'package:url_launcher/url_launcher.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_constants.dart';
@@ -200,11 +201,7 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
             onTap: () {
               final url = item['url'].toString();
               if (url.isNotEmpty) {
-                final uri = Uri.parse(url.startsWith('http') ? url : 'https://$url');
-                launchUrl(uri, mode: LaunchMode.externalApplication).catchError((e) {
-                  debugPrint('Gagal membuka URL: $e');
-                  return false;
-                });
+                safeLaunchHttpsUrl(url);
               }
             },
             child: Container(
@@ -322,6 +319,17 @@ class _ReaderProfileScreenState extends State<ReaderProfileScreen>
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: AppBar(
+        actions: [
+          if (!_isSelf && context.watch<AuthProvider>().isLoggedIn)
+            IconButton(
+              tooltip: 'Laporkan profil',
+              icon: const Icon(Icons.flag_outlined),
+              onPressed: () {
+                final id = int.tryParse('${user['id']}');
+                if (id != null) ReportDialog.show(context, targetType: 'user', targetId: id);
+              },
+            ),
+        ],
         title: Text(
           _isSelf ? 'Profil Saya' : name,
           style: TextStyle(

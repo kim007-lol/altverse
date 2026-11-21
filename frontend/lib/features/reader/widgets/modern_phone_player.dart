@@ -979,6 +979,8 @@ class ModernPhonePlayer extends StatefulWidget {
   final ValueChanged<int>? onCheckpointChanged;
   final VoidCallback? onEpisodeFinished;
   final VoidCallback? onBack;
+  final VoidCallback? onReport;
+  final bool legacyPasscodeRequired;
   final bool modernPasscodeRequired;
   final String? episodeTitle;
   final ValueChanged<Map<String, dynamic>>? onReaderDocumentLoaded;
@@ -998,6 +1000,8 @@ class ModernPhonePlayer extends StatefulWidget {
     this.onCheckpointChanged,
     this.onEpisodeFinished,
     this.onBack,
+    this.onReport,
+    this.legacyPasscodeRequired = false,
     this.modernPasscodeRequired = false,
     this.episodeTitle,
     this.onReaderDocumentLoaded,
@@ -1116,10 +1120,18 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       'au_modern_state_${widget.seriesId}_${widget.episodeId ?? 0}';
 
   bool get _usesCanonicalPlayer =>
-      widget.modernPasscodeRequired ||
+      !widget.legacyPasscodeRequired && (widget.modernPasscodeRequired ||
       widget.phoneConfig['format_version'] == 2 ||
       (widget.phoneConfig['has_passcode'] == true && widget.auScript.isEmpty) ||
-      parseJsonMap(widget.auScript['flow'])['scenes'] is List;
+      parseJsonMap(widget.auScript['flow'])['scenes'] is List);
+
+  @override
+  void didUpdateWidget(covariant ModernPhonePlayer oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.legacyPasscodeRequired && oldWidget.auScript != widget.auScript) {
+      _initFlowRuntime();
+    }
+  }
 
   @override
   void initState() {
@@ -1137,7 +1149,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
       _revealedMessagesCount = widget.initialSceneIdx! + 1;
       _state = const MessagesAppPhoneState();
     }
-    if (!widget.isTestRig) {
+    if (!widget.isTestRig && !widget.legacyPasscodeRequired) {
       _restoreSavedState();
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -1557,6 +1569,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
   final List<Map<String, dynamic>> _flowResponses = [];
 
   bool get _hasPasscode {
+    if (widget.legacyPasscodeRequired) return true;
     if (widget.isTestRig && (widget.localPasscodeForTestRig ?? '').isNotEmpty) {
       return true;
     }
@@ -1629,11 +1642,20 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         ApiEndpoints.verifyPasscode(widget.seriesId),
         body: {'passcode': pin, 'episode_id': widget.episodeId},
       );
-      final valid =
-          res.success && res.payload is Map && res.payload['valid'] == true;
+      final valid = res.success &&
+          res.payload is Map &&
+          res.payload['valid'] == true &&
+          (!widget.legacyPasscodeRequired || res.payload.containsKey('au_script'));
       if (valid) {
         if (!mounted) return;
         final document = parseJsonMap(res.payload['reader_document']);
+        if (widget.legacyPasscodeRequired && res.payload.containsKey('au_script')) {
+          widget.onReaderDocumentLoaded?.call({
+            'phone': parseJsonMap(res.payload['phone_config']),
+            'script': parseJsonMap(res.payload['au_script']),
+            'characters': res.payload['characters'],
+          });
+        }
         if (document.isNotEmpty) {
           widget.onReaderDocumentLoaded?.call(document);
         }
@@ -1647,7 +1669,9 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         if (!mounted) return;
         setState(() {
           _enteredPin = '';
-          _pinError = 'PIN tidak cocok. Petunjuk: $_passcodeClue';
+          _pinError = res.statusCode == 429
+              ? 'Terlalu banyak percobaan. Coba lagi sebentar.'
+              : 'PIN tidak cocok. Petunjuk: $_passcodeClue';
         });
       }
     } catch (_) {
@@ -1741,6 +1765,7 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
         fullScreen: widget.fullScreen,
         episodeTitle: widget.episodeTitle,
         onBack: widget.onBack,
+        onReport: widget.onReport,
         onReaderDocumentLoaded: widget.onReaderDocumentLoaded,
       );
     }
@@ -1755,6 +1780,16 @@ class _ModernPhonePlayerState extends State<ModernPhonePlayer> {
             _buildHomeIndicatorBar(),
           ],
         ),
+        if (widget.onReport != null)
+          Positioned(
+            right: 4,
+            bottom: 4,
+            child: IconButton.filledTonal(
+              tooltip: 'Laporkan episode',
+              onPressed: widget.onReport,
+              icon: const Icon(Icons.flag_outlined),
+            ),
+          ),
         if (_showNotificationCenter) _buildNotificationCenterOverlay(tokens),
       ],
     );

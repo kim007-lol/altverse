@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../widgets/registration_consent.dart';
 
 /// Mandatory onboarding for Author profile creation.
 /// Shown when a user picks "Author" for the first time or switches to Author without a pen_name.
@@ -19,6 +20,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
   final _penNameCtrl = TextEditingController();
   final _bioCtrl = TextEditingController();
   bool _isLoading = false;
+  bool _acceptedTerms = false;
   String? _errorMsg;
 
   @override
@@ -29,7 +31,7 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
   }
 
   Future<void> _createAuthorProfile() async {
-    if (!_formKey.currentState!.validate()) return;
+    if (!_acceptedTerms || !_formKey.currentState!.validate()) return;
 
     setState(() {
       _isLoading = true;
@@ -305,11 +307,15 @@ class _AuthorOnboardingScreenState extends State<AuthorOnboardingScreen> {
                 const SizedBox(height: 28),
 
                 // Submit Button
+                RegistrationConsent(
+                  value: _acceptedTerms,
+                  onChanged: (value) => setState(() => _acceptedTerms = value),
+                ),
                 SizedBox(
                   width: double.infinity,
                   height: 50,
                   child: ElevatedButton(
-                    onPressed: _isLoading ? null : _createAuthorProfile,
+                    onPressed: _isLoading || !_acceptedTerms ? null : _createAuthorProfile,
                     style: ElevatedButton.styleFrom(
                       backgroundColor: tokens.accent,
                       foregroundColor: onAccent,

@@ -490,6 +490,10 @@ void main() {
             (const ThemeColorScreen(), 'Tema Aplikasi'),
           ]) {
             await tester.pumpWidget(app(page.$1));
+            if (page.$1 is SettingsScreen) {
+              await waitFor(tester, () =>
+                  find.text('Preferensi notifikasi belum dapat dimuat.').evaluate().isNotEmpty);
+            }
             await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 40)),
             );

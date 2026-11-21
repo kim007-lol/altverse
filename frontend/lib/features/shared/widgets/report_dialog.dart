@@ -47,11 +47,11 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
   }
 
   Future<void> _submitReport() async {
-    if (selectedReason == null) return;
+    if (selectedReason == null || _isSubmitting) return;
 
     if (selectedReason == 'other' && reasonCtrl.text.trim().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Please provide more details'), backgroundColor: Colors.red),
+        const SnackBar(content: Text('Tambahkan rincian laporan.'), backgroundColor: Colors.red),
       );
       return;
     }
@@ -60,8 +60,8 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
 
     try {
       final body = {
-        'reportable_type': widget.targetType, // e.g. 'user', 'episode', 'series', 'comment'
-        'reportable_id': widget.targetId,
+        'target_type': widget.targetType, // e.g. 'user', 'episode', 'series', 'comment'
+        'target_id': widget.targetId,
         'reason': selectedReason,
       };
 
@@ -71,22 +71,28 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
 
       final res = await ApiService.post('reports', body: body);
 
-      if (mounted) {
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      if (res.success || res.statusCode == 409) {
         Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(res.success ? 'Report submitted successfully. Thank you!' : 'Failed to submit report.'),
-            backgroundColor: res.success ? Colors.green : Colors.red,
-          ),
-        );
+        messenger.showSnackBar(SnackBar(
+          content: Text(res.success
+              ? 'Laporan diterima. Terima kasih.'
+              : 'Laporan kamu sedang ditinjau.'),
+        ));
+      } else {
+        messenger.showSnackBar(const SnackBar(
+          content: Text('Laporan belum terkirim. Coba lagi atau periksa apakah konten masih tersedia.'),
+        ));
       }
     } catch (_) {
       if (mounted) {
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Network error. Please try again.'), backgroundColor: Colors.red),
-        );
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(
+          content: Text('Periksa koneksi lalu coba lagi.'),
+        ));
       }
+    } finally {
+      if (mounted) setState(() => _isSubmitting = false);
     }
   }
 
@@ -94,19 +100,19 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
   Widget build(BuildContext context) {
     return AlertDialog(
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-      title: const Text('Report Content', style: TextStyle(fontWeight: FontWeight.bold)),
+      title: const Text('Laporkan konten', style: TextStyle(fontWeight: FontWeight.bold)),
       content: SingleChildScrollView(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('Why are you reporting this?'),
+            const Text('Pilih alasan laporan.'),
             const SizedBox(height: 16),
-            ReportDialog._buildRadioMenu('Inappropriate Content', 'inappropriate', selectedReason, (val) => setState(() => selectedReason = val)),
-            ReportDialog._buildRadioMenu('Spam or Scam', 'spam', selectedReason, (val) => setState(() => selectedReason = val)),
-            ReportDialog._buildRadioMenu('Harassment', 'harassment', selectedReason, (val) => setState(() => selectedReason = val)),
-            ReportDialog._buildRadioMenu('Intellectual Property Violation', 'copyright', selectedReason, (val) => setState(() => selectedReason = val)),
-            ReportDialog._buildRadioMenu('Other', 'other', selectedReason, (val) => setState(() => selectedReason = val)),
+            ReportDialog._buildRadioMenu('Konten tidak pantas', 'inappropriate', selectedReason, (val) => setState(() => selectedReason = val)),
+            ReportDialog._buildRadioMenu('Spam atau penipuan', 'spam', selectedReason, (val) => setState(() => selectedReason = val)),
+            ReportDialog._buildRadioMenu('Pelecehan', 'harassment', selectedReason, (val) => setState(() => selectedReason = val)),
+            ReportDialog._buildRadioMenu('Pelanggaran hak cipta', 'copyright', selectedReason, (val) => setState(() => selectedReason = val)),
+            ReportDialog._buildRadioMenu('Lainnya', 'other', selectedReason, (val) => setState(() => selectedReason = val)),
 
             if (selectedReason == 'other') ...[
               const SizedBox(height: 16),
@@ -114,7 +120,7 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
                 controller: reasonCtrl,
                 maxLines: 3,
                 decoration: InputDecoration(
-                  hintText: 'Please provide more details...',
+                  hintText: 'Tambahkan rincian laporan',
                   border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
               ),
@@ -125,7 +131,7 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
       actions: [
         TextButton(
           onPressed: _isSubmitting ? null : () => Navigator.of(context).pop(),
-          child: const Text('Cancel', style: TextStyle(color: Colors.grey)),
+          child: const Text('Batal', style: TextStyle(color: Colors.grey)),
         ),
         ElevatedButton(
           onPressed: (selectedReason != null && !_isSubmitting) ? _submitReport : null,
@@ -135,7 +141,7 @@ class _ReportDialogContentState extends State<_ReportDialogContent> {
           ),
           child: _isSubmitting 
               ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : const Text('Submit Report'),
+              : const Text('Kirim laporan'),
         ),
       ],
     );

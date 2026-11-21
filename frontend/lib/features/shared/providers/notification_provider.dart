@@ -4,9 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
-import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/services/websocket_service.dart';
 import '../utils/notification_navigator.dart';
 
 class NotificationPopupData {
@@ -42,6 +42,9 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
   WebSocketChannel? _wsChannel;
   StreamSubscription<dynamic>? _wsSubscription;
   int _lastSeenNotifId = 0;
+  int _sessionGeneration = 0;
+  int? _connectingGeneration;
+  bool _disposed = false;
 
   int get unreadCount => _unreadCount;
   bool get isLoading => _isLoading;
@@ -53,6 +56,8 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _disposed = true;
+    _sessionGeneration++;
     WidgetsBinding.instance.removeObserver(this);
     _popupDismissTimer?.cancel();
     _pollTimer?.cancel();
@@ -75,32 +80,40 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Dipanggil dari MyApp setiap kali status autentikasi berubah.
   void bindSession({required bool isAuthenticated, int? userId}) {
     final uid = userId ?? 0;
+    if (_disposed) return;
     if (_isAuthenticated == isAuthenticated && _currentUserId == uid) {
       return;
     }
+    _sessionGeneration++;
+    _pollTimer?.cancel();
+    _wsReconnectTimer?.cancel();
+    _popupDismissTimer?.cancel();
+    _disconnectWebSocket();
+    _unreadCount = 0;
+    _isLoading = false;
+    _lastSeenNotifId = 0;
+    _activePopup = null;
     _isAuthenticated = isAuthenticated;
     _currentUserId = uid;
 
     if (!isAuthenticated) {
-      _pollTimer?.cancel();
-      _wsReconnectTimer?.cancel();
-      _disconnectWebSocket();
-      _unreadCount = 0;
-      _activePopup = null;
       notifyListeners();
       return;
     }
 
-    _initAuthenticatedSession();
+    _initAuthenticatedSession(_sessionGeneration, uid);
   }
 
-  Future<void> _initAuthenticatedSession() async {
+  Future<void> _initAuthenticatedSession(int generation, int uid) async {
     try {
       final prefs = await SharedPreferences.getInstance();
-      _lastSeenNotifId = prefs.getInt('last_popup_notif_id_$_currentUserId') ?? 0;
+      if (generation != _sessionGeneration) return;
+      _lastSeenNotifId = prefs.getInt('last_popup_notif_id_$uid') ?? 0;
     } catch (_) {}
 
+    if (generation != _sessionGeneration) return;
     await syncRealtimeAndCatchup();
+    if (generation != _sessionGeneration) return;
     _ensureWebSocketConnected();
 
     _pollTimer?.cancel();
@@ -111,39 +124,39 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
     });
   }
 
-  String _buildWsUrl(String token) {
-    var base = ApiConstants.baseUrl.trim();
-    if (base.endsWith('/api/v1')) {
-      base = base.substring(0, base.length - '/api/v1'.length);
-    } else if (base.endsWith('/api/v1/')) {
-      base = base.substring(0, base.length - '/api/v1/'.length);
+  Future<void> _ensureWebSocketConnected() async {
+    final generation = _sessionGeneration;
+    if (_disposed || !_isAuthenticated || !ApiService().isAuthenticated ||
+        _wsChannel != null || _connectingGeneration == generation) {
+      return;
     }
-    if (base.startsWith('https://')) {
-      base = 'wss://${base.substring('https://'.length)}';
-    } else if (base.startsWith('http://')) {
-      base = 'ws://${base.substring('http://'.length)}';
-    }
-    return '$base/ws?token=${Uri.encodeQueryComponent(token)}';
-  }
 
-  void _ensureWebSocketConnected() {
-    if (!_isAuthenticated) return;
-    final token = ApiService().token;
-    if (token == null || token.isEmpty) return;
-    if (_wsChannel != null) return;
-
+    _connectingGeneration = generation;
     try {
-      final wsUri = Uri.parse(_buildWsUrl(token));
-      final channel = WebSocketChannel.connect(wsUri);
+      final uri = await const WebSocketService().issueConnectionUri();
+      if (generation != _sessionGeneration) return;
+      if (uri == null) {
+        _scheduleWsReconnect();
+        return;
+      }
+      final channel = WebSocketChannel.connect(uri);
       _wsChannel = channel;
       _wsSubscription = channel.stream.listen(
-        _onWebSocketMessage,
-        onError: (_) => _scheduleWsReconnect(),
-        onDone: _scheduleWsReconnect,
+        (raw) {
+          if (generation == _sessionGeneration) _onWebSocketMessage(raw);
+        },
+        onError: (_) {
+          if (generation == _sessionGeneration) _scheduleWsReconnect();
+        },
+        onDone: () {
+          if (generation == _sessionGeneration) _scheduleWsReconnect();
+        },
         cancelOnError: true,
       );
     } catch (_) {
-      _scheduleWsReconnect();
+      if (generation == _sessionGeneration) _scheduleWsReconnect();
+    } finally {
+      if (_connectingGeneration == generation) _connectingGeneration = null;
     }
   }
 
@@ -207,12 +220,14 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
       final rawId = envelope['id'];
       final serverId = rawId is num ? rawId.toInt() : int.tryParse((rawId ?? '').toString()) ?? 0;
       if (serverId > 0 && serverId <= _lastSeenNotifId) return;
+      if (_isAuthenticated) const WebSocketService().publishNotification(envelope);
 
       if (serverId > _lastSeenNotifId) {
         _lastSeenNotifId = serverId;
-        if (_currentUserId > 0) {
+        final userId = _currentUserId;
+        if (userId > 0) {
           SharedPreferences.getInstance()
-              .then((prefs) => prefs.setInt('last_popup_notif_id_$_currentUserId', serverId))
+              .then((prefs) => prefs.setInt('last_popup_notif_id_$userId', serverId))
               .catchError((_) => false);
         }
       }
@@ -239,11 +254,14 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
   /// Sinkronisasi jumlah belum dibaca + tangkap notifikasi terbaru yang masuk
   /// saat aplikasi sedang ditutup / di-background agar tetap muncul sebagai Pop-Up.
   Future<void> syncRealtimeAndCatchup({bool suppressPopup = false}) async {
+    final generation = _sessionGeneration;
+    final account = _currentUserId;
     await fetchUnreadCount();
-    if (!_isAuthenticated || _unreadCount <= 0) return;
+    if (generation != _sessionGeneration || !_isAuthenticated || _unreadCount <= 0) return;
 
     try {
       final res = await ApiService.get('${ApiEndpoints.notifications}?per_page=5');
+      if (generation != _sessionGeneration) return;
       if (!res.success || res.payload is! Map) return;
       final list = (res.payload as Map)['data'];
       if (list is! List || list.isEmpty) return;
@@ -259,10 +277,10 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
         _lastSeenNotifId = newestId;
         try {
           final prefs = await SharedPreferences.getInstance();
-          await prefs.setInt('last_popup_notif_id_$_currentUserId', newestId);
+          await prefs.setInt('last_popup_notif_id_$account', newestId);
         } catch (_) {}
 
-        if (!suppressPopup && isUnread && prevSeen >= 0) {
+        if (generation == _sessionGeneration && !suppressPopup && isUnread && prevSeen >= 0) {
           final type = (newest['type'] ?? 'announcement').toString();
           final dataMap = parseNotificationData(newest['data']);
           final category = (dataMap['category'] ?? type).toString();
@@ -307,20 +325,23 @@ class NotificationProvider extends ChangeNotifier with WidgetsBindingObserver {
   }
 
   Future<void> fetchUnreadCount() async {
-    if (_isLoading) return;
+    if (_disposed || _isLoading) return;
+    final generation = _sessionGeneration;
     _isLoading = true;
     notifyListeners();
 
     try {
       final response = await ApiService.get(ApiEndpoints.notificationsUnreadCount);
-      if (response.success && response.payload != null) {
+      if (generation == _sessionGeneration && response.success && response.payload != null) {
         _unreadCount = response.payload['unread_count'] ?? 0;
       }
     } catch (_) {
       // Ignore error
     } finally {
-      _isLoading = false;
-      notifyListeners();
+      if (generation == _sessionGeneration) {
+        _isLoading = false;
+        notifyListeners();
+      }
     }
   }
 

@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -88,14 +89,12 @@ class _GoogleClient implements GoogleAuthClient {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  late SharedPreferences prefs;
   late _SessionApi api;
   late _GoogleClient google;
   late AuthProvider auth;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
-    prefs = await SharedPreferences.getInstance();
     await ApiService().clearToken();
     api = _SessionApi();
     google = _GoogleClient();
@@ -122,15 +121,15 @@ void main() {
     expect(auth.user?['id'], 8);
   }
 
-  void expectReplacementSession() {
+  Future<void> expectReplacementSession() async {
     expect(auth.isLoggedIn, isTrue);
     expect(auth.user?['id'], 8);
     expect(auth.role, 'reader');
     expect(auth.token, 'access-8');
     expect(ApiService().token, 'access-8');
-    expect(prefs.getString('auth_token'), 'access-8');
-    expect(prefs.getString('refresh_token'), 'refresh-8');
-    expect(jsonDecode(prefs.getString('auth_user')!)['id'], 8);
+    expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'access-8');
+    expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'refresh-8');
+    expect(jsonDecode((await const FlutterSecureStorage().read(key: 'auth_user'))!)['id'], 8);
   }
 
   test(
@@ -146,7 +145,7 @@ void main() {
       await status;
       expect(auth.googleLinked, isFalse);
       expect(auth.googleLinkedEmail, isNull);
-      expectReplacementSession();
+      await expectReplacementSession();
     },
   );
 
@@ -174,7 +173,7 @@ void main() {
       expect(await linking, isFalse);
       expect(google.requests, 0);
       expect(api.googleLinkPosts, 0);
-      expectReplacementSession();
+      await expectReplacementSession();
     },
   );
 
@@ -190,7 +189,7 @@ void main() {
       expect(await linking, isFalse);
       expect(api.googleLinkPosts, 0);
       expect(auth.googleLinked, isFalse);
-      expectReplacementSession();
+      await expectReplacementSession();
     },
   );
 
@@ -213,7 +212,7 @@ void main() {
       expect(await linking, isFalse);
       expect(auth.googleLinked, isFalse);
       expect(auth.googleLinkedEmail, isNull);
-      expectReplacementSession();
+      await expectReplacementSession();
     },
   );
 
@@ -232,7 +231,7 @@ void main() {
         }),
       );
       expect(await switching, isFalse);
-      expectReplacementSession();
+      await expectReplacementSession();
     },
   );
 
@@ -265,7 +264,7 @@ void main() {
       expect(auth.user?['id'], 8);
       expect(auth.role, 'author');
       expect(auth.token, 'b-author-access');
-      expect(prefs.getString('refresh_token'), 'b-author-refresh');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'b-author-refresh');
       expect(auth.isLoading, isFalse);
     },
   );
@@ -311,7 +310,7 @@ void main() {
         response.completeError(const SocketException('old account transport'));
         expect(await oldOperation, isFalse);
         expect(auth.errorMessage, isNull);
-        expectReplacementSession();
+        await expectReplacementSession();
       },
     );
   }

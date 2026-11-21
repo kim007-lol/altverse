@@ -3,9 +3,9 @@ import 'dart:io';
 import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../constants/api_constants.dart';
+import 'session_storage.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
@@ -63,13 +63,13 @@ class ApiService {
       _refreshInFlight = null;
     }
     _token = token;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('auth_token', token);
+    await SessionStorage.write('auth_token', token);
   }
 
   Future<void> loadToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString('auth_token');
+    final version = _sessionVersion;
+    final token = await SessionStorage.read('auth_token');
+    if (version == _sessionVersion) _token = token;
   }
 
   Future<void> clearToken() async {
@@ -80,20 +80,18 @@ class ApiService {
     _getCache.clear();
     _staleCache.clear();
     _inFlightGet.clear();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_token');
-    await prefs.remove('refresh_token');
+    await SessionStorage.clear();
   }
 
-  Future<void> setRefreshToken(String token) async {
+  Future<void> setRefreshToken(String? token) async {
     _refreshToken = token;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('refresh_token', token);
+    await SessionStorage.write('refresh_token', token);
   }
 
   Future<void> loadRefreshToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    _refreshToken = prefs.getString('refresh_token');
+    final version = _sessionVersion;
+    final token = await SessionStorage.read('refresh_token');
+    if (version == _sessionVersion) _refreshToken = token;
   }
 
   String? get token => _token;
@@ -301,7 +299,8 @@ class ApiService {
     final cleanEndpoint = endpoint.startsWith('/')
         ? endpoint.substring(1)
         : endpoint;
-    var uri = Uri.parse('${ApiConstants.baseUrl}/$cleanEndpoint');
+    final base = ApiConstants.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    var uri = Uri.parse('$base/$cleanEndpoint');
     if (queryParams != null && queryParams.isNotEmpty) {
       final merged = <String, String>{
         ...uri.queryParameters,
@@ -622,16 +621,16 @@ class ApiService {
           data['access_token'] is String &&
           (data['access_token'] as String).isNotEmpty &&
           (data['refresh_token'] == null || data['refresh_token'] is String)) {
-        final prefs = await SharedPreferences.getInstance();
         if (sessionVersion != _sessionVersion) return _sessionChanged();
         // Rotation keeps the same account/cache scope, unlike setToken(login).
         _token = data['access_token'] as String;
         _refreshToken = data['refresh_token'] as String? ?? _refreshToken;
-        await prefs.setString('auth_token', _token!);
+        final writing = Future.wait([
+          SessionStorage.write('auth_token', _token),
+          SessionStorage.write('refresh_token', _refreshToken),
+        ]);
+        await writing;
         if (sessionVersion != _sessionVersion) return _sessionChanged();
-        if (_refreshToken != null) {
-          await prefs.setString('refresh_token', _refreshToken!);
-        }
         return result;
       }
     } catch (_) {}

@@ -1,10 +1,12 @@
+import '../../../core/utils/safe_https_url.dart';
+import '../../shared/screens/settings_screen.dart';
+import '../../shared/widgets/report_dialog.dart';
 import 'dart:convert';
 import 'package:go_router/go_router.dart';
 import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:image_picker/image_picker.dart';
-import 'package:url_launcher/url_launcher.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
@@ -312,6 +314,14 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                   )
                 : null,
             centerTitle: true,
+            actions: [
+              if (!_isSelf && authProvider.isLoggedIn)
+                IconButton(
+                  tooltip: 'Laporkan profil',
+                  icon: const Icon(Icons.flag_outlined),
+                  onPressed: () => ReportDialog.show(context, targetType: 'user', targetId: widget.authorId),
+                ),
+            ],
           ),
 
           // ═══════════════ PROFILE INFO ═══════════════
@@ -693,6 +703,12 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
                     ),
                   ),
                   _buildSettingsTile(
+                    icon: Icons.settings_outlined,
+                    iconColor: tokens.accent,
+                    title: 'Pengaturan, Privasi & Hapus Akun',
+                    onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const SettingsScreen())),
+                  ),
+                  _buildSettingsTile(
                     icon: Icons.published_with_changes_rounded,
                     iconColor: Colors.blue[600]!,
                     title: 'Switch to Reader',
@@ -837,11 +853,7 @@ class _AuthorProfileScreenState extends State<AuthorProfileScreen> with SingleTi
           onTap: () {
             final url = item['url'].toString();
             if (url.isNotEmpty) {
-              final uri = Uri.parse(url.startsWith('http') ? url : 'https://$url');
-              launchUrl(uri, mode: LaunchMode.externalApplication).catchError((e) {
-                debugPrint('Gagal membuka URL: $e');
-                return false;
-              });
+              safeLaunchHttpsUrl(url);
             }
           },
           child: Container(

@@ -61,6 +61,8 @@ class _ReadingScreenState extends State<ReadingScreen>
   bool _isUnlocking = false;
   bool _isLocked = false;
   bool _modernPasscodeRequired = false;
+  bool _legacyPasscodeRequired = false;
+  bool _ageConfirmed = false;
   String _modernSourceType = 'studio',
       _externalUrl = '',
       _externalReadToken = '';
@@ -484,6 +486,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     final previousIdentity = _readerIdentity;
     _readerIdentity = identity;
     if (previousIdentity != null && previousIdentity != identity) {
+      _ageConfirmed = false;
       unawaited(_fetchEpisodePages());
     }
     final nextWidth = _computePageDecodeWidth();
@@ -543,10 +546,40 @@ class _ReadingScreenState extends State<ReadingScreen>
       if (!mounted || generation != _readGeneration) return;
       if (res.success && res.payload is Map) {
         final data = res.payload;
+        final rating = data['age_rating']?.toString();
+        if (!_ageConfirmed && (rating == '17+' || rating == '18+')) {
+          final accepted = await showDialog<bool>(
+            context: context,
+            builder: (ctx) => AlertDialog(
+              title: Text('Bacaan usia $rating'),
+              content: const Text('Lanjutkan hanya jika usiamu memenuhi batas usia cerita ini.'),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(ctx, false),
+                  child: const Text('Kembali'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(ctx, true),
+                  child: Text('Saya berusia $rating'),
+                ),
+              ],
+            ),
+          );
+          if (!mounted || generation != _readGeneration) return;
+          if (accepted != true) {
+            setState(() {
+              _isLoading = false;
+              _readError = 'Konfirmasi usia diperlukan untuk membaca episode ini.';
+            });
+            return;
+          }
+          _ageConfirmed = true;
+        }
         if (mounted) {
           setState(() {
             _isLocked = data['locked'] ?? false;
             _modernPasscodeRequired = data['modern_passcode_required'] == true;
+            _legacyPasscodeRequired = data['legacy_passcode_required'] == true;
             _isOwnEpisode = data['is_own_episode'] ?? false;
             _episode = data['episode'];
             _modernSourceType =
@@ -1017,13 +1050,19 @@ class _ReadingScreenState extends State<ReadingScreen>
           auScript: parseJsonMap(_auScript),
           characters: _characters,
           fullScreen: true,
-          modernPasscodeRequired: _modernPasscodeRequired,
+          modernPasscodeRequired: _modernPasscodeRequired && !_legacyPasscodeRequired,
+          legacyPasscodeRequired: _legacyPasscodeRequired,
           onReaderDocumentLoaded: (document) => setState(() {
             _phoneConfig = parseJsonMap(document['phone']);
             _auScript = parseJsonMap(document['script']);
-            _characters = modernCast(_phoneConfig['characters']);
+            _characters = _legacyPasscodeRequired
+                ? parseJsonList(document['characters'])
+                : modernCast(_phoneConfig['characters']);
           }),
           onBack: _requestExit,
+          onReport: auth.isLoggedIn && !_isOwnEpisode
+              ? () => ReportDialog.show(context, targetType: 'episode', targetId: widget.episodeId)
+              : null,
         ),
       ),
     ],

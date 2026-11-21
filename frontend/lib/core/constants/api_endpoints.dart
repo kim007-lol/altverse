@@ -1,6 +1,8 @@
 /// API endpoint constants for AU Reader V2
 /// All endpoints are relative to ApiService.baseUrl (/api/v1/)
 class ApiEndpoints {
+  static const deleteAccount = 'auth/account';
+  static const wsTicket = 'ws/ticket';
   ApiEndpoints._();
 
   // ─── Auth ───

@@ -1,3 +1,6 @@
+import 'package:provider/provider.dart';
+import '../../../core/services/auth_provider.dart';
+import '../../shared/widgets/report_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
@@ -264,6 +267,8 @@ class _CommentDrawerState extends State<CommentDrawer> {
                         itemBuilder: (context, i) {
                           final c = _comments[i];
                           final user = c['user'] ?? {};
+                          final accountId = context.read<AuthProvider>().user?['id'];
+                          final commentId = int.tryParse('${c['id']}');
                           final role = user['role'] ?? 'reader';
                           final avatarField = role == 'author'
                               ? 'author_avatar_url'
@@ -404,6 +409,13 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                             ),
                                           ),
                                         ),
+                                        if (accountId != null && commentId != null &&
+                                            '${user['id']}' != '$accountId')
+                                          IconButton(
+                                            tooltip: 'Laporkan komentar',
+                                            icon: const Icon(Icons.flag_outlined, size: 16),
+                                            onPressed: () => ReportDialog.show(context, targetType: 'comment', targetId: commentId),
+                                          ),
                                       ],
                                     ),
                                   ],

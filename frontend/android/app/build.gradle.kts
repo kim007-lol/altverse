@@ -59,6 +59,9 @@ android {
             // Release memakai keystore upload. Tanpa key.properties, build release
             // sengaja gagal ketimbang diam-diam ter-sign debug (ditolak Play).
             signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
 }

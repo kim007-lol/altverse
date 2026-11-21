@@ -6,7 +6,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'api_service.dart';
 import 'google_auth_client.dart';
 import 'push_token_service.dart';
-import 'websocket_service.dart';
+import 'session_storage.dart';
 import '../theme/app_theme.dart';
 import '../constants/api_endpoints.dart';
 import '../utils/user_message.dart';
@@ -196,7 +196,7 @@ class AuthProvider extends ChangeNotifier {
   /// [GoogleAuthClient] (seam); (c) `POST auth/google` bertukar ID token dengan
   /// session; (d) simpan sesi lewat [_persistSession] - jalur yang SAMA persis
   /// dengan [login], termasuk WebSocket.
-  Future<bool> googleSignIn() async {
+  Future<bool> googleSignIn({bool? signup, bool acceptedTerms = false}) async {
     _isLoading = true;
     _errorMessage = null;
     _lastGoogleNewAccount = false;
@@ -228,7 +228,12 @@ class AuthProvider extends ChangeNotifier {
       // (c) Tukar ID token dengan session (backend yang memverifikasi token).
       final response = await _http.post(
         ApiEndpoints.googleSignIn,
-        body: {'id_token': idToken},
+        body: {
+          'id_token': idToken,
+          'signup': ?signup,
+          if (acceptedTerms) 'tos_accepted': true,
+          if (acceptedTerms) 'age_confirmed': true,
+        },
       );
       final data = response.data;
 
@@ -395,6 +400,7 @@ class AuthProvider extends ChangeNotifier {
     required String role,
     String? penName,
     String? bio,
+    bool acceptedTerms = false,
   }) async {
     _isLoading = true;
     _errorMessage = null;
@@ -409,6 +415,8 @@ class AuthProvider extends ChangeNotifier {
         'password': password,
         'password_confirmation': passwordConfirmation,
         'role': role,
+        if (acceptedTerms) 'tos_accepted': true,
+        if (acceptedTerms) 'age_confirmed': true,
       };
       if (role == 'author') {
         body['pen_name'] = penName ?? '';
@@ -562,19 +570,33 @@ class AuthProvider extends ChangeNotifier {
   /// Check if user has a saved token (auto-login on app start)
   Future<bool> checkToken() async {
     final sessionVersion = _sessionVersion;
-    final prefs = await SharedPreferences.getInstance();
+    final String? savedToken;
+    final String? savedUser;
+    try {
+      savedToken = await SessionStorage.read('auth_token');
+      savedUser = await SessionStorage.read('auth_user');
+    } catch (_) {
+      return false;
+    }
     if (sessionVersion != _sessionVersion) return false;
-    final savedToken = prefs.getString('auth_token');
-    final savedUser = prefs.getString('auth_user');
 
     if (savedToken == null || savedUser == null) return false;
 
+    final Map<String, dynamic> user;
+    try {
+      user = Map<String, dynamic>.from(jsonDecode(savedUser) as Map);
+    } catch (_) {
+      await _clearSession();
+      return false;
+    }
     _token = savedToken;
-    _user = jsonDecode(savedUser);
+    _user = user;
     // Sync saved tokens to ApiService so /auth/me includes the Bearer header
     // and a 401 can auto-refresh instead of forcing logout.
     await _api.setToken(savedToken);
+    if (sessionVersion != _sessionVersion) return false;
     await _api.loadRefreshToken();
+    if (sessionVersion != _sessionVersion) return false;
 
     // Verify token is still valid by calling /auth/me (returns the user at data root)
     try {
@@ -664,6 +686,18 @@ class AuthProvider extends ChangeNotifier {
       // Ignore network errors on logout
     }
     if (sessionVersion == _sessionVersion) await _clearSession();
+  }
+
+  Future<String?> deleteAccount({required Map<String, dynamic> confirmation}) async {
+    final generation = _sessionVersion;
+    final response = await ApiService.delete(
+      ApiEndpoints.deleteAccount,
+      body: confirmation,
+    );
+    if (generation != _sessionVersion) return 'Sesi sudah berubah.';
+    if (!response.success) return userMessage(response);
+    await _clearSession();
+    return null;
   }
 
   // Profile existence helpers.
@@ -783,12 +817,14 @@ class AuthProvider extends ChangeNotifier {
     }
     final accountChanged =
         _user?['id'].toString() != (payload['user'] as Map?)?['id'].toString();
+    final priorVersion = _sessionVersion;
     if (_isLoggedIn && accountChanged) {
       try {
         await _pushLifecycle?.beforeLogout();
       } catch (_) {}
     }
-    _sessionVersion++;
+    if (priorVersion != _sessionVersion) throw StateError('Sesi berubah');
+    final sessionVersion = ++_sessionVersion;
     _token = accessToken;
     _user = payload['user'];
     _isLoggedIn = true;
@@ -801,14 +837,17 @@ class AuthProvider extends ChangeNotifier {
       _applyServerTheme();
       await _saveLocalTheme();
     }
+    if (sessionVersion != _sessionVersion) return;
 
     // Sync tokens ke ApiService agar request berikutnya membawa header Bearer
     // dan 401 bisa di-refresh otomatis.
-    await _api.setToken(accessToken);
-    if (payload['refresh_token'] != null) {
-      await _api.setRefreshToken(payload['refresh_token']);
-    }
+    await Future.wait([
+      _api.setToken(accessToken),
+      _api.setRefreshToken(payload['refresh_token'] as String?),
+    ]);
+    if (sessionVersion != _sessionVersion) return;
     await _saveSession();
+    if (sessionVersion != _sessionVersion) return;
 
     // Sesi baru = hubungkan WebSocket notifikasi (Go), lewat seam supaya test
     // tidak membuka socket sungguhan.
@@ -828,11 +867,8 @@ class AuthProvider extends ChangeNotifier {
 
   /// ApiService owns token persistence; profile/theme saves only store the user.
   Future<void> _saveSession() async {
-    final sessionVersion = _sessionVersion;
-    final prefs = await SharedPreferences.getInstance();
-    if (sessionVersion != _sessionVersion) return;
     _token = _api.token;
-    if (_user != null) await prefs.setString('auth_user', jsonEncode(_user));
+    if (_user != null) await SessionStorage.write('auth_user', jsonEncode(_user));
   }
 
   /// Clear saved session
@@ -850,11 +886,8 @@ class AuthProvider extends ChangeNotifier {
     _googleLinkedEmail = null;
     _errorMessage = null;
     final clearingTokens = _api.clearToken();
-    WebSocketService().disconnect();
     notifyListeners();
     await clearingTokens;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_user');
   }
 
   /// Load standalone theme (so it persists even if logged out)
