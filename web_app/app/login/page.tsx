@@ -367,7 +367,7 @@ export default function LoginPage() {
               <Link href="/privacy" className="underline hover:text-white">
                 Kebijakan Privasi
               </Link>{' '}
-              AltVerse.
+              AltVerse. Lihat juga <Link href="/terms" className="underline">Syarat Layanan</Link> dan <Link href="/eula" className="underline">EULA</Link>.
             </div>
           </div>
         </div>

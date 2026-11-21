@@ -34,6 +34,7 @@ export type GoogleSignInVariant = 'signin' | 'signup' | 'continue';
 export interface GoogleSignInButtonProps {
   config: GoogleAuthConfig | null;
   variant?: GoogleSignInVariant;
+  signupConsent?: boolean;
   preferredRole?: 'reader' | 'author';
   nextPath?: string | null;
   mode?: 'auth' | 'link';
@@ -118,10 +119,14 @@ export function resolveSafeNextPath(
   try {
     const parsed = new URL(trimmed, 'https://altverse.local');
     if (parsed.origin !== 'https://altverse.local') return null;
+    const path = parsed.pathname.replace(/\/+$/, '') || '/';
     if (
-      parsed.pathname === '/login' ||
-      parsed.pathname === '/register' ||
-      parsed.pathname.startsWith('/api/')
+      path.startsWith('//') ||
+      /%2f|%5c/i.test(path) ||
+      path === '/login' ||
+      path === '/register' ||
+      path === '/api' ||
+      path.startsWith('/api/')
     ) {
       return null;
     }
@@ -256,6 +261,7 @@ export default function GoogleSignInButton({
   preferredRole = 'reader',
   nextPath,
   mode = 'auth',
+  signupConsent = false,
   onLinked,
 }: GoogleSignInButtonProps) {
   const router = useRouter();
@@ -286,6 +292,8 @@ export default function GoogleSignInButton({
       return;
     }
     if (exchangingRef.current) return;
+    const signup = mode === 'auth' && variant === 'signup';
+    if (signup && !signupConsent) return;
     exchangingRef.current = true;
     setIsExchanging(true);
     setErrorMessage(null);
@@ -298,7 +306,11 @@ export default function GoogleSignInButton({
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id_token: credential }),
+        body: JSON.stringify({
+          id_token: credential,
+          ...(!isLinkMode && { signup }),
+          ...(signup && { tos_accepted: true, age_confirmed: true }),
+        }),
       });
       const json = await resp.json().catch(() => ({
         success: false,

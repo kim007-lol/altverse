@@ -273,7 +273,7 @@ test('GIS initialize memakai client_id web, popup, tanpa auto_select; renderButt
   assert.equal(options.width, 360);
 });
 
-test('credential dari callback GIS di-POST ke /api/auth/login sebagai {id_token}', async (t) => {
+test('callback GIS pada login mengirim token dengan penanda signup false', async (t) => {
   const fetchCalls: any[] = [];
   const fetchImpl = async (url: string, init: any) => {
     fetchCalls.push({ url, init });
@@ -296,7 +296,24 @@ test('credential dari callback GIS di-POST ke /api/auth/login sebagai {id_token}
   assert.equal(fetchCalls[0].init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(fetchCalls[0].init.body), {
     id_token: 'google-jwt-abc',
+    signup: false,
   });
+});
+
+test('callback GIS lama tidak dapat mendaftar setelah persetujuan dibatalkan', async (t) => {
+  let requests = 0;
+  const { gis } = installBrowser('load', async () => {
+    requests++;
+    return okResponse({ id: 7, role: 'reader' });
+  });
+  t.after(cleanupBrowser);
+  const h = harness(componentFile);
+  attachRefs(h.render({ config: WEB_CONFIG, variant: 'signup', signupConsent: true }));
+  await h.mountEffects();
+  h.render({ config: WEB_CONFIG, variant: 'signup', signupConsent: false });
+  gis.initializeCalls[0].callback({ credential: 'jwt-revoked-consent' });
+  await tick();
+  assert.equal(requests, 0);
 });
 
 test('sukses reader: setUser, setActiveMode, toast, dan redirect ke /', async (t) => {
@@ -630,6 +647,7 @@ test('variant signup: renderButton memakai signup_with; akun baru reader ke /onb
     h.render({
       config: WEB_CONFIG,
       variant: 'signup',
+      signupConsent: true,
       preferredRole: 'reader',
     }),
   );
@@ -672,6 +690,7 @@ test('register Google sebagai author (new_account: true): panggil /api/auth/swit
     h.render({
       config: WEB_CONFIG,
       variant: 'signup',
+      signupConsent: true,
       preferredRole: 'author',
     }),
   );
@@ -680,6 +699,12 @@ test('register Google sebagai author (new_account: true): panggil /api/auth/swit
   await tick();
   assert.equal(fetchCalls.length, 2);
   assert.equal(fetchCalls[0].url, '/api/auth/login');
+  assert.deepEqual(JSON.parse(fetchCalls[0].init.body), {
+    id_token: 'jwt-new-author',
+    signup: true,
+    tos_accepted: true,
+    age_confirmed: true,
+  });
   assert.equal(fetchCalls[1].url, '/api/auth/switch-role');
   assert.deepEqual(JSON.parse(fetchCalls[1].init.body), { role: 'author' });
   assert.deepEqual(h.authCalls.setUser, [promotedUser]);
@@ -701,6 +726,7 @@ test('akun Google lama (new_account: false) lewat halaman /register: tidak memak
     h.render({
       config: WEB_CONFIG,
       variant: 'signup',
+      signupConsent: true,
       preferredRole: 'author',
     }),
   );
@@ -725,6 +751,8 @@ test('?next= valid dipakai untuk redirect dan open redirect berbahaya ditolak', 
   assert.equal(resolveSafeNextPath('//evil.com'), null);
   assert.equal(resolveSafeNextPath('https://evil.com/phish'), null);
   assert.equal(resolveSafeNextPath('/login'), null);
+  assert.equal(resolveSafeNextPath('/login/?tab=1'), null);
+  assert.equal(resolveSafeNextPath('/api'), null);
   assert.equal(resolveSafeNextPath('/register?foo=1'), null);
 
   attachRefs(

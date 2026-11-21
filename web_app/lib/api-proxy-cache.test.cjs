@@ -7,7 +7,7 @@ const { NextRequest } = require('next/server');
 
 // Execute the actual route and cookie/security helpers. Only the upstream
 // network is replaced; assertions inspect the returned NextResponse.
-function proxyHarness(fetchImpl) {
+function proxyHarness(fetchImpl, route = '../app/api/proxy/[...path]/route.ts') {
   const modules = new Map();
   function load(relative) {
     const file = path.resolve(__dirname, relative);
@@ -26,7 +26,7 @@ function proxyHarness(fetchImpl) {
     );
     return exports;
   }
-  return load('../app/api/proxy/[...path]/route.ts');
+  return load(route);
 }
 
 function request(pathname = 'author/episodes/7/ai/state', options = {}) {
@@ -46,6 +46,76 @@ function assertPrivateNoStore(response) {
   assert.match(policy, /(?:^|,\s*)private(?:,|$)/);
   assert.equal(response.headers.get('pragma'), 'no-cache');
 }
+
+test('successful account deletion forwards confirmation and clears session cookies', async () => {
+  const path = 'auth/account';
+  const payload = { confirmation: 'HAPUS' };
+  const route = proxyHarness(async (url, init) => {
+    assert.equal(url, 'https://backend.invalid/api/v1/auth/account');
+    assert.equal(init.method, 'DELETE');
+    assert.deepEqual(JSON.parse(new TextDecoder().decode(init.body)), payload);
+    return Response.json({ success: true });
+  });
+  const response = await route.DELETE(request(path, {
+    method: 'DELETE',
+    headers: { cookie: 'altverse_access_token=fixture-access', 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload),
+  }), context(path));
+  assert.equal(response.status, 200);
+  assert.equal(response.cookies.get('altverse_access_token')?.maxAge, 0);
+  assert.equal(response.cookies.get('altverse_refresh_token')?.maxAge, 0);
+  assertPrivateNoStore(response);
+});
+
+test('rejected account deletion keeps the session cookies', async () => {
+  const path = 'auth/account';
+  const route = proxyHarness(async () => Response.json({ success: false }, { status: 422 }));
+  const response = await route.DELETE(request(path, {
+    method: 'DELETE',
+    body: JSON.stringify({ password: 'fixture' }),
+  }), context(path));
+  assert.equal(response.status, 422);
+  assert.equal(response.headers.has('set-cookie'), false);
+});
+
+test('email registration only accepts affirmative age and terms consent', async () => {
+  const calls = [];
+  const route = proxyHarness(async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return Response.json({ success: true, data: { user: { id: 1 } } }, { status: 201 });
+  }, '../app/api/auth/register/route.ts');
+  const post = (body) => route.POST(new NextRequest('https://altverse.invalid/api/auth/register', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  }));
+  assert.equal((await post({ tos_accepted: true, age_confirmed: 'true' })).status, 422);
+  assert.equal(calls.length, 0);
+  assert.equal((await post({ tos_accepted: true, age_confirmed: true })).status, 201);
+  assert.equal(calls[0].body.tos_accepted, true);
+  assert.equal(calls[0].body.age_confirmed, true);
+});
+
+test('Google BFF differentiates login from registration and forwards verified booleans', async () => {
+  const calls = [];
+  const route = proxyHarness(async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body) });
+    return Response.json({ success: true, data: { user: { id: 1 }, access_token: 'fixture' } });
+  }, '../app/api/auth/login/route.ts');
+  const post = (body) => route.POST(new NextRequest('https://altverse.invalid/api/auth/login', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ id_token: 'fixture-google', ...body }),
+  }));
+  assert.equal((await post({ signup: true, tos_accepted: 'true', age_confirmed: true })).status, 422);
+  assert.equal(calls.length, 0);
+  assert.equal((await post({ signup: true, tos_accepted: true, age_confirmed: true })).status, 200);
+  assert.deepEqual(calls[0].body, {
+    id_token: 'fixture-google', signup: true, tos_accepted: true, age_confirmed: true,
+  });
+  assert.equal((await post({})).status, 200);
+  assert.deepEqual(calls[1].body, { id_token: 'fixture-google', signup: false });
+});
 
 test('private AI JSON and upstream JSON errors cannot become cacheable BFF responses', async () => {
   for (const status of [200, 401, 403, 422, 503]) {

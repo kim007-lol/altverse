@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import {
   ACCESS_COOKIE,
   REFRESH_COOKIE,
+  clearAuthCookies,
   forwardClientIpHeaders,
   getBackendBaseUrl,
   refreshTokensFromBackend,
@@ -49,6 +50,7 @@ async function handleProxy(
   const method = req.method.toUpperCase();
   const contentType = req.headers.get("content-type") ?? "";
   const isBodyMethod = !["GET", "HEAD"].includes(method);
+  const deletesAccount = method === "DELETE" && joinedPath === "auth/account";
 
   // Buffer request body once so we can retry on 401 token refresh
   const rawBody = isBodyMethod ? await req.arrayBuffer() : undefined;
@@ -111,7 +113,9 @@ async function handleProxy(
           status: upstreamResp.status,
           headers: PRIVATE_RESPONSE_HEADERS,
         });
-        if (rotated?.accessToken) {
+        if (deletesAccount && upstreamResp.ok && parsed?.success !== false) {
+          clearAuthCookies(outRes);
+        } else if (rotated?.accessToken) {
           setAuthCookies(outRes, rotated.accessToken, rotated.refreshToken);
         }
         return outRes;
@@ -125,11 +129,13 @@ async function handleProxy(
     const disposition = upstreamResp.headers.get("content-disposition");
     if (disposition) outHeaders.set("Content-Disposition", disposition);
 
-    const binaryRes = new NextResponse(respBytes, {
+    const binaryRes = new NextResponse(upstreamResp.status === 204 ? null : respBytes, {
       status: upstreamResp.status,
       headers: outHeaders,
     });
-    if (rotated?.accessToken) {
+    if (deletesAccount && upstreamResp.status === 204) {
+      clearAuthCookies(binaryRes);
+    } else if (rotated?.accessToken) {
       setAuthCookies(binaryRes, rotated.accessToken, rotated.refreshToken);
     }
     return binaryRes;

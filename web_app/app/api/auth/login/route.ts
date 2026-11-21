@@ -20,6 +20,13 @@ export async function POST(req: NextRequest) {
     const email = String(body?.email ?? "").trim();
     const password = String(body?.password ?? "");
     const googleIdToken = body?.id_token ? String(body.id_token) : undefined;
+    const googleSignup = Boolean(googleIdToken) && body?.signup === true;
+    if (googleSignup && (body?.tos_accepted !== true || body?.age_confirmed !== true)) {
+      return NextResponse.json(
+        { success: false, message: "Konfirmasi usia minimal 13 tahun dan setujui Syarat Layanan serta EULA untuk mendaftar." },
+        { status: 422 },
+      );
+    }
 
     const backendUrl = getBackendBaseUrl();
     const targetEndpoint = googleIdToken
@@ -27,7 +34,11 @@ export async function POST(req: NextRequest) {
       : `${backendUrl}/api/v1/auth/login`;
 
     const payload = googleIdToken
-      ? { id_token: googleIdToken }
+      ? {
+          id_token: googleIdToken,
+          signup: googleSignup,
+          ...(googleSignup && { tos_accepted: true, age_confirmed: true }),
+        }
       : { email, password };
 
     const forwardHeaders: Record<string, string> = {

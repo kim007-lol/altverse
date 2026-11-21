@@ -74,6 +74,7 @@ export function ReadingView({
   const [phoneConfig, setPhoneConfig] = useState<any>({});
   const [auScript, setAuScript] = useState<any>(null);
   const [modernPasscodeRequired, setModernPasscodeRequired] = useState(false);
+  const [legacyPasscodeRequired, setLegacyPasscodeRequired] = useState(false);
   const [characters, setCharacters] = useState<any[]>([]);
   const [isLocked, setIsLocked] = useState<boolean>(false);
   const [isUnlocking, setIsUnlocking] = useState<boolean>(false);
@@ -140,6 +141,7 @@ export function ReadingView({
       setAuScript(null);
       setPhoneConfig({});
       setModernPasscodeRequired(false);
+      setLegacyPasscodeRequired(false);
       setCharacters([]);
       setSavedCarouselPage(null);
       const readEpEndpoint = `reader/series/${seriesParam}/episodes/${episodeParam}`;
@@ -224,8 +226,10 @@ export function ReadingView({
             ? payload.preview_pages
             : []
         );
-        const requiresPin = payload.modern_passcode_required === true;
+        const requiresLegacyPin = payload.legacy_passcode_required === true;
+        const requiresPin = requiresLegacyPin || payload.modern_passcode_required === true;
         setModernPasscodeRequired(requiresPin);
+        setLegacyPasscodeRequired(requiresLegacyPin);
         const payloadPages = Array.isArray(payload.pages) ? payload.pages : [];
         const epObjPages = Array.isArray(epObj.pages) ? epObj.pages : [];
         const epPages = requiresPin ? [] : payloadPages.length > 0 ? payloadPages : epObjPages;
@@ -580,10 +584,16 @@ export function ReadingView({
           phoneConfig={phoneConfig}
           auScript={auScript}
           modernPasscodeRequired={modernPasscodeRequired}
+          legacyPasscodeRequired={legacyPasscodeRequired}
           onReaderDocumentLoaded={(document) => {
             setPhoneConfig(document.phone);
             setAuScript(document.script);
             setCharacters(characterList(document.phone));
+          }}
+          onLegacyStoryLoaded={({ phone, script, characters }) => {
+            setPhoneConfig(phone);
+            setAuScript(script);
+            setCharacters(parseJsonSafe(characters, []));
           }}
           fullScreen={true}
           onBack={() => router.push(`/series/${seriesSlug}`)}

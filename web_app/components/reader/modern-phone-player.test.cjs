@@ -276,6 +276,43 @@ test('canonical reader ignores a saved PIN unlock and installs the verified read
   assert.ok(text(h.tree).includes('Masukkan PIN cerita'), 'a new episode cannot reuse the previous verified document');
 });
 
+test('protected legacy reader loads its story only after verifying the episode PIN', async () => {
+  const key = 'au_modern_state_9_7';
+  const phone = config('', { has_passcode: true, passcode_length: 4 });
+  const characters = [{ id: 'reader-character' }];
+  const requests = [];
+  const h = harness(playerFile, { [key]: JSON.stringify({ screen: 'homescreen', unlockedPin: true }) }, {
+    apiPost: async (path, body) => {
+      requests.push({ path, body });
+      return { success: true, data: requests.length === 1
+        ? { valid: true }
+        : { valid: true, phone_config: phone, characters, au_script: script } };
+    },
+  });
+  let loaded;
+  h.render(playerProps('', {
+    isTestRig: false,
+    legacyPasscodeRequired: true,
+    auScript: {},
+    phoneConfig: phone,
+    onLegacyStoryLoaded: (body) => { loaded = body; },
+  }));
+  click(h, 'Swipe up to open');
+  assert.ok(pinVisible(h));
+  for (const digit of '1234') click(h, digit);
+  await new Promise(setImmediate);
+  h.render();
+  assert.ok(pinVisible(h), 'a valid flag alone cannot unlock a protected legacy story');
+  for (const digit of '1234') click(h, digit);
+  await new Promise(setImmediate);
+  h.render();
+  assert.equal(pinVisible(h), false);
+  assert.deepEqual(JSON.parse(JSON.stringify(requests[1])), {
+    path: 'reader/series/9/verify-passcode', body: { passcode: '1234', episode_id: 7 },
+  });
+  assert.deepEqual(JSON.parse(JSON.stringify(loaded)), { phone, script, characters });
+});
+
 test('canonical metadata-only reader stays locked when verification omits the document', async () => {
   const h = harness(canonicalFile, {}, {
     apiPost: async () => ({ success: true, data: { valid: true } }),

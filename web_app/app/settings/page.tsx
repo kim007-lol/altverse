@@ -286,6 +286,11 @@ export default function SettingsPage() {
           >
             AltVerse berkomitmen melindungi privasi data pembaca dan kreator sesuai standar regulasi dan ketentuan Google Play Store. Baca informasi lengkap mengenai pengumpulan data, keamanan, serta hak penghapusan akun di halaman Kebijakan Privasi resmi kami.
           </p>
+          <div className="flex flex-wrap items-center gap-4 text-xs font-semibold">
+            <Link href="/terms" className="underline">Syarat Layanan</Link>
+            <Link href="/eula" className="underline">Perjanjian Pengguna (EULA)</Link>
+            <Link href="/delete-account" className="underline text-[var(--danger)]">Hapus Akun &amp; Data</Link>
+          </div>
         </section>
       </div>
     </AppShell>

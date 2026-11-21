@@ -17,12 +17,21 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (body?.tos_accepted !== true || body?.age_confirmed !== true) {
+      return NextResponse.json(
+        { success: false, message: 'Konfirmasi usia minimal 13 tahun dan setujui Syarat Layanan serta EULA untuk mendaftar.' },
+        { status: 422 },
+      );
+    }
+
     const payload = {
       name: String(body?.name ?? body?.username ?? '').trim(),
       username: String(body?.username ?? body?.name ?? '').trim(),
       email: String(body?.email ?? '').trim(),
       password: String(body?.password ?? ''),
       role: body?.role === 'author' ? 'author' : 'reader',
+      tos_accepted: true,
+      age_confirmed: true,
     };
 
     const backendUrl = getBackendBaseUrl();

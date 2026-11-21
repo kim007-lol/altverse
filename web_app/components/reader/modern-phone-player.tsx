@@ -192,10 +192,12 @@ export function IosRealIcon({
   );
 }
 
-export function ModernPhonePlayer(props: { seriesId?: number; episodeId?: number; phoneConfig: any; auScript: any; episodeTitle?: string; fullScreen?: boolean; isTestRig?: boolean; modernPasscodeRequired?: boolean; onBack?: () => void; onReaderDocumentLoaded?: (doc: any) => void }) {
+type LegacyStoryPayload = { phone: Record<string, unknown>; script: Record<string, unknown>; characters: unknown };
+
+export function ModernPhonePlayer(props: { seriesId?: number; episodeId?: number; phoneConfig: any; auScript: any; episodeTitle?: string; fullScreen?: boolean; isTestRig?: boolean; modernPasscodeRequired?: boolean; legacyPasscodeRequired?: boolean; onBack?: () => void; onReaderDocumentLoaded?: (doc: any) => void; onLegacyStoryLoaded?: (story: LegacyStoryPayload) => void }) {
   const phone = parseJsonSafe<Record<string, any>>(props.phoneConfig, {});
   const script = parseJsonSafe<Record<string, any>>(props.auScript, {});
-  if (props.modernPasscodeRequired || phone.format_version === 2 || script.flow?.scenes?.length) return <ModernStoryPlayer {...props} phoneConfig={phone} auScript={script} />;
+  if (!props.legacyPasscodeRequired && (props.modernPasscodeRequired || phone.format_version === 2 || script.flow?.scenes?.length)) return <ModernStoryPlayer {...props} phoneConfig={phone} auScript={script} />;
   return <LegacyModernPhonePlayer {...props} />;
 }
 
@@ -208,6 +210,8 @@ export function LegacyModernPhonePlayer({
   isTestRig = false,
   onBack,
   onReaderDocumentLoaded,
+  legacyPasscodeRequired = false,
+  onLegacyStoryLoaded,
 }: {
   seriesId?: number;
   episodeId?: number;
@@ -217,6 +221,8 @@ export function LegacyModernPhonePlayer({
   isTestRig?: boolean;
   onBack?: () => void;
   onReaderDocumentLoaded?: (doc: any) => void;
+  legacyPasscodeRequired?: boolean;
+  onLegacyStoryLoaded?: (story: LegacyStoryPayload) => void;
 }) {
   const cfg = parseJsonSafe<Record<string, any>>(rawConfig, {});
   const script = parseJsonSafe<Record<string, any>>(rawScript, {});
@@ -235,7 +241,7 @@ export function LegacyModernPhonePlayer({
   const rawWallpaper = (Array.isArray(dev.wallpapers) && dev.wallpapers[0]) || cfg.wallpaper_url || dev.wallpaper_url || "";
   const wallpaperUrl = resolveMediaUrl(rawWallpaper);
   const passcode = String(dev.passcode || cfg.passcode || "").trim();
-  const hasPasscode = Boolean(cfg.has_passcode || passcode.length > 0);
+  const hasPasscode = legacyPasscodeRequired || Boolean(cfg.has_passcode || passcode.length > 0);
   const passcodeLength = Math.max(
     4,
     Number(cfg.passcode_length || passcode.length || 4)
@@ -429,8 +435,8 @@ export function LegacyModernPhonePlayer({
       const raw = window.localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed.screen) setScreen(parsed.screen as PhoneScreenState);
-        if (typeof parsed.unlockedPin === "boolean") {
+        if (!legacyPasscodeRequired && parsed.screen) setScreen(parsed.screen as PhoneScreenState);
+        if (!legacyPasscodeRequired && typeof parsed.unlockedPin === "boolean") {
           setUnlockedPin(parsed.unlockedPin);
         }
         if (typeof parsed.activeCheckpointIdx === "number") {
@@ -458,10 +464,10 @@ export function LegacyModernPhonePlayer({
                 const st = res?.data?.au_state;
                 if (!st || typeof st !== "object") return;
                 const savedScreen = st.phone_screen || st.active_app;
-                if (typeof savedScreen === "string" && savedScreen) {
+                if (!legacyPasscodeRequired && typeof savedScreen === "string" && savedScreen) {
                   setScreen(savedScreen as PhoneScreenState);
                 }
-                if (typeof st.pin_unlocked === "boolean") {
+                if (!legacyPasscodeRequired && typeof st.pin_unlocked === "boolean") {
                   setUnlockedPin(st.pin_unlocked);
                 }
                 if (typeof st.checkpoint_idx === "number") {
@@ -484,11 +490,11 @@ export function LegacyModernPhonePlayer({
       // ignore
     }
     setHydrated(true);
-  }, [storageKey, isTestRig, seriesId, episodeId]);
+  }, [storageKey, isTestRig, legacyPasscodeRequired, seriesId, episodeId]);
 
   // Persist reader state automatically
   useEffect(() => {
-    if (!hydrated || isTestRig || typeof window === "undefined") return;
+    if (!hydrated || isTestRig || (legacyPasscodeRequired && !unlockedPin) || typeof window === "undefined") return;
     try {
       window.localStorage.setItem(
         storageKey,
@@ -508,6 +514,7 @@ export function LegacyModernPhonePlayer({
   }, [
     hydrated,
     isTestRig,
+    legacyPasscodeRequired,
     storageKey,
     screen,
     unlockedPin,
@@ -523,7 +530,7 @@ export function LegacyModernPhonePlayer({
   // supaya membaca tidak pernah tersendat jaringan, jadi efek ini sengaja
   // diberi jeda dan menelan galat.
   useEffect(() => {
-    if (!hydrated || isTestRig || typeof window === "undefined") return;
+    if (!hydrated || isTestRig || (legacyPasscodeRequired && !unlockedPin) || typeof window === "undefined") return;
     if (!seriesId) return;
     const timer = window.setTimeout(() => {
       void apiPut(`reader/series/${seriesId}/episodes/${episodeId ?? 0}/au-progress?by=id`, {
@@ -542,6 +549,7 @@ export function LegacyModernPhonePlayer({
   }, [
     hydrated,
     isTestRig,
+    legacyPasscodeRequired,
     seriesId,
     episodeId,
     activeCheckpointIdx,
@@ -586,7 +594,18 @@ export function LegacyModernPhonePlayer({
           episode_id: episodeId,
         });
         if (res.success && res.data?.valid) {
-          if (res.data?.reader_document) onReaderDocumentLoaded?.(res.data.reader_document);
+          if (legacyPasscodeRequired) {
+            const phone = parseJsonSafe<LegacyStoryPayload["phone"] | null>(res.data.phone_config, null);
+            const story = parseJsonSafe<LegacyStoryPayload["script"] | null>(res.data.au_script, null);
+            if (!phone || !story || !onLegacyStoryLoaded) {
+              setEnteredPin("");
+              toast.error("Cerita belum berhasil dimuat. Coba lagi.");
+              return;
+            }
+            onLegacyStoryLoaded({ phone, script: story, characters: res.data.characters });
+          } else if (res.data.reader_document) {
+            onReaderDocumentLoaded?.(res.data.reader_document);
+          }
           setUnlockedPin(true);
           setScreen("homescreen");
           toast.success("PIN benar. Cerita berhasil dibuka.");

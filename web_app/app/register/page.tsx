@@ -118,6 +118,7 @@ export default function RegisterPage() {
   const [role, setRole] = useState<'reader' | 'author'>('reader');
   const [honeypot, setHoneypot] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [signupConsent, setSignupConsent] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [googleConfig, setGoogleConfig] = useState<GoogleAuthConfig | null>(
@@ -166,6 +167,7 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!signupConsent || isSubmitting) return;
     const nextErrors: FieldErrors = {
       name: validateFieldValue('name', name),
       username: validateFieldValue('username', username),
@@ -195,6 +197,8 @@ export default function RegisterPage() {
           email: email.trim(),
           password,
           role,
+          tos_accepted: signupConsent,
+          age_confirmed: signupConsent,
           _hp: honeypot,
         }),
       });
@@ -421,10 +425,30 @@ export default function RegisterPage() {
               )}
             </div>
 
+            <div className="flex items-start gap-2 text-xs leading-relaxed">
+              <input
+                id="signup-consent"
+                type="checkbox"
+                required
+                checked={signupConsent}
+                onChange={(event) => setSignupConsent(event.target.checked)}
+                className="mt-0.5"
+              />
+              <div>
+                <label htmlFor="signup-consent">
+                  Saya berusia minimal 13 tahun dan menyetujui Syarat Layanan serta EULA Altverse.
+                </label>
+                <div className="mt-1 flex flex-wrap gap-x-3">
+                  <Link href="/terms" target="_blank" rel="noopener noreferrer" className="underline">Syarat Layanan</Link>
+                  <Link href="/eula" target="_blank" rel="noopener noreferrer" className="underline">EULA</Link>
+                </div>
+              </div>
+            </div>
+
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="pop-btn-primary w-full py-3 text-sm flex items-center justify-center gap-2 cursor-pointer"
+              disabled={isSubmitting || !signupConsent}
+              className="pop-btn-primary w-full py-3 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <UserPlus className="w-4 h-4" />
               <span>
@@ -435,11 +459,14 @@ export default function RegisterPage() {
             </button>
           </form>
 
-          <GoogleSignInButton
-            config={googleConfig}
-            variant="signup"
-            preferredRole={role}
-          />
+          {signupConsent && (
+            <GoogleSignInButton
+              config={googleConfig}
+              variant="signup"
+              signupConsent={signupConsent}
+              preferredRole={role}
+            />
+          )}
 
           <div
             style={{ borderColor: tokens.border, color: tokens.textSecondary }}
