@@ -36,6 +36,18 @@ type GenerateRequest struct {
 	InputJSON, Schema               json.RawMessage
 	Images                          []ImageInput
 	MaxOutputTokens                 int
+	// ValidateOutput checks the action contract before a route is marked healthy.
+	// It must not persist proposals or modify the author's draft.
+	ValidateOutput func(json.RawMessage) error `json:"-"`
+}
+
+// ProviderAvailability separates installed configuration from current routing
+// eligibility. It never contains provider names, endpoints, or credentials.
+type ProviderAvailability struct {
+	Configured bool       `json:"configured"`
+	Available  bool       `json:"available"`
+	State      string     `json:"state"`
+	RetryAt    *time.Time `json:"retry_at,omitempty"`
 }
 type GenerateResult struct {
 	JSON                      json.RawMessage
@@ -154,7 +166,7 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 		return result, routingNetworkFailure(ctx, true)
 	}
 	if len(data) > 512<<10 {
-		return result, ErrInvalidOutput
+		return result, invalidCompletedOutput()
 	}
 	var out struct {
 		Model   string `json:"model"`
@@ -171,7 +183,7 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &out) != nil || len(out.Choices) != 1 {
-		return result, ErrInvalidOutput
+		return result, invalidCompletedOutput()
 	}
 	result = GenerateResult{InputTokens: max(0, out.Usage.Input), OutputTokens: max(0, out.Usage.Output), ProviderRequestID: safeProviderRequestID(response.Header.Get("x-request-id"), p.config.APIKey), Model: p.config.Model}
 	choice := out.Choices[0]
@@ -182,10 +194,10 @@ func (p *OpenAIProvider) Generate(ctx context.Context, in GenerateRequest) (Gene
 		return result, ErrIncomplete
 	}
 	if choice.FinishReason != "stop" {
-		return result, ErrInvalidOutput
+		return result, invalidCompletedOutput()
 	}
 	if !validProviderObject(choice.Message.Content, p.config.APIKey) {
-		return result, ErrInvalidOutput
+		return result, invalidCompletedOutput()
 	}
 	result.JSON = json.RawMessage(choice.Message.Content)
 	return result, nil

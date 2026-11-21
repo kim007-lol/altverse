@@ -236,6 +236,13 @@ func routingServiceError(err error) error {
 func (s *AIRoutingService) Configured(ctx context.Context) (bool, bool, error) {
 	return s.repo.Configured(ctx)
 }
+func (s *AIRoutingService) RoutingAvailability(ctx context.Context) (aiauthor.ProviderAvailability, bool, error) {
+	view, err := s.List(ctx)
+	if err != nil {
+		return aiauthor.ProviderAvailability{State: "unavailable"}, true, err
+	}
+	return aiauthor.ProviderAvailability{Configured: view.Configured, Available: view.Pool.EligibleKeys > 0, State: view.Pool.State, RetryAt: view.Pool.NextRetryAt}, view.Managed, nil
+}
 func publicAIRoutingKey(k models.AIProviderCredential, active int) AIRoutingKeyView {
 	messages := map[string]string{"unknown": "Belum diperiksa. Otomatis ikut rotasi saat diperlukan.", "ready": "Berhasil digunakan.", "rate_limited": "Limit sementara. Otomatis dicoba lagi setelah waktu tunggu.", "quota_exhausted": "Kuota atau saldo provider habis. Periksa akun provider.", "invalid": "API key ditolak. Ganti key atau periksa kredensial.", "forbidden": "Akses provider ditolak. Periksa izin akun dan model.", "unsupported": "Model atau format API belum sesuai. Periksa konfigurasi provider.", "provider_error": "Provider sedang bermasalah. Permintaan baru memakai key lain yang tersedia.", "unknown_result": "Hasil permintaan belum dapat dipastikan. Tidak diulang otomatis untuk menghindari tagihan ganda.", "cancelled": "Permintaan terakhir dibatalkan.", "disabled": "Dinonaktifkan dan tidak ikut rotasi."}
 	healthStatus := k.Status

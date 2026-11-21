@@ -56,10 +56,12 @@ class AiStudioState {
   bool get canGenerate =>
       capabilities['enabled'] == true &&
       capabilities['configured'] == true &&
+      capabilities['available'] != false &&
       capabilities['can_generate'] == true;
   bool get canDigest =>
       capabilities['enabled'] == true &&
       capabilities['configured'] == true &&
+      capabilities['available'] != false &&
       (capabilities['can_digest'] ?? capabilities['can_generate']) == true;
   bool get canApply =>
       capabilities['enabled'] == true &&
@@ -139,6 +141,12 @@ String aiFailureMessage(ApiResponse response) {
         'Kuota AI hari ini sudah habis. Periksa sisa kuota atau paket Author Pro.',
     'provider_unconfigured':
         'Layanan AI belum dikonfigurasi. Ingatan seri dan ringkasan manual tetap dapat digunakan.',
+    'provider_unavailable':
+        'Layanan AI sedang sibuk atau menunggu batas pemakaian pulih. Coba lagi nanti; draf tetap aman.',
+    'not_found':
+        'Episode atau proses AI tidak ditemukan. Kembali ke seri milikmu lalu buka ulang Studio.',
+    'forbidden': 'Kamu tidak memiliki akses ke bantuan AI untuk episode ini.',
+    'unauthorized': 'Sesimu sudah berakhir. Masuk lagi untuk melanjutkan.',
     'provider_timeout':
         'AI belum selesai merespons. Periksa pekerjaan yang berjalan sebelum mencoba lagi.',
     'provider_refused':

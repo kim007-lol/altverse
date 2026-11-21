@@ -129,8 +129,34 @@ func validateAIBible(input map[string]string) (map[string]string, error) {
 	}
 	return out, nil
 }
-func (s *AIStudioService) configured() bool {
-	return s.provider != nil && s.provider.Ready() && s.private != nil && s.storage != nil
+func (s *AIStudioService) availability(ctx context.Context) aiauthor.ProviderAvailability {
+	if s.provider == nil || s.private == nil || s.storage == nil {
+		return aiauthor.ProviderAvailability{State: "unconfigured"}
+	}
+	if provider, ok := s.provider.(interface {
+		Availability(context.Context) (aiauthor.ProviderAvailability, error)
+	}); ok {
+		view, err := provider.Availability(ctx)
+		if err != nil {
+			view.Available, view.State = false, "unavailable"
+		}
+		return view
+	}
+	ready := s.provider.Ready()
+	state := "unconfigured"
+	if ready {
+		state = "ready"
+	}
+	return aiauthor.ProviderAvailability{Configured: ready, Available: ready, State: state}
+}
+func aiAvailabilityReason(view aiauthor.ProviderAvailability) string {
+	if view.State == "unconfigured" {
+		return "Layanan AI belum diaktifkan. Ingatan seri dan ringkasan manual tetap tersedia."
+	}
+	if !view.Available {
+		return "Layanan AI sedang sibuk atau menunggu batas pemakaian pulih. Coba lagi nanti; draf tetap aman."
+	}
+	return ""
 }
 func (s *AIStudioService) getJSON(ctx context.Context, scope aiauthor.Scope, ref string, out any) error {
 	if ref == "" {
@@ -351,11 +377,9 @@ func (s *AIStudioService) State(ctx context.Context, author, episode uint64) (ma
 		limit := aiLimits(settings).Limit(b, snap.Series.Author.IsAuthorPro())
 		quota[b] = map[string]any{"limit": limit, "used": used[b], "remaining": max(0, limit-used[b])}
 	}
-	configured := s.configured()
-	reason := ""
-	if !configured {
-		reason = "Penyedia AI belum dikonfigurasi. Kamu tetap bisa mengisi ingatan series dan ringkasan episode."
-	} else if !settings.AIStudioEnabled {
+	availability := s.availability(ctx)
+	reason := aiAvailabilityReason(availability)
+	if !settings.AIStudioEnabled {
 		reason = "Bantuan AI sedang dinonaktifkan sementara. Ingatan dan draf tetap tersedia."
 	}
 	if ex.Anchors == nil {
@@ -370,7 +394,7 @@ func (s *AIStudioService) State(ctx context.Context, author, episode uint64) (ma
 	return map[string]any{
 		"series":       map[string]any{"id": snap.Series.ID, "title": snap.Series.Title, "au_type": snap.Series.AuType},
 		"episode":      map[string]any{"id": episode, "episode_number": snap.Episode.EpisodeNumber, "title": snap.Episode.Title, "modern_source_type": snap.Episode.ModernSourceType},
-		"capabilities": map[string]any{"enabled": settings.AIStudioEnabled, "configured": configured, "can_generate": configured && settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "can_digest": configured && settings.AIStudioEnabled, "can_apply": settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "max_prompt_chars": aiEffectivePromptChars(settings.AIMaxPromptChars), "reason": reason},
+		"capabilities": map[string]any{"enabled": settings.AIStudioEnabled, "configured": availability.Configured, "available": availability.Available, "availability": availability.State, "retry_at": availability.RetryAt, "can_generate": availability.Available && settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "can_digest": availability.Available && settings.AIStudioEnabled, "can_apply": settings.AIStudioEnabled && !snap.Episode.IsExternalLink(), "max_prompt_chars": aiEffectivePromptChars(settings.AIMaxPromptChars), "reason": reason},
 		"canvas":       map[string]any{"fingerprint": aiSourceFingerprint(snap, ex), "source_hash": aiSourceFingerprint(snap, ex), "revision": snap.Episode.ModernRevision, "is_empty": ex.Empty, "anchors": ex.Anchors},
 		"memory":       map[string]any{"revision": m.Revision, "story_bible": bible, "episodes": entries},
 		"session":      publicSession,

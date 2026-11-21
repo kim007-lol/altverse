@@ -36,6 +36,17 @@ func aiReply(c *gin.Context, data any, err error, status int) {
 		message = app.Message
 		if app.ErrorCode != "" {
 			code = app.ErrorCode
+		} else {
+			switch httpStatus {
+			case 401:
+				code = "unauthorized"
+			case 403:
+				code = "forbidden"
+			case 404:
+				code = "not_found"
+			case 503:
+				code = "provider_unavailable"
+			}
 		}
 		if httpStatus == 409 && code == "invalid_output" {
 			code = "revision_conflict"

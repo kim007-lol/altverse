@@ -22,6 +22,59 @@ func NewRouter(store RoutingStore, fallback Provider, cfg RouterConfig) *Router 
 	return &Router{store: store, fallback: fallback, config: cfg}
 }
 func (r *Router) Name() string { return "round_robin" }
+func (r *Router) Availability(ctx context.Context) (ProviderAvailability, error) {
+	if r == nil {
+		return ProviderAvailability{State: "unconfigured"}, nil
+	}
+	if state, ok := r.store.(interface {
+		RoutingAvailability(context.Context) (ProviderAvailability, bool, error)
+	}); ok {
+		view, managed, err := state.RoutingAvailability(ctx)
+		if err != nil || managed {
+			return view, err
+		}
+	}
+	if r.store != nil {
+		managed, configured, err := r.store.Configured(ctx)
+		if err != nil {
+			return ProviderAvailability{State: "unavailable"}, err
+		}
+		if managed {
+			state := "unconfigured"
+			if configured {
+				state = "ready"
+			}
+			return ProviderAvailability{Configured: configured, Available: configured, State: state}, nil
+		}
+	}
+	ready := r.fallback != nil && r.fallback.Ready()
+	state := "unconfigured"
+	if ready {
+		state = "ready"
+	}
+	return ProviderAvailability{Configured: ready, Available: ready, State: state}, nil
+}
+
+func validateGeneratedOutput(in GenerateRequest, result GenerateResult, err error) error {
+	if err != nil || in.ValidateOutput == nil {
+		return err
+	}
+	err = in.ValidateOutput(result.JSON)
+	if errors.Is(err, ErrInvalidOutput) {
+		return invalidCompletedOutput()
+	}
+	return err
+}
+
+func invalidCompletedOutput() error {
+	return &routingFailure{cause: ErrInvalidOutput, retry: true, outcome: RouteOutcome{State: "provider_error", Code: "invalid_output", RetryAt: time.Now().UTC().Add(30 * time.Second)}}
+}
+
+// ambiguousInvalidOutput preserves no-replay behavior when a synchronous
+// Responses provider returns an envelope without a terminal lifecycle state.
+func ambiguousInvalidOutput() error {
+	return &routingFailure{cause: ErrInvalidOutput, outcome: RouteOutcome{State: "unknown_result", Code: "ambiguous_result", RetryAt: time.Now().UTC().Add(30 * time.Second)}}
+}
 func (r *Router) Ready() bool {
 	if r == nil {
 		return false
@@ -57,7 +110,8 @@ func (r *Router) Generate(ctx context.Context, in GenerateRequest) (GenerateResu
 		if r.fallback == nil {
 			return empty, ErrUnavailable
 		}
-		return r.fallback.Generate(ctx, in)
+		result, err := r.fallback.Generate(ctx, in)
+		return result, validateGeneratedOutput(in, result, err)
 	}
 	managed, _, err := r.store.Configured(ctx)
 	if err != nil {
@@ -67,7 +121,8 @@ func (r *Router) Generate(ctx context.Context, in GenerateRequest) (GenerateResu
 		if r.fallback == nil {
 			return empty, ErrUnavailable
 		}
-		return r.fallback.Generate(ctx, in)
+		result, err := r.fallback.Generate(ctx, in)
+		return result, validateGeneratedOutput(in, result, err)
 	}
 	limit := in.MaxOutputTokens
 	if limit <= 0 {
@@ -95,6 +150,7 @@ func (r *Router) Generate(ctx context.Context, in GenerateRequest) (GenerateResu
 		requirements.ExcludeKeys = append(requirements.ExcludeKeys, lease.Candidate.ID)
 		provider := NewRoutingProvider(lease.Candidate, r.config.AllowLocalEndpoint)
 		result, generateErr := provider.Generate(ctx, in)
+		generateErr = validateGeneratedOutput(in, result, generateErr)
 		outcome := RoutingOutcome(result, generateErr)
 		finishCtx, finishCancel := context.WithTimeout(context.Background(), 3*time.Second)
 		finishErr := r.store.Finish(finishCtx, lease, outcome)
@@ -104,13 +160,16 @@ func (r *Router) Generate(ctx context.Context, in GenerateRequest) (GenerateResu
 		}
 		last = generateErr
 		requirements.DeprioritizeProviders = append(requirements.DeprioritizeProviders, lease.Candidate.ProviderID)
-		if outcome.State == "unsupported" {
+		if outcome.State == "unsupported" || errors.Is(generateErr, ErrInvalidOutput) {
 			requirements.ExcludeProviders = append(requirements.ExcludeProviders, lease.Candidate.ProviderID)
 		}
 		if finishErr != nil {
 			return empty, ErrProvider
 		}
 		var failure *routingFailure
+		// A complete but invalid response is a known unusable result. Trying a
+		// different provider is safe for the draft and stays in the same quota
+		// reservation. Ambiguous network failures and refusals are never replayed.
 		if !errors.As(generateErr, &failure) || !failure.retry || ctx.Err() != nil {
 			return empty, generateErr
 		}
@@ -140,7 +199,7 @@ func routingOutcomeForError(err error) RouteOutcome {
 		return RouteOutcome{State: "ready", Code: "incomplete_output"}
 	}
 	if errors.Is(err, ErrInvalidOutput) {
-		return RouteOutcome{State: "ready", Code: "invalid_output"}
+		return RouteOutcome{State: "provider_error", Code: "invalid_output", RetryAt: time.Now().UTC().Add(30 * time.Second)}
 	}
 	return RouteOutcome{State: "unknown_result", Code: "ambiguous_result", RetryAt: time.Now().UTC().Add(30 * time.Second)}
 }

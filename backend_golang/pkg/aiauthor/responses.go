@@ -71,7 +71,7 @@ func (p *responsesProtocolProvider) Generate(ctx context.Context, in GenerateReq
 		return empty, routingNetworkFailure(ctx, true)
 	}
 	if len(data) > 512<<10 {
-		return empty, ErrInvalidOutput
+		return empty, invalidCompletedOutput()
 	}
 	return decodeResponses(data, p.candidate)
 }
@@ -93,7 +93,7 @@ func decodeResponses(data []byte, candidate RouteCandidate) (GenerateResult, err
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return GenerateResult{}, ErrInvalidOutput
+		return GenerateResult{}, invalidCompletedOutput()
 	}
 	out := GenerateResult{Model: candidate.Model, ProviderRequestID: safeProviderRequestID(response.ID, candidate.Secret), InputTokens: safeTokenSum(response.Usage.Input), OutputTokens: safeTokenSum(response.Usage.Output)}
 	for _, item := range response.Output {
@@ -123,7 +123,7 @@ func decodeResponses(data []byte, candidate RouteCandidate) (GenerateResult, err
 	case "queued", "in_progress", "cancelled":
 		return out, routingNetworkFailure(context.Background(), true)
 	default:
-		return out, ErrInvalidOutput
+		return out, ambiguousInvalidOutput()
 	}
 	var text strings.Builder
 	for _, item := range response.Output {
@@ -131,17 +131,17 @@ func decodeResponses(data []byte, candidate RouteCandidate) (GenerateResult, err
 			continue
 		}
 		if item.Type != "message" || item.Role != "assistant" || item.Status != "completed" {
-			return out, ErrInvalidOutput
+			return out, invalidCompletedOutput()
 		}
 		for _, part := range item.Content {
 			if part.Type != "output_text" {
-				return out, ErrInvalidOutput
+				return out, invalidCompletedOutput()
 			}
 			text.WriteString(part.Text)
 		}
 	}
 	if !validProviderObject(text.String(), candidate.Secret) {
-		return out, ErrInvalidOutput
+		return out, invalidCompletedOutput()
 	}
 	out.JSON = json.RawMessage(text.String())
 	return out, nil

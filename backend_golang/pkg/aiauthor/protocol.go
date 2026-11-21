@@ -143,7 +143,7 @@ func (p *nativeProtocolProvider) Generate(ctx context.Context, in GenerateReques
 		return empty, routingNetworkFailure(ctx, true)
 	}
 	if len(data) > 512<<10 {
-		return empty, ErrInvalidOutput
+		return empty, invalidCompletedOutput()
 	}
 	if p.candidate.Kind == "anthropic" {
 		return decodeAnthropic(data, p.candidate)
@@ -164,7 +164,7 @@ func decodeAnthropic(data []byte, c RouteCandidate) (GenerateResult, error) {
 		} `json:"usage"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return GenerateResult{}, ErrInvalidOutput
+		return GenerateResult{}, invalidCompletedOutput()
 	}
 	out := GenerateResult{Model: c.Model, ProviderRequestID: safeProviderRequestID(response.ID, c.Secret), InputTokens: safeTokenSum(response.Usage.Input, response.Usage.CacheCreation, response.Usage.CacheRead), OutputTokens: safeTokenSum(response.Usage.Output)}
 	if response.StopReason == "max_tokens" {
@@ -174,17 +174,17 @@ func decodeAnthropic(data []byte, c RouteCandidate) (GenerateResult, error) {
 		return out, ErrRefused
 	}
 	if response.StopReason != "end_turn" {
-		return out, ErrInvalidOutput
+		return out, invalidCompletedOutput()
 	}
 	var text strings.Builder
 	for _, part := range response.Content {
 		if part.Type != "text" {
-			return out, ErrInvalidOutput
+			return out, invalidCompletedOutput()
 		}
 		text.WriteString(part.Text)
 	}
 	if !validProviderObject(text.String(), c.Secret) {
-		return out, ErrInvalidOutput
+		return out, invalidCompletedOutput()
 	}
 	out.JSON = json.RawMessage(text.String())
 	return out, nil
@@ -212,7 +212,7 @@ func decodeGemini(data []byte, c RouteCandidate, headerID string) (GenerateResul
 		} `json:"usageMetadata"`
 	}
 	if json.Unmarshal(data, &response) != nil {
-		return GenerateResult{}, ErrInvalidOutput
+		return GenerateResult{}, invalidCompletedOutput()
 	}
 	id := response.ResponseID
 	if id == "" {
@@ -226,7 +226,7 @@ func decodeGemini(data []byte, c RouteCandidate, headerID string) (GenerateResul
 		return out, ErrRefused
 	}
 	if len(response.Candidates) != 1 {
-		return out, ErrInvalidOutput
+		return out, invalidCompletedOutput()
 	}
 	candidate := response.Candidates[0]
 	switch candidate.FinishReason {
@@ -236,7 +236,7 @@ func decodeGemini(data []byte, c RouteCandidate, headerID string) (GenerateResul
 		return out, ErrRefused
 	case "STOP":
 	default:
-		return out, ErrInvalidOutput
+		return out, invalidCompletedOutput()
 	}
 	var text strings.Builder
 	for _, part := range candidate.Content.Parts {
@@ -245,7 +245,7 @@ func decodeGemini(data []byte, c RouteCandidate, headerID string) (GenerateResul
 		}
 	}
 	if !validProviderObject(text.String(), c.Secret) {
-		return out, ErrInvalidOutput
+		return out, invalidCompletedOutput()
 	}
 	out.JSON = json.RawMessage(text.String())
 	return out, nil

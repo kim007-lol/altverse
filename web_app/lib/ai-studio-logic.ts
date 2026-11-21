@@ -12,7 +12,7 @@ export interface AIJob { id: string; action: string; status: typeof AI_JOB_STATU
 export interface AIState {
   series: { id: number; title: string; au_type: string };
   episode: { id: number; episode_number: number; title: string; modern_source_type?: string };
-  capabilities: { enabled: boolean; configured: boolean; can_generate: boolean; can_digest?: boolean; can_apply: boolean; reason?: string; max_prompt_chars?: number };
+  capabilities: { enabled: boolean; configured: boolean; available?: boolean; availability?: string; retry_at?: string | null; can_generate: boolean; can_digest?: boolean; can_apply: boolean; reason?: string; max_prompt_chars?: number };
   canvas: { fingerprint: string; revision: number; is_empty: boolean; anchors: { id: string; title: string; choices?: { index: number; label: string }[] }[] };
   memory: AIMemory;
   session: { revision: number; stage: string; messages: { role: string; content: string }[]; blueprint: AIBlueprint | null; proposal: { id: string; summary: string; kind: string; content: unknown; insert_mode?: string; target_id?: string; anchor_scene_id?: string; anchor_choice_index?: number; target?: {insert_mode:string;anchor_scene_id?:string;anchor_choice_index?:number} } | null; last_apply: { id: string; can_undo: boolean } | null; active_job?: AIJob | null };
@@ -81,6 +81,10 @@ const AI_ERRORS: Record<string, string> = {
   revision_conflict: "Draf atau ingatan seri berubah di perangkat lain. Muat ulang AI, lalu periksa usulannya lagi.",
   quota_exhausted: "Kuota AI hari ini sudah habis. Kamu tetap dapat menulis dan mengedit ingatan sendiri.",
   provider_unconfigured: "Layanan AI belum diaktifkan pengelola. Ingatan dan ringkasan manual tetap dapat digunakan.",
+  provider_unavailable: "Layanan AI sedang sibuk atau menunggu batas pemakaian pulih. Coba lagi nanti; tulisanmu tetap aman.",
+  not_found: "Episode atau proses AI tidak ditemukan. Kembali ke seri milikmu lalu buka ulang Studio.",
+  forbidden: "Kamu tidak memiliki akses ke bantuan AI untuk episode ini.",
+  unauthorized: "Sesimu sudah berakhir. Masuk lagi untuk melanjutkan.",
   provider_timeout: "AI belum selesai merespons. Tulisanmu tetap aman; periksa status atau coba lagi nanti.",
   provider_refused: "AI belum dapat membantu permintaan ini. Ubah penjelasanmu lalu coba lagi.",
   invalid_output: "Usulan AI belum memenuhi format studio. Drafmu belum diubah; coba susun ulang permintaan.",
@@ -91,6 +95,7 @@ const AI_ERRORS: Record<string, string> = {
   feature_disabled: "AI sedang dinonaktifkan pengelola. Kamu tetap dapat menulis dan mengelola ingatan seri.",
 };
 export function aiFriendlyError(code?: string, fallback?: string): string { return AI_ERRORS[code || ""] || fallback || "Permintaan belum berhasil. Periksa koneksi lalu coba lagi; drafmu tetap aman."; }
+export function aiProviderReady(state?: AIState | null): boolean { return Boolean(state?.capabilities.enabled && state.capabilities.configured && state.capabilities.available !== false); }
 export function aiJobFinished(job: AIJob): boolean { return ["succeeded", "failed", "cancelled"].includes(job.status); }
 export function aiTargetUnchanged(before: string, current: string): boolean { return before !== "" && before === current; }
 export function aiProposalCards(content: unknown): {title:string;kind:string;lines:string[];choices:string[]}[] {

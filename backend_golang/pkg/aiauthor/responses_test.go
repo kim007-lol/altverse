@@ -85,19 +85,20 @@ func TestResponsesTerminalStatesDoNotRetryPaidRequests(t *testing.T) {
 	for _, tc := range []struct {
 		name, body, state string
 		want              error
+		retry             bool
 	}{
-		{"refusal", `{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"private upstream refusal"}]}]}`, "ready", ErrRefused},
-		{"token_limit", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, "ready", ErrIncomplete},
-		{"content_filter", `{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}`, "ready", ErrRefused},
-		{"failed", `{"status":"failed","error":{"code":"server_error","message":"private upstream failure"}}`, "provider_error", ErrProvider},
-		{"queued", `{"status":"queued"}`, "unknown_result", ErrProvider},
-		{"in_progress", `{"status":"in_progress"}`, "unknown_result", ErrProvider},
-		{"cancelled", `{"status":"cancelled"}`, "unknown_result", ErrProvider},
-		{"missing_status", `{"output":[]}`, "ready", ErrInvalidOutput},
-		{"empty", `{"status":"completed","output":[]}`, "ready", ErrInvalidOutput},
-		{"tool_call", `{"status":"completed","output":[{"type":"function_call","arguments":"{}"}]}`, "ready", ErrInvalidOutput},
-		{"incomplete_message", `{"status":"completed","output":[{"type":"message","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"{}"}]}]}`, "ready", ErrInvalidOutput},
-		{"user_message", `{"status":"completed","output":[{"type":"message","role":"user","status":"completed","content":[{"type":"output_text","text":"{}"}]}]}`, "ready", ErrInvalidOutput},
+		{"refusal", `{"status":"completed","output":[{"type":"message","role":"assistant","status":"completed","content":[{"type":"refusal","refusal":"private upstream refusal"}]}]}`, "ready", ErrRefused, false},
+		{"token_limit", `{"status":"incomplete","incomplete_details":{"reason":"max_output_tokens"}}`, "ready", ErrIncomplete, false},
+		{"content_filter", `{"status":"incomplete","incomplete_details":{"reason":"content_filter"}}`, "ready", ErrRefused, false},
+		{"failed", `{"status":"failed","error":{"code":"server_error","message":"private upstream failure"}}`, "provider_error", ErrProvider, false},
+		{"queued", `{"status":"queued"}`, "unknown_result", ErrProvider, false},
+		{"in_progress", `{"status":"in_progress"}`, "unknown_result", ErrProvider, false},
+		{"cancelled", `{"status":"cancelled"}`, "unknown_result", ErrProvider, false},
+		{"missing_status", `{"output":[]}`, "unknown_result", ErrInvalidOutput, false},
+		{"empty", `{"status":"completed","output":[]}`, "provider_error", ErrInvalidOutput, true},
+		{"tool_call", `{"status":"completed","output":[{"type":"function_call","arguments":"{}"}]}`, "provider_error", ErrInvalidOutput, true},
+		{"incomplete_message", `{"status":"completed","output":[{"type":"message","role":"assistant","status":"incomplete","content":[{"type":"output_text","text":"{}"}]}]}`, "provider_error", ErrInvalidOutput, true},
+		{"user_message", `{"status":"completed","output":[{"type":"message","role":"user","status":"completed","content":[{"type":"output_text","text":"{}"}]}]}`, "provider_error", ErrInvalidOutput, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			calls := 0
@@ -110,10 +111,18 @@ func TestResponsesTerminalStatesDoNotRetryPaidRequests(t *testing.T) {
 			second.ID, second.ProviderID = 2, 2
 			store := &routingFixtureStore{managed: true, keys: []RouteCandidate{first, second}}
 			out, err := NewRouter(store, nil, RouterConfig{AllowLocalEndpoint: true}).Generate(context.Background(), routingRequest())
-			if !errors.Is(err, tc.want) || calls != 1 || len(out.JSON) != 0 || strings.Contains(err.Error(), "private upstream") {
+			wantCalls := 1
+			if tc.retry {
+				wantCalls = 2
+			}
+			if !errors.Is(err, tc.want) || calls != wantCalls || len(out.JSON) != 0 || strings.Contains(err.Error(), "private upstream") {
 				t.Fatal("unsafe terminal Responses behavior", err, calls)
 			}
-			if len(store.outcomes) != 1 || store.outcomes[0].State != tc.state {
+			wantOutcomes := 1
+			if tc.retry {
+				wantOutcomes = 2
+			}
+			if len(store.outcomes) != wantOutcomes || store.outcomes[0].State != tc.state {
 				t.Fatal("incorrect terminal health state", store.outcomes)
 			}
 		})

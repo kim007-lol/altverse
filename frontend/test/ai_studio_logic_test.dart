@@ -45,6 +45,42 @@ void main() {
     },
   );
   test(
+    'configured but exhausted provider disables requests and preserves manual state',
+    () {
+      final data = fixture();
+      data['capabilities'] = {
+        'enabled': true,
+        'configured': true,
+        'available': false,
+        'availability': 'exhausted',
+        'can_generate': true,
+        'can_digest': true,
+        'can_apply': true,
+      };
+      final state = AiStudioState.fromJson(data, seriesId: 10, episodeId: 103);
+      expect(state.canGenerate, isFalse);
+      expect(state.canDigest, isFalse);
+      expect(state.canApply, isTrue);
+      expect(state.memoryRevision, 4);
+      expect(
+        aiFailureMessage(
+          ApiResponse(
+            success: false,
+            message: '',
+            data: {'code': 'provider_unavailable'},
+          ),
+        ),
+        contains('sibuk'),
+      );
+      expect(
+        aiFailureMessage(
+          ApiResponse(success: false, message: '', data: {'code': 'not_found'}),
+        ),
+        contains('tidak ditemukan'),
+      );
+    },
+  );
+  test(
     'external digest capability does not enable native generation or apply',
     () {
       final data = fixture();

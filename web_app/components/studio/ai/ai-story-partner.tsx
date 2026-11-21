@@ -5,7 +5,7 @@ import { Sparkles, ArrowUp, ArrowDown, Trash2, X } from "lucide-react";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
 import { cn } from "@/lib/cn";
-import { AI_INPUT_LIMITS, aiBibleError, aiBlueprintError, aiCharacterCount, aiRecapError, aiFriendlyError, aiGuards, aiJobFinished, aiProposalCards, aiRequestId, aiStateMatches, editAIBeat, emptyAIBible, moveAIBeat, readAIPending, writeAIPending, type AIBible, type AIBlueprint, type AIJob, type AIMemory, type AIPendingJob, type AIState } from "@/lib/ai-studio-logic";
+import { AI_INPUT_LIMITS, aiBibleError, aiBlueprintError, aiCharacterCount, aiRecapError, aiFriendlyError, aiGuards, aiJobFinished, aiProposalCards, aiProviderReady, aiRequestId, aiStateMatches, editAIBeat, emptyAIBible, moveAIBeat, readAIPending, writeAIPending, type AIBible, type AIBlueprint, type AIJob, type AIMemory, type AIPendingJob, type AIState } from "@/lib/ai-studio-logic";
 import { AIStudioError, applyAIProposal, cancelAIJob, getAIJob, getAIJobByRequest, getAIMemory, getAIState, saveAIBlueprint, saveAIMemory, saveAIRecap, startAIJob, undoAIProposal, uploadAIAttachment, waitForAIJob } from "@/lib/ai-studio-client";
 
 const bibleLabels: Record<keyof AIBible, string> = { premise: "Premis cerita", tone: "Nada dan gaya bahasa", world_rules: "Aturan dunia cerita", pinned_notes: "Catatan paten author", character_notes: "Sifat dan gaya bicara karakter", open_threads: "Konflik atau misteri yang belum selesai" };
@@ -78,7 +78,7 @@ export function AIStoryPartner({episodeId,seriesId,mode,beforeAI,adoptAfterAI,ha
   const stateOwner=useRef("");
   const state=stateOwner.current===identity?loadedState:null;
   const rememberPending=(value:AIPendingJob|null)=>{pending.current=value;setPendingRequest(value);setPendingMissing(false);writeAIPending(identity,value,pendingStorage());};
-  const external=mode==="external", sourceOnly=external||mode==="photo", providerReady=Boolean(state?.capabilities.enabled&&state.capabilities.configured), readonly=busy||loading;
+  const external=mode==="external", sourceOnly=external||mode==="photo", providerReady=aiProviderReady(state), readonly=busy||loading;
   useEffect(()=>{currentIdentity.current=identity;stateOwner.current="";generation.current++;poll.current?.abort();working.current=false;pending.current=null;setPendingRequest(null);setPendingMissing(false);setOpen(false);setState(null);setError("");setNotice("");setBusy(false);setLoading(false);setMessage("");setChips([]);setFiles([]);setJob(null);setBlueprint(null);setReview(false);setTab("discussion");setInsertMode("append");setAnchor("");setChoice("");setSourceId(0);setSourceHash("");setRecap("");setTail("");setWho("");setConflict("");setRecapMethod("text");setRecapQuality("manual");intent.current=null;writeRequests.current.clear();privateFiles.current.clear();return()=>{generation.current++;poll.current?.abort();if(currentIdentity.current===identity)currentIdentity.current="";};},[identity]);
   const install=(next:AIState,preserveBlueprintEdits=false)=>{if(currentIdentity.current!==identity)throw new DOMException("Aborted","AbortError");if(!aiStateMatches(next,episodeId,seriesId))throw new AIStudioError("revision_conflict");stateOwner.current=identity;setState(next);if(!preserveBlueprintEdits||!blueprint||JSON.stringify(blueprint)===JSON.stringify(state?.session.blueprint))setBlueprint(next.session.blueprint);const proposal=next.session.proposal;const target=proposal&&typeof proposal.insert_mode==="string"?proposal:proposal?.target;if(target){setInsertMode(target.insert_mode||"");setAnchor(target.anchor_scene_id||"");setChoice(target.anchor_choice_index===undefined?"":String(target.anchor_choice_index));}else{setInsertMode(next.canvas.is_empty?"replace_empty":"append");if(!anchor)setAnchor(next.canvas.anchors[0]?.id||"");}if(next.session.active_job)setJob(next.session.active_job);return next;};
   const refresh=async()=>{const version=++generation.current;setLoading(true);setError("");try{const next=await getAIState(episodeId);if(version===generation.current&&currentIdentity.current===identity){install(next,true);const currentSource=next.context.current_source;const id=(external||mode==="photo"||currentSource?.needs_recap)?episodeId:next.context.previous_episode_id||currentSource?.episode_id||0;setSourceId(id);const entry=id===episodeId?currentSource||next.memory.episodes.find(x=>x.episode_id===id):next.memory.episodes.find(x=>x.episode_id===id);setSourceHash(entry?.source_hash||(id===episodeId?next.canvas.fingerprint:""));setRecap(entry?.summary||"");setTail(entry?.tail_text||"");await recoverPending();}}catch(error){if(version===generation.current)setError(messageOf(error));}finally{if(version===generation.current)setLoading(false);}};
@@ -118,14 +118,35 @@ export function AIStoryPartner({episodeId,seriesId,mode,beforeAI,adoptAfterAI,ha
       const finished=await waitForAIJob(episodeId,started,controller.signal,next=>{if(currentIdentity.current===owner){setJob(next);if(aiJobFinished(next)&&next.status!=="succeeded")rememberPending(null);}});
       await acceptJob(finished,action,owner);
       if(currentIdentity.current===owner)rememberPending(null);
-    }catch(error){if(currentIdentity.current===owner&&!(error instanceof DOMException&&error.name==="AbortError")){if(submitting&&!acknowledged&&error&&typeof error==="object"&&"statusCode" in error&&typeof error.statusCode==="number"&&error.statusCode>=400&&error.statusCode<500&&error.statusCode!==408){rememberPending(null);intent.current=null;}setError(messageOf(error));}}
+    }catch(error){
+      if(currentIdentity.current!==owner||(error instanceof DOMException&&error.name==="AbortError"))return;
+      const rejectedBeforeJob=error instanceof AIStudioError&&["provider_unconfigured","provider_unavailable","feature_disabled"].includes(error.code);
+      const status=error&&typeof error==="object"&&"statusCode" in error?error.statusCode:undefined;
+      const clientRejection=typeof status==="number"&&status>=400&&status<500&&status!==408;
+      if(submitting&&!acknowledged&&(rejectedBeforeJob||clientRejection)){
+        rememberPending(null);
+        intent.current=null;
+      }
+      setError(messageOf(error));
+      try{
+        const next=await getAIState(episodeId);
+        if(currentIdentity.current===owner)install(next,true);
+      }catch{/* Keep the original failure visible if state cannot refresh. */}
+    }
     finally{if(currentIdentity.current===owner){working.current=false;setBusy(false);}}
   };
   const resumeJob=async()=>{
     if(!job||working.current)return;
     const owner=identity;working.current=true;setBusy(true);setError("");const controller=new AbortController();poll.current=controller;
     try{const finished=await waitForAIJob(episodeId,job,controller.signal,next=>{if(currentIdentity.current===owner){setJob(next);if(aiJobFinished(next)&&next.status!=="succeeded")rememberPending(null);}});await acceptJob(finished,job.action,owner);if(currentIdentity.current===owner)rememberPending(null);}
-    catch(error){if(currentIdentity.current===owner&&!(error instanceof DOMException&&error.name==="AbortError"))setError(messageOf(error));}
+    catch(error){
+      if(currentIdentity.current!==owner||(error instanceof DOMException&&error.name==="AbortError"))return;
+      setError(messageOf(error));
+      try{
+        const next=await getAIState(episodeId);
+        if(currentIdentity.current===owner)install(next,true);
+      }catch{/* Preserve the original failure. */}
+    }
     finally{if(currentIdentity.current===owner){working.current=false;setBusy(false);}}
   };
   const saveBlueprint=async(approved:boolean)=>{if(!state||!blueprint||working.current)return;const validation=aiBlueprintError(blueprint);if(validation){setError(validation);return;}const owner=identity;working.current=true;setBusy(true);setError("");try{await saveAIBlueprint(episodeId,state.session.revision,{...blueprint,approved});if(currentIdentity.current!==owner)return;install(await getAIState(episodeId));setNotice(approved?"Blueprint disetujui. Siapkan usulan kanvas untuk diperiksa.":"Blueprint tersimpan; belum disetujui.");}catch(error){if(currentIdentity.current===owner)setError(messageOf(error));}finally{if(currentIdentity.current===owner){working.current=false;setBusy(false);}}};
@@ -169,7 +190,7 @@ export function AIStoryPartner({episodeId,seriesId,mode,beforeAI,adoptAfterAI,ha
       <div className="min-h-0 space-y-4 overflow-y-auto p-4">
         <p className="text-pretty text-xs" style={{color:tokens.textSecondary}}>Saat kamu meminta bantuan, konteks cerita dan screenshot yang dipilih dikirim ke penyedia AI yang diatur pengelola. Periksa hasilnya sebelum menerapkan. AI tidak menerbitkan episode.</p>
         {loading&&!state&&<p role="status">Memuat konteks seri...</p>}
-        {state&&!providerReady&&<p role="status" className="rounded-xl border p-3 text-pretty text-xs">{aiFriendlyError(state.capabilities.enabled?"provider_unconfigured":"feature_disabled")}</p>}
+        {state&&!providerReady&&<p role="status" className="rounded-xl border p-3 text-pretty text-xs">{state.capabilities.reason||aiFriendlyError(!state.capabilities.enabled?"feature_disabled":state.capabilities.configured?"provider_unavailable":"provider_unconfigured")}</p>}
         {state&&<p className="text-xs tabular-nums">Sisa hari ini: diskusi {state.quota.chat.remaining}/{state.quota.chat.limit}, usulan kanvas {state.quota.apply.remaining}/{state.quota.apply.limit}, pembacaan {state.quota.digest.remaining}/{state.quota.digest.limit}. Reset {new Date(state.quota.reset_at).toLocaleString("id-ID")}.</p>}
         {coverageWarnings.length>0&&<aside aria-label="Cakupan konteks AI" className="space-y-1 rounded-xl border p-3 text-pretty text-xs"><strong>Periksa cakupan konteks AI</strong>{coverageWarnings.map((warning,index)=><p key={index}>{warning}</p>)}</aside>}
         {state&&!busy&&job&&["queued","running"].includes(job.status)&&<button type="button" className={buttonClass} onClick={()=>void resumeJob()}>Lanjutkan menunggu permintaan aktif</button>}

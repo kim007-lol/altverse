@@ -483,9 +483,15 @@ class _AiStoryPartnerSheetState extends State<AiStoryPartnerSheet>
           _attachmentExpirations.clear();
           _uploadRequests.clear();
         }
-        if (response.statusCode != null &&
-            response.statusCode! >= 400 &&
-            response.statusCode! < 500) {
+        final rejectedBeforeJob = const [
+          'provider_unconfigured',
+          'provider_unavailable',
+          'feature_disabled',
+        ].contains(aiMap(response.payload)['code']);
+        if (rejectedBeforeJob ||
+            (response.statusCode != null &&
+                response.statusCode! >= 400 &&
+                response.statusCode! < 500)) {
           await _jobStore?.clear();
           if (!mounted || !_current) return;
           _clearPendingRequest();

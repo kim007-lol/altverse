@@ -305,7 +305,17 @@ func (r *AIStudioRepository) ActiveJob(ctx context.Context, author, episode uint
 func (r *AIStudioRepository) Claim(ctx context.Context, now time.Time) (*models.AIJob, error) {
 	// A lost running lease is terminal: silently repeating a paid request after a
 	// process crash could charge twice. Author may explicitly create a new job.
-	r.db.WithContext(ctx).Model(&models.AIJob{}).Where("status = ? AND lease_until < ?", "running", now).Updates(map[string]any{"status": "failed", "error_code": "provider_timeout", "message": "Proses AI terputus. Hasil belum diterapkan; coba lagi bila diperlukan.", "finished_at": now})
+	var expired []models.AIJob
+	if err := r.db.WithContext(ctx).Where("status = ? AND lease_until < ?", "running", now).Limit(100).Find(&expired).Error; err != nil {
+		return nil, err
+	}
+	for _, job := range expired {
+		job.Status, job.ErrorCode = "failed", "provider_timeout"
+		job.Message = "Proses AI terputus. Draf tetap aman dan kuota dikembalikan. Coba lagi bila diperlukan."
+		if err := r.Finish(ctx, &job); err != nil && !errors.Is(err, ErrAIConflict) {
+			return nil, err
+		}
+	}
 	var out models.AIJob
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE", Options: "SKIP LOCKED"}).Where("status = ?", "queued").Order("created_at ASC, id ASC").First(&out).Error; err != nil {
@@ -318,14 +328,27 @@ func (r *AIStudioRepository) Claim(ctx context.Context, now time.Time) (*models.
 	return &out, err
 }
 func (r *AIStudioRepository) Finish(ctx context.Context, job *models.AIJob) error {
-	q := r.db.WithContext(ctx).Model(&models.AIJob{}).Where("id = ? AND status = ?", job.ID, "running").Updates(map[string]any{"status": job.Status, "result_ref": job.ResultRef, "error_code": job.ErrorCode, "message": job.Message, "input_tokens": job.InputTokens, "output_tokens": job.OutputTokens, "model": job.Model, "provider_request_id": job.ProviderRequestID, "finished_at": time.Now().UTC(), "lease_until": nil})
-	if q.Error != nil {
-		return q.Error
-	}
-	if q.RowsAffected != 1 {
+	if job.Status != "failed" && job.Status != "succeeded" {
 		return ErrAIConflict
 	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var current models.AIJob
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND status = ?", job.ID, "running").First(&current).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrAIConflict
+			}
+			return err
+		}
+		if err := tx.Model(&models.AIJob{}).Where("id = ? AND status = ?", job.ID, "running").Updates(map[string]any{"status": job.Status, "result_ref": job.ResultRef, "error_code": job.ErrorCode, "message": job.Message, "input_tokens": job.InputTokens, "output_tokens": job.OutputTokens, "model": job.Model, "provider_request_id": job.ProviderRequestID, "finished_at": time.Now().UTC(), "lease_until": nil}).Error; err != nil {
+			return err
+		}
+		if job.Status == "failed" {
+			// The terminal transition and refund commit together. Concurrent worker,
+			// lease recovery, and completion calls can release this reservation once.
+			return tx.Model(&models.AIQuotaDay{}).Where("author_id = ? AND day = ? AND bucket = ?", current.AuthorID, current.QuotaDay, current.Bucket).UpdateColumn("used", gorm.Expr("GREATEST(used - 1, 0)")).Error
+		}
+		return nil
+	})
 }
 func (r *AIStudioRepository) Cancel(ctx context.Context, author, episode uint64, id string) error {
 	return r.db.WithContext(ctx).Model(&models.AIJob{}).Where("id = ? AND author_id = ? AND episode_id = ? AND status IN ?", id, author, episode, []string{"queued", "running"}).Updates(map[string]any{"status": "cancelled", "message": "Proses dibatalkan. Tidak ada perubahan pada kanvas. Kuota permintaan yang sudah dicadangkan tetap terpakai.", "finished_at": time.Now().UTC()}).Error

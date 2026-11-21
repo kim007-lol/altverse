@@ -1,8 +1,17 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { AI_BIBLE_FIELDS, AI_STAGES, AI_JOB_STATUSES, aiGuards, aiStateMatches, aiBibleError, aiRecapError, aiBlueprintError, editAIBeat, moveAIBeat, emptyAIBible, aiFriendlyError, aiTargetUnchanged, aiJobFinished, aiProposalCards, type AIState, type AIBlueprint } from "./ai-studio-logic.ts";
+import { AI_BIBLE_FIELDS, AI_STAGES, AI_JOB_STATUSES, aiGuards, aiStateMatches, aiBibleError, aiRecapError, aiBlueprintError, editAIBeat, moveAIBeat, emptyAIBible, aiFriendlyError, aiTargetUnchanged, aiJobFinished, aiProposalCards, aiProviderReady, type AIState, type AIBlueprint } from "./ai-studio-logic.ts";
 const fixture = JSON.parse(readFileSync(new URL('../../contracts/ai-studio-fixture.json', import.meta.url), 'utf8')) as AIState;
+test('configured provider health independently disables AI while preserving manual edits', () => {
+  assert.equal(aiProviderReady(fixture), true);
+  const unavailable = {...fixture, capabilities:{...fixture.capabilities,configured:true,available:false,availability:'exhausted'}};
+  assert.equal(aiProviderReady(unavailable), false);
+  assert.equal(unavailable.capabilities.can_apply, fixture.capabilities.can_apply);
+  assert.match(aiFriendlyError('provider_unavailable'), /sibuk/);
+  assert.match(aiFriendlyError('not_found'), /tidak ditemukan/);
+  assert.equal(aiFriendlyError('not_found').includes('format'), false);
+});
 test('AI Web states, guards and bible follow the shared server contract', () => {
   const contract = JSON.parse(readFileSync(new URL('../../contracts/ai-studio-contract.json', import.meta.url), 'utf8'));
   assert.deepEqual(AI_STAGES, contract.stages); assert.deepEqual(AI_JOB_STATUSES, contract.job_statuses); assert.deepEqual(AI_BIBLE_FIELDS, contract.memory_bible_fields);

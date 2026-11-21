@@ -55,6 +55,29 @@ test('a definitive rejected start clears the pending pointer so the author can c
   let tree=await h.open(props);field(tree,'Ide atau arahanmu').onChange({target:{value:'Ide'}});button(h.render(props),'Kirim ide').onClick();await flush();assert.equal(stored.size,0);
 });
 
+test('provider availability rejection clears an uncreated job and failed jobs reload refunded quota',async()=>{
+  const stored=new Map(),props={episodeId:103,seriesId:10,mode:'modern'},h=harness(fixture,{},stored);
+  h.services.startAIJob=async()=>{throw new h.services.AIStudioError('provider_unavailable','Sedang sibuk');};
+  let tree=await h.open(props);field(tree,'Ide atau arahanmu').onChange({target:{value:'Ide'}});button(h.render(props),'Kirim ide').onClick();await flush();
+  assert.equal(stored.size,0);assert.match(text(h.render(props)),/Sedang sibuk/);
+  h.services.startAIJob=async()=>({id:'failed-qc',action:'chat',status:'queued'});
+  h.services.waitForAIJob=async(_id,job,_signal,onUpdate)=>{
+    h.state.quota.chat.remaining=25;h.state.quota.chat.used=0;
+    const failed={...job,status:'failed',error_code:'invalid_output'};onUpdate(failed);
+    throw new h.services.AIStudioError('invalid_output','Coba lagi');
+  };
+  button(h.render(props),'Kirim ide').onClick();await flush();
+  assert.equal(stored.size,0);assert.match(text(h.render(props)),/diskusi 25\/25/);
+});
+
+test('configured exhausted service keeps manual memory accessible and prevents requests',async()=>{
+  const state=clone(fixture);state.capabilities.available=false;state.capabilities.availability='exhausted';state.capabilities.reason='AI sedang menunggu batas pemakaian pulih.';
+  const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);
+  assert.equal(button(tree,'Kirim ide').disabled,true);assert.match(text(tree),/menunggu batas pemakaian/);
+  button(tree,'Ingatan seri').onClick();tree=h.render(props);const memory=nodes(tree).find(node=>typeof node.type==='function'&&node.type.name==='MemoryEditor');assert.ok(memory);assert.equal(memory.props.disabled,false);
+  assert.equal(h.calls.some(x=>x[0]==='start'),false);
+});
+
 test('refreshing AI preserves unsaved author blueprint edits',async()=>{
   const state=clone(fixture);state.session.blueprint=clone(fixture.blueprint);const h=harness(state),props={episodeId:103,seriesId:10,mode:'modern'};let tree=await h.open(props);button(tree,'Blueprint').onClick();tree=h.render(props);
   field(tree,'Judul blueprint').onChange({target:{value:'Judul yang belum disimpan'}});button(h.render(props),'Muat ulang AI').onClick();await flush();assert.equal(field(h.render(props),'Judul blueprint').value,'Judul yang belum disimpan');

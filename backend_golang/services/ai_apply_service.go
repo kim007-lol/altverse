@@ -96,6 +96,12 @@ func (s *AIStudioService) compile(ctx context.Context, snap *repositories.AICanv
 	if err != nil {
 		return nil, nil, err
 	}
+	return compileAIProposal(snap, proposal, in, opts, ex, current)
+}
+
+// Pure contract validation also runs inside the router. Source/storage reads
+// happen before the provider request, so an outage cannot taint route health.
+func compileAIProposal(snap *repositories.AICanvasSnapshot, proposal json.RawMessage, in AIStartInput, opts aiauthor.CompileOptions, ex aiauthor.Extraction, current json.RawMessage) ([]*classic.NormalizedPanel, json.RawMessage, error) {
 	if in.InsertMode == "replace_empty" && !ex.Empty {
 		return nil, nil, aiConflict()
 	}
@@ -119,6 +125,7 @@ func (s *AIStudioService) compile(ctx context.Context, snap *repositories.AICanv
 		return panels, nil, err
 	}
 	var result *aiauthor.CompileResult
+	var err error
 	if in.TargetID != "" {
 		result, err = aiauthor.CompileInlineModern(current, proposal, in.TargetID, opts)
 	} else {

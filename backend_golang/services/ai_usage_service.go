@@ -46,5 +46,6 @@ func (s *AIStudioService) Usage(ctx context.Context) (map[string]any, error) {
 	if s.provider != nil {
 		provider = s.provider.Name()
 	}
-	return map[string]any{"configured": s.configured(), "provider": provider, "rows": rows, "top_users": users, "totals": totals}, nil
+	availability := s.availability(ctx)
+	return map[string]any{"configured": availability.Configured, "available": availability.Available, "availability": availability.State, "retry_at": availability.RetryAt, "provider": provider, "rows": rows, "top_users": users, "totals": totals}, nil
 }
