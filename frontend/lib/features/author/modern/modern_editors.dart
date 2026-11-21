@@ -358,6 +358,9 @@ class _ModernFieldState extends State<ModernField> {
       keyboardType: widget.numeric ? TextInputType.number : null,
       decoration: InputDecoration(
         labelText: widget.label,
+        errorText: widget.label.toLowerCase().contains('url')
+            ? modernMediaIssue(widget.value)
+            : null,
         border: const OutlineInputBorder(),
       ),
       onChanged: widget.onChanged,
@@ -1165,8 +1168,8 @@ class _ModernFlowComposerState extends State<ModernFlowComposer> {
             onChanged: (v) => patchScene(index, {'note_id': v}),
           ),
           ModernField(
-            label: 'Kata pembuka',
-            value: scene['unlock_code'],
+            label: 'Kata pembuka catatan (berbeda dari PIN ponsel)',
+            value: scene['passcode'] ?? scene['unlock_code'],
             onChanged: (v) => patchScene(index, {'unlock_code': v}),
           ),
           ModernField(

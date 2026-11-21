@@ -164,7 +164,7 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                           ),
                           Text(
                             isGroup
-                                ? 'Grup Chat'
+                                ? '${ClassicStudioLogic.groupMemberCount(docJson)} anggota'
                                 : isSmsMode
                                 ? 'Text Message · SMS'
                                 : (isTelegram
@@ -240,37 +240,47 @@ class ClassicChatSlideCanvas extends StatelessWidget {
                 ),
               // Messages
               Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    for (var i = 0; i < messages.length; i++)
-                      GestureDetector(
-                        key: ValueKey('classic_message_$i'),
-                        behavior: HitTestBehavior.opaque,
-                        onTap: onMessageSelect == null
-                            ? null
-                            : () => onMessageSelect!(i),
-                        child: _buildMessageRow(
-                          msg: messages[i],
-                          shape: shapes[i],
-                          cast: cast,
-                          overrides: overrides,
-                          palette: palette,
-                          dark: dark,
-                          isGroup: isGroup,
-                          isLine: isLine,
-                          isWhatsApp: isWhatsApp,
-                          isTelegram: isTelegram,
-                          isMessenger: isMessenger,
-                          isGlass: isGlass,
-                          isIg: isIg,
-                          isDiscord: isDiscord,
-                          isKakao: isKakao,
-                          isSmsMode: isSmsMode,
-                          primary: primary,
-                        ),
+                child: LayoutBuilder(
+                  builder: (context, constraints) => FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: constraints.maxWidth,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          for (var i = 0; i < messages.length; i++)
+                            GestureDetector(
+                              key: ValueKey('classic_message_$i'),
+                              behavior: HitTestBehavior.opaque,
+                              onTap: onMessageSelect == null
+                                  ? null
+                                  : () => onMessageSelect!(i),
+                              child: _buildMessageRow(
+                                msg: messages[i],
+                                shape: shapes[i],
+                                cast: cast,
+                                overrides: overrides,
+                                palette: palette,
+                                dark: dark,
+                                isGroup: isGroup,
+                                isLine: isLine,
+                                isWhatsApp: isWhatsApp,
+                                isTelegram: isTelegram,
+                                isMessenger: isMessenger,
+                                isGlass: isGlass,
+                                isIg: isIg,
+                                isDiscord: isDiscord,
+                                isKakao: isKakao,
+                                isSmsMode: isSmsMode,
+                                primary: primary,
+                              ),
+                            ),
+                        ],
                       ),
-                  ],
+                    ),
+                  ),
                 ),
               ),
               const SizedBox(height: 8),

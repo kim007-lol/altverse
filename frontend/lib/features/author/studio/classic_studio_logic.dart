@@ -365,6 +365,46 @@ class ClassicStudioLogic {
   static Map<String, dynamic> cloneMap(Map<String, dynamic> src) =>
       jsonDecode(jsonEncode(src)) as Map<String, dynamic>;
 
+  static Map<String, dynamic> duplicatePanel(Map<String, dynamic> panel) {
+    final copy = cloneMap(panel);
+    for (final key in [
+      'id',
+      'panel_uid',
+      'doc_hash',
+      'rendered_hash',
+      'rendered_doc_hash',
+      'render_r2_key',
+      'render_status',
+      'render_width',
+      'render_height',
+      'rendered_image_url',
+    ]) {
+      copy.remove(key);
+    }
+    return copy
+      ..['client_uid'] = makeUid('dup')
+      ..['needs_rerender'] = true;
+  }
+
+  static int groupMemberCount(Map<String, dynamic> doc) {
+    final keys = <String>{
+      for (final key in (doc['participantKeys'] as List? ?? []))
+        key.toString().trim(),
+      if (doc['contactId'] != null) doc['contactId'].toString().trim(),
+    }..remove('');
+    for (final row in (doc['messages'] as List? ?? []).whereType<Map>()) {
+      if (['separator', 'call_pill'].contains(row['kind'])) continue;
+      final senderId = row['senderId']?.toString().trim() ?? '';
+      final key = senderId.isNotEmpty
+          ? senderId
+          : row['isMe'] == true
+          ? 'me'
+          : row['sender']?.toString().trim() ?? '';
+      if (key.isNotEmpty) keys.add(key);
+    }
+    return keys.length;
+  }
+
   static ClassicSplitResult splitMessagesToNewSlide(
     Map<String, dynamic> panel,
     int splitAtIndex, {
@@ -581,7 +621,7 @@ class ClassicStudioLogic {
     return {
       'id': raw['id'],
       'panel_uid': uid,
-      'client_uid': raw['client_uid']??uid,
+      'client_uid': raw['client_uid'] ?? uid,
       'sort_order': (raw['position'] as num?)?.toInt() ?? 1,
       'source_kind': (raw['source_kind'] ?? 'studio').toString(),
       'mode': (raw['mode'] ?? 'chat').toString(),

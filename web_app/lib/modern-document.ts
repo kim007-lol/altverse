@@ -13,6 +13,24 @@ export interface ModernDocument extends ModernRecord {
 }
 export const modernClone = <T>(value: T): T =>
   JSON.parse(JSON.stringify(value));
+export function modernTranscript(value: unknown): string {
+  if (typeof value === "string") return value;
+  return Array.isArray(value) ? value.map(line => typeof line === "string" ? line : record(line).text || "").filter(Boolean).join("\n") : "";
+}
+export function modernMediaIssue(raw: unknown): string | null {
+  if (typeof raw !== "string" || !raw.trim()) return null;
+  const value = raw.trim();
+  if (/^http:/i.test(value)) return "Gunakan tautan HTTPS agar media cerita dapat dibuka dengan aman.";
+  if (!/^https:/i.test(value)) return null;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase().replace(/\.$/, "").replace(/^\[|\]$/g, "");
+    if (url.username || url.password) return "Tautan media tidak valid.";
+    if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || /^(?:127\.|10\.|0\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.)/.test(host) || host === "::1" || host === "::" || /^(?:fc|fd|fe[89ab])/i.test(host) && host.includes(":")) return "Gunakan tautan media publik, bukan alamat jaringan internal.";
+    if (["altverse.web.id", "admin.altverse.web.id", "api.altverse.web.id"].includes(host) && !(host === "api.altverse.web.id" && url.pathname.startsWith("/api/v1/images/"))) return "Tautan halaman Altverse bukan media cerita. Unggah media atau gunakan URL media langsung.";
+  } catch { return "Tautan media tidak valid."; }
+  return null;
+}
 export const modernId = (prefix = "scene") =>
   prefix +
   "_" +
@@ -98,6 +116,7 @@ export function normalizeModernDocument(
     scenes = oldScript.blocks;
   scenes = scenes.map((s: ModernRecord, i: number) => ({
     ...s,
+    ...(Array.isArray(s.transcript) ? { transcript: modernTranscript(s.transcript) } : {}),
     id: String(s.id || "scene_" + (i + 1)),
     type:
       (
@@ -133,6 +152,12 @@ export function normalizeModernDocument(
     endings: { ...record(script.flow?.endings ?? script.endings) },
     playback: script.flow?.playback || "guided",
   };
+  script.flow.scenes = scenes.map((scene: ModernRecord) => {
+    const terminal = script.flow.endings[scene.id];
+    if (!terminal || !["ending", "blackout"].includes(scene.type)) return scene;
+    delete script.flow.endings[scene.id];
+    return { ...terminal, ...scene, title: terminal.title || scene.title, text: scene.text || terminal.summary };
+  });
   // Legacy episode app payloads belong to the canonical phone. Preserve existing app content.
   if (!phone.apps.notes && Array.isArray(script.notes))
     phone.apps.notes = modernClone(script.notes);
@@ -158,12 +183,18 @@ export function updateScene(
   id: string,
   patch: ModernRecord,
 ): ModernDocument {
+  // Terminal scene metadata belongs on the scene itself. Older Web editors
+  // accidentally created a second ending with the same id on every keystroke.
+  const scene = doc.script.flow.scenes.find((s: ModernRecord) => s.id === id);
+  const endings = { ...doc.script.flow.endings };
+  if (["ending", "blackout"].includes(scene?.type) && endings[id]) delete endings[id];
   return {
     ...doc,
     script: {
       ...doc.script,
       flow: {
         ...doc.script.flow,
+        endings,
         scenes: doc.script.flow.scenes.map((s: ModernRecord) =>
           s.id === id ? { ...s, ...patch } : s,
         ),

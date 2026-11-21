@@ -163,4 +163,82 @@ void main() {
       expect(await store.load(), isNull);
     },
   );
+
+  test(
+    'retries reuse matching empty draft episode in existing Classic series',
+    () async {
+      final store = ClassicLocalDraftStore();
+      final draft = ClassicLocalDraft(
+        title: 'Hujan',
+        characters: const [
+          {'char_key': 'raka', 'display_name': 'Raka'},
+        ],
+        panels: const [
+          {
+            'local_id': 'p1',
+            'mode': 'chat',
+            'skin': 'whatsapp',
+            'doc_json': {'contactId': 'raka'},
+          },
+        ],
+      );
+      final reads = <String>[];
+      final posts = <String>[];
+      Future<ApiResponse> get(
+        String path, {
+        Map<String, dynamic>? queryParams,
+        bool forceRefresh = false,
+      }) async {
+        reads.add(path);
+        final payload = switch (path) {
+          'author/series' => {
+            'series': [
+              {'id': 50, 'au_type': 'classic'},
+            ],
+          },
+          'author/series/50/episodes' => {
+            'episodes': [
+              {
+                'id': 77,
+                'episode_number': 3,
+                'title': 'Hujan - Episode 3',
+                'status': 'draft',
+              },
+            ],
+          },
+          'author/episodes/77/classic-studio' => {'panels': <dynamic>[]},
+          _ => <String, dynamic>{},
+        };
+        return ApiResponse(success: true, data: payload, message: '');
+      }
+
+      Future<ApiResponse> post(
+        String path, {
+        Map<String, dynamic>? body,
+      }) async {
+        posts.add(path);
+        expect(body?['char_key'], startsWith('pg_'));
+        return ApiResponse(success: true, message: '');
+      }
+
+      final destination = (seriesId: 50, episodeId: null, episodeNumber: 3);
+      final target = await prepareClassicPlaygroundSync(
+        draft: draft,
+        store: store,
+        accountId: 'author-1',
+        currentAccount: () => 'author-1',
+        post: post,
+        get: get,
+        destination: destination,
+      );
+      expect(target.episodeId, 77);
+      expect(reads, [
+        'author/series',
+        'author/series/50/episodes',
+        'author/episodes/77/classic-studio',
+      ]);
+      expect(posts, ['author/series/50/classic-characters']);
+      expect((await store.load())!.importEpisodeNumber, 3);
+    },
+  );
 }

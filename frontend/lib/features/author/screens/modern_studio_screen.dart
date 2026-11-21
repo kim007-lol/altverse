@@ -6,6 +6,7 @@ import '../../../core/constants/api_endpoints.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import 'author_pro_screen.dart';
+import 'modern_external_episode_screen.dart';
 import '../../reader/widgets/modern_phone_player.dart';
 import '../models/au_modern_schema.dart';
 import '../widgets/au_device_editor.dart';
@@ -845,6 +846,31 @@ class _ModernStudioScreenState extends State<ModernStudioScreen>
                 value: modernMap(_doc.device['unread']),
                 onChanged: (v) =>
                     _phone('device', {..._doc.device, 'unread': v}),
+              ),
+              ExpansionTile(
+                title: const Text('Cerita dari situs lain'),
+                children: [
+                  const Text(
+                    'Untuk cerita di situs lain, buat episode tautan eksternal. Sumber diperiksa sebelum terbit. URL media di adegan hanya menjadi isi cerita; draf Studio ini tetap tersimpan.',
+                  ),
+                  OutlinedButton.icon(
+                    icon: const Icon(Icons.link),
+                    label: const Text('Buat episode tautan eksternal'),
+                    onPressed: _saving
+                        ? null
+                        : () async {
+                            await _save();
+                            if (!mounted || _dirty || _saving) return;
+                            await Navigator.of(context).push(
+                              MaterialPageRoute(
+                                builder: (_) => ModernExternalEpisodeScreen(
+                                  seriesId: widget.seriesId,
+                                ),
+                              ),
+                            );
+                          },
+                  ),
+                ],
               ),
             ]),
           },

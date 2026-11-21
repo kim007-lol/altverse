@@ -10,6 +10,7 @@ import {
   replaceCharacters,
   characterList,
   validateModernDocument,
+  modernMediaIssue,
 } from "./modern-document.ts";
 import {
   initialModernFlow,
@@ -24,6 +25,21 @@ import {
   modernPhotoUrl,
   withModernAppStatus,
 } from "./modern-flow.ts";
+test('QC10 terminal metadata and transcript arrays reopen without ambiguous nodes', () => {
+  const doc = normalizeModernDocument({ phone: {format_version:2}, script: { format_version:2, flow: { scenes: [{id:'call', type:'call', transcript:[{sender:'Arka',text:'Halo'}, 'Aku di sini'],next:'end'}, {id:'end',type:'blackout',text:'Tamat'}],endings:{end:{title:'Akhir',presentation:'note'}} } } });
+  assert.equal(doc.script.flow.scenes[0].transcript, 'Halo\nAku di sini');
+  assert.equal(doc.script.flow.scenes[1].title, 'Akhir');
+  assert.deepEqual(doc.script.flow.endings, {});
+  const changed = updateScene(doc, 'end', {title:'Akhir baru'});
+  assert.equal(changed.script.flow.scenes[1].title, 'Akhir baru');
+  assert.deepEqual(changed.script.flow.endings, {});
+});
+
+test('QC10 media validation distinguishes HTTPS source media from internal app pages', () => {
+  for (const raw of ['http://example.com/clip','https://altverse.web.id/page','https://localhost/clip','https://127.0.0.1/clip','https://[::1]/clip']) assert.ok(modernMediaIssue(raw),raw);
+  for (const raw of ['https://example.com/video#bab-3','assets/photo.png','https://img.altverse.web.id/assets/photo.png','https://api.altverse.web.id/api/v1/images/assets/photo.png']) assert.equal(modernMediaIssue(raw),null,raw);
+});
+
 const fixture = () =>
   normalizeModernDocument({
     format_version: 2,

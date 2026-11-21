@@ -65,11 +65,14 @@ export default function ClassicPlaygroundPage() {
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const [cloudTarget, setCloudTarget] = useState<LocalClassicDraft["cloudTarget"]>(undefined);
   const [draftLoaded,setDraftLoaded]=useState(false);
+  const restoredDraftRef = useRef(false);
+  const initialFormRef = useRef(JSON.stringify({ title, contactName, skin, theme, aspectRatio, watermarkText, lines }));
 
   useEffect(() => {
     const saved = loadLocalClassicDraft();
     setDraftLoaded(true);
     if (!saved) return;
+    restoredDraftRef.current = true;
     setCloudTarget(saved.cloudTarget);
     setTitle(saved.title || "AU Malam Hujan di Perpus");
     setAspectRatio(saved.aspectRatio || "4:5");
@@ -109,6 +112,9 @@ export default function ClassicPlaygroundPage() {
 
   useEffect(() => {
     if(!draftLoaded)return;
+    if (cloudTarget?.seriesId) return;
+    // Merely reopening the sample must not recreate a successfully imported draft.
+    if (!restoredDraftRef.current && !cloudTarget && initialFormRef.current === JSON.stringify({ title, contactName, skin, theme, aspectRatio, watermarkText, lines })) return;
     const draft: LocalClassicDraft = {
       cloudTarget,
       ...createEmptyLocalClassicDraft(title),
@@ -194,6 +200,7 @@ export default function ClassicPlaygroundPage() {
   }
 
   function handleReset() {
+    restoredDraftRef.current = false;
     clearLocalClassicDraft();
     setCloudTarget(undefined);
     setTitle("AU Malam Hujan di Perpus");

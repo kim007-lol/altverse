@@ -169,14 +169,16 @@ class ModernStoryRuntime {
     advance();
   }
 
-  void choose(int index) {
+  void choose(int index, {String? replyText}) {
     if (!canChoose || index < 0 || index >= choices.length) return;
     final choice = choices[index];
     points += (choice['point'] as num?)?.toInt() ?? 0;
     choicesTaken[sceneId] = index;
     history.add({
       'sender': 'me',
-      'text': choice['text'],
+      'text': replyText?.trim().isNotEmpty == true
+          ? replyText!.trim()
+          : choice['text'],
       'scene_id': sceneId,
       'contact': current['contact'],
       'app': current['app'],

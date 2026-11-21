@@ -228,6 +228,7 @@ export function ClassicStudioWorkspace() {
   const [renderingProgress, setRenderingProgress] = useState<string | null>(
     null,
   );
+  const [chatFitScale, setChatFitScale] = useState(1);
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [panelErrors, setPanelErrors] = useState<Record<string, string>>({});
   const [classicSettings, setClassicSettings] = useState<Record<string, any>>(
@@ -1843,6 +1844,7 @@ export function ClassicStudioWorkspace() {
                     docJson={selectedPanel.doc_json}
                     scale={canvasScale}
                     onMessageSelect={handleStartEditMessage}
+                    onContentFit={setChatFitScale}
                   />
                 </div>
               ) : null}
@@ -1851,6 +1853,12 @@ export function ClassicStudioWorkspace() {
                 Ketuk bubble untuk mengedit pesan itu. Pengirim dan kirim pesan
                 berada di komposer.
               </p>
+              {selectedPanel?.mode === "chat" && chatFitScale < 0.8 ? (
+                <div role="status" className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-400/30 bg-amber-500/10 p-3 text-sm text-amber-100">
+                  <span>Pesan diperkecil agar seluruhnya terlihat. Pisahkan chat atau gunakan rasio 9:16 supaya tetap nyaman dibaca.</span>
+                  {(selectedPanel.doc_json.messages?.length ?? 0) > 1 ? <button type="button" onClick={() => handleSplitSlideAt(Math.ceil((selectedPanel.doc_json.messages?.length ?? 0) / 2))} className="rounded-lg bg-amber-300 px-3 py-2 font-semibold text-slate-950">Bagi chat agar mudah dibaca</button> : null}
+                </div>
+              ) : null}
               {/* Quick Interactive Message Stack on Current Chat Slide */}
               {showMessages &&
               selectedPanel &&

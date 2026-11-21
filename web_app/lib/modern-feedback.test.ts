@@ -40,6 +40,14 @@ test("publish accepts legacy dialogue, media fallbacks, and authored nested call
   assert.deepEqual(modernIssues(d, true), []);
 });
 
+test('QC10 invalid media is caught during autosave, not deferred to publish', () => {
+  const d = normalizeModernDocument({phone:{format_version:2},script:{format_version:2,flow:{scenes:[{id:'video',type:'youtube',video_url:'http://example.com/video'}]}}});
+  const issues = modernIssues(d, false);
+  assert.equal(issues.length, 1);
+  assert.equal(issues[0].sceneId, 'video');
+  assert.match(issues[0].message, /HTTPS/);
+});
+
 test("quota errors tell authors the actual limit and validation errors retain the requested correction", () => {
   for (const message of [
     "Akun gratis dibatasi maksimal 15 adegan per episode AU Modern. Aktifkan Author Pro untuk adegan tanpa batas.",

@@ -306,6 +306,7 @@ export function chooseModernFlow(
   doc: ModernDocument,
   state: ModernFlowState,
   index: number,
+  replyText?: string,
 ): ModernFlowState {
   const scene = activeModernScene(doc, state);
   const option = scene?.choices?.[index];
@@ -333,7 +334,7 @@ export function chooseModernFlow(
     history: [
       ...state.history,
       {
-        text: option.text,
+        text: replyText?.trim() || option.text,
         sender: "me",
         id: scene.id + ":choice",
         scene_id: scene.id,

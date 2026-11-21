@@ -30,6 +30,48 @@ String modernFirstText(Iterable<dynamic> values) {
 String modernScenePhoto(Map<String, dynamic> scene) =>
     modernFirstText([scene['photo'], scene['image_url']]).trim();
 
+String modernTranscript(dynamic value) => value is String
+    ? value
+    : modernList(value)
+          .map((line) => line is String ? line : modernMap(line)['text'] ?? '')
+          .where((line) => '$line'.trim().isNotEmpty)
+          .join('\n');
+
+String? modernMediaIssue(dynamic raw) {
+  if (raw is! String || raw.trim().isEmpty) return null;
+  final value = raw.trim();
+  if (value.toLowerCase().startsWith('http:')) {
+    return 'Gunakan tautan HTTPS agar media cerita dapat dibuka dengan aman.';
+  }
+  if (!value.toLowerCase().startsWith('https:')) return null;
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.host.isEmpty || uri.userInfo.isNotEmpty) {
+    return 'Tautan media tidak valid.';
+  }
+  final host = uri.host.toLowerCase().replaceFirst(RegExp(r'\.$'), '');
+  if (host == 'localhost' ||
+      host.endsWith('.localhost') ||
+      host.endsWith('.local') ||
+      RegExp(
+        r'^(127\.|10\.|0\.|192\.168\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.)',
+      ).hasMatch(host) ||
+      host == '::1' ||
+      host == '::' ||
+      (host.contains(':') && RegExp(r'^(fc|fd|fe[89ab])').hasMatch(host))) {
+    return 'Gunakan tautan media publik, bukan alamat jaringan internal.';
+  }
+  if ([
+        'altverse.web.id',
+        'admin.altverse.web.id',
+        'api.altverse.web.id',
+      ].contains(host) &&
+      !(host == 'api.altverse.web.id' &&
+          uri.path.startsWith('/api/v1/images/'))) {
+    return 'Tautan halaman Altverse bukan media cerita. Unggah media atau gunakan URL media langsung.';
+  }
+  return null;
+}
+
 String modernAppStatusKey(String id, Map<String, dynamic> device) {
   const aliases = {
     'messages': 'imessage',
@@ -105,7 +147,27 @@ String modernClock(dynamic minute) {
 /// The raw document is the source of truth. Editors patch individual fields,
 /// never serialize a typed subset over a richer document.
 class ModernDocument {
-  ModernDocument(Map<String, dynamic> value) : json = modernCopy(value);
+  ModernDocument(Map<String, dynamic> value) : json = modernCopy(value) {
+    final endings = modernMap(flow['endings']);
+    for (final scene in scenes) {
+      if (scene['transcript'] is List) {
+        scene['transcript'] = modernTranscript(scene['transcript']);
+      }
+      if (['ending', 'blackout'].contains(scene['type']) &&
+          endings.containsKey(scene['id'])) {
+        final metadata = modernMap(endings.remove(scene['id']));
+        for (final entry in metadata.entries) {
+          scene.putIfAbsent(entry.key, () => entry.value);
+        }
+        if (modernFirstText([scene['title']]).isEmpty) {
+          scene['title'] = metadata['title'];
+        }
+        if (modernFirstText([scene['text']]).isEmpty) {
+          scene['text'] = metadata['summary'];
+        }
+      }
+    }
+  }
   final Map<String, dynamic> json;
   factory ModernDocument.fromLegacy(
     dynamic phoneRaw,
@@ -221,6 +283,45 @@ class ModernDocument {
       section: 'Adegan',
       sceneId: sceneId,
     ));
+    const mediaKeys = {
+      'url',
+      'image',
+      'image_url',
+      'photo',
+      'avatar',
+      'avatar_url',
+      'audio_url',
+      'video_url',
+      'playlist_url',
+      'wallpaper_url',
+      'media_url',
+    };
+    void scanMedia(dynamic value, [String? sceneId]) {
+      if (value is List) {
+        for (final row in value) {
+          scanMedia(row, sceneId);
+        }
+      }
+      if (value is! Map) return;
+      for (final entry in value.entries) {
+        final issue = mediaKeys.contains(entry.key)
+            ? modernMediaIssue(entry.value)
+            : null;
+        if (issue != null) {
+          story(
+            issue,
+            sceneId ?? (value['id'] is String ? value['id'] as String : null),
+          );
+        }
+        scanMedia(
+          entry.value,
+          sceneId ?? (value['id'] is String ? value['id'] as String : null),
+        );
+      }
+    }
+
+    scanMedia(phone);
+    scanMedia(script);
     final rawPin = device['passcode'];
     final pin = '${rawPin ?? ''}';
     if (rawPin != null &&

@@ -96,6 +96,7 @@ export function ModernStoryPlayer({
   const device = doc.phone.device || {};
   const apps = doc.phone.apps || {};
   const home = device.home_screen || {};
+  const weatherTemperature = [apps.weather?.temperature, device.weather_temp].find(value => value !== null && value !== undefined && String(value).trim() !== "");
   const pin = String(device.passcode || "");
   const hasPin = Boolean(doc.phone.has_passcode || device.has_passcode || pin);
   const revision = Number(doc.script.revision || doc.phone.revision || 0);
@@ -113,7 +114,9 @@ export function ModernStoryPlayer({
   const [pinInput, setPinInput] = useState("");
   const [error, setError] = useState("");
   const [appNotice, setAppNotice] = useState("");
-  const [hydrated, setHydrated] = useState(false);
+  const progressIdentity = key + ":" + revision;
+  const [hydratedIdentity, setHydratedIdentity] = useState("");
+  const hydrated = hydratedIdentity === progressIdentity;
   const [overlay, setOverlay] = useState("");
   const [notifications, setNotifications] = useState(true);
   const [text, setText] = useState("");
@@ -174,7 +177,7 @@ export function ModernStoryPlayer({
   }, [key, revision, isTestRig]);
   useEffect(() => {
     let cancelled = false;
-    setHydrated(false);
+    setHydratedIdentity("");
     if (!hasReaderDocument) return;
     const apply = (raw: any) => {
       if (cancelled) return;
@@ -192,7 +195,7 @@ export function ModernStoryPlayer({
         setSentMail(raw.sent_mail || runtimeApps.sent_mail || []);
         setReaderName(raw.reader_name || raw.flow_state?.reader_name || "Kamu");
       } else setFlow(initialModernFlow(doc));
-      setHydrated(true);
+      setHydratedIdentity(progressIdentity);
     };
     if (isTestRig) {
       apply(null);
@@ -204,7 +207,7 @@ export function ModernStoryPlayer({
         apply(JSON.parse(raw));
         return;
       }
-      if (seriesId && episodeId) {
+      if (viewerId !== "guest" && seriesId && episodeId) {
         void apiGet<any>(
           "reader/series/" +
             seriesId +
@@ -276,7 +279,7 @@ export function ModernStoryPlayer({
       localStorage.setItem(key, JSON.stringify(state));
     } catch {}
     const timer = setTimeout(() => {
-      if (seriesId && episodeId)
+      if (viewerId !== "guest" && seriesId && episodeId)
         void apiPut(
           "reader/series/" +
             seriesId +
@@ -570,6 +573,7 @@ export function ModernStoryPlayer({
             data-me={line.sender === "me"}
             key={line.id || i}
           >
+            {line.kind === "post_on_x" && <strong>Post X · Terkirim</strong>}
             <small>
               {modernSpeaker(doc, line.sender, {
                 contact: line.contact || scene.contact,
@@ -646,11 +650,11 @@ export function ModernStoryPlayer({
                 "Kirim balasan",
                 () => {
                   if (!choiceDraft.trim()) return;
-                  setFlow((st) => chooseModernFlow(doc, st, pendingChoice));
+                  setFlow((st) => chooseModernFlow(doc, st, pendingChoice, choiceDraft));
                   setPendingChoice(null);
                 },
                 true,
-                !choiceDraft.trim() || guidedPlayback && choiceDraft !== interpolate(scene.choices?.[pendingChoice]?.text||""),
+                !choiceDraft.trim(),
               )}
             </div>
           )}
@@ -746,11 +750,13 @@ export function ModernStoryPlayer({
                       ...n.filter((x) => x.id !== scene.id),
                       item,
                     ]);
-                  else
+                  else {
                     setPosts((p) => [
                       ...p.filter((x) => x.id !== scene.id),
                       item,
                     ]);
+                    setFlow((st) => ({ ...st, history: [...st.history, { id: scene.id + ":post", sender: "me", text, kind: "post_on_x" }] }));
+                  }
                 },
                 true,
                 !text.trim(),
@@ -1131,7 +1137,7 @@ export function ModernStoryPlayer({
         <div className={s.weather}>
           <header>
             <p>{data.city || device.city || "Kota cerita"}</p>
-            <strong>{data.temperature ?? device.weather_temp ?? "--"}°</strong>
+            <strong>{weatherTemperature === undefined ? "Suhu belum diatur" : `${weatherTemperature}°`}</strong>
             <p>{data.condition || device.weather_cond}</p>
             <small>
               Tertinggi {data.high ?? "--"}° · Terendah {data.low ?? "--"}°
@@ -1525,10 +1531,10 @@ export function ModernStoryPlayer({
           {screen === "lockscreen" ? (
             <div className={s.lock}>
               <Lock size={19} />
-              <p>{device.start_date || "Tanggal cerita"}</p>
+              {device.start_date && <p>{device.start_date}</p>}
               <time>{minuteToClock(device.start_minute ?? 0)}</time>
               <p>{device.owner || "Ponsel cerita"}</p>
-              {notifications && scene && (
+              {notifications && (scene || hasPin) && (
                 <button
                   className={s.glass + " " + s.notification}
                   onClick={() =>
@@ -1536,12 +1542,12 @@ export function ModernStoryPlayer({
                   }
                 >
                   <strong>
-                    {modernSpeaker(doc, scene.contact || "them", scene)}
+                    {scene ? modernSpeaker(doc, scene.contact || "them", scene) : "Cerita menunggu"}
                   </strong>
                   <span>
                     {interpolate(
                       sceneMessages(scene)[0]?.text ||
-                        scene.title ||
+                        scene?.title ||
                         "Cerita menunggu",
                     )}
                   </span>
@@ -1573,6 +1579,7 @@ export function ModernStoryPlayer({
                   doc.phone.passcode_clue ||
                   "Temukan petunjuk di cerita."}
               </p>
+              {!isTestRig && <p className={s.muted}>Progres tersimpan di perangkat ini. Masukkan PIN untuk memuat cerita dan melanjutkan bacaanmu.</p>}
               <strong>
                 {"●".repeat(pinInput.length)}
                 {"○".repeat(
@@ -1637,7 +1644,7 @@ export function ModernStoryPlayer({
           ) : screen === "home" ? (
             <div className={s.home}>
               <div className={s.widgets}>
-                {(home.widgets || []).filter((id: string) => allowed(id) && !locked(id)).slice(0, 2).map((id: string) => (
+                {(home.widgets || []).filter((id: string) => allowed(id) && !locked(id)).map((id: string) => (
                   <button
                     key={id}
                     className={s.glass + " " + s.widget}
@@ -1647,8 +1654,8 @@ export function ModernStoryPlayer({
                     {id === "weather" ? (
                       <>
                         {device.city || "Cuaca"}
-                        <strong>{device.weather_temp || "--"}°</strong>
-                        {device.weather_cond || "Cuaca cerita"}
+                        <strong>{weatherTemperature === undefined ? "Cuaca" : `${weatherTemperature}°`}</strong>
+                        {apps.weather?.condition || device.weather_cond || "Belum diatur"}
                       </>
                     ) : (
                       <>

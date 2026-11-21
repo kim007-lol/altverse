@@ -65,3 +65,35 @@ test("old Playground post and narration drafts import content the canvas can dis
   assert.equal((note.doc_json as Record<string, unknown>).title, "Hujan");
   assert.deepEqual((note.doc_json as Record<string, unknown>).paragraphs, ["Hujan turun", "Tunggu aku"]);
 });
+
+test("selected existing series creates the next episode and namespaces cast without overwriting original identities", async () => {
+  const storage = store();
+  const draft = { ...createEmptyLocalClassicDraft("Hujan"), characters: [{ char_key: "lead", display_name: "Raka" }], panels: [{ local_id: "p1", mode: "chat", skin: "whatsapp", doc_json: { contactId: "lead", messages: [{ senderId: "lead", text: "Hai" }], participantNameOverrides: { lead: "Kak Raka" } } }] };
+  let validated = 0;
+  const target = await prepareClassicPlaygroundSync(draft, "1", {
+    series: async () => { throw new Error("must not create series"); },
+    episode: async (id, payload) => { assert.equal(id, 50); assert.equal(payload.episode_number, 4); return 77; },
+    character: async (_, payload) => { assert.notEqual(payload.char_key, "lead"); },
+    validateDestination: async () => { validated++; },
+  }, storage, { seriesId: 50, episodeNumber: 4 });
+  assert.equal(validated, 1);
+  assert.equal(target.episodeId, 77);
+  const pending = loadLocalClassicDraft(storage)!;
+  const renamed = pending.characters[0].char_key;
+  assert.equal(pending.panels[0].doc_json.contactId, renamed);
+  assert.deepEqual(pending.panels[0].doc_json.participantNameOverrides, { [renamed]: "Kak Raka" });
+  assert.equal(draft.characters[0].char_key, "lead");
+});
+
+test("existing episode validation failure never checkpoints or overwrites a draft", async () => {
+  const storage = store();
+  const draft = createEmptyLocalClassicDraft("Hujan");
+  const cloud = {
+    series: async () => { throw new Error("unexpected write"); },
+    episode: async () => { throw new Error("unexpected write"); },
+    character: async () => { throw new Error("unexpected write"); },
+    validateDestination: async () => { throw new Error("Episode sudah berisi slide"); },
+  };
+  await assert.rejects(prepareClassicPlaygroundSync(draft, "1", cloud, storage, { seriesId: 50, episodeId: 77, episodeNumber: 2 }), /sudah berisi slide/);
+  assert.equal(loadLocalClassicDraft(storage), null);
+});

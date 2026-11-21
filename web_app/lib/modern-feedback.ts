@@ -1,4 +1,4 @@
-import type { ModernDocument, ModernRecord } from "./modern-document.ts";
+import { modernMediaIssue, type ModernDocument, type ModernRecord } from "./modern-document.ts";
 import { formatApiErrorMessage } from "./error-helper.ts";
 import { hasModernText } from "./modern-flow.ts";
 
@@ -20,6 +20,19 @@ export function modernIssues(doc: ModernDocument, forPublish = false): ModernIss
   const add = (path: string, step: number, message: string, action: string, sceneId?: string, label?: string) =>
     out.push({ path, step, message, action, sceneId, label });
   const device = doc.phone?.device || {};
+  const mediaKeys = new Set(["url", "image", "image_url", "photo", "avatar", "avatar_url", "audio_url", "video_url", "playlist_url", "wallpaper_url", "media_url"]);
+  const scanMedia = (value: unknown, path: string, sceneId?: string) => {
+    if (Array.isArray(value)) { value.forEach((entry, i) => scanMedia(entry, `${path}.${i}`, sceneId)); return; }
+    if (!value || typeof value !== "object") return;
+    const row = value as ModernRecord;
+    for (const [key, entry] of Object.entries(row)) {
+      const issue = mediaKeys.has(key) ? modernMediaIssue(entry) : null;
+      if (issue) add(`${path}.${key}`, path.startsWith("phone.device") ? 0 : 2, issue, "Perbaiki tautan media", sceneId || row.id);
+      scanMedia(entry, `${path}.${key}`, sceneId || row.id);
+    }
+  };
+  scanMedia(doc.phone, "phone");
+  scanMedia(doc.script, "script");
   const pin = device.passcode;
   if (pin != null && (typeof pin !== "string" || !(forPublish ? /^(?:\d{4,8})?$/ : /^\d{0,8}$/).test(pin))) {
     add("phone.device.passcode", 0, "PIN cerita harus berisi 4 sampai 8 angka.", "Perbaiki PIN", undefined, "PIN cerita (4-8 angka, opsional)");
@@ -105,7 +118,7 @@ export function friendlyModernError(
     }
     if (status === 403) return "Akun ini belum dapat menyimpan perubahan tersebut. Periksa akses atau batas paket, lalu coba lagi.";
     if (status === 422) {
-      if (!looksTechnical(message) && /^(?:Alur cerita|Pengaturan ponsel|Draf|Dokumen|Kode buka|Adegan|Pilihan|Isi minimal|Tautan|Jumlah|Data cerita|Masih ada|Ada isian)\b/i.test(message)) return message;
+      if (!looksTechnical(message) && /^(?:Alur cerita|Pengaturan ponsel|Draf|Dokumen|Kode buka|Adegan|Pilihan|Isi minimal|Tautan|Gunakan tautan|Jumlah|Data cerita|Masih ada|Ada isian)\b/i.test(message)) return message;
       return "Ada isian yang perlu diperiksa. Lihat penanda pada langkah penulisan, perbaiki, lalu simpan lagi.";
     }
   }

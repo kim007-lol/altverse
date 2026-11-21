@@ -423,7 +423,7 @@ export function SceneEditor({
                 />
                 {scene.type === "note_unlock" && (
                   <Field
-                    label="Kata pembuka"
+                    label="Kata pembuka catatan (berbeda dari PIN ponsel)"
                     value={scene.passcode || scene.unlock_code || ""}
                     onChange={(v) => patch({ passcode: v })}
                   />
@@ -442,33 +442,13 @@ export function SceneEditor({
               <>
                 <Field
                   label="Nama akhir cerita"
-                  value={
-                    doc.script.flow.endings?.[scene.id]?.title || scene.title
-                  }
-                  onChange={(v) =>
-                    onChange({
-                      ...doc,
-                      script: {
-                        ...doc.script,
-                        flow: {
-                          ...doc.script.flow,
-                          endings: {
-                            ...doc.script.flow.endings,
-                            [scene.id]: {
-                              ...doc.script.flow.endings?.[scene.id],
-                              title: v,
-                              summary: scene.text,
-                            },
-                          },
-                        },
-                      },
-                    })
-                  }
+                  value={scene.title || doc.script.flow.endings?.[scene.id]?.title || ""}
+                  onChange={(v) => patch({ title: v })}
                 />
                 <Select
                   label="Tampilan akhir"
                   value={
-                    doc.script.flow.endings?.[scene.id]?.presentation ||
+                    scene.presentation || doc.script.flow.endings?.[scene.id]?.presentation ||
                     "message"
                   }
                   options={[
@@ -476,26 +456,7 @@ export function SceneEditor({
                     { value: "note", label: "Catatan" },
                     { value: "instagram", label: "Instagram" },
                   ]}
-                  onChange={(v) =>
-                    onChange({
-                      ...doc,
-                      script: {
-                        ...doc.script,
-                        flow: {
-                          ...doc.script.flow,
-                          endings: {
-                            ...doc.script.flow.endings,
-                            [scene.id]: {
-                              ...doc.script.flow.endings?.[scene.id],
-                              title: scene.title,
-                              summary: scene.text,
-                              presentation: v,
-                            },
-                          },
-                        },
-                      },
-                    })
-                  }
+                  onChange={(v) => patch({ presentation: v })}
                 />
               </>
             ) : (

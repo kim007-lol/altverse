@@ -5,7 +5,7 @@ import {
   lockClassicRatio,
   type ClassicSaveDependencies,
 } from "./classic-save-flow.ts";
-import type { ClassicPanelRecord } from "./classic-studio-logic.ts";
+import { duplicateClassicPanel, type ClassicPanelRecord } from "./classic-studio-logic.ts";
 const panel = (id: string, uid?: string): ClassicPanelRecord => ({
   client_uid: id,
   panel_uid: uid,
@@ -102,6 +102,22 @@ test("confirmed Quick Upload UID is updated instead of creating another record",
   assert.equal(f.creates, 0);
   assert.equal(f.rows.length, 1);
   assert.equal(f.rows[0].panel_uid, "imported");
+});
+
+test("duplicating a rendered panel creates and renders a separate server slide", async () => {
+  const original = { ...panel("original", "existing"), render_status: "rendered", render_r2_key: "classic/original.webp", rendered_doc_hash: "original-hash" };
+  const copy = duplicateClassicPanel(original);
+  assert.equal(copy.panel_uid, undefined);
+  assert.equal(copy.render_r2_key, undefined);
+  assert.equal(copy.rendered_doc_hash, undefined);
+  assert.notEqual(copy.client_uid, original.client_uid);
+  const f = fixture([original]);
+  const saved = await saveClassicEpisode([original, copy], f.known, "4:5", f.deps);
+  assert.equal(f.creates, 1);
+  assert.equal(new Set(saved.map(p => p.panel_uid)).size, 2);
+  assert.ok(saved.every(p => p.render_status === "rendered"));
+  assert.deepEqual(original.doc_json, copy.doc_json);
+  assert.notEqual(original.doc_json, copy.doc_json);
 });
 test("partial create failure checkpoints UID and retry creates only missing panel", async () => {
   const f = fixture();

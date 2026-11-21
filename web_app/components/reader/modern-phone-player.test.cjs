@@ -115,6 +115,7 @@ function harness(file = playerFile, saved = {}, apiOverrides = {}, injectedModul
       },
       window: { localStorage: storage, location: navigation, history, setTimeout: () => 1, clearTimeout() {}, addEventListener() {}, removeEventListener() {} },
       localStorage: storage,
+      URL,
       setTimeout: () => 1,
       clearTimeout() {},
       setInterval: () => 1,
@@ -628,6 +629,43 @@ test('canonical progress requests use episode ID mode rather than treating it as
   await new Promise(setImmediate);
   h.render();
   assert.deepEqual(requested, ["reader/series/9/episodes/7/au-progress?by=id"]);
+});
+
+test('QC10 physical keyboard enables guided reply without simulator keystrokes', () => {
+  const h = openCanonicalPhone({format_version:2}, {format_version:2,flow:{playback:'guided',start:'choice',scenes:[{id:'choice',type:'choice',choices:[{text:'Ya, aku siap.',to:'end'}]},{id:'end',type:'ending',text:'Selesai'}]}});
+  click(h, 'Lanjutkan cerita');
+  click(h, 'Ya, aku siap.');
+  let send = nodes(h.tree).find(n=>n.type==='button' && text(n)==='Kirim balasan');
+  assert.equal(send.props.disabled,true);
+  const input = nodes(h.tree).find(n=>n.props?.['aria-label']==='Balasan pilihan');
+  input.props.onChange({target:{value:'Aku siap'}}); h.render();
+  send = nodes(h.tree).find(n=>n.type==='button' && text(n)==='Kirim balasan');
+  assert.equal(send.props.disabled,false);
+  send.props.onClick(); h.render();
+  assert.equal(nodes(h.tree).some(n=>n.type==='button' && text(n)==='Kirim balasan'),false);
+  assert.ok(text(h.tree).includes('Aku siap'));
+});
+
+test('QC10 all chosen widgets render, missing date has no author placeholder', () => {
+  const h = openCanonicalPhone({format_version:2, device:{home_screen:{apps:[],dock:[],widgets:['weather','calendar','clock']}, weather_temp:0}}, {format_version:2,flow:{scenes:[]}});
+  assert.equal(nodes(h.tree).filter(n=>n.type==='button' && n.props.className==='glass widget').length,3);
+  assert.ok(text(h.tree).includes('Jam cerita'));
+  assert.ok(text(h.tree).includes('0°'));
+  assert.equal(text(h.tree).includes('Tanggal cerita'),false);
+});
+
+test('QC10 protected reader preserves saved flow while loading a new revision after PIN', async () => {
+  const key='altverse_modern_graph_author_9_7';
+  const state={revision:7,screen:'story',pin_unlocked:true,flow_state:{scene_id:'later',message_index:1,history:[{text:'Sudah dibaca'}]}};
+  const doc={phone:{format_version:2,has_passcode:true},script:{format_version:2,revision:7,flow:{start:'first',scenes:[{id:'first',type:'chat',text:'Pertama',next:'later'},{id:'later',type:'chat',text:'Terakhir'}]}}};
+  const h=harness(canonicalFile,{[key]:JSON.stringify(state)},{apiPost:async()=>({success:true,data:{valid:true,reader_document:doc}})});
+  h.render({seriesId:9,episodeId:7,phoneConfig:{format_version:2,has_passcode:true,passcode_length:4},auScript:{}});
+  assert.equal(JSON.parse(h.stored.get(key)).flow_state.scene_id,'later');
+  nodes(h.tree).find(n=>n.type==='button'&&text(n).startsWith('Buka ponsel')).props.onClick();h.render();
+  for(const digit of ['1','2','3','4'])click(h,digit);
+  await new Promise(setImmediate);h.render();
+  assert.equal(JSON.parse(h.stored.get(key)).flow_state.scene_id,'later');
+  assert.ok(text(h.tree).includes('Sudah dibaca'));
 });
 
 function openCanonicalPhone(phoneConfig, auScript) {

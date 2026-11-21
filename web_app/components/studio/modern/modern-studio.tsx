@@ -327,7 +327,13 @@ export function ModernStudio() {
                 inert={Boolean(studio.recovery) || studio.conflict || ((publishing || cloning) && step < 3)}
               >
                 {step === 0 && (
-                  <div className="space-y-4"><DetailEditor document={doc} onChange={studio.change} /><EpisodeMusicPanel episodeId={episodeId} /></div>
+                  <div className="space-y-4"><DetailEditor document={doc} onChange={studio.change} /><EpisodeMusicPanel episodeId={episodeId} />
+                    <section className={s.panel} aria-label="Cerita dari situs lain">
+                      <h2>Cerita dari situs lain</h2>
+                      <p className={s.muted}>Studio ini membuat cerita interaktif di Altverse. Untuk cerita yang sudah ada di situs lain, buat episode tautan eksternal. Sumber akan diperiksa sebelum dapat diterbitkan. URL foto, video, dan artikel di dalam adegan hanya menjadi isi cerita.</p>
+                      <button className={s.button} disabled={studio.saving || publishing} onClick={async () => { if (await studio.save() !== null) router.push(`/author/series/${seriesId}/episodes?newSource=external`); }}>Buat episode tautan eksternal</button>
+                    </section>
+                  </div>
                 )}{" "}
                 {step === 1 && (
                   <CastEditor document={doc} onChange={studio.change} />

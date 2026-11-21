@@ -102,6 +102,13 @@ export function ClassicCarouselReader({
   });
 
   const [activeIndex, setActiveIndex] = useState(initialIndex);
+  const [zoomedSlide, setZoomedSlide] = useState<{ url: string; number: number } | null>(null);
+  useEffect(() => {
+    if (!zoomedSlide) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setZoomedSlide(null); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [zoomedSlide]);
   const [failedSlides, setFailedSlides] = useState<Record<string, boolean>>({});
   const [retryCounts, setRetryCounts] = useState<Record<string, number>>({});
   const [bookmarkedByUid, setBookmarkedByUid] = useState<Record<string, boolean>>({});
@@ -326,6 +333,10 @@ export function ClassicCarouselReader({
 
   return (
     <div className="space-y-4 select-none">
+      {zoomedSlide && <div role="dialog" aria-modal="true" aria-label={`Slide ${zoomedSlide.number} ukuran penuh`} className="fixed inset-0 z-[100] flex flex-col bg-black/95 p-4 text-white">
+        <div className="flex items-center justify-between gap-4 pb-3"><p className="text-sm">Slide {zoomedSlide.number}. Gulir untuk membaca seluruh gambar.</p><button autoFocus type="button" onClick={() => setZoomedSlide(null)} className="rounded-xl bg-white/15 px-4 py-3">Tutup</button></div>
+        <div className="min-h-0 flex-1 overflow-auto"><img src={zoomedSlide.url} alt={`Slide ${zoomedSlide.number} ukuran penuh`} className="mx-auto h-auto max-w-none" style={{ width: "max(100%, 1080px)" }} /></div>
+      </div>}
       {/* Carousel Frame */}
       <div className="relative mx-auto w-full max-w-[540px]">
         <div
@@ -375,6 +386,7 @@ export function ClassicCarouselReader({
                         </button>
                       </div>
                     ) : (
+                      <button type="button" aria-label={`Perbesar slide ${idx + 1}`} onClick={() => setZoomedSlide({ url: effectiveUrl, number: idx + 1 })} className="flex w-full items-center justify-center cursor-zoom-in">
                       <img
                         src={effectiveUrl}
                         alt={`Slide ${idx + 1}`}
@@ -388,6 +400,7 @@ export function ClassicCarouselReader({
                         }}
                         className="w-full h-auto max-h-[78vh] object-contain"
                       />
+                      </button>
                     )
                   ) : (
                     <div className="aspect-[4/5] w-full flex items-center justify-center text-xs text-slate-400">

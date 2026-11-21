@@ -14,6 +14,12 @@ typedef ClassicPlaygroundTarget = ({
   bool ready,
 });
 
+typedef ClassicPlaygroundDestination = ({
+  int seriesId,
+  int? episodeId,
+  int episodeNumber,
+});
+
 class ClassicLocalDraft {
   ClassicLocalDraft({
     required this.title,
@@ -22,10 +28,12 @@ class ClassicLocalDraft {
     this.characters = const [],
     this.panels = const [],
     this.cloudTarget,
+    this.importEpisodeNumber,
     DateTime? updatedAt,
   }) : updatedAt = updatedAt ?? DateTime.now().toUtc();
 
   final String title;
+  final int? importEpisodeNumber;
   final String aspectRatio;
   final String watermarkText;
   final List<Map<String, dynamic>> characters;
@@ -46,6 +54,8 @@ class ClassicLocalDraft {
         .take(100)
         .toList(),
     'updated_at': updatedAt.toIso8601String(),
+    if (importEpisodeNumber != null)
+      'import_episode_number': importEpisodeNumber,
     if (cloudTarget case final target?)
       'cloud_target': {
         'account_id': target.accountId,
@@ -62,6 +72,9 @@ class ClassicLocalDraft {
     final rawTarget = json['cloud_target'];
     return ClassicLocalDraft(
       title: json['title'] as String,
+      importEpisodeNumber: json['import_episode_number'] is int
+          ? json['import_episode_number'] as int
+          : null,
       aspectRatio:
           ClassicPanelTokens.aspectRatios.containsKey(json['aspect_ratio'])
           ? json['aspect_ratio'] as String
@@ -175,6 +188,14 @@ Future<ClassicPlaygroundTarget> prepareClassicPlaygroundSync({
   required String? Function() currentAccount,
   Future<ApiResponse> Function(String, {Map<String, dynamic>? body}) post =
       ApiService.post,
+  Future<ApiResponse> Function(
+        String, {
+        Map<String, dynamic>? queryParams,
+        bool forceRefresh,
+      })
+      get =
+      ApiService.get,
+  ClassicPlaygroundDestination? destination,
 }) async {
   final stored = draft.cloudTarget;
   if (stored != null && stored.accountId != accountId) {
@@ -182,8 +203,18 @@ Future<ClassicPlaygroundTarget> prepareClassicPlaygroundSync({
       'Draf ini sedang dipindahkan ke akun lain. Masuk ke akun tersebut untuk melanjutkan.',
     );
   }
+  if ((stored?.seriesId ?? 0) <= 0 && destination != null) {
+    await validateClassicPlaygroundDestination(destination, get: get);
+    draft = _namespaceDraftCast(draft, destination.episodeNumber);
+  }
   var target =
-      stored ?? (accountId: accountId, seriesId: 0, episodeId: 0, ready: false);
+      stored ??
+      (
+        accountId: accountId,
+        seriesId: destination?.seriesId ?? 0,
+        episodeId: destination?.episodeId ?? 0,
+        ready: false,
+      );
   if (target.ready && target.seriesId > 0 && target.episodeId > 0) {
     return target;
   }
@@ -198,6 +229,7 @@ Future<ClassicPlaygroundTarget> prepareClassicPlaygroundSync({
       characters: draft.characters,
       panels: draft.panels,
       cloudTarget: target,
+      importEpisodeNumber: draft.importEpisodeNumber,
     ),
   );
 
@@ -247,15 +279,29 @@ Future<ClassicPlaygroundTarget> prepareClassicPlaygroundSync({
   }
   if (target.episodeId <= 0) {
     const error = 'Episode belum dibuat. Draf tetap tersimpan. Coba lagi.';
-    final result = await send(ApiEndpoints.authorEpisodes(target.seriesId), {
-      'title': "${series['title']} - Episode 1",
-      'episode_number': 1,
-      'coin_price': 0,
-    }, error);
+    final episodeNumber = draft.importEpisodeNumber ?? 1;
+    final episodeTitle = "${series['title']} - Episode $episodeNumber";
+    final recovered = await _findEmptyDraftEpisode(
+      target.seriesId,
+      episodeTitle,
+      episodeNumber,
+      get,
+    );
+    final episodeId =
+        recovered ??
+        requireId(
+          await send(ApiEndpoints.authorEpisodes(target.seriesId), {
+            'title': episodeTitle,
+            'episode_number': episodeNumber,
+            'coin_price': 0,
+          }, error),
+          'episode',
+          error,
+        );
     target = (
       accountId: accountId,
       seriesId: target.seriesId,
-      episodeId: requireId(result, 'episode', error),
+      episodeId: episodeId,
       ready: false,
     );
     await checkpoint();
@@ -275,6 +321,165 @@ Future<ClassicPlaygroundTarget> prepareClassicPlaygroundSync({
   );
   await checkpoint();
   return target;
+}
+
+List<Map<String, dynamic>> classicPlaygroundList(dynamic data, String key) {
+  final value = data is Map ? data[key] : data;
+  return value is List
+      ? value
+            .whereType<Map>()
+            .map((row) => row.cast<String, dynamic>())
+            .toList()
+      : [];
+}
+
+Future<void> validateClassicPlaygroundDestination(
+  ClassicPlaygroundDestination destination, {
+  Future<ApiResponse> Function(
+        String, {
+        Map<String, dynamic>? queryParams,
+        bool forceRefresh,
+      })
+      get =
+      ApiService.get,
+}) async {
+  if (destination.seriesId <= 0 ||
+      destination.episodeNumber <= 0 ||
+      (destination.episodeId != null && destination.episodeId! <= 0)) {
+    throw StateError('Pilih tujuan draf yang valid.');
+  }
+  final series = await get(ApiEndpoints.authorSeries, forceRefresh: true);
+  if (!series.success ||
+      !classicPlaygroundList(series.payload, 'series').any(
+        (row) =>
+            row['id'] == destination.seriesId && row['au_type'] == 'classic',
+      )) {
+    throw StateError(
+      'Karya tujuan tidak tersedia. Pilih karya Classic milik akun ini.',
+    );
+  }
+  if (destination.episodeId == null) return;
+  final episodes = await get(
+    ApiEndpoints.authorEpisodes(destination.seriesId),
+    forceRefresh: true,
+  );
+  if (!episodes.success ||
+      !classicPlaygroundList(episodes.payload, 'episodes').any(
+        (row) =>
+            row['id'] == destination.episodeId &&
+            row['status']?.toString().toLowerCase() == 'draft',
+      )) {
+    throw StateError('Pilih episode draf yang belum terbit.');
+  }
+  final session = await get(
+    'author/episodes/${destination.episodeId}/classic-studio',
+    forceRefresh: true,
+  );
+  final data = session.payload;
+  if (!session.success ||
+      data is! Map ||
+      data['panels'] is! List ||
+      (data['panels'] as List).isNotEmpty) {
+    throw StateError(
+      'Episode ini sudah berisi slide. Pilih episode kosong atau buat episode baru agar tulisan lama tetap aman.',
+    );
+  }
+}
+
+ClassicLocalDraft _namespaceDraftCast(
+  ClassicLocalDraft draft,
+  int episodeNumber,
+) {
+  final prefix =
+      'pg_${DateTime.now().microsecondsSinceEpoch.toRadixString(36)}_';
+  final keys = <String, String>{};
+  for (var i = 0; i < draft.characters.length; i++) {
+    final source = draft.characters[i]['char_key'].toString();
+    final key =
+        '$prefix${i.toRadixString(36)}_${source.substring(0, source.length.clamp(0, 40))}';
+    keys[source] = key.substring(0, key.length.clamp(0, 64));
+  }
+  dynamic remap(dynamic value, [String field = '']) {
+    if (value is List) return value.map((item) => remap(item, field)).toList();
+    if (value is Map) {
+      return {
+        for (final entry in value.entries)
+          (field == 'participantNameOverrides'
+              ? keys[entry.key] ?? entry.key
+              : entry.key): remap(
+            entry.value,
+            entry.key.toString(),
+          ),
+      };
+    }
+    return value is String &&
+            [
+              'contactId',
+              'senderId',
+              'authorId',
+              'participantKeys',
+            ].contains(field)
+        ? keys[value] ?? value
+        : value;
+  }
+
+  return ClassicLocalDraft(
+    title: draft.title,
+    aspectRatio: draft.aspectRatio,
+    watermarkText: draft.watermarkText,
+    characters: draft.characters
+        .map(
+          (character) => {
+            ...character,
+            'char_key': keys[character['char_key']],
+          },
+        )
+        .toList(),
+    panels: draft.panels
+        .map((panel) => {...panel, 'doc_json': remap(panel['doc_json'])})
+        .toList(),
+    importEpisodeNumber: episodeNumber,
+  );
+}
+
+Future<int?> _findEmptyDraftEpisode(
+  int seriesId,
+  String title,
+  int episodeNumber,
+  Future<ApiResponse> Function(
+    String, {
+    Map<String, dynamic>? queryParams,
+    bool forceRefresh,
+  })
+  get,
+) async {
+  final result = await get(
+    ApiEndpoints.authorEpisodes(seriesId),
+    forceRefresh: true,
+  );
+  if (!result.success) return null;
+  final candidate = classicPlaygroundList(result.payload, 'episodes')
+      .where(
+        (row) =>
+            row['title'] == title &&
+            row['episode_number'] == episodeNumber &&
+            row['status']?.toString().toLowerCase() == 'draft',
+      )
+      .firstOrNull;
+  final id = candidate?['id'];
+  if (id is! int || id <= 0) return null;
+  final session = await get(
+    'author/episodes/$id/classic-studio',
+    forceRefresh: true,
+  );
+  final data = session.payload;
+  if (!session.success ||
+      data is! Map ||
+      data['panels'] is! List ||
+      (data['panels'] as List).isNotEmpty) {
+    return null;
+  }
+  return id;
 }
 
 class ClassicLocalDraftStore {

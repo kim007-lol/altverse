@@ -1,6 +1,7 @@
 "use client";
 
-import React from "react";
+import React, { useLayoutEffect, useRef } from "react";
+import { classicChatFitScale } from "@/lib/classic-chat-fit";
 import { safeCssUrl } from "@/lib/api-client";
 import {
   CheckCheck,
@@ -21,6 +22,7 @@ import {
 } from "@/lib/classic-render-engine";
 import {
   computeGroupedBubbleShapes,
+  classicGroupMemberCount,
   resolvePanelParticipant,
   STATUS_BAR_PRESETS,
   type ClassicCastMember,
@@ -45,6 +47,7 @@ export interface ClassicChatSlideCanvasProps {
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
   onMessageSelect?: (index: number) => void;
+  onContentFit?: (scale: number) => void;
 }
 
 function BubbleTailSvg({
@@ -86,7 +89,25 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
   canvasRef,
   scale = 1,
   onMessageSelect,
+  onContentFit,
 }) => {
+  const messageAreaRef = useRef<HTMLDivElement>(null);
+  const messageContentRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const area = messageAreaRef.current;
+    const content = messageContentRef.current;
+    if (!area || !content) return;
+    const fit = () => {
+      const scale = classicChatFitScale(area.clientHeight - 8, content.scrollHeight);
+      content.style.transform = `scale(${scale})`;
+      onContentFit?.(scale);
+    };
+    fit();
+    const observer = new ResizeObserver(fit);
+    observer.observe(area);
+    observer.observe(content);
+    return () => observer.disconnect();
+  }, [docJson, aspectRatio, onContentFit]);
   const dims = getClassicCanvasDimensions(aspectRatio);
   const dark = theme === "dark";
   const paletteKey = skin in CLASSIC_CHAT_PALETTES ? skin : "imessage_glass";
@@ -233,9 +254,9 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
                   className="text-[12px] leading-[15px]"
                 >
                   {isDiscord
-                    ? `${Math.max(2, docJson.participantKeys?.length || 4)} online`
+                    ? `${classicGroupMemberCount(docJson)} anggota`
                     : docJson.isGroup
-                      ? `${Math.max(2, docJson.participantKeys?.length || 3)} anggota`
+                      ? `${classicGroupMemberCount(docJson)} anggota`
                       : isTelegram
                         ? "last seen just now"
                         : "online"}
@@ -252,9 +273,12 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
 
       {/* Chat Messages Area */}
       <div
+        ref={messageAreaRef}
+        data-classic-chat-area="true"
         style={{ padding: `4px ${CLASSIC_SAFE_INSET}px` }}
-        className="flex-1 space-y-1.5 overflow-hidden"
+        className="min-h-0 flex-1 overflow-hidden"
       >
+        <div ref={messageContentRef} data-classic-chat-content="true" className="flow-root space-y-1.5" style={{ transformOrigin: "top center" }}>
         {isWhatsApp && messages.length > 0 ? (
           <div className="mb-2 flex justify-center">
             <span className="inline-flex items-center gap-1 rounded-lg bg-black/10 px-2.5 py-1 text-[10.5px] opacity-75">
@@ -551,6 +575,7 @@ export const ClassicChatSlideCanvas: React.FC<ClassicChatSlideCanvasProps> = ({
             </div>
           );
         })}
+        </div>
       </div>
 
       {/* Bottom Realistic App Input Bar + Watermark & Safe Footer */}

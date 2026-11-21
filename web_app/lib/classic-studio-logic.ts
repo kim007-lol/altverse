@@ -235,13 +235,33 @@ export function duplicateClassicPanel(
   return {
     ...panel,
     id: undefined,
+    panel_uid: undefined,
     client_uid: makeClassicUid("dup"),
     skin: safeSkin,
+    doc_hash: undefined,
     rendered_hash: undefined,
+    rendered_doc_hash: undefined,
+    render_r2_key: undefined,
+    render_status: undefined,
+    render_width: undefined,
+    render_height: undefined,
     rendered_image_url: undefined,
     needs_rerender: true,
     doc_json: cloneClassicDocJson(panel.doc_json),
   };
+}
+
+/** Explicit members plus speakers in older documents, counted once per identity. */
+export function classicGroupMemberCount(doc: ClassicPanelDocJson): number {
+  const keys = new Set((doc.participantKeys ?? []).map(key => key.trim()).filter(Boolean));
+  const contact = doc.contactId?.trim();
+  if (contact) keys.add(contact);
+  for (const message of doc.messages ?? []) {
+    if (["separator", "call_pill"].includes(message.kind ?? "")) continue;
+    const key = message.senderId?.trim() || (message.isMe ? "me" : message.sender?.trim());
+    if (key) keys.add(key);
+  }
+  return keys.size;
 }
 
 export function advanceClassicClock(time?: string, minutes = 1): string {

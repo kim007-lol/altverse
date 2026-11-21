@@ -2738,10 +2738,7 @@ class _ClassicStudioScreenState extends State<_ClassicStudioContent> {
                         avatar: const Icon(Icons.copy, size: 16),
                         label: const Text('Duplikasi Slide'),
                         onPressed: () {
-                          final copy = ClassicStudioLogic.cloneMap(cur)
-                            ..remove('panel_uid')
-                            ..['client_uid'] = ClassicStudioLogic.makeUid('dup')
-                            ..['needs_rerender'] = true;
+                          final copy = ClassicStudioLogic.duplicatePanel(cur);
                           final next = [..._panels];
                           next.insert(_selectedIdx + 1, copy);
                           _commitPanels(next);

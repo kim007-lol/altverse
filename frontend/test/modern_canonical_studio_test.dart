@@ -338,7 +338,12 @@ void main() {
       'flow': {
         'start': 'old-post',
         'scenes': [
-          {'id': 'old-post', 'type': 'tweet', 'text': 'Post lama', 'next': 'done'},
+          {
+            'id': 'old-post',
+            'type': 'tweet',
+            'text': 'Post lama',
+            'next': 'done',
+          },
           {'id': 'done', 'type': 'ending'},
         ],
       },
@@ -1243,6 +1248,19 @@ void main() {
             .onPressed,
         isNull,
       );
+      await tester.enterText(
+        find.byKey(const Key('modern_reply_input')),
+        'Siap',
+      );
+      await tester.pump();
+      expect(
+        tester
+            .widget<IconButton>(find.byKey(const Key('modern_send_reply')))
+            .onPressed,
+        isNotNull,
+      );
+      await tester.enterText(find.byKey(const Key('modern_reply_input')), '');
+      await tester.pump();
       for (var i = 0; i < 2; i++) {
         await tester.tap(find.byKey(const Key('modern_keyboard_space')));
         await tester.pump();

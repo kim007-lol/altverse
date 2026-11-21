@@ -8,6 +8,7 @@ import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../screens/classic_studio_screen.dart';
 import 'classic_local_draft.dart';
+import 'classic_playground_import_dialog.dart';
 import 'classic_panel_tokens.dart';
 import 'classic_studio_theme.dart';
 
@@ -135,7 +136,9 @@ class _ClassicPlaygroundScreenState extends State<ClassicPlaygroundScreen> {
     setState(() => _syncing = true);
     try {
       await _pendingWrite;
-      final draft = _snapshot();
+      final draft = (_target?.seriesId ?? 0) > 0
+          ? await _store.load() ?? _snapshot()
+          : _snapshot();
       await _store.save(draft);
       if (!mounted) return;
       if (!auth.isLoggedIn) {
@@ -152,11 +155,20 @@ class _ClassicPlaygroundScreenState extends State<ClassicPlaygroundScreen> {
           'Sesi akun belum siap. Masuk kembali untuk melanjutkan.',
         );
       }
+      ClassicPlaygroundDestination? destination;
+      if ((draft.cloudTarget?.seriesId ?? 0) <= 0) {
+        destination = await showDialog<ClassicPlaygroundDestination>(
+          context: context,
+          builder: (_) => const ClassicPlaygroundImportDialog(),
+        );
+        if (destination == null || !mounted) return;
+      }
       final target = await prepareClassicPlaygroundSync(
         draft: draft,
         store: _store,
         accountId: accountId,
         currentAccount: () => auth.user?['id']?.toString(),
+        destination: destination?.seriesId == 0 ? null : destination,
       );
       final pending = await _store.load();
       if (!mounted) return;

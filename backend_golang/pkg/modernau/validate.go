@@ -3,6 +3,8 @@ package modernau
 import (
 	"encoding/json"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -354,6 +356,27 @@ func validateScript(raw string, forPublish bool) error {
 }
 
 func validateModernMediaRef(raw string) error {
+	value := strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToLower(value), "http:") {
+		return errorhandler.NewValidation("Gunakan tautan HTTPS agar media cerita dapat dibuka dengan aman.")
+	}
+	if strings.HasPrefix(strings.ToLower(value), "https:") {
+		u, err := url.Parse(value)
+		if err != nil || u.User != nil {
+			return errorhandler.NewValidation("Tautan media tidak valid.")
+		}
+		host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+		ip := net.ParseIP(host)
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") ||
+			(ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast())) {
+			return errorhandler.NewValidation("Gunakan tautan media publik, bukan alamat jaringan internal.")
+		}
+		if host == "altverse.web.id" || host == "admin.altverse.web.id" || host == "api.altverse.web.id" {
+			if host != "api.altverse.web.id" || !strings.HasPrefix(u.Path, "/api/v1/images/") {
+				return errorhandler.NewValidation("Tautan halaman Altverse bukan media cerita. Unggah media atau gunakan URL media langsung.")
+			}
+		}
+	}
 	if err := media.ValidateSafeMediaRef(raw); err != nil {
 		return errorhandler.NewValidation("Tautan atau aset media tidak diizinkan.")
 	}

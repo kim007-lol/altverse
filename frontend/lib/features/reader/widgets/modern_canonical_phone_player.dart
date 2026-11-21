@@ -52,6 +52,7 @@ class _ModernCanonicalPhonePlayerState
   String _screen = 'lockscreen', _pin = '', _error = '', _readerName = 'Kamu';
   bool _unlocked = false, _ready = false;
   bool _verifyingPin = false;
+  bool _progressRestored = false;
   Map<String, dynamic>? _readerDocument;
   int _documentEpoch = 0;
   bool get _needsDocument =>
@@ -71,6 +72,7 @@ class _ModernCanonicalPhonePlayerState
   Timer? _guidedTimer;
   int? _pendingReply;
   int _typedReply = 0;
+  final TextEditingController _replyController = TextEditingController();
   String? _pendingPhoto;
   bool get _guided => _runtime.flow['playback'] != 'manual';
   bool _flashlight = false;
@@ -122,6 +124,7 @@ class _ModernCanonicalPhonePlayerState
   }
 
   void _initialize() {
+    _progressRestored = false;
     _documentEpoch++;
     _readerDocument = null;
     _saveTimer?.cancel();
@@ -198,6 +201,7 @@ class _ModernCanonicalPhonePlayerState
     _playTimer?.cancel();
     _guidedTimer?.cancel();
     _chatScroll.dispose();
+    _replyController.dispose();
     if (!widget.isTestRig) unawaited(_persist());
     _audio.dispose();
     super.dispose();
@@ -246,7 +250,10 @@ class _ModernCanonicalPhonePlayerState
           );
         });
       }
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      if (mounted && epoch == _documentEpoch) _progressRestored = true;
+    }
   }
 
   void _save() {
@@ -259,7 +266,7 @@ class _ModernCanonicalPhonePlayerState
   }
 
   Future<void> _persist() async {
-    if (widget.isTestRig || _needsDocument) return;
+    if (widget.isTestRig || _needsDocument || !_progressRestored) return;
     final state = {
       'mode': 'modern',
       'revision': _revision,
@@ -477,6 +484,7 @@ class _ModernCanonicalPhonePlayerState
       setState(() {
         _pendingReply = index;
         _typedReply = 0;
+        _replyController.clear();
       });
       _scrollChat();
       return;
@@ -486,9 +494,11 @@ class _ModernCanonicalPhonePlayerState
 
   void _commitChoice(int index) {
     setState(() {
+      final replyText = _replyController.text;
+      _replyController.clear();
       _pendingReply = null;
       _typedReply = 0;
-      _runtime.choose(index);
+      _runtime.choose(index, replyText: replyText);
       _applyScene();
     });
     _save();
@@ -516,7 +526,6 @@ class _ModernCanonicalPhonePlayerState
     final index = _pendingReply;
     final choice = index == null ? null : _runtime.choices[index];
     final text = _text(choice?['text']);
-    final typed = text.substring(0, _typedReply.clamp(0, text.length));
     final input = Row(
       children: [
         if (index != null)
@@ -532,18 +541,27 @@ class _ModernCanonicalPhonePlayerState
               color: dark ? const Color(0xFF33343A) : Colors.white,
               borderRadius: BorderRadius.circular(20),
             ),
-            child: Text(
-              index == null
-                  ? 'Pilih balasan untuk mulai mengetik'
-                  : typed.isEmpty
-                  ? 'Ketuk papan ketik untuk menulis'
-                  : typed,
-              style: TextStyle(
-                fontSize: 13,
-                color: index == null || typed.isEmpty
-                    ? Colors.grey
-                    : foreground,
+            child: TextField(
+              key: const Key('modern_reply_input'),
+              controller: _replyController,
+              enabled: index != null,
+              style: TextStyle(fontSize: 13, color: foreground),
+              decoration: InputDecoration(
+                isDense: true,
+                border: InputBorder.none,
+                hintText: index == null
+                    ? 'Pilih balasan untuk mulai mengetik'
+                    : 'Ketik balasanmu',
               ),
+              onChanged: (value) => setState(
+                () => _typedReply = value.trim().isEmpty ? 0 : value.length,
+              ),
+              onSubmitted: (value) {
+                if (index != null && value.trim().isNotEmpty) {
+                  _commitChoice(index);
+                  _scheduleGuided();
+                }
+              },
             ),
           ),
         ),
@@ -552,12 +570,12 @@ class _ModernCanonicalPhonePlayerState
           key: const Key('modern_send_reply'),
           tooltip: 'Kirim balasan',
           style: IconButton.styleFrom(
-            backgroundColor: index != null && _typedReply >= text.length
+            backgroundColor: index != null && _typedReply > 0
                 ? const Color(0xFF007AFF)
                 : Colors.grey.withValues(alpha: .3),
             foregroundColor: Colors.white,
           ),
-          onPressed: index != null && _typedReply >= text.length
+          onPressed: index != null && _typedReply > 0
               ? () {
                   _commitChoice(index);
                   _scheduleGuided();
@@ -602,12 +620,7 @@ class _ModernCanonicalPhonePlayerState
                     padding: const EdgeInsets.all(3),
                     child: FilledButton.tonal(
                       key: const Key('modern_keyboard_space'),
-                      onPressed: () => setState(
-                        () => _typedReply = (_typedReply + 1).clamp(
-                          0,
-                          text.length,
-                        ),
-                      ),
+                      onPressed: () => _typeGuidedReply(text),
                       child: const Text('spasi'),
                     ),
                   ),
@@ -626,7 +639,7 @@ class _ModernCanonicalPhonePlayerState
     borderRadius: BorderRadius.circular(5),
     child: InkWell(
       onTap: () =>
-          setState(() => _typedReply = (_typedReply + 1).clamp(0, length)),
+          _typeGuidedReply(_text(_runtime.choices[_pendingReply!]['text'])),
       child: Padding(
         padding: const EdgeInsets.symmetric(vertical: 10),
         child: Text(
@@ -637,6 +650,16 @@ class _ModernCanonicalPhonePlayerState
       ),
     ),
   );
+
+  void _typeGuidedReply(String text) {
+    setState(() {
+      _typedReply = (_typedReply + 1).clamp(0, text.length);
+      _replyController.text = text.substring(0, _typedReply);
+      _replyController.selection = TextSelection.collapsed(
+        offset: _replyController.text.length,
+      );
+    });
+  }
 
   Map<String, dynamic> _sceneMail() {
     final scene = _runtime.current;
@@ -757,6 +780,13 @@ class _ModernCanonicalPhonePlayerState
       if (_runtime.type == 'post_on_x') {
         _livePosts.removeWhere((n) => n['id'] == id);
         _livePosts.add(item);
+        _runtime.history.add({
+          'id': '$id:post',
+          'scene_id': id,
+          'sender': 'me',
+          'text': value,
+          'kind': 'post_on_x',
+        });
       }
       if (_runtime.type == 'note_unlock') {
         final noteId = '${scene['note_id'] ?? id}';
@@ -1332,6 +1362,14 @@ class _ModernCanonicalPhonePlayerState
             '${device['passcode_clue'] ?? _phone['passcode_clue']}',
             textAlign: TextAlign.center,
           ),
+        if (!widget.isTestRig)
+          const Padding(
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Progres tersimpan di perangkat ini. Masukkan PIN untuk memuat cerita dan melanjutkan bacaanmu.',
+              textAlign: TextAlign.center,
+            ),
+          ),
         Center(
           child: Text(
             '•' * _pin.length,
@@ -1475,16 +1513,18 @@ class _ModernCanonicalPhonePlayerState
             padding: const EdgeInsets.all(18),
             children: [
               if (widgets.isNotEmpty)
-                Row(
-                  children: [
-                    for (final raw in widgets)
-                      Expanded(
-                        child: Padding(
-                          padding: const EdgeInsets.all(4),
+                LayoutBuilder(
+                  builder: (context, constraints) => Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      for (final raw in widgets)
+                        SizedBox(
+                          width: (constraints.maxWidth - 8) / 2,
                           child: _homeWidget(raw),
                         ),
-                      ),
-                  ],
+                    ],
+                  ),
                 ),
               const SizedBox(height: 16),
               GridView(
@@ -1522,6 +1562,10 @@ class _ModernCanonicalPhonePlayerState
 
   Widget _homeWidget(String id) {
     final weather = modernMap(_apps['weather']);
+    final temperature = [
+      weather['temperature'],
+      device['weather_temp'],
+    ].where((value) => value != null && '$value'.trim().isNotEmpty).firstOrNull;
     final date = '${device['start_date'] ?? ''}';
     final parsed = DateTime.tryParse(date);
     final day =
@@ -1549,7 +1593,34 @@ class _ModernCanonicalPhonePlayerState
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
-          children: id == 'weather'
+          children: id == 'clock'
+              ? [
+                  const Text(
+                    'Jam cerita',
+                    style: TextStyle(color: Color(0xFF202333), fontSize: 12),
+                  ),
+                  const Spacer(),
+                  FittedBox(
+                    child: Text(
+                      clock,
+                      style: const TextStyle(
+                        color: Color(0xFF202333),
+                        fontSize: 32,
+                      ),
+                    ),
+                  ),
+                  const Spacer(),
+                  Text(
+                    date,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF606576),
+                      fontSize: 9,
+                    ),
+                  ),
+                ]
+              : id == 'weather'
               ? [
                   Text(
                     '${weather['city'] ?? device['city'] ?? 'Kota cerita'}',
@@ -1565,7 +1636,7 @@ class _ModernCanonicalPhonePlayerState
                     children: [
                       Expanded(
                         child: Text(
-                          '${weather['temperature'] ?? device['weather_temp'] ?? 24}°',
+                          temperature == null ? 'Cuaca' : '$temperature°',
                           style: const TextStyle(
                             color: Colors.white,
                             fontSize: 34,
@@ -1910,6 +1981,14 @@ class _ModernCanonicalPhonePlayerState
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
+            if (message['kind'] == 'post_on_x')
+              const Text(
+                'Post X · Terkirim',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
             if (!me)
               Text(
                 _name(

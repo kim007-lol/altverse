@@ -97,9 +97,51 @@ func validationView(raw, kind string) string {
 		}
 	}
 	if kind == KindScript {
+		// API clients may send call transcripts as ordered dialogue lines. Keep
+		// the original representation in storage, adapting only the typed view.
+		adaptScenes := func(value any) {
+			for _, item := range normAsSlice(value) {
+				scene := normAsMap(item)
+				if scene == nil {
+					continue
+				}
+				if lines, ok := scene["transcript"].([]any); ok {
+					text := make([]string, 0, len(lines))
+					for _, line := range lines {
+						if v, ok := line.(string); ok {
+							text = append(text, v)
+						} else if row := normAsMap(line); row != nil {
+							if v := str(row["text"]); strings.TrimSpace(v) != "" {
+								text = append(text, v)
+							}
+						}
+					}
+					scene["transcript"] = strings.Join(text, "\n")
+				}
+			}
+		}
 		if flow, ok := obj["flow"].(map[string]any); ok {
+			adaptScenes(flow["scenes"])
 			if _, ok := flow["endings"]; !ok {
 				flow["endings"] = obj["endings"]
+			}
+			// Older editors stored presentation metadata for terminal scenes in
+			// endings under the same id. It describes that terminal, not a second
+			// graph node. Other duplicate scene/ending ids remain invalid.
+			endings := normAsMap(flow["endings"])
+			for _, item := range normAsSlice(flow["scenes"]) {
+				scene := normAsMap(item)
+				if scene == nil {
+					continue
+				}
+				if kind := CanonicalSceneType(str(scene["type"])); kind == SceneEnding || kind == SceneBlackout {
+					delete(endings, str(scene["id"]))
+				}
+			}
+		}
+		for _, item := range normAsSlice(obj["checkpoints"]) {
+			if checkpoint := normAsMap(item); checkpoint != nil {
+				adaptScenes(checkpoint["scenes"])
 			}
 		}
 	}

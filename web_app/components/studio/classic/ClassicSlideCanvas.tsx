@@ -25,6 +25,7 @@ export interface ClassicSlideCanvasProps {
   canvasRef?: React.Ref<HTMLDivElement>;
   scale?: number;
   onMessageSelect?: (index: number) => void;
+  onContentFit?: (scale: number) => void;
 }
 
 const POST_SKIN_SET = new Set([
@@ -173,6 +174,7 @@ export const ClassicSlideCanvas: React.FC<ClassicSlideCanvasProps> = (
       canvasRef={props.canvasRef}
       scale={props.scale}
       onMessageSelect={props.onMessageSelect}
+      onContentFit={props.onContentFit}
     />
   );
 };

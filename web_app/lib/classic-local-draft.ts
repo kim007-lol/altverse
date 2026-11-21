@@ -7,6 +7,11 @@ import {
 
 export const CLASSIC_LOCAL_DRAFT_STORAGE_KEY =
   "altverse_classic_playground_draft_v2";
+export const CLASSIC_LOCAL_DRAFT_CHANGED = "altverse:classic-draft-changed";
+
+function notifyDraftChanged(customStorage?: StorageLike) {
+  if (!customStorage && typeof window !== "undefined") window.dispatchEvent(new Event(CLASSIC_LOCAL_DRAFT_CHANGED));
+}
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -40,7 +45,7 @@ export interface LocalClassicDraft {
   characters: LocalClassicCharacter[];
   panels: LocalClassicPanel[];
   updatedAt: string;
-  cloudTarget?: { accountId?: string; seriesId: number; episodeId: number; ready?: boolean };
+  cloudTarget?: { accountId?: string; seriesId: number; episodeId: number; ready?: boolean; episodeNumber?: number };
 }
 
 export interface CloudSyncPlan {
@@ -122,6 +127,7 @@ export function saveLocalClassicDraft(
 
   try {
     storage.setItem(CLASSIC_LOCAL_DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
+    notifyDraftChanged(customStorage);
     return true;
   } catch {
     return false;
@@ -170,6 +176,7 @@ export function loadLocalClassicDraft(
 export function clearLocalClassicDraft(customStorage?: StorageLike): void {
   const storage = resolveStorage(customStorage);
   storage?.removeItem(CLASSIC_LOCAL_DRAFT_STORAGE_KEY);
+  notifyDraftChanged(customStorage);
 }
 
 export function playgroundTargetsEpisode(

@@ -2,7 +2,7 @@
 import React, { useState } from "react";
 import { Upload, ArrowUp, ArrowDown, Trash2 } from "lucide-react";
 import { apiUploadMedia, resolveMediaUrl } from "@/lib/api-client";
-import type { ModernRecord } from "@/lib/modern-document";
+import { modernMediaIssue, type ModernRecord } from "@/lib/modern-document";
 import s from "./modern-studio.module.css";
 import { friendlyModernError } from "@/lib/modern-feedback";
 export function Field({
@@ -101,6 +101,7 @@ export function MediaField({
         onChange={onChange}
         placeholder={kind === "video" ? "URL video yang sudah tersedia" : "URL media atau unggah berkas"}
       />
+      {modernMediaIssue(value) && <p role="alert" className={s.error}>{modernMediaIssue(value)}</p>}
       {kind === "video" ? <p className={s.muted}>Gunakan URL video yang sudah tersedia. Unggahan video belum tersedia; tambahkan transkrip agar adegan tetap dapat dibaca.</p> : <label className={s.button}>
         <Upload size={14} />
         {busy ? "Mengunggah..." : "Unggah " + kind}
