@@ -46,12 +46,19 @@ func (r *deviceTokenRepository) Upsert(t *models.DeviceToken) error {
 	if t.LastSeenAt.IsZero() {
 		t.LastSeenAt = time.Now()
 	}
-	return r.db.Clauses(clause.OnConflict{
-		Columns: []clause.Column{{Name: "user_id"}, {Name: "token"}},
-		DoUpdates: clause.AssignmentColumns([]string{
-			"platform", "device_name", "last_seen_at", "updated_at",
-		}),
-	}).Create(t).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		var owner models.User
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND deleted_at IS NULL", t.UserID).Take(&owner).Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns: []clause.Column{{Name: "user_id"}, {Name: "token"}},
+			DoUpdates: clause.AssignmentColumns([]string{
+				"platform", "device_name", "last_seen_at", "updated_at",
+			}),
+		}).Create(t).Error
+	})
 }
 
 func (r *deviceTokenRepository) ListByUser(userID uint64) ([]models.DeviceToken, error) {

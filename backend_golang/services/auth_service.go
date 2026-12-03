@@ -10,6 +10,7 @@ import (
 	"aureader/backend/config"
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
+	"aureader/backend/middleware"
 	"aureader/backend/models"
 	"aureader/backend/repositories"
 
@@ -17,13 +18,15 @@ import (
 )
 
 type RegisterInput struct {
-	Name     string
-	Username string
-	Email    string
-	Password string
-	Role     string
-	PenName  string
-	Bio      string
+	Name         string
+	Username     string
+	Email        string
+	Password     string
+	Role         string
+	PenName      string
+	Bio          string
+	TosAccepted  bool
+	AgeConfirmed bool
 }
 
 type LoginInput struct {
@@ -61,7 +64,8 @@ type AuthService interface {
 }
 
 type authService struct {
-	userRepo repositories.UserRepository
+	userRepo  repositories.UserRepository
+	sessionDB *gorm.DB
 
 	// roleProfiles menyimpan identitas tampilan per peran (reader/author
 	// terpisah). Nil bila belum dirangkai: switch-role saat itu memakai jalur
@@ -115,8 +119,16 @@ func NewAuthService(userRepo repositories.UserRepository, opts ...AuthOption) Au
 	return s
 }
 
+func WithSessionDB(db *gorm.DB) AuthOption {
+	return func(s *authService) { s.sessionDB = db }
+}
+
 func (s *authService) Register(input RegisterInput) (*models.User, *TokenPair, error) {
-	_, err := s.userRepo.FindByEmail(input.Email)
+	if !input.TosAccepted || !input.AgeConfirmed {
+		return nil, nil, registrationConsentRequired()
+	}
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	_, err := s.userRepo.FindByEmail(email)
 	if err == nil {
 		return nil, nil, errorhandler.NewConflict("Email ini sudah terdaftar. Coba masuk atau pakai email lain.")
 	}
@@ -136,11 +148,19 @@ func (s *authService) Register(input RegisterInput) (*models.User, *TokenPair, e
 		role = "reader"
 	}
 	user := &models.User{
-		Name:     input.Name,
-		Email:    input.Email,
-		Password: hashed,
-		Role:     role,
+		Name:               input.Name,
+		Email:              email,
+		Password:           hashed,
+		Role:               role,
+		LanguagePreference: "en",
 	}
+	passwordAuth := true
+	user.PasswordAuth = &passwordAuth
+	if input.TosAccepted {
+		now := time.Now()
+		user.TosAcceptedAt = &now
+	}
+	user.AgeConfirmed = input.AgeConfirmed
 	rawUsername := strings.TrimSpace(input.Username)
 	if rawUsername != "" {
 		existingUser, err := s.userRepo.FindByUsername(rawUsername)
@@ -159,6 +179,9 @@ func (s *authService) Register(input RegisterInput) (*models.User, *TokenPair, e
 		user.Bio = &input.Bio
 	}
 	if err := s.userRepo.Create(user); err != nil {
+		if isDuplicateEmailErr(err) {
+			return nil, nil, errorhandler.NewConflict("Email ini sudah terdaftar. Coba masuk atau pakai email lain.")
+		}
 		return nil, nil, errorhandler.NewInternalError("failed to create user")
 	}
 
@@ -191,7 +214,8 @@ func (s *authService) Register(input RegisterInput) (*models.User, *TokenPair, e
 }
 
 func (s *authService) Login(input LoginInput) (*models.User, *TokenPair, error) {
-	user, err := s.userRepo.FindByEmail(input.Email)
+	email := strings.ToLower(strings.TrimSpace(input.Email))
+	user, err := s.userRepo.FindByEmail(email)
 	if err != nil {
 		return nil, nil, errorhandler.NewUnauthorized("Email atau kata sandi salah.")
 	}
@@ -210,24 +234,27 @@ func (s *authService) Login(input LoginInput) (*models.User, *TokenPair, error) 
 }
 
 func (s *authService) hydrateUserProfiles(user *models.User) {
-	if user == nil || s.roleProfiles == nil {
+	if user == nil {
 		return
 	}
-	if user.Role == models.RoleReader || user.Role == models.RoleAuthor {
-		if prof, err := s.roleProfiles.Find(user.ID, user.Role); err == nil && prof != nil {
-			overlayRoleProfileOnUser(user, user.Role, prof)
+	if s.roleProfiles != nil {
+		if user.Role == models.RoleReader || user.Role == models.RoleAuthor {
+			if prof, err := s.roleProfiles.Find(user.ID, user.Role); err == nil && prof != nil {
+				overlayRoleProfileOnUser(user, user.Role, prof)
+			}
 		}
-	}
-	if rows, err := s.roleProfiles.FindAll(user.ID); err == nil {
-		for _, p := range rows {
-			switch p.Role {
-			case models.RoleAuthor:
-				user.HasAuthorProfile = true
-			case models.RoleReader:
-				user.HasReaderProfile = true
+		if rows, err := s.roleProfiles.FindAll(user.ID); err == nil {
+			for _, p := range rows {
+				switch p.Role {
+				case models.RoleAuthor:
+					user.HasAuthorProfile = true
+				case models.RoleReader:
+					user.HasReaderProfile = true
+				}
 			}
 		}
 	}
+	populateUserBannerMeta(user)
 }
 
 // ─── Login Google ────────────────────────────────────────────────────────────
@@ -243,6 +270,10 @@ type GoogleLoginInput struct {
 	Name           string
 	AvatarURL      string
 	EmailVerified  bool
+	Signup         *bool
+	TosAccepted    bool
+	AgeConfirmed   bool
+	VerifiedAt     int64
 }
 
 // ErrEmailOwnedByCredential menandai kasus (c): email identitas Google sudah
@@ -264,6 +295,16 @@ func newEmailOwnedByCredentialError() error {
 			"kata sandi lebih dulu, lalu tautkan Google dari menu Profil.",
 		Err: ErrEmailOwnedByCredential,
 	}
+}
+
+// isDuplicateEmailErr detects Postgres unique violation (23505) on usr_users_email_key.
+func isDuplicateEmailErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "usr_users_email_key") ||
+		(strings.Contains(msg, "23505") && strings.Contains(msg, "email"))
 }
 
 // LoginWithGoogle menerapkan tiga aturan, berurutan:
@@ -300,7 +341,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 		provider = ProviderGoogle
 	}
 	sub := strings.TrimSpace(input.ProviderUserID)
-	email := strings.TrimSpace(input.Email)
+	email := strings.ToLower(strings.TrimSpace(input.Email))
 	if sub == "" || email == "" {
 		return nil, errorhandler.NewUnauthorized("Identitas Google tidak lengkap.")
 	}
@@ -309,7 +350,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	//     sengaja TIDAK menimpa usr_users.email - kalau boleh, perubahan email di
 	//     sisi Google otomatis menggeser kunci akun credential di sisi kita.
 	if account, err := s.social.FindByProviderUserID(provider, sub); err == nil {
-		return s.sessionForLinkedAccount(account)
+		return s.sessionForLinkedAccount(account, input.VerifiedAt)
 	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errorhandler.NewInternalError("Gagal memeriksa tautan Google.")
 	}
@@ -322,7 +363,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 		}
 		// Saklar menyala: tautkan ke akun yang sudah ada. Ini satu-satunya jalur di
 		// sini yang menulis tautan untuk user yang tidak kita buat sendiri.
-		if existing.DeletedAt != nil {
+		if existing.IsRestricted(time.Now()) {
 			return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
 		}
 		if linkErr := s.social.Create(&models.SocialAccount{
@@ -334,7 +375,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 			return nil, errorhandler.NewInternalError("Gagal menautkan Google ke akun ini.")
 		}
 		s.hydrateUserProfiles(existing)
-		pair, pairErr := s.issueTokenPair(existing)
+		pair, pairErr := s.issueTokenPair(existing, input.VerifiedAt)
 		if pairErr != nil {
 			return nil, pairErr
 		}
@@ -342,6 +383,19 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	}
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errorhandler.NewInternalError("Gagal memeriksa email.")
+	}
+	if input.Signup != nil && !*input.Signup {
+		return nil, &errorhandler.AppError{
+			Code:      403,
+			ErrorCode: "signup_required",
+			Message:   "Akun Google ini belum terdaftar. Buat akun melalui halaman daftar.",
+		}
+	}
+	// Consent is required for creation, including legacy callers that omit
+	// signup. Existing linked accounts above may still sign in without accepting
+	// registration terms again; omitting signup must not create a bypass.
+	if !input.TosAccepted || !input.AgeConfirmed {
+		return nil, registrationConsentRequired()
 	}
 
 	// (b) Email bebas → akun reader baru.
@@ -371,11 +425,19 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	_ = randomSecret
 
 	user := &models.User{
-		Name:     name,
-		Email:    email,
-		Password: hashed,
-		Role:     "reader",
+		Name:               name,
+		Email:              email,
+		Password:           hashed,
+		Role:               "reader",
+		LanguagePreference: "en",
 	}
+	passwordAuth := false
+	user.PasswordAuth = &passwordAuth
+	if input.TosAccepted {
+		now := time.Now()
+		user.TosAcceptedAt = &now
+	}
+	user.AgeConfirmed = input.AgeConfirmed
 	if avatar := strings.TrimSpace(input.AvatarURL); avatar != "" {
 		user.AvatarURL = &avatar
 	}
@@ -392,12 +454,18 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 			// tautan ini (unique index provider+sub). Masuk lewat tautan pemenang
 			// alih-alih melaporkan kegagalan yang bisa dipulihkan sendiri.
 			if linked, findErr := s.social.FindByProviderUserID(provider, sub); findErr == nil && linked != nil {
-				return s.sessionForLinkedAccount(linked)
+				return s.sessionForLinkedAccount(linked, input.VerifiedAt)
+			}
+			if isDuplicateEmailErr(txErr) {
+				return nil, newEmailOwnedByCredentialError()
 			}
 			return nil, errorhandler.NewInternalError("Gagal membuat akun Google.")
 		}
 	} else {
 		if createErr := s.userRepo.Create(user); createErr != nil {
+			if isDuplicateEmailErr(createErr) {
+				return nil, newEmailOwnedByCredentialError()
+			}
 			return nil, errorhandler.NewInternalError("Gagal membuat akun Google.")
 		}
 		account.UserID = user.ID
@@ -421,7 +489,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 	user.HasReaderProfile = true
 	s.hydrateUserProfiles(user)
 
-	pair, pairErr := s.issueTokenPair(user)
+	pair, pairErr := s.issueTokenPair(user, input.VerifiedAt)
 	if pairErr != nil {
 		return nil, pairErr
 	}
@@ -431,7 +499,7 @@ func (s *authService) LoginWithGoogle(input GoogleLoginInput) (*GoogleLoginResul
 // sessionForLinkedAccount menerbitkan sesi untuk pemilik tautan yang sudah ada.
 // Dipakai cabang (a) dan jalur pemulihan balapan sub yang sama, sehingga aturan
 // akun dinonaktifkan dan error repository berlaku identik di keduanya.
-func (s *authService) sessionForLinkedAccount(account *models.SocialAccount) (*GoogleLoginResult, error) {
+func (s *authService) sessionForLinkedAccount(account *models.SocialAccount, googleVerifiedAt ...int64) (*GoogleLoginResult, error) {
 	user, userErr := s.userRepo.FindByID(account.UserID)
 	if userErr != nil {
 		if errors.Is(userErr, gorm.ErrRecordNotFound) {
@@ -440,11 +508,11 @@ func (s *authService) sessionForLinkedAccount(account *models.SocialAccount) (*G
 		}
 		return nil, errorhandler.NewInternalError("Gagal memuat akun Google.")
 	}
-	if user.DeletedAt != nil {
+	if user.IsRestricted(time.Now()) {
 		return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
 	}
 	s.hydrateUserProfiles(user)
-	pair, pairErr := s.issueTokenPair(user)
+	pair, pairErr := s.issueTokenPair(user, googleVerifiedAt...)
 	if pairErr != nil {
 		return nil, pairErr
 	}
@@ -480,7 +548,7 @@ func (s *authService) LinkGoogle(userID uint64, input GoogleLoginInput) (*models
 		}
 		return nil, errorhandler.NewInternalError("Gagal memuat akun pengguna.")
 	}
-	if user.DeletedAt != nil {
+	if user.IsRestricted(time.Now()) {
 		return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
 	}
 	if user.Role == "admin" {
@@ -492,7 +560,7 @@ func (s *authService) LinkGoogle(userID uint64, input GoogleLoginInput) (*models
 		provider = ProviderGoogle
 	}
 	sub := strings.TrimSpace(input.ProviderUserID)
-	email := strings.TrimSpace(input.Email)
+	email := strings.ToLower(strings.TrimSpace(input.Email))
 	if sub == "" || email == "" {
 		return nil, errorhandler.NewUnauthorized("Identitas Google tidak lengkap.")
 	}
@@ -555,6 +623,9 @@ func (s *authService) RefreshTokens(refreshTokenStr string) (*TokenPair, error) 
 	if claims.Type != helper.RefreshToken {
 		return nil, errorhandler.NewUnauthorized("invalid token type")
 	}
+	if s.sessionDB != nil {
+		return s.rotateRefreshToken(claims)
+	}
 
 	stored, err := s.userRepo.FindRefreshToken(claims.ID)
 	if err != nil {
@@ -570,17 +641,30 @@ func (s *authService) RefreshTokens(refreshTokenStr string) (*TokenPair, error) 
 		return nil, errorhandler.NewUnauthorized("user not found")
 	}
 	// Akun yang di-ban tidak boleh memperpanjang sesi.
-	if user.DeletedAt != nil {
+	if user.IsRestricted(time.Now()) || claims.UserID != uint(stored.UserID) || claims.SessionEpoch != middleware.SessionEpoch(user.TokenValidAfter) {
 		_ = s.userRepo.DeleteRefreshToken(claims.ID)
 		return nil, errorhandler.NewUnauthorized("user is suspended")
 	}
 
 	_ = s.userRepo.DeleteRefreshToken(claims.ID)
 
-	return s.issueTokenPair(user)
+	return createTokenPair(user, claims.GoogleVerifiedAt, s.userRepo.CreateRefreshToken, helper.TokenSessionStart(claims))
 }
 
 func (s *authService) Logout(jti string) error {
+	if s.sessionDB != nil {
+		removed := s.sessionDB.Where("token_id = ?", jti).Delete(&models.RefreshToken{})
+		if removed.Error != nil {
+			return removed.Error
+		}
+		if removed.RowsAffected != 1 {
+			// A rotation or a newer client may already have consumed this
+			// refresh credential. Let the caller revoke all sessions rather
+			// than silently leave a replacement refresh token active.
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}
 	return s.userRepo.DeleteRefreshToken(jti)
 }
 
@@ -591,6 +675,9 @@ func (s *authService) SwitchRole(userID uint64, role string, profile SwitchRoleP
 	user, err := s.userRepo.FindByID(userID)
 	if err != nil {
 		return nil, nil, errorhandler.NewNotFound("user not found")
+	}
+	if user.IsRestricted(time.Now()) {
+		return nil, nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
 	}
 	if user.Role == "admin" {
 		return nil, nil, errorhandler.NewForbidden("Akun administrator tidak diizinkan berganti peran.")
@@ -672,13 +759,14 @@ func (s *authService) SwitchRole(userID uint64, role string, profile SwitchRoleP
 	}
 
 	// Role ikut di claim JWT, dan update kolom role perlu selalu tersimpan.
-	if err := s.userRepo.Update(user); err != nil {
+	if err := s.updateRoleUser(user); err != nil {
 		return nil, nil, errorhandler.NewInternalError("failed to switch role")
 	}
 
 	user.HasReaderProfile = true
 	user.HasAuthorProfile = user.Role == models.RoleAuthor ||
 		(user.PenName != nil && strings.TrimSpace(*user.PenName) != "")
+	populateUserBannerMeta(user)
 
 	pair, err := s.issueTokenPair(user)
 	if err != nil {
@@ -688,22 +776,66 @@ func (s *authService) SwitchRole(userID uint64, role string, profile SwitchRoleP
 }
 
 func (s *authService) LogoutAll(userID uint64) error {
+	if s.sessionDB != nil {
+		err := s.sessionDB.Transaction(func(tx *gorm.DB) error {
+			return RevokeAccountSessions(tx, userID, false)
+		})
+		if err == nil {
+			middleware.NotifySessionRevoked(userID)
+		}
+		return err
+	}
 	return s.userRepo.DeleteAllRefreshTokens(userID)
 }
 
-func (s *authService) issueTokenPair(user *models.User) (*TokenPair, error) {
-	accessToken, err := helper.GenerateAccessToken(uint(user.ID), user.Role)
+func (s *authService) issueTokenPair(user *models.User, googleProof ...int64) (*TokenPair, error) {
+	verifiedAt := int64(0)
+	if len(googleProof) > 0 {
+		verifiedAt = googleProof[0]
+	}
+	if s.sessionDB != nil {
+		var pair *TokenPair
+		err := s.sessionDB.Transaction(func(tx *gorm.DB) error {
+			current, err := lockSessionUser(tx, user.ID)
+			if err != nil {
+				return err
+			}
+			if current.Password != user.Password ||
+				middleware.SessionEpoch(current.TokenValidAfter) != middleware.SessionEpoch(user.TokenValidAfter) {
+				return errorhandler.NewUnauthorized("Sesi berubah. Silakan masuk lagi.")
+			}
+			pair, err = createTokenPair(current, verifiedAt, func(row *models.RefreshToken) error { return tx.Create(row).Error })
+			return err
+		})
+		return pair, safeSessionDBError(err)
+	}
+	return createTokenPair(user, verifiedAt, s.userRepo.CreateRefreshToken)
+}
+
+func createTokenPair(user *models.User, verifiedAt int64, store func(*models.RefreshToken) error, authTime ...int64) (*TokenPair, error) {
+	if user == nil || user.IsRestricted(time.Now()) {
+		return nil, errorhandler.NewUnauthorized("Akun ini sedang dinonaktifkan.")
+	}
+	epoch := middleware.SessionEpoch(user.TokenValidAfter)
+	accessToken, err := helper.GenerateSessionAccessToken(uint(user.ID), user.Role, epoch, verifiedAt, authTime...)
 	if err != nil {
 		return nil, errorhandler.NewInternalError("failed to generate access token")
 	}
 
-	refreshTokenStr, jti, err := helper.GenerateRefreshToken(uint(user.ID), user.Role)
+	refreshTokenStr, jti, err := helper.GenerateSessionRefreshToken(uint(user.ID), user.Role, epoch, verifiedAt, authTime...)
 	if err != nil {
 		return nil, errorhandler.NewInternalError("failed to generate refresh token")
 	}
 
 	expiry := time.Now().Add(time.Duration(config.App.JWTRefreshExpDays) * 24 * time.Hour)
-	if err := s.userRepo.CreateRefreshToken(&models.RefreshToken{
+	if user.Role == "admin" {
+		claims, parseErr := helper.ParseToken(refreshTokenStr)
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		expiry = claims.ExpiresAt.Time
+	}
+	if err := store(&models.RefreshToken{
 		UserID:    user.ID,
 		TokenID:   jti,
 		ExpiresAt: expiry,
@@ -712,4 +844,9 @@ func (s *authService) issueTokenPair(user *models.User) (*TokenPair, error) {
 	}
 
 	return &TokenPair{AccessToken: accessToken, RefreshToken: refreshTokenStr}, nil
+}
+
+func registrationConsentRequired() error {
+	return &errorhandler.AppError{Code: 422, ErrorCode: "registration_consent_required",
+		Message: "Setujui ketentuan layanan dan kebijakan privasi, serta konfirmasi usia sebelum mendaftar."}
 }

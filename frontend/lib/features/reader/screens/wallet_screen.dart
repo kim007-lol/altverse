@@ -3,10 +3,11 @@ import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_constants.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/qris_helper.dart';
 import '../../../core/widgets/pop_panel.dart';
-import 'payment_webview_screen.dart';
+import '../../author/screens/author_pro_screen.dart';
 
 class WalletScreen extends StatefulWidget {
   const WalletScreen({super.key});
@@ -21,43 +22,15 @@ class _WalletScreenState extends State<WalletScreen> {
   bool _isLoading = true;
   String _selectedPkgId = 'pkg_100';
 
-  static const List<Map<String, dynamic>> _fallbackPackages = [
-    {
-      'id': 'pkg_100',
-      'name': 'Starter Pack',
-      'price_idr': 15000,
-      'coins': 100,
-      'bonus': 0,
-    },
-    {
-      'id': 'pkg_300',
-      'name': 'Popular Pack',
-      'price_idr': 42000,
-      'coins': 300,
-      'bonus': 30,
-    },
-    {
-      'id': 'pkg_500',
-      'name': 'Value Pack',
-      'price_idr': 65000,
-      'coins': 500,
-      'bonus': 75,
-    },
-    {
-      'id': 'pkg_1000',
-      'name': 'Mega Pack',
-      'price_idr': 120000,
-      'coins': 1000,
-      'bonus': 200,
-    },
-    {
-      'id': 'pkg_2500',
-      'name': 'Sultan Pack',
-      'price_idr': 275000,
-      'coins': 2500,
-      'bonus': 600,
-    },
-  ];
+  List<dynamic> _validPackages(List<dynamic> rows) => rows.where((row) {
+    if (row is! Map || '${row['id'] ?? ''}'.trim().isEmpty) return false;
+    final price = row['price_idr'];
+    final coins = row['coins'];
+    final bonus = row['bonus'] ?? 0;
+    return price is num && price.isFinite && price > 0 &&
+        coins is num && coins.isFinite && coins > 0 &&
+        bonus is num && bonus.isFinite && bonus >= 0;
+  }).toList();
 
   List<dynamic> _extractListPayload(dynamic raw, List<String> keys) {
     if (raw is List) return List<dynamic>.from(raw);
@@ -80,7 +53,7 @@ class _WalletScreenState extends State<WalletScreen> {
         cachedPkgs.payload ?? cachedPkgs.data,
         const ['data', 'packages'],
       );
-      _packages = listData.isNotEmpty ? listData : _fallbackPackages;
+      _packages = _validPackages(listData);
       _isLoading = false;
     }
     if (cachedHist != null && cachedHist.success) {
@@ -94,45 +67,42 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _loadData() async {
-    if (_packages.isEmpty && mounted) setState(() => _isLoading = true);
     try {
       final results = await Future.wait([
-        ApiService.get(ApiConstants.topupPackages),
-        ApiService.get(ApiConstants.topupHistory),
+        ApiService.get(ApiConstants.topupPackages, forceRefresh: true),
+        ApiService.get(ApiConstants.topupHistory, forceRefresh: true),
       ]);
       if (!mounted) return;
       final pkgList = results[0].success
-          ? _extractListPayload(
-              results[0].payload ?? results[0].data,
-              const ['data', 'packages'],
-            )
+          ? _extractListPayload(results[0].payload ?? results[0].data, const [
+              'data',
+              'packages',
+            ])
           : const <dynamic>[];
       final histList = results[1].success
-          ? _extractListPayload(
-              results[1].payload ?? results[1].data,
-              const ['data', 'orders'],
-            )
+          ? _extractListPayload(results[1].payload ?? results[1].data, const [
+              'data',
+              'orders',
+            ])
           : _history;
       setState(() {
-        _packages = pkgList.isNotEmpty ? pkgList : _fallbackPackages;
+        _packages = _validPackages(pkgList);
         if (_packages.isNotEmpty &&
             !_packages.any((p) => p is Map && p['id'] == _selectedPkgId)) {
-          _selectedPkgId =
-              ((_packages.first as Map)['id'] ?? 'pkg_100').toString();
+          _selectedPkgId = ((_packages.first as Map)['id'] ?? 'pkg_100')
+              .toString();
         }
         _history = histList;
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        if (_packages.isEmpty) _packages = _fallbackPackages;
-      });
+      setState(() => _packages = []);
     }
     if (mounted) setState(() => _isLoading = false);
   }
 
   Map<String, dynamic> get _selectedPackage {
-    if (_packages.isEmpty) return _fallbackPackages.first;
+    if (_packages.isEmpty) return const {};
     for (final p in _packages) {
       if (p is Map && p['id'] == _selectedPkgId) {
         return Map<String, dynamic>.from(p);
@@ -142,14 +112,51 @@ class _WalletScreenState extends State<WalletScreen> {
   }
 
   Future<void> _buyPackage(Map<String, dynamic> pkg) async {
+    if (_packages.isEmpty || _validPackages([pkg]).isEmpty) return;
     setState(() => _selectedPkgId = (pkg['id'] ?? 'pkg_100').toString());
+    final s = AppStrings.current;
     final priceIdr = (pkg['price_idr'] as num?)?.toInt() ?? 15000;
     final coins = (pkg['coins'] as num?)?.toInt() ?? 10;
     final bonus = (pkg['bonus'] as num?)?.toInt() ?? 0;
     final totalCoins = coins + bonus;
-    final pkgName = (pkg['name'] ?? '$coins Coins').toString();
+    final pkgName = (pkg['name'] ?? s.tr('$coins Coins', '$coins Koin')).toString();
 
     if (!mounted) return;
+    final shouldContinue = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        final ds = dialogContext.strings;
+        return AlertDialog(
+          title: Text(ds.tr('Confirm Top-Up', 'Konfirmasi top-up')),
+          content: Text(
+            ds.tr(
+              'Package: $pkgName\n'
+              'Coins received: $totalCoins\n'
+              'Total payment: Rp ${_formatNumber(priceIdr)}\n\n'
+              'A new order will be created after you tap Continue to Pay. '
+              'Coins are credited once payment is verified.',
+              'Paket: $pkgName\n'
+              'Koin diterima: $totalCoins\n'
+              'Total pembayaran: Rp ${_formatNumber(priceIdr)}\n\n'
+              'Order baru akan dibuat setelah kamu memilih Lanjut Bayar. '
+              'Koin masuk setelah pembayaran diverifikasi.',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: Text(ds.back),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(ds.tr('Continue to Pay', 'Lanjut Bayar')),
+            ),
+          ],
+        );
+      },
+    );
+    if (shouldContinue != true || !mounted || _packages.isEmpty) return;
+
     showDialog(
       context: context,
       barrierDismissible: false,
@@ -157,13 +164,14 @@ class _WalletScreenState extends State<WalletScreen> {
     );
 
     String? orderId;
-    String? redirectUrl;
     String? errMsg;
+    var confirmedAmountIdr = priceIdr;
+    DateTime? expiresAt;
 
     try {
       final response = await ApiService.post(
         ApiConstants.topupCreate,
-        body: {'package_id': pkg['id']},
+        body: {'package_id': pkg['id'], 'payment_method': 'manual_qris'},
       );
       if (response.success && response.payload is Map) {
         final data = response.payload as Map;
@@ -171,15 +179,18 @@ class _WalletScreenState extends State<WalletScreen> {
         if (srvOrder != null && srvOrder.isNotEmpty) {
           orderId = srvOrder;
         }
-        redirectUrl =
-            (data['payment_url'] ?? data['snap_url'])?.toString();
+        confirmedAmountIdr = (data['amount_idr'] as num?)?.toInt() ?? priceIdr;
+        expiresAt = QrisHelper.paymentDeadline(data['expires_at']);
       } else {
         errMsg = response.message.isNotEmpty
             ? response.message
-            : 'Gagal membuat nomor pemesanan top-up.';
+            : s.tr('Failed to create top-up order.', 'Gagal membuat nomor pemesanan top-up.');
       }
     } catch (_) {
-      errMsg = 'Koneksi bermasalah saat membuat order top-up. Coba lagi.';
+      errMsg = s.tr(
+        'Connection problem while creating top-up order. Please try again.',
+        'Koneksi bermasalah saat membuat order top-up. Coba lagi.',
+      );
     }
 
     if (!mounted) return;
@@ -189,7 +200,13 @@ class _WalletScreenState extends State<WalletScreen> {
     if (confirmedOrderId.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(errMsg ?? 'Nomor pemesanan tidak valid dari server. Coba lagi.'),
+          content: Text(
+            errMsg ??
+                s.tr(
+                  'Invalid order ID from server. Please try again.',
+                  'Nomor pemesanan tidak valid dari server. Coba lagi.',
+                ),
+          ),
           backgroundColor: Colors.red,
         ),
       );
@@ -198,24 +215,6 @@ class _WalletScreenState extends State<WalletScreen> {
 
     // Refresh riwayat top-up agar order baru langsung tercatat.
     _loadData();
-
-    if (redirectUrl != null &&
-        redirectUrl.isNotEmpty &&
-        redirectUrl.startsWith('http')) {
-      final didPay = await Navigator.push<bool>(
-        context,
-        MaterialPageRoute(
-          builder: (_) => PaymentWebViewScreen(
-            redirectUrl: redirectUrl!,
-            orderId: confirmedOrderId,
-          ),
-        ),
-      );
-      if (didPay == true && mounted) {
-        _checkPaymentAndRefresh(confirmedOrderId);
-      }
-      return;
-    }
 
     // Tampilkan Sheet QRIS Dinamis himstore (harga otomatis sesuai paket koin)
     await showModalBottomSheet<void>(
@@ -230,10 +229,11 @@ class _WalletScreenState extends State<WalletScreen> {
         ),
       ),
       builder: (_) => QrisPaymentBottomSheet(
-        title: 'Top-Up $totalCoins Coins ($pkgName)',
-        itemLabel: '$pkgName ($totalCoins Coins)',
-        amountIdr: priceIdr,
+        title: s.tr('Top-Up $totalCoins Coins ($pkgName)', 'Top-Up $totalCoins Koin ($pkgName)'),
+        itemLabel: s.tr('$pkgName ($totalCoins Coins)', '$pkgName ($totalCoins Koin)'),
+        amountIdr: confirmedAmountIdr,
         orderOrRefId: confirmedOrderId,
+        expiresAt: expiresAt,
         onDone: () {
           _loadData();
         },
@@ -241,70 +241,31 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  Future<void> _checkPaymentAndRefresh(String? orderId) async {
-    if (orderId == null) return;
-
-    showDialog(
-      context: context,
-      barrierDismissible: false,
-      builder: (_) => const Center(child: CircularProgressIndicator()),
-    );
-
-    try {
-      final response = await ApiService.get(ApiConstants.topupStatus(orderId));
-
-      if (!mounted) return;
-      Navigator.pop(context);
-
-      final status = response.payload?['status'];
-      if (status == 'paid' || status == 'success') {
-        context.read<AuthProvider>().refreshProfile();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Pembayaran berhasil! Coin telah ditambahkan.'),
-            backgroundColor: Colors.green,
-          ),
-        );
-        _loadData();
-      } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Status pembayaran: $status. Jika sudah mengunggah bukti bayar, tunggu verifikasi Admin di panel.',
-            ),
-            backgroundColor: Colors.orange,
-          ),
-        );
-      }
-    } catch (_) {
-      if (mounted) Navigator.pop(context);
-    }
-  }
-
   String _formatNumber(dynamic number) {
     return number.toString().replaceAllMapped(
-          RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     final user = context.watch<AuthProvider>().user;
     final coins = user?['coins'] ?? 0;
     final selectedPkg = _selectedPackage;
-    final selectedPrice = (selectedPkg['price_idr'] as num?)?.toInt() ?? 130000;
-    final selectedCoins = (selectedPkg['coins'] as num?)?.toInt() ?? 100;
+    final selectedPrice = (selectedPkg['price_idr'] as num?)?.toInt() ?? 0;
+    final selectedCoins = (selectedPkg['coins'] as num?)?.toInt() ?? 0;
     final selectedBonus = (selectedPkg['bonus'] as num?)?.toInt() ?? 0;
     final selectedLabel =
-        '${selectedPkg['name'] ?? 'Paket'} (${selectedCoins + selectedBonus} Coins)';
+        '${selectedPkg['name'] ?? s.tr('Package', 'Paket')} (${selectedCoins + selectedBonus} ${s.tr('Coins', 'Koin')})';
 
     return Scaffold(
       backgroundColor: tokens.background,
       appBar: AppBar(
         title: Text(
-          'My Wallet & Top-Up Koin',
+          s.walletTitle,
           style: TextStyle(
             fontFamily: tokens.displayFamily,
             fontWeight: FontWeight.w700,
@@ -340,7 +301,7 @@ class _WalletScreenState extends State<WalletScreen> {
                         Row(
                           children: [
                             PopTag(
-                              label: 'SALDO UTAMA PEMBACA',
+                              label: s.walletCoinBalance.toUpperCase(),
                               isAccent: true,
                               fontSize: 10,
                             ),
@@ -386,7 +347,7 @@ class _WalletScreenState extends State<WalletScreen> {
                                   ),
                                 ),
                                 Text(
-                                  'AU Reader Coins',
+                                  s.tr('AltVerse Coins', 'Koin AltVerse'),
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: tokens.textSecondary,
@@ -402,14 +363,28 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                   const SizedBox(height: 24),
 
+                  if (_packages.isEmpty) ...[
+                    PopPanel(
+                      child: Column(
+                        children: [
+                          Text(s.tr('Unable to load top-up packages.', 'Paket top-up belum dapat dimuat.')),
+                          const SizedBox(height: 12),
+                          ElevatedButton(onPressed: _loadData, child: Text(s.retry)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 24),
+                  ] else ...[
                   // ── Top-Up Packages ──
-                  const PopSectionTitle(
-                    title: '1. Pilih Paket Top-Up Koin',
-                    subtitle:
-                        'Pilih nominal koin terlebih dahulu, lalu tekan Bayar untuk memunculkan modal QRIS',
+                  PopSectionTitle(
+                    title: s.tr('1. Select Coin Package', '1. Pilih Paket Top-Up Koin'),
+                    subtitle: s.tr(
+                      'Choose a coin amount first, then tap Pay via QRIS to open the payment sheet',
+                      'Pilih nominal koin terlebih dahulu, lalu tekan Bayar untuk memunculkan modal QRIS',
+                    ),
                   ),
                   const SizedBox(height: 10),
-                  ..._packages.map((pkg) => _buildPackageCard(pkg, tokens)),
+                  ..._packages.map((pkg) => _buildPackageCard(pkg, tokens, s)),
 
                   const SizedBox(height: 16),
 
@@ -426,7 +401,7 @@ class _WalletScreenState extends State<WalletScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Paket Terpilih',
+                              s.tr('Selected Package', 'Paket Terpilih'),
                               style: TextStyle(
                                 fontSize: 12,
                                 color: tokens.textSecondary,
@@ -449,7 +424,7 @@ class _WalletScreenState extends State<WalletScreen> {
                           mainAxisAlignment: MainAxisAlignment.spaceBetween,
                           children: [
                             Text(
-                              'Total Pembayaran QRIS',
+                              s.tr('QRIS Payment Total', 'Total Pembayaran QRIS'),
                               style: TextStyle(
                                 fontSize: 12,
                                 color: tokens.textSecondary,
@@ -469,8 +444,7 @@ class _WalletScreenState extends State<WalletScreen> {
                         ),
                         const SizedBox(height: 12),
                         PopButton(
-                          label:
-                              'Lanjut Bayar QRIS • Rp ${_formatNumber(selectedPrice)}',
+                          label: s.walletPayWithQris,
                           icon: Icons.qr_code_2_rounded,
                           isPrimary: true,
                           onPressed: () => _buyPackage(selectedPkg),
@@ -480,11 +454,12 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
 
                   const SizedBox(height: 24),
+                  ],
 
                   // ── Transaction History ──
-                  const PopSectionTitle(
-                    title: 'Riwayat Top-Up',
-                    subtitle: 'Daftar transaksi coin kamu sebelumnya',
+                  PopSectionTitle(
+                    title: s.tr('Top-Up History', 'Riwayat Top-Up'),
+                    subtitle: s.tr('Your previous coin transactions', 'Daftar transaksi coin kamu sebelumnya'),
                   ),
                   const SizedBox(height: 10),
                   if (_history.isEmpty)
@@ -492,7 +467,7 @@ class _WalletScreenState extends State<WalletScreen> {
                       child: Padding(
                         padding: const EdgeInsets.all(24),
                         child: Text(
-                          'Belum ada riwayat top-up',
+                          s.tr('No top-up history yet', 'Belum ada riwayat top-up'),
                           style: TextStyle(
                             color: tokens.textSecondary,
                             fontSize: 13,
@@ -501,14 +476,107 @@ class _WalletScreenState extends State<WalletScreen> {
                       ),
                     )
                   else
-                    ..._history.map((h) => _buildHistoryTile(h, tokens)),
+                    ..._history.map((h) => _buildHistoryTile(h, tokens, s)),
+
+                  const SizedBox(height: 20),
+
+                  // ── Author Pro Upgrade Card (discoverable from both Reader & Author modes) ──
+                  PopPanel(
+                    padding: const EdgeInsets.all(16),
+                    borderRadius: tokens.cardRadius,
+                    shadowOffset: const Offset(3, 3),
+                    borderWidth: tokens.borderWidth,
+                    backgroundColor: tokens.surface,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Container(
+                              padding: const EdgeInsets.all(8),
+                              decoration: BoxDecoration(
+                                color: tokens.accent.withValues(alpha: 0.16),
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: tokens.border,
+                                  width: 1.5,
+                                ),
+                              ),
+                              child: Icon(
+                                Icons.workspace_premium_rounded,
+                                color: tokens.accent,
+                                size: 22,
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(
+                                        'AltVerse Author Pro',
+                                        style: TextStyle(
+                                          fontFamily: tokens.displayFamily,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w800,
+                                          color: tokens.textPrimary,
+                                        ),
+                                      ),
+                                      if (user?['is_author_pro'] == true) ...[
+                                        const SizedBox(width: 8),
+                                        PopTag(
+                                          label: s.tr('PRO ACTIVE', 'PRO AKTIF'),
+                                          isAccent: true,
+                                          fontSize: 9,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    s.tr(
+                                      'Unlock unlimited Modern Studio scenes (Free limit: 15), custom call audio, extended analytics, and creator banner.',
+                                      'Buka adegan Modern Studio tanpa batas (batas Free: 15), audio panggilan kustom, analitik lengkap, dan banner kreator.',
+                                    ),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: tokens.textSecondary,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 12),
+                        PopButton(
+                          label: user?['is_author_pro'] == true
+                              ? s.tr('Manage Author Pro', 'Kelola Author Pro')
+                              : s.tr('View Author Pro Plans', 'Lihat Paket Author Pro'),
+                          icon: Icons.auto_awesome_rounded,
+                          isPrimary: false,
+                          onPressed: () {
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => const AuthorProScreen(),
+                              ),
+                            );
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
                 ],
               ),
             ),
     );
   }
 
-  Widget _buildPackageCard(dynamic pkg, AppThemeTokens tokens) {
+  Widget _buildPackageCard(dynamic pkg, AppThemeTokens tokens, AppStrings s) {
     final pkgMap = Map<String, dynamic>.from(pkg as Map);
     final id = (pkgMap['id'] ?? '').toString();
     final isSelected = id == _selectedPkgId;
@@ -555,7 +623,10 @@ class _WalletScreenState extends State<WalletScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    '${pkgMap['coins']} Coins (${pkgMap['name'] ?? 'Paket'})',
+                    s.tr(
+                      '${pkgMap['coins']} Coins (${pkgMap['name'] ?? 'Package'})',
+                      '${pkgMap['coins']} Koin (${pkgMap['name'] ?? 'Paket'})',
+                    ),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontWeight: FontWeight.w700,
@@ -603,18 +674,18 @@ class _WalletScreenState extends State<WalletScreen> {
     );
   }
 
-  Widget _buildHistoryTile(dynamic h, AppThemeTokens tokens) {
+  Widget _buildHistoryTile(dynamic h, AppThemeTokens tokens, AppStrings s) {
     final status = (h['status'] ?? '').toString();
     final isSuccess = status == 'paid' || status == 'success';
     final statusColor = isSuccess
         ? Colors.green[700]!
         : (status == 'pending' ? Colors.orange[800]! : Colors.red[700]!);
     final statusLabel = isSuccess
-        ? 'Berhasil'
-        : (status == 'pending' ? 'Menunggu' : status.toUpperCase());
+        ? s.tr('Success', 'Berhasil')
+        : (status == 'pending' ? s.tr('Pending', 'Menunggu') : status.toUpperCase());
     final orderId = (h['order_id'] ?? '').toString();
     final proofUrl = (h['proof_url'] ?? '').toString();
-    final hasProof = proofUrl.isNotEmpty;
+    final hasProof = QrisHelper.isUploadedProofUrl(proofUrl);
     final coinsVal = h['coins'] ?? h['coins_requested'] ?? 0;
     final amountIdr = (h['amount_idr'] as num?)?.toInt() ?? 0;
     final isProOrder = orderId.startsWith('PRO-');
@@ -625,25 +696,27 @@ class _WalletScreenState extends State<WalletScreen> {
         onTap: status == 'pending' && orderId.isNotEmpty
             ? () {
                 final itemLabel = isProOrder
-                    ? 'Author Pro ($coinsVal Hari)'
-                    : '$coinsVal Coins';
+                    ? s.tr('Author Pro ($coinsVal Days)', 'Author Pro ($coinsVal Hari)')
+                    : s.tr('$coinsVal Coins', '$coinsVal Koin');
                 showModalBottomSheet<void>(
                   context: context,
                   isScrollControlled: true,
                   backgroundColor: tokens.surface,
                   shape: RoundedRectangleBorder(
-                    borderRadius:
-                        const BorderRadius.vertical(top: Radius.circular(24)),
+                    borderRadius: const BorderRadius.vertical(
+                      top: Radius.circular(24),
+                    ),
                     side: BorderSide(
                       color: tokens.border,
                       width: tokens.borderWidth,
                     ),
                   ),
                   builder: (_) => QrisPaymentBottomSheet(
-                    title: 'Pembayaran $itemLabel',
+                    title: s.tr('Payment: $itemLabel', 'Pembayaran $itemLabel'),
                     itemLabel: itemLabel,
                     amountIdr: amountIdr,
                     orderOrRefId: orderId,
+                    expiresAt: QrisHelper.paymentDeadline(h['expires_at']),
                     initialProofUrl: proofUrl,
                     onDone: _loadData,
                   ),
@@ -669,8 +742,8 @@ class _WalletScreenState extends State<WalletScreen> {
                 children: [
                   Text(
                     isProOrder
-                        ? 'Author Pro ($coinsVal Hari)'
-                        : '$coinsVal Coins',
+                        ? s.tr('Author Pro ($coinsVal Days)', 'Author Pro ($coinsVal Hari)')
+                        : s.tr('$coinsVal Coins', '$coinsVal Koin'),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontWeight: FontWeight.w700,
@@ -680,20 +753,27 @@ class _WalletScreenState extends State<WalletScreen> {
                   ),
                   Text(
                     'Rp ${_formatNumber(amountIdr)}${orderId.isNotEmpty ? " • $orderId" : ""}',
-                    style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: tokens.textSecondary,
+                    ),
                   ),
                   if (status == 'pending') ...[
                     const SizedBox(height: 4),
                     Text(
                       hasProof
-                          ? 'Bukti TF Terkirim • Ketuk untuk lihat/ubah'
-                          : 'Ketuk untuk unggah foto bukti TF',
+                          ? s.tr(
+                              'Transfer proof sent • Tap to view or change',
+                              'Bukti TF Terkirim • Ketuk untuk lihat/ubah',
+                            )
+                          : s.tr(
+                              'Tap to upload transfer proof',
+                              'Ketuk untuk unggah foto bukti TF',
+                            ),
                       style: TextStyle(
                         fontSize: 10.5,
                         fontWeight: FontWeight.w700,
-                        color: hasProof
-                            ? Colors.green.shade700
-                            : tokens.accent,
+                        color: hasProof ? Colors.green.shade700 : tokens.accent,
                       ),
                     ),
                   ],

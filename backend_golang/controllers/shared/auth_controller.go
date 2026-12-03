@@ -1,6 +1,7 @@
 package shared
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
@@ -12,8 +13,10 @@ import (
 	"aureader/backend/dto"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/repositories"
 	"aureader/backend/services"
+	"aureader/backend/ws"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
@@ -108,13 +111,15 @@ func (h *AuthController) Register(c *gin.Context) {
 	}
 
 	user, pair, err := h.authSvc.Register(services.RegisterInput{
-		Name:     req.Name,
-		Username: req.Username,
-		Email:    req.Email,
-		Password: req.Password,
-		Role:     req.Role,
-		PenName:  req.PenName,
-		Bio:      req.Bio,
+		Name:         req.Name,
+		Username:     req.Username,
+		Email:        req.Email,
+		Password:     req.Password,
+		Role:         req.Role,
+		PenName:      req.PenName,
+		Bio:          req.Bio,
+		TosAccepted:  req.TosAccepted,
+		AgeConfirmed: req.AgeConfirmed,
 	})
 	if err != nil {
 		controllers.HandleErr(c, err)
@@ -147,7 +152,7 @@ func (h *AuthController) Login(c *gin.Context) {
 		c.Header("Retry-After", failedRetryAfterSec)
 		c.JSON(http.StatusTooManyRequests, helper.Response{
 			Success: false,
-			Message: "Terlalu banyak percobaan masuk yang gagal. Silakan coba lagi dalam 15 menit.",
+			Message: l10n.TranslateMessage(helper.RequestLocale(c), "Terlalu banyak percobaan masuk yang gagal. Silakan coba lagi dalam 15 menit."),
 		})
 		return
 	}
@@ -197,25 +202,25 @@ func (h *AuthController) Refresh(c *gin.Context) {
 func (h *AuthController) Logout(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 
-	// Cabut access token aktif di Redis blacklist
-	authHeader := c.GetHeader("Authorization")
-	if strings.HasPrefix(authHeader, "Bearer ") && h.rdb != nil {
-		tokenStr := strings.TrimPrefix(authHeader, "Bearer ")
-		if claims, err := helper.ParseToken(tokenStr); err == nil && claims.ID != "" {
-			expTime := time.Unix(claims.ExpiresAt.Unix(), 0)
-			ttl := time.Until(expTime)
-			if ttl > 0 {
-				_ = h.rdb.Set(c.Request.Context(), "blacklist:jti:"+claims.ID, "revoked", ttl).Err()
-			}
-		}
-	}
-
 	// Klien boleh mengirim refresh token untuk mencabut sesi ini saja.
 	var req dto.RefreshRequest
 	if err := c.ShouldBindJSON(&req); err == nil && req.RefreshToken != "" {
 		if claims, parseErr := helper.ParseToken(req.RefreshToken); parseErr == nil &&
 			claims.Type == helper.RefreshToken && uint64(claims.UserID) == userID {
-			_ = h.authSvc.Logout(claims.ID)
+			access := middleware.SessionClaims(c)
+			if access == nil || access.ExpiresAt == nil || h.rdb == nil ||
+				h.rdb.Set(c.Request.Context(), "blacklist:jti:"+access.ID, "revoked", time.Until(access.ExpiresAt.Time)).Err() != nil {
+				// Redis failure must not make logout appear successful while
+				// its access token can still be reused. Revoke this account's
+				// sessions through the authoritative database instead.
+				h.LogoutAll(c)
+				return
+			}
+			if err := h.authSvc.Logout(claims.ID); err != nil {
+				h.LogoutAll(c)
+				return
+			}
+			middleware.NotifySessionRevoked(userID)
 			helper.NoContent(c, "Logged out successfully")
 			return
 		}
@@ -224,14 +229,65 @@ func (h *AuthController) Logout(c *gin.Context) {
 	// Access token JTI tidak pernah disimpan di usr_refresh_tokens (yang disimpan
 	// hanya JTI refresh token), sehingga `Logout(accessJTI)` pada versi lama
 	// tidak mencabut apa pun. Tanpa refresh token di body, cabut semua sesi user.
-	_ = h.authSvc.LogoutAll(userID)
-	helper.NoContent(c, "Logged out successfully")
+	h.LogoutAll(c)
 }
 
 func (h *AuthController) LogoutAll(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
-	_ = h.authSvc.LogoutAll(userID)
+	if err := h.authSvc.LogoutAll(userID); err != nil {
+		helper.InternalError(c, "Sesi belum dapat diakhiri. Silakan coba lagi.")
+		return
+	}
 	helper.NoContent(c, "All sessions terminated")
+}
+
+type accountDeletionService interface {
+	AccountDeletionStatus(context.Context, *helper.Claims) (services.AccountDeletionStatus, error)
+	DeleteAccount(context.Context, *helper.Claims, string, string) error
+}
+
+func (h *AuthController) AccountDeletionStatus(c *gin.Context) {
+	svc, ok := h.authSvc.(accountDeletionService)
+	if !ok {
+		helper.ServiceUnavailable(c, "Pengaturan penghapusan akun belum tersedia.")
+		return
+	}
+	status, err := svc.AccountDeletionStatus(c.Request.Context(), middleware.SessionClaims(c))
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store, private")
+	helper.OK(c, "Konfirmasi penghapusan akun", status)
+}
+
+func (h *AuthController) DeleteAccount(c *gin.Context) {
+	var req dto.DeleteAccountRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		helper.BadRequest(c, "Periksa konfirmasi penghapusan akun.", nil)
+		return
+	}
+	svc, ok := h.authSvc.(accountDeletionService)
+	if !ok {
+		helper.ServiceUnavailable(c, "Penghapusan akun belum tersedia.")
+		return
+	}
+	if err := svc.DeleteAccount(c.Request.Context(), middleware.SessionClaims(c), req.Password, req.Confirmation); err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+	c.Header("Cache-Control", "no-store, private")
+	helper.NoContent(c, "Akun telah dihapus.")
+}
+
+func (h *AuthController) IssueWebSocketTicket(c *gin.Context) {
+	ticket, err := ws.IssueTicket(c.Request.Context(), h.rdb, middleware.SessionClaims(c))
+	if err != nil {
+		helper.ServiceUnavailable(c, "Notifikasi langsung belum dapat tersambung. Silakan coba lagi.")
+		return
+	}
+	c.Header("Cache-Control", "no-store, private")
+	helper.OK(c, "Tiket notifikasi siap.", gin.H{"ticket": ticket, "expires_in": int(ws.TicketTTL / time.Second)})
 }
 
 // SwitchRole changes the current user's role between 'reader' and 'author'.

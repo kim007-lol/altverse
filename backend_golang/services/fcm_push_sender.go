@@ -181,7 +181,7 @@ func (s *FCMPushSender) getAccessToken(ctx context.Context) (string, error) {
 
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 32*1024))
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("oauth2 status %d: %s", resp.StatusCode, string(body))
+		return "", fmt.Errorf("oauth2 status %d", resp.StatusCode)
 	}
 
 	var tokenResp struct {
@@ -189,7 +189,7 @@ func (s *FCMPushSender) getAccessToken(ctx context.Context) (string, error) {
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := json.Unmarshal(body, &tokenResp); err != nil || tokenResp.AccessToken == "" {
-		return "", fmt.Errorf("decode oauth2 token response: %w", err)
+		return "", fmt.Errorf("invalid oauth2 token response")
 	}
 	if tokenResp.ExpiresIn <= 0 {
 		tokenResp.ExpiresIn = 3600
@@ -214,7 +214,7 @@ func (s *FCMPushSender) Send(ctx context.Context, userID uint64, payload map[str
 	title := strings.TrimSpace(fmt.Sprint(payload["title"]))
 	body := strings.TrimSpace(fmt.Sprint(payload["body"]))
 	if title == "" || title == "<nil>" {
-		title = "AU Reader"
+		title = "AltVerse"
 	}
 	if body == "<nil>" {
 		body = ""
@@ -257,12 +257,12 @@ func (s *FCMPushSender) SendToDeviceToken(ctx context.Context, userID uint64, de
 			"android": map[string]any{
 				"priority": "HIGH",
 				"notification": map[string]any{
-					"title":                 title,
-					"body":                  body,
-					"channel_id":            "altverse_high_importance",
-					"sound":                 "default",
+					"title":                   title,
+					"body":                    body,
+					"channel_id":              "altverse_high_importance",
+					"sound":                   "default",
 					"default_vibrate_timings": true,
-					"notification_priority": "PRIORITY_MAX",
+					"notification_priority":   "PRIORITY_MAX",
 				},
 			},
 			"apns": map[string]any{
@@ -276,6 +276,13 @@ func (s *FCMPushSender) SendToDeviceToken(ctx context.Context, userID uint64, de
 				},
 			},
 		},
+	}
+	// Current mobile SDKs return a Firebase Installation ID. Retain support
+	// for legacy registration tokens already stored by older app builds.
+	if strings.HasPrefix(deviceToken, "fid:") {
+		message := fcmBody["message"].(map[string]any)
+		delete(message, "token")
+		message["fid"] = strings.TrimPrefix(deviceToken, "fid:")
 	}
 
 	raw, err := json.Marshal(fcmBody)
@@ -301,14 +308,39 @@ func (s *FCMPushSender) SendToDeviceToken(ctx context.Context, userID uint64, de
 		return nil
 	}
 
-	respText := string(respBytes)
+	code := fcmFailureCode(respBytes)
 	if (resp.StatusCode == http.StatusNotFound || resp.StatusCode == http.StatusBadRequest) &&
-		(strings.Contains(respText, "UNREGISTERED") || strings.Contains(respText, "INVALID_ARGUMENT")) {
+		code == "UNREGISTERED" {
 		if s.deleter != nil && userID > 0 {
 			_, _ = s.deleter.DeleteByToken(userID, deviceToken)
 		}
 	}
-	return fmt.Errorf("fcm status %d: %s", resp.StatusCode, respText)
+	return fmt.Errorf("fcm status %d (%s)", resp.StatusCode, code)
+}
+
+func fcmFailureCode(raw []byte) string {
+	var payload struct {
+		Error struct {
+			Status  string `json:"status"`
+			Details []struct {
+				Type string `json:"@type"`
+				Code string `json:"errorCode"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(raw, &payload) != nil {
+		return "provider_error"
+	}
+	allowed := map[string]bool{"UNREGISTERED": true, "INVALID_ARGUMENT": true, "NOT_FOUND": true, "PERMISSION_DENIED": true, "UNAUTHENTICATED": true, "RESOURCE_EXHAUSTED": true, "QUOTA_EXCEEDED": true, "SENDER_ID_MISMATCH": true, "THIRD_PARTY_AUTH_ERROR": true, "INTERNAL": true, "UNAVAILABLE": true}
+	for _, detail := range payload.Error.Details {
+		if detail.Type == "type.googleapis.com/google.firebase.fcm.v1.FcmError" && allowed[detail.Code] {
+			return detail.Code
+		}
+	}
+	if allowed[payload.Error.Status] {
+		return payload.Error.Status
+	}
+	return "provider_error"
 }
 
 func flattenFCMData(payload map[string]any) map[string]string {

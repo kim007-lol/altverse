@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"unicode"
@@ -15,14 +16,21 @@ import (
 	"aureader/backend/pkg/media"
 )
 
+const (
+	MinFontScale     = 0.80
+	MaxFontScale     = 1.35
+	DefaultFontScale = 1.0
+)
+
 // InlineMediaOffloader converts an inline raster data-URI into an R2 bucket key.
 type InlineMediaOffloader func(ctx context.Context, filename, mime string, raw []byte) (string, error)
 
 type PanelInput struct {
-	Mode       string
-	Skin       string
-	SourceKind string
-	DocJSON    json.RawMessage
+	Mode               string
+	Skin               string
+	SourceKind         string
+	DocJSON            json.RawMessage
+	AllowHideWatermark bool
 }
 
 type NormalizedPanel struct {
@@ -56,9 +64,13 @@ var mediaKeys = map[string]bool{
 	"cohostmediaurl":  true,
 	"url":             true,
 	"r2key":           true,
-	"frontimage":      true,
-	"backimage":       true,
-	"coverimage":      true,
+	"frontimage":         true,
+	"backimage":          true,
+	"coverimage":         true,
+	"storyreplyimageurl": true,
+	"cardphotourl":       true,
+	"secondavatarurl":    true,
+	"matchavatarurl":     true,
 }
 
 var mediaSliceKeys = map[string]bool{
@@ -129,27 +141,60 @@ func ValidateAndNormalizePanel(ctx context.Context, in PanelInput, offloader Inl
 		doc = map[string]interface{}{}
 	}
 
+	// Author Pro may opt out of the default watermark; free accounts always carry the disclaimer.
+	hideWatermark := false
+	if in.AllowHideWatermark {
+		if v, ok := doc["showWatermark"].(bool); ok && !v {
+			hideWatermark = true
+		}
+		if v, ok := doc["show_watermark"].(bool); ok && !v {
+			hideWatermark = true
+		}
+	}
+
 	// Sanitize and enforce locked-prefix or clamped author watermark.
 	if wmRaw, ok := doc["watermark"]; ok {
 		wmStr, isStr := wmRaw.(string)
 		if !isStr {
 			return nil, errors.New("watermark panel harus berupa teks")
 		}
-		doc["watermark"] = sanitizeWatermark(wmStr)
+		if hideWatermark && strings.TrimSpace(wmStr) == "" {
+			doc["watermark"] = ""
+		} else {
+			doc["watermark"] = sanitizeWatermark(wmStr)
+		}
 	}
 	if wmTextRaw, ok := doc["watermarkText"]; ok {
 		wmStr, isStr := wmTextRaw.(string)
 		if !isStr {
 			return nil, errors.New("watermarkText panel harus berupa teks")
 		}
-		doc["watermarkText"] = sanitizeWatermark(wmStr)
+		if hideWatermark && strings.TrimSpace(wmStr) == "" {
+			doc["watermarkText"] = ""
+		} else {
+			doc["watermarkText"] = sanitizeWatermark(wmStr)
+		}
 	}
-	// Fiction disclaimer watermark cannot be suppressed via payload injection.
-	if _, hasShow := doc["showWatermark"]; hasShow {
-		doc["showWatermark"] = true
+	if hideWatermark {
+		doc["showWatermark"] = false
+		if _, hasShowSnake := doc["show_watermark"]; hasShowSnake {
+			doc["show_watermark"] = false
+		}
+	} else {
+		// Fiction disclaimer watermark cannot be suppressed by non-Pro accounts.
+		if _, hasShow := doc["showWatermark"]; hasShow {
+			doc["showWatermark"] = true
+		}
+		if _, hasShowSnake := doc["show_watermark"]; hasShowSnake {
+			doc["show_watermark"] = true
+		}
 	}
-	if _, hasShowSnake := doc["show_watermark"]; hasShowSnake {
-		doc["show_watermark"] = true
+
+	if err := normalizeDocFontScale(doc); err != nil {
+		return nil, err
+	}
+	if err := normalizeDocEmojiStyle(doc); err != nil {
+		return nil, err
 	}
 
 	castSet := make(map[string]struct{})
@@ -194,6 +239,56 @@ func ValidateAndNormalizePanel(ctx context.Context, in PanelInput, offloader Inl
 
 func bytesTrimSpace(b []byte) []byte {
 	return []byte(strings.TrimSpace(string(b)))
+}
+
+func normalizeDocFontScale(doc map[string]interface{}) error {
+	for _, key := range []string{"fontScale", "font_scale"} {
+		rawVal, exists := doc[key]
+		if !exists || rawVal == nil {
+			continue
+		}
+		num, ok := rawVal.(float64)
+		if !ok || math.IsNaN(num) || math.IsInf(num, 0) {
+			return errors.New("fontScale panel harus berupa angka yang valid")
+		}
+		if num < MinFontScale {
+			num = MinFontScale
+		} else if num > MaxFontScale {
+			num = MaxFontScale
+		}
+		clamped := math.Round(num*100) / 100
+		doc["fontScale"] = clamped
+		if key == "font_scale" {
+			delete(doc, "font_scale")
+		}
+	}
+	return nil
+}
+
+func normalizeDocEmojiStyle(doc map[string]interface{}) error {
+	for _, key := range []string{"emojiStyle", "emoji_style"} {
+		rawVal, exists := doc[key]
+		if !exists || rawVal == nil {
+			continue
+		}
+		str, ok := rawVal.(string)
+		if !ok {
+			return errors.New("emojiStyle panel harus berupa teks native atau ios")
+		}
+		norm := strings.ToLower(strings.TrimSpace(str))
+		switch norm {
+		case "", "native":
+			doc["emojiStyle"] = "native"
+		case "ios":
+			doc["emojiStyle"] = "ios"
+		default:
+			return fmt.Errorf("emojiStyle %q tidak didukung, gunakan native atau ios", str)
+		}
+		if key == "emoji_style" {
+			delete(doc, "emoji_style")
+		}
+	}
+	return nil
 }
 
 func sanitizeWatermark(raw string) string {
@@ -381,6 +476,18 @@ func sanitizeAny(
 		case "emails":
 			if len(typed) > 8 {
 				return nil, errors.New("maksimal 8 pesan email atau kerja dalam satu panel")
+			}
+		case "searchresults":
+			if len(typed) > 8 {
+				return nil, errors.New("maksimal 8 hasil pencarian dalam satu panel")
+			}
+		case "feedposts":
+			if len(typed) > 6 {
+				return nil, errors.New("maksimal 6 post beranda dalam satu panel")
+			}
+		case "suggestions":
+			if len(typed) > 8 {
+				return nil, errors.New("maksimal 8 saran pencarian dalam satu panel")
 			}
 		}
 		out := make([]interface{}, 0, len(typed))

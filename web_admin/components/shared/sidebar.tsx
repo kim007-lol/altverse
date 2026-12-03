@@ -60,23 +60,23 @@ export function Sidebar() {
   }
 
   return (
-    <aside className="flex h-screen w-60 flex-col border-r bg-card">
+    <aside className="flex w-full shrink-0 flex-col border-b bg-card md:h-dvh md:w-60 md:border-b-0 md:border-r">
       {/* Brand */}
-      <div className="flex h-16 items-center gap-2 border-b px-5">
+      <div className="flex h-12 shrink-0 items-center gap-2 border-b px-5 md:h-16">
         <BookOpen className="h-5 w-5 text-primary" />
-        <span className="font-bold text-lg leading-tight">AU Reader<br />
+        <span className="font-bold text-lg leading-tight">AltVerse<br />
           <span className="text-xs font-normal text-muted-foreground">Admin Panel</span>
         </span>
       </div>
 
       {/* Navigation */}
-      <nav className="flex-1 space-y-0.5 overflow-y-auto px-3 py-4">
+      <nav className="flex gap-1 overflow-x-auto px-3 py-2 md:block md:flex-1 md:space-y-0.5 md:overflow-x-hidden md:overflow-y-auto md:py-4">
         {nav.map(({ href, label, icon: Icon }) => (
           <Link
             key={href}
             href={href}
             className={cn(
-              "flex items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-colors",
+              "flex shrink-0 items-center gap-3 rounded-md px-3 py-2 text-sm font-medium whitespace-nowrap transition-colors",
               pathname === href
                 ? "bg-primary text-primary-foreground"
                 : "text-muted-foreground hover:bg-accent hover:text-foreground"
@@ -89,13 +89,13 @@ export function Sidebar() {
       </nav>
 
       {/* User + Logout */}
-      <div className="border-t px-4 py-3">
+      <div className="flex items-center justify-between gap-3 border-t px-4 py-2 md:block md:py-3">
         <p className="truncate text-xs font-medium">{user?.name}</p>
-        <p className="truncate text-xs text-muted-foreground">{user?.email}</p>
+        <p className="hidden truncate text-xs text-muted-foreground md:block">{user?.email}</p>
         <Button
           variant="ghost"
           size="sm"
-          className="mt-2 w-full justify-start gap-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+          className="w-auto shrink-0 justify-start gap-2 text-destructive hover:bg-destructive/10 md:mt-2 md:w-full"
           onClick={handleLogout}
         >
           <LogOut size={14} />

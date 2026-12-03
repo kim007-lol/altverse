@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_constants.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/utils/money_rules.dart';
 import '../../../core/utils/user_message.dart';
 import 'author_pro_screen.dart';
@@ -17,6 +18,7 @@ class WithdrawalScreen extends StatefulWidget {
 class _WithdrawalScreenState extends State<WithdrawalScreen> {
   List<dynamic> _withdrawals = [];
   bool _isLoading = true;
+  String? _loadError;
 
   // Aturan uang diambil dari settings platform di backend lewat MoneyRules
   // (GET /wallet). Nilai awal adalah fallback kanonik 80 / 1.000 / 20% yang
@@ -47,14 +49,33 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
   }
 
   Future<void> _loadWithdrawals() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
       final response = await ApiService.get(ApiConstants.withdrawals);
+      if (!mounted) return;
       setState(() {
-        _withdrawals = response.data?['data'] ?? [];
+        if (response.success && response.payload is List) {
+          _withdrawals = List<dynamic>.from(response.payload as List);
+          _loadError = null;
+        } else {
+          _loadError = AppStrings.current.tr(
+            'Failed to load withdrawal history. Check your connection and try again.',
+            'Riwayat penarikan belum berhasil dimuat. Periksa koneksi dan coba lagi.',
+          );
+        }
+        _isLoading = false;
       });
-    } catch (_) {}
-    setState(() => _isLoading = false);
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _loadError = AppStrings.current.tr(
+          'Failed to load withdrawal history. Check your connection and try again.',
+          'Riwayat penarikan belum berhasil dimuat. Periksa koneksi dan coba lagi.',
+        );
+      });
+    }
   }
 
   /// Rupiah bersih setelah potongan penarikan; harus sama dengan hitungan server.
@@ -69,6 +90,7 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
   }
 
   void _showWithdrawDialog() {
+    final s = context.strings;
     final user = context.read<AuthProvider>().user;
     final coins = user?['coins'] ?? 0;
     final amountController = TextEditingController();
@@ -104,30 +126,55 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                     ),
                   ),
                   const SizedBox(height: 16),
-                  Text('Tarik Dana', style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                  Text(s.withdrawalTitle, style: Theme.of(ctx).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
                   const SizedBox(height: 4),
-                  Text('Saldo tersedia: ${_formatNumber(coins)} Coins', style: TextStyle(color: Colors.grey[600])),
+                  Text(
+                    s.tr(
+                      'Available balance: ${_formatNumber(coins)} Coins',
+                      'Saldo tersedia: ${_formatNumber(coins)} Koin',
+                    ),
+                    style: TextStyle(color: Colors.grey[600]),
+                  ),
                   const SizedBox(height: 4),
-                  Text('Minimum penarikan: $_minWithdrawal Coins', style: const TextStyle(color: Colors.orange, fontSize: 12)),
+                  Text(
+                    s.tr(
+                      'Minimum withdrawal: $_minWithdrawal Coins',
+                      'Minimum penarikan: $_minWithdrawal Koin',
+                    ),
+                    style: const TextStyle(color: Colors.orange, fontSize: 12),
+                  ),
                   const SizedBox(height: 4),
-                  Text('Kurs: 1 Coin = Rp $_exchangeRate (${_isPro ? 'Author Pro, tanpa potongan' : 'Potongan platform $_feePercent%'})', style: const TextStyle(color: Colors.grey, fontSize: 12)),
+                  Text(
+                    s.tr(
+                      'Rate: 1 Coin = Rp $_exchangeRate (${_isPro ? 'Author Pro, 0% fee' : 'Platform fee $_feePercent%'})',
+                      'Kurs: 1 Koin = Rp $_exchangeRate (${_isPro ? 'Author Pro, tanpa potongan' : 'Potongan platform $_feePercent%'})',
+                    ),
+                    style: const TextStyle(color: Colors.grey, fontSize: 12),
+                  ),
                   const SizedBox(height: 20),
 
                   TextFormField(
                     controller: amountController,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
-                      labelText: 'Jumlah Coin',
+                      labelText: s.withdrawalAmountLabel,
                       hintText: 'Min. $_minWithdrawal',
                       prefixIcon: const Icon(Icons.monetization_on),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                       suffixText: estimatedIdr > 0 ? '≈ Rp ${_formatNumber(estimatedIdr)}' : null,
                     ),
                     validator: (v) {
-                      if (v == null || v.isEmpty) return 'Wajib diisi';
+                      if (v == null || v.isEmpty) return s.requiredField;
                       final amount = int.tryParse(v) ?? 0;
-                      if (amount < _minWithdrawal) return 'Minimum $_minWithdrawal Coins';
-                      if (amount > coins) return 'Saldo tidak cukup';
+                      if (amount < _minWithdrawal) {
+                        return s.tr(
+                          'Minimum $_minWithdrawal Coins',
+                          'Minimum $_minWithdrawal Koin',
+                        );
+                      }
+                      if (amount > coins) {
+                        return s.tr('Insufficient balance', 'Saldo tidak cukup');
+                      }
                       return null;
                     },
                     onChanged: (v) {
@@ -140,12 +187,15 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                   TextFormField(
                     controller: bankNameController,
                     decoration: InputDecoration(
-                      labelText: 'Nama Bank',
-                      hintText: 'BCA, BNI, Mandiri, BRI, dll',
+                      labelText: s.withdrawalBankNameLabel,
+                      hintText: s.tr(
+                        'BCA, BNI, Mandiri, BRI, etc.',
+                        'BCA, BNI, Mandiri, BRI, dll',
+                      ),
                       prefixIcon: const Icon(Icons.account_balance),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Wajib diisi' : null,
+                    validator: (v) => (v == null || v.isEmpty) ? s.requiredField : null,
                   ),
                   const SizedBox(height: 12),
 
@@ -153,22 +203,22 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                     controller: bankAccountController,
                     keyboardType: TextInputType.number,
                     decoration: InputDecoration(
-                      labelText: 'Nomor Rekening',
+                      labelText: s.withdrawalAccountNumberLabel,
                       prefixIcon: const Icon(Icons.numbers),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Wajib diisi' : null,
+                    validator: (v) => (v == null || v.isEmpty) ? s.requiredField : null,
                   ),
                   const SizedBox(height: 12),
 
                   TextFormField(
                     controller: bankHolderController,
                     decoration: InputDecoration(
-                      labelText: 'Nama Pemilik Rekening',
+                      labelText: s.withdrawalAccountHolderLabel,
                       prefixIcon: const Icon(Icons.person),
                       border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    validator: (v) => (v == null || v.isEmpty) ? 'Wajib diisi' : null,
+                    validator: (v) => (v == null || v.isEmpty) ? s.requiredField : null,
                   ),
                   const SizedBox(height: 20),
 
@@ -193,9 +243,9 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                               Row(
                                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                                 children: [
-                                  const Text(
-                                    'Nilai Bruto',
-                                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                                  Text(
+                                    s.tr('Gross Value', 'Nilai Bruto'),
+                                    style: const TextStyle(fontSize: 12, color: Colors.grey),
                                   ),
                                   Text(
                                     'Rp ${_formatNumber(grossIdr)}',
@@ -212,8 +262,14 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                                 children: [
                                   Text(
                                     _isPro
-                                        ? 'Potongan Platform (Author Pro 0%)'
-                                        : 'Potongan Platform ($_feePercent%)',
+                                        ? s.tr(
+                                            'Platform Fee (Author Pro 0%)',
+                                            'Potongan Platform (Author Pro 0%)',
+                                          )
+                                        : s.tr(
+                                            'Platform Fee ($_feePercent%)',
+                                            'Potongan Platform ($_feePercent%)',
+                                          ),
                                     style: const TextStyle(
                                       fontSize: 12,
                                       color: Colors.grey,
@@ -230,9 +286,9 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                                 ],
                               ),
                               const Divider(height: 16),
-                              const Text(
-                                'Dana Bersih Diterima',
-                                style: TextStyle(color: Colors.grey, fontSize: 12),
+                              Text(
+                                s.tr('Net Amount Received', 'Dana Bersih Diterima'),
+                                style: const TextStyle(color: Colors.grey, fontSize: 12),
                               ),
                               const SizedBox(height: 4),
                               Text(
@@ -268,7 +324,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                         foregroundColor: Colors.white,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                       ),
-                      child: const Text('Ajukan Penarikan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      child: Text(
+                        s.withdrawalSubmitAction,
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
                     ),
                   ),
                 ],
@@ -319,7 +378,15 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
       if (response.success) {
         context.read<AuthProvider>().refreshProfile();
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Permintaan penarikan berhasil dikirim!'), backgroundColor: Colors.green),
+          SnackBar(
+            content: Text(
+              AppStrings.current.tr(
+                'Withdrawal request submitted!',
+                'Permintaan penarikan berhasil dikirim!',
+              ),
+            ),
+            backgroundColor: Colors.green,
+          ),
         );
         _loadWithdrawals();
       } else {
@@ -340,16 +407,17 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
     final user = context.watch<AuthProvider>().user;
     final coins = user?['coins'] ?? 0;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Penarikan Dana')),
+      appBar: AppBar(title: Text(s.withdrawalTitle)),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: coins >= _minWithdrawal ? _showWithdrawDialog : null,
         backgroundColor: coins >= _minWithdrawal ? Colors.green : Colors.grey,
         icon: const Icon(Icons.account_balance_wallet),
-        label: const Text('Tarik Dana'),
+        label: Text(s.withdrawalTitle),
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -362,6 +430,16 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
               child: ListView(
                 padding: const EdgeInsets.all(16),
                 children: [
+                  if (_loadError != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 16),
+                      child: Column(
+                        children: [
+                          Text(_loadError!, textAlign: TextAlign.center),
+                          TextButton(onPressed: _loadWithdrawals, child: Text(s.retry)),
+                        ],
+                      ),
+                    ),
                   // ── Balance Card ──
                   Container(
                     width: double.infinity,
@@ -384,7 +462,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Saldo Coin', style: TextStyle(color: Colors.white70, fontSize: 14)),
+                        Text(
+                          s.withdrawalAvailableBalance,
+                          style: const TextStyle(color: Colors.white70, fontSize: 14),
+                        ),
                         const SizedBox(height: 8),
                         Row(
                           children: [
@@ -395,7 +476,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                               style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold),
                             ),
                             const SizedBox(width: 8),
-                            const Text('Coins', style: TextStyle(color: Colors.white70, fontSize: 16)),
+                            Text(
+                              s.tr('Coins', 'Koin'),
+                              style: const TextStyle(color: Colors.white70, fontSize: 16),
+                            ),
                           ],
                         ),
                         const SizedBox(height: 12),
@@ -406,7 +490,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                             borderRadius: BorderRadius.circular(20),
                           ),
                           child: Text(
-                            'Setara Rp ${_formatNumber(_netIdr(coins))}',
+                            s.tr(
+                              'Equivalent to Rp ${_formatNumber(_netIdr(coins))}',
+                              'Setara Rp ${_formatNumber(_netIdr(coins))}',
+                            ),
                             style: const TextStyle(color: Colors.white, fontSize: 13),
                           ),
                         ),
@@ -451,8 +538,14 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                           Expanded(
                             child: Text(
                               _isPro
-                                  ? 'Author Pro Aktif: Royalti episode 100% dan bebas potongan penarikan (0%). Ketuk untuk detail durasi.'
-                                  : 'Akun Free dikenakan potongan $_feePercent% saat tarik dana. Ketuk di sini untuk Upgrade ke Author Pro (Potongan 0% via QRIS himstore).',
+                                  ? s.tr(
+                                      'Author Pro Active: 100% episode royalties and 0% withdrawal fee. Tap for plan details.',
+                                      'Author Pro Aktif: Royalti episode 100% dan bebas potongan penarikan (0%). Ketuk untuk detail durasi.',
+                                    )
+                                  : s.tr(
+                                      'Free accounts have a $_feePercent% withdrawal fee. Tap here to Upgrade to Author Pro (0% fee via QRIS himstore).',
+                                      'Akun Free dikenakan potongan $_feePercent% saat tarik dana. Ketuk di sini untuk Upgrade ke Author Pro (Potongan 0% via QRIS himstore).',
+                                    ),
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.4,
@@ -482,7 +575,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
-                              'Minimum penarikan $_minWithdrawal Coins. Kamu butuh ${_minWithdrawal - coins} Coins lagi.',
+                              s.tr(
+                                'Minimum withdrawal is $_minWithdrawal Coins. You need ${_minWithdrawal - coins} more Coins.',
+                                'Minimum penarikan $_minWithdrawal Coins. Kamu butuh ${_minWithdrawal - coins} Coins lagi.',
+                              ),
                               style: const TextStyle(color: Colors.orange, fontSize: 13),
                             ),
                           ),
@@ -492,23 +588,34 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
                   ],
 
                   const SizedBox(height: 24),
-                  Text('Riwayat Penarikan', style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold)),
+                  Text(
+                    s.withdrawalHistoryTitle,
+                    style: theme.textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
+                  ),
                   const SizedBox(height: 12),
 
                   if (_withdrawals.isEmpty)
-                    const Center(child: Padding(
-                      padding: EdgeInsets.all(32),
-                      child: Text('Belum ada riwayat penarikan', style: TextStyle(color: Colors.grey)),
-                    ))
+                    Center(
+                      child: Padding(
+                        padding: const EdgeInsets.all(32),
+                        child: Text(
+                          s.tr(
+                            'No withdrawal history yet',
+                            'Belum ada riwayat penarikan',
+                          ),
+                          style: const TextStyle(color: Colors.grey),
+                        ),
+                      ),
+                    )
                   else
-                    ..._withdrawals.map((w) => _buildWithdrawalTile(w)),
+                    ..._withdrawals.map((w) => _buildWithdrawalTile(w, s)),
                 ],
               ),
             ),
     );
   }
 
-  Widget _buildWithdrawalTile(dynamic w) {
+  Widget _buildWithdrawalTile(dynamic w, AppStrings s) {
     final status = (w['status'] ?? '').toString();
     final statusColor = switch (status) {
       'completed' || 'success' => Colors.green,
@@ -517,10 +624,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
       _ => Colors.red,
     };
     final statusLabel = switch (status) {
-      'completed' || 'success' => 'Selesai',
-      'pending' => 'Menunggu',
-      'processing' => 'Diproses',
-      'rejected' || 'failed' => 'Ditolak',
+      'completed' || 'success' => s.tr('Completed', 'Selesai'),
+      'pending' => s.tr('Pending', 'Menunggu'),
+      'processing' => s.tr('Processing', 'Diproses'),
+      'rejected' || 'failed' => s.tr('Rejected', 'Ditolak'),
       _ => status.toString(),
     };
 
@@ -532,10 +639,15 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 12,
+              runSpacing: 8,
+              crossAxisAlignment: WrapCrossAlignment.center,
               children: [
-                Text('${_formatNumber(w['coins'] ?? w['amount_coins'] ?? 0)} Coins', style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+                Text(
+                  '${_formatNumber(w['coins'] ?? w['amount_coins'] ?? 0)} ${s.tr('Coins', 'Koin')}',
+                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                ),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                   decoration: BoxDecoration(
@@ -552,7 +664,10 @@ class _WithdrawalScreenState extends State<WithdrawalScreen> {
             if (w['notes'] != null && w['notes'].toString().isNotEmpty)
               Padding(
                 padding: const EdgeInsets.only(top: 4),
-                child: Text('Note: ${w['notes']}', style: const TextStyle(color: Colors.red, fontSize: 12)),
+                child: Text(
+                  s.tr('Note: ${w['notes']}', 'Catatan: ${w['notes']}'),
+                  style: const TextStyle(color: Colors.red, fontSize: 12),
+                ),
               ),
           ],
         ),

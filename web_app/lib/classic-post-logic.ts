@@ -17,10 +17,18 @@ import {
 } from "./classic-studio-logic.ts";
 
 export interface ClassicPostSkinMeta {
-  id: "twitter" | "threads_post" | "instagram" | "facebook" | "tiktok_post";
+  id:
+    | "twitter"
+    | "threads_post"
+    | "instagram"
+    | "facebook"
+    | "tiktok_post"
+    | "x_home";
   label: string;
   badge: string;
 }
+
+export const CLASSIC_MAX_FEED_POSTS = 6;
 
 export const CLASSIC_POST_SKINS: readonly ClassicPostSkinMeta[] = [
   { id: "twitter", label: "X / Twitter", badge: "X" },
@@ -28,6 +36,7 @@ export const CLASSIC_POST_SKINS: readonly ClassicPostSkinMeta[] = [
   { id: "instagram", label: "Instagram Feed", badge: "IG" },
   { id: "facebook", label: "Facebook Wall", badge: "FB" },
   { id: "tiktok_post", label: "TikTok Video", badge: "TikTok" },
+  { id: "x_home", label: "Beranda X (Multi-Post)", badge: "X Home" },
 ] as const;
 
 export interface ClassicPostPalette {
@@ -62,6 +71,10 @@ export const CLASSIC_POST_PALETTES: Record<
   tiktok_post: {
     light: { bg: "#0F0F12", cardBg: "#16161A", text: "#FFFFFF", subText: "#CBD5E1", accent: "#FE2C55", border: "#27272A" },
     dark: { bg: "#0F0F12", cardBg: "#16161A", text: "#FFFFFF", subText: "#CBD5E1", accent: "#FE2C55", border: "#27272A" },
+  },
+  x_home: {
+    light: { bg: "#FFFFFF", cardBg: "#FFFFFF", text: "#0F1419", subText: "#536471", accent: "#1D9BF0", border: "#EFF3F4" },
+    dark: { bg: "#000000", cardBg: "#16181C", text: "#E7E9EA", subText: "#71767B", accent: "#1D9BF0", border: "#2F3336" },
   },
 };
 
@@ -98,6 +111,22 @@ export interface ClassicPostMetrics {
   bookmarks: string;
 }
 
+export type ClassicXHomeTab = "for_you" | "following";
+
+export interface ClassicXHomeFeedPost {
+  id: string;
+  authorId: string;
+  authorName?: string;
+  handle?: string;
+  text: string;
+  time: string;
+  imageUrl?: string;
+  likes: string;
+  reposts: string;
+  comments: string;
+  views: string;
+}
+
 export interface ClassicNormalizedPostDoc {
   contactId: string;
   text: string;
@@ -112,6 +141,8 @@ export interface ClassicNormalizedPostDoc {
   quotePost?: ClassicQuotePostDoc;
   replies: ClassicPostReplyDoc[];
   repliesOnly: boolean;
+  tab: ClassicXHomeTab;
+  feedPosts: ClassicXHomeFeedPost[];
 }
 
 const POST_SKIN_ALIAS: Record<string, ClassicPostSkinMeta["id"]> = {
@@ -124,6 +155,7 @@ const POST_SKIN_ALIAS: Record<string, ClassicPostSkinMeta["id"]> = {
   ig_post: "instagram",
   facebook: "facebook",
   tiktok_post: "tiktok_post",
+  x_home: "x_home",
 };
 
 export function normalizePostSkin(raw?: string | null): ClassicPostSkinMeta["id"] {
@@ -225,6 +257,34 @@ export function extractPostDoc(docJson: ClassicPanelDocJson | Record<string, any
       ? Math.max(0, Math.min(photos.length - 1, Math.floor(carouselIdxRaw)))
       : 0;
 
+  const rawTab = typeof d.tab === "string" ? d.tab.trim().toLowerCase() : "";
+  const tab: ClassicXHomeTab = rawTab === "following" ? "following" : "for_you";
+
+  const rawFeedPosts = Array.isArray(d.feedPosts) ? d.feedPosts : [];
+  const feedPosts: ClassicXHomeFeedPost[] = rawFeedPosts
+    .filter((fp: unknown): fp is Record<string, any> =>
+      Boolean(fp && typeof fp === "object"),
+    )
+    .slice(0, CLASSIC_MAX_FEED_POSTS)
+    .map((fp, idx) => ({
+      id: String(fp.id || `fp_${idx + 1}`),
+      authorId: String(
+        fp.authorId || fp.characterId || fp.authorName || d.contactId || "c_lead",
+      ),
+      authorName: typeof fp.authorName === "string" ? fp.authorName : undefined,
+      handle: typeof fp.handle === "string" ? fp.handle : undefined,
+      text: String(fp.text || "").slice(0, CLASSIC_LIMITS.maxTextLen),
+      time: typeof fp.time === "string" && fp.time.trim() ? fp.time.trim() : "12m",
+      imageUrl:
+        typeof fp.imageUrl === "string"
+          ? rewriteMediaForSameOriginCapture(fp.imageUrl) || undefined
+          : undefined,
+      likes: formatCompactMetric(fp.likes ?? "412"),
+      reposts: formatCompactMetric(fp.reposts ?? "68"),
+      comments: formatCompactMetric(fp.comments ?? "19"),
+      views: formatCompactMetric(fp.views ?? "14.2K"),
+    }));
+
   return {
     contactId: String(d.contactId || d.characterId || "c_lead"),
     text,
@@ -245,6 +305,8 @@ export function extractPostDoc(docJson: ClassicPanelDocJson | Record<string, any
     quotePost,
     replies,
     repliesOnly: Boolean(d.repliesOnly),
+    tab,
+    feedPosts,
   };
 }
 
@@ -256,6 +318,45 @@ export function createStarterPostPanel(
 ): ClassicPanelRecord {
   const safeSkin = normalizePostSkin(skin);
   const first = cast[0] || { char_key: "c_lead", display_name: "Mahesa" };
+  const second = cast[1] || first;
+  const third = cast[2] || first;
+
+  const starterFeedPosts: ClassicXHomeFeedPost[] | undefined =
+    safeSkin === "x_home"
+      ? [
+          {
+            id: makeClassicUid("fp"),
+            authorId: first.char_key,
+            text: "Baru turun dari lobi dan langsung hujan deras. Ada yang masih di gedung?",
+            time: "4m",
+            likes: "328",
+            reposts: "42",
+            comments: "19",
+            views: "8.4K",
+          },
+          {
+            id: makeClassicUid("fp"),
+            authorId: second.char_key,
+            text: "Lucu aja orang yang paling lantang bilang gak peduli ternyata masih nonton story dalam 30 detik #AULokal",
+            time: "18m",
+            likes: "2.1K",
+            reposts: "418",
+            comments: "64",
+            views: "49.5K",
+          },
+          {
+            id: makeClassicUid("fp"),
+            authorId: third.char_key,
+            text: "Kopi ketiga hari ini. Tolong jangan ada revisi dadakan lagi jam 10 malam.",
+            time: "1h",
+            likes: "194",
+            reposts: "15",
+            comments: "11",
+            views: "5.2K",
+          },
+        ]
+      : undefined;
+
   return {
     client_uid: makeClassicUid("post"),
     sort_order: 1,
@@ -276,11 +377,14 @@ export function createStarterPostPanel(
       metrics: {
         likes: 12400,
         reposts: 3200,
-        comments: 418,
+        comments: 42,
         views: 185000,
         bookmarks: 890,
       },
       replies: [],
+      ...(safeSkin === "x_home"
+        ? { tab: "for_you", feedPosts: starterFeedPosts }
+        : {}),
     },
   };
 }

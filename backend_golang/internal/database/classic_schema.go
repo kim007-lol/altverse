@@ -174,6 +174,60 @@ func ensureClassicStudioSchema(db *gorm.DB) {
 				updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 			)`,
 		},
+		{
+			name: "cnt_universes",
+			sql: `CREATE TABLE IF NOT EXISTS cnt_universes (
+				id BIGSERIAL PRIMARY KEY,
+				author_id BIGINT NOT NULL REFERENCES usr_users(id) ON DELETE CASCADE,
+				name VARCHAR(160) NOT NULL,
+				premise TEXT NOT NULL DEFAULT '',
+				cover_url TEXT NOT NULL DEFAULT '',
+				created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				deleted_at TIMESTAMPTZ
+			)`,
+		},
+		{
+			name: "idx_cnt_universes_author_deleted",
+			sql:  `CREATE INDEX IF NOT EXISTS idx_cnt_universes_author_deleted ON cnt_universes (author_id, deleted_at)`,
+		},
+		{
+			name: "cnt_series_universe_pen_name",
+			sql: `ALTER TABLE cnt_series
+				ADD COLUMN IF NOT EXISTS universe_id BIGINT REFERENCES cnt_universes(id) ON DELETE SET NULL,
+				ADD COLUMN IF NOT EXISTS pen_name VARCHAR(120) NOT NULL DEFAULT ''`,
+		},
+		{
+			name: "idx_cnt_series_universe_id",
+			sql:  `CREATE INDEX IF NOT EXISTS idx_cnt_series_universe_id ON cnt_series (universe_id)`,
+		},
+		{
+			name: "cnt_universe_characters",
+			sql: `CREATE TABLE IF NOT EXISTS cnt_universe_characters (
+				id BIGSERIAL PRIMARY KEY,
+				universe_id BIGINT NOT NULL REFERENCES cnt_universes(id) ON DELETE CASCADE,
+				char_key VARCHAR(64) NOT NULL,
+				display_name VARCHAR(120) NOT NULL,
+				full_name VARCHAR(160),
+				handle VARCHAR(80),
+				avatar_r2_key TEXT,
+				avatar_color VARCHAR(24) NOT NULL DEFAULT '#D97706',
+				role_tag VARCHAR(60),
+				verified_tier VARCHAR(16) NOT NULL DEFAULT 'none',
+				is_protagonist BOOLEAN NOT NULL DEFAULT FALSE,
+				gender VARCHAR(24) NOT NULL DEFAULT 'unspecified',
+				default_theme VARCHAR(16) NOT NULL DEFAULT 'auto',
+				contact_aliases JSONB NOT NULL DEFAULT '{}'::jsonb,
+				sort_order INT NOT NULL DEFAULT 0,
+				created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+				UNIQUE (universe_id, char_key)
+			)`,
+		},
+		{
+			name: "idx_cnt_universe_characters_universe_sort",
+			sql:  `CREATE INDEX IF NOT EXISTS idx_cnt_universe_characters_universe_sort ON cnt_universe_characters (universe_id, sort_order, id)`,
+		},
 	}
 
 	for _, st := range statements {

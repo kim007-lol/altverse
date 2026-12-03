@@ -1,6 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:google_sign_in/google_sign_in.dart';
+
+import '../l10n/app_strings.dart';
+import 'api_service.dart';
 
 /// ─── GOOGLE SIGN-IN SEAM ────────────────────────────────────────────────────
 ///
@@ -74,15 +79,17 @@ abstract interface class GoogleAuthClient {
 
 /// Kegagalan Google Sign-In yang bukan pembatalan oleh user.
 class GoogleAuthFailure implements Exception {
-  final String message;
-  const GoogleAuthFailure(this.message);
+  final String _rawMessage;
+  const GoogleAuthFailure(this._rawMessage);
+
+  String get message =>
+      AppStrings.translateServerMessage(_rawMessage, ApiService.languageCode);
 
   @override
   String toString() => message;
 }
 
-/// Kunci env yang dibaca seam ini. `GOOGLE_CLIENT_ID` adalah satu-satunya
-/// sumber client id di sisi app; backend menyimpan pasangannya sendiri.
+/// Fallback client id dari bundle sebelum konfigurasi backend tersedia.
 const String googleClientIdEnvKey = 'GOOGLE_CLIENT_ID';
 
 /// Override debug-only: paksa tombol Google tetap tampil walau backend masih
@@ -130,12 +137,20 @@ bool get googleAuthButtonDebugOverride =>
 ///
 /// iOS belum diaktifkan: butuh `GoogleService-Info.plist` dan client id iOS.
 class GoogleSignInAuthClient implements GoogleAuthClient {
-  GoogleSignInAuthClient();
+  GoogleSignInAuthClient({
+    this.initializationTimeout = const Duration(seconds: 30),
+    this.authenticationTimeout = const Duration(seconds: 90),
+  });
+
+  final Duration initializationTimeout;
+  final Duration authenticationTimeout;
 
   bool _initialized = false;
   String? _initializedClientId;
   String? _serverClientIdOverride;
   Future<void>? _initFuture;
+  Future<GoogleSignInAccount>? _nativeAuthentication;
+  bool _requestInProgress = false;
 
   void updateServerClientId(String? clientId) {
     final trimmed = clientId?.trim();
@@ -149,7 +164,7 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
   }
 
   String? get _clientId =>
-      googleEnvValue(googleClientIdEnvKey) ?? _serverClientIdOverride;
+      _serverClientIdOverride ?? googleEnvValue(googleClientIdEnvKey);
 
   @override
   bool get isConfigured {
@@ -161,9 +176,15 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
   Future<String?> requestIdToken() async {
     final clientId = _clientId;
     if (clientId == null || !isConfigured) return null;
+    if (_requestInProgress || _nativeAuthentication != null) {
+      throw const GoogleAuthFailure(
+        'Proses Google sebelumnya belum selesai. Tutup pilihan akun jika masih terbuka, atau gunakan email dan kata sandi.',
+      );
+    }
+    _requestInProgress = true;
 
     try {
-      await _ensureInitialized(clientId);
+      await _ensureInitialized(clientId).timeout(initializationTimeout);
       if (!GoogleSignIn.instance.supportsAuthenticate()) {
         debugPrint('[google_auth] platform tidak mendukung authenticate()');
         throw const GoogleAuthFailure(
@@ -171,7 +192,23 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
         );
       }
 
-      final account = await GoogleSignIn.instance.authenticate();
+      final pending = GoogleSignIn.instance.authenticate();
+      _nativeAuthentication = pending;
+      void clearPending() {
+        if (identical(_nativeAuthentication, pending)) {
+          _nativeAuthentication = null;
+        }
+      }
+
+      // A Dart timeout cannot cancel Android's native account picker. Keep its
+      // operation guarded until completion; never start a second native call.
+      unawaited(
+        pending.then<void>(
+          (_) => clearPending(),
+          onError: (Object _, StackTrace _) => clearPending(),
+        ),
+      );
+      final account = await pending.timeout(authenticationTimeout);
       final token = account.authentication.idToken?.trim();
       if (token == null || token.isEmpty) {
         throw const GoogleAuthFailure(
@@ -180,10 +217,18 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
       }
       return token;
     } on GoogleSignInException catch (e) {
-      debugPrint('[google_auth] sign-in ${e.code}: ${e.description ?? ''}');
-      if (e.code == GoogleSignInExceptionCode.canceled ||
-          e.code == GoogleSignInExceptionCode.interrupted) {
+      final desc = (e.description ?? '').trim();
+      final lowerDesc = desc.toLowerCase();
+      debugPrint(
+        '[google_auth] sign-in ${e.code.name}${desc.isEmpty ? '' : ': $desc'}',
+      );
+      if (e.code == GoogleSignInExceptionCode.canceled) {
         return null;
+      }
+      if (e.code == GoogleSignInExceptionCode.interrupted) {
+        throw const GoogleAuthFailure(
+          'Proses login Google terputus. Silakan pilih akun lagi atau gunakan email dan kata sandi.',
+        );
       }
       if (e.code == GoogleSignInExceptionCode.clientConfigurationError ||
           e.code == GoogleSignInExceptionCode.providerConfigurationError) {
@@ -191,21 +236,33 @@ class GoogleSignInAuthClient implements GoogleAuthClient {
           'Konfigurasi Google Sign-In Android belum lengkap (periksa OAuth Client / SHA-1).',
         );
       }
+      if (lowerDesc.contains('no credential') ||
+          lowerDesc.contains('28444') ||
+          lowerDesc.contains('developer console') ||
+          lowerDesc.contains('cannot find a matching credential')) {
+        throw const GoogleAuthFailure(
+          'Akun Google tidak tersedia atau sertifikat SHA-1 / OAuth Android belum cocok. Pastikan akun Google aktif di perangkat, atau gunakan email dan kata sandi.',
+        );
+      }
       throw GoogleAuthFailure(
         'Gagal masuk dengan Google (${e.code.name}). Silakan coba lagi.',
       );
-    } on UnsupportedError catch (e) {
-      debugPrint('[google_auth] sign-in tidak didukung: $e');
+    } on TimeoutException {
+      throw const GoogleAuthFailure(
+        'Login Google belum selesai. Periksa koneksi, tutup pilihan akun jika masih terbuka, lalu coba lagi.',
+      );
+    } on UnsupportedError {
       throw const GoogleAuthFailure(
         'Login Google belum didukung pada perangkat ini.',
       );
     } on GoogleAuthFailure {
       rethrow;
-    } catch (e) {
-      debugPrint('[google_auth] sign-in gagal: $e');
+    } catch (_) {
       throw const GoogleAuthFailure(
         'Terjadi kendala saat membuka login Google. Silakan coba lagi.',
       );
+    } finally {
+      _requestInProgress = false;
     }
   }
 

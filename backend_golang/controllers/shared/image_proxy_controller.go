@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"aureader/backend/middleware"
 	"aureader/backend/pkg/cache"
 	"aureader/backend/pkg/media"
 	"aureader/backend/pkg/r2"
@@ -28,8 +29,9 @@ import (
 // tanpa itu reader mengunduh ulang seluruh halaman setiap kali bergeser, dan
 // seek pada musik episode tidak bisa dilayani sama sekali.
 type ImageProxyController struct {
-	store *r2.Client
-	lru   *cache.LRUCache
+	store             *r2.Client
+	lru               *cache.LRUCache
+	episodeMediaGuard episodeMediaGuard
 }
 
 // NewImageProxyController mengembalikan nil bila storage tidak dikonfigurasi,
@@ -120,6 +122,19 @@ func (h *ImageProxyController) Serve(c *gin.Context) {
 	}
 
 	ctx := c.Request.Context()
+	guarded := h.episodeMediaGuard != nil && needsEpisodeMediaGuard(key)
+	if guarded {
+		c.Header("Cache-Control", "private, no-store")
+		allowed, err := h.episodeMediaGuard(ctx, key, uint64(middleware.GetUserID(c)), middleware.GetUserRole(c) == "admin")
+		if err != nil {
+			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "image unavailable"})
+			return
+		}
+		if !allowed {
+			c.JSON(http.StatusNotFound, gin.H{"error": "image not found"})
+			return
+		}
+	}
 
 	// Metadata dulu: ETag + Last-Modified memungkinkan 304 tanpa membaca body,
 	// dan ukuran menentukan jalur (buffer vs stream).
@@ -138,7 +153,9 @@ func (h *ImageProxyController) Serve(c *gin.Context) {
 	c.Header("ETag", etag)
 	c.Header("Vary", "Accept-Encoding")
 	c.Header("Accept-Ranges", "bytes")
-	c.Header("Cache-Control", "public, max-age=86400, immutable")
+	if !guarded {
+		c.Header("Cache-Control", "public, max-age=86400, immutable")
+	}
 	if !head.LastModified.IsZero() {
 		c.Header("Last-Modified", head.LastModified.UTC().Format(http.TimeFormat))
 	}

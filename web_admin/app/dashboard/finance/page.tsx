@@ -49,29 +49,30 @@ function AuthenticatedProofImage({
   fallbackUrl?: string | null;
   alt: string;
 }) {
-  const [src, setSrc] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const identity = `${topupId}:${fallbackUrl ?? ""}`;
+  const [loaded, setLoaded] = useState<{ identity: string; url: string } | null>(null);
+  const [failedIdentity, setFailedIdentity] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
     let objectUrl: string | null = null;
-    setSrc(null);
-    setFailed(false);
 
     api
       .get(`/admin/topups/${topupId}/proof`, { responseType: "blob" })
       .then((res) => {
         if (!active) return;
         objectUrl = URL.createObjectURL(res.data);
-        setSrc(objectUrl);
+        setLoaded({ identity, url: objectUrl });
+        setFailedIdentity(null);
       })
       .catch(() => {
         if (!active) return;
         const resolved = resolveProofUrl(fallbackUrl);
         if (resolved) {
-          setSrc(resolved);
+          setLoaded({ identity, url: resolved });
+          setFailedIdentity(null);
         } else {
-          setFailed(true);
+          setFailedIdentity(identity);
         }
       });
 
@@ -79,7 +80,11 @@ function AuthenticatedProofImage({
       active = false;
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [topupId, fallbackUrl]);
+  }, [topupId, fallbackUrl, identity]);
+
+  const src = loaded?.identity === identity ? loaded.url : null;
+  const failed = failedIdentity === identity;
+  const [zoomed, setZoomed] = useState(false);
 
   if (failed) {
     return (
@@ -92,8 +97,72 @@ function AuthenticatedProofImage({
     return <Skeleton className="h-64 w-full" />;
   }
   return (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img src={src} alt={alt} className="max-h-[420px] w-auto object-contain" onError={() => setFailed(true)} />
+    <div className="w-full flex flex-col items-center gap-2 p-2">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={src}
+        alt={alt}
+        onClick={() => setZoomed(true)}
+        title="Klik untuk memperbesar bukti transfer"
+        className="max-h-[420px] w-auto object-contain cursor-zoom-in rounded-lg transition hover:opacity-95"
+        onError={() => setFailedIdentity(identity)}
+      />
+      <div className="flex items-center gap-3 text-[11px]">
+        <button
+          type="button"
+          onClick={() => setZoomed(true)}
+          className="text-primary hover:underline font-medium cursor-pointer"
+        >
+          Perbesar gambar
+        </button>
+        <a
+          href={src}
+          target="_blank"
+          rel="noreferrer"
+          className="inline-flex items-center gap-1 text-muted-foreground hover:text-foreground hover:underline"
+        >
+          <ExternalLink size={11} /> Buka di tab baru
+        </a>
+      </div>
+      {zoomed && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={alt}
+          onClick={() => setZoomed(false)}
+          className="fixed inset-0 z-[100] flex items-center justify-center bg-black/85 p-4 cursor-zoom-out"
+        >
+          <div
+            className="relative max-h-[92vh] max-w-[92vw] flex flex-col items-center gap-2"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={src}
+              alt={alt}
+              className="max-h-[85vh] max-w-[90vw] object-contain rounded-lg shadow-2xl bg-black/40"
+            />
+            <div className="flex items-center gap-3">
+              <a
+                href={src}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1 rounded-md bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25"
+              >
+                <ExternalLink size={12} /> Buka tab baru
+              </a>
+              <button
+                type="button"
+                onClick={() => setZoomed(false)}
+                className="rounded-md bg-white/15 px-3 py-1.5 text-xs font-medium text-white hover:bg-white/25 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -167,7 +236,7 @@ function resolveProofUrl(raw?: string | null): string | null {
       return trimmed;
     }
   }
-  return trimmed;
+  return null;
 }
 
 function formatIDR(n: number) {
@@ -259,13 +328,19 @@ export default function FinancePage() {
   const processTopupMut = useMutation({
     mutationFn: ({ id, approved }: { id: number; approved: boolean }) =>
       api.post(`/admin/topups/${id}/process`, { approved }),
-    onSuccess: (_, { approved }) => {
+    onSuccess: async (_, { approved, id }) => {
+      // Patch every cached filter immediately; an old pending row must not
+      // offer a second approval while the background fetch is in flight.
+      qc.setQueriesData<{ data: TopUpRow[]; meta: PageMeta }>({ queryKey: ["admin-topups"] }, (old) => old ? {
+        ...old,
+        data: old.data.map((row) => row.id === id ? { ...row, status: approved ? "success" as const : "failed" as const } : row),
+      } : old);
       toast.success(
         approved
           ? "Pembayaran QRIS disetujui dan otomatis diaktifkan ke akun user"
           : "Pesanan pembayaran QRIS ditolak"
       );
-      qc.invalidateQueries({ queryKey: ["admin-topups"] });
+      await qc.invalidateQueries({ queryKey: ["admin-topups"] });
       qc.invalidateQueries({ queryKey: ["admin-topup-detail"] });
       qc.invalidateQueries({ queryKey: ["finance-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-overview"] });
@@ -934,6 +1009,13 @@ export default function FinancePage() {
         confirmLabel={confirmTopup?.approved ? "Ya, Setujui & Aktifkan" : "Ya, Tolak Pesanan"}
         destructive={!confirmTopup?.approved}
         isPending={processTopupMut.isPending}
+        requireCheckLabel={
+          confirmTopup?.approved
+            ? `Saya sudah memeriksa bukti transfer untuk ${confirmTopup.item.order_id} dan memastikan nominal ${formatIDR(
+                confirmTopup.item.amount_idr
+              )} telah masuk.`
+            : undefined
+        }
         onConfirm={() => {
           if (!confirmTopup) return;
           processTopupMut.mutate({ id: confirmTopup.item.id, approved: confirmTopup.approved });

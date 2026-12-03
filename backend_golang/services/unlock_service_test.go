@@ -20,7 +20,7 @@ func (f *fakeUnlockRepo) IsUnlocked(userID, episodeID uint64) (bool, error) {
 	return f.unlockedMap[key], nil
 }
 
-func (f *fakeUnlockRepo) Unlock(userID, episodeID, authorID uint64, priceCoins int) error {
+func (f *fakeUnlockRepo) Unlock(userID, episodeID, _ uint64, authorID uint64, priceCoins int) error {
 	key := string(rune(userID)) + ":" + string(rune(episodeID))
 	if f.unlockedMap[key] {
 		return repositories.ErrAlreadyUnlocked
@@ -37,6 +37,7 @@ func (f *fakeUnlockRepo) Unlock(userID, episodeID, authorID uint64, priceCoins i
 type fakeUnlockEpRepo struct {
 	repositories.EpisodeRepository
 	priceCoins int
+	status     string
 }
 
 func (f *fakeUnlockEpRepo) FindByID(id uint64) (*models.Episode, error) {
@@ -50,25 +51,54 @@ func (f *fakeUnlockEpRepo) FindByID(id uint64) (*models.Episode, error) {
 	if id == 999 {
 		price = 0 // Free
 	}
+	status := f.status
+	if status == "" {
+		status = "published"
+	}
 	return &models.Episode{
 		ID:         id,
 		SeriesID:   1,
 		Title:      "Episode Test",
 		PriceCoins: price,
-		Status:     "published",
+		Status:     status,
 	}, nil
 }
 
 type fakeUnlockSeriesRepo struct {
 	repositories.SeriesRepository
+	status string
 }
 
 func (f *fakeUnlockSeriesRepo) FindByID(id uint64) (*models.Series, error) {
+	status := f.status
+	if status == "" {
+		status = "ongoing"
+	}
 	return &models.Series{
 		ID:       id,
 		AuthorID: 42,
-		Status:   "published",
+		Status:   status,
 	}, nil
+}
+
+func TestUnlockRequiresAnAvailableEpisodeAndSeries(t *testing.T) {
+	for _, tc := range []struct{ episode, series string }{
+		{"draft", "ongoing"},
+		{"scheduled", "ongoing"},
+		{"published", "draft"},
+	} {
+		t.Run(tc.episode+"/"+tc.series, func(t *testing.T) {
+			coins := map[uint64]int{7: 50, 42: 100}
+			payments := &fakeUnlockRepo{unlockedMap: make(map[string]bool), coins: coins}
+			svc := NewUnlockService(payments, &fakeUnlockEpRepo{status: tc.episode}, &fakeUnlockSeriesRepo{status: tc.series}, &fakeUnlockUserRepo{coins: coins}, nil, nil)
+			if result, err := svc.Unlock(7, 100); result != nil || !errors.Is(err, errorhandler.ErrNotFound) {
+				t.Fatalf("unavailable purchase: result=%+v err=%v", result, err)
+			}
+			if coins[7] != 50 || coins[42] != 100 || len(payments.unlockedMap) != 0 {
+				t.Fatal("blocked purchase changed wallet or access")
+			}
+		})
+	}
 }
 
 type fakeUnlockUserRepo struct {

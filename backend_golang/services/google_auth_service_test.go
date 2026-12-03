@@ -462,7 +462,7 @@ func TestLoginWithGoogleExistingLinkButUserGone(t *testing.T) {
 	store.seed(googleauth.ProviderGoogle, gaSub, 999)
 
 	svc := perakitAuthService(repo, store)
-	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	appErr := codeAppError(t, err)
 	if appErr.Code != 401 {
 		t.Errorf("status = %d, ingin 401", appErr.Code)
@@ -482,7 +482,7 @@ func TestLoginWithGoogleSuspendedUserRejected(t *testing.T) {
 	store.seed(googleauth.ProviderGoogle, gaSub, victim.ID)
 
 	svc := perakitAuthService(repo, store)
-	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if code := codeAppError(t, err).Code; code != 401 {
 		t.Errorf("status = %d, ingin 401 untuk akun nonaktif", code)
 	}
@@ -507,6 +507,8 @@ func TestLoginWithGoogleCreatesReaderAccount(t *testing.T) {
 		Name:           "  Pembaca Altverse  ",
 		AvatarURL:      "https://lh3.googleusercontent.com/a/avatar",
 		EmailVerified:  true,
+		TosAccepted:    true,
+		AgeConfirmed:   true,
 	})
 	if err != nil {
 		t.Fatalf("kasus (b) gagal: %v", err)
@@ -566,7 +568,7 @@ func TestLoginWithGoogleDefaultNameWhenProfileIncomplete(t *testing.T) {
 
 	repo := newGAUserRepo()
 	svc := perakitAuthService(repo, newGASocialStore())
-	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if err != nil {
 		t.Fatalf("login gagal: %v", err)
 	}
@@ -588,7 +590,7 @@ func TestLoginWithGooglePasswordIsUnusablePlainPassword(t *testing.T) {
 	repo := newGAUserRepo()
 	svc := NewAuthService(repo, WithSocialAccountStore(newGASocialStore())) // bcrypt asli (default hasher)
 
-	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if err != nil {
 		t.Fatalf("login gagal: %v", err)
 	}
@@ -698,7 +700,7 @@ func TestLoginWithGoogleFlagOnStillRefusesSuspendedEmailOwner(t *testing.T) {
 	store := newGASocialStore()
 	svc := perakitAuthService(repo, store)
 
-	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if code := codeAppError(t, err).Code; code != 401 {
 		t.Errorf("status = %d, ingin 401", code)
 	}
@@ -715,7 +717,7 @@ func TestLoginWithGoogleRequiresStore(t *testing.T) {
 	pasangConfig(t, configGoogle())
 
 	svc := NewAuthService(newGAUserRepo(), WithPasswordHasher(func(p string) (string, error) { return "hash:" + p, nil }))
-	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if code := codeAppError(t, err).Code; code != 503 {
 		t.Errorf("status = %d, ingin 503 saat store tautan belum dirangkai", code)
 	}
@@ -776,7 +778,7 @@ func TestLoginWithGoogleRepositoryFailuresAreFiveHundred(t *testing.T) {
 	store = newGASocialStore()
 	store.createErr = boom
 	svc = perakitAuthService(repo, store)
-	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if codeAppError(t, err).Code != 500 {
 		t.Errorf("create tautan gagal: status salah")
 	}
@@ -789,7 +791,7 @@ func TestLoginWithGoogleRepositoryFailuresAreFiveHundred(t *testing.T) {
 }
 
 func mustLogin(svc AuthService) error {
-	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	return err
 }
 
@@ -899,7 +901,7 @@ func TestGoogleAuthServiceSignInMapsFieldsAndErrors(t *testing.T) {
 		JWTSecret: config.App.JWTSecret, JWTAccessExpMinutes: 15, JWTRefreshExpDays: 7, GoogleClientID: gaWebClientID,
 	}, perakitAuthService(repo, store), WithGoogleVerifier(verifier))
 
-	result, err := svc.SignInWithIDToken(context.Background(), "id-token-dari-sdk")
+	result, err := svc.(*googleAuthService).SignInWithConsent(context.Background(), "id-token-dari-sdk", GoogleSignupConsent{TosAccepted: true, AgeConfirmed: true})
 	if err != nil {
 		t.Fatalf("signIn gagal: %v", err)
 	}
@@ -1042,7 +1044,10 @@ func TestGoogleAuthServiceCompleteAuthorizationUsesRecordedNonce(t *testing.T) {
 	}
 	flow := &gaOAuthFlow{tokens: &googleauth.TokenResponse{IDToken: "id-token-hasil-callback"}}
 	verifier := &gaVerifier{identity: gaIdentity(gaEmail, gaSub, "Pembaca", "")}
-	svc := NewGoogleAuthService(configGoogle(), perakitAuthService(newGAUserRepo(), newGASocialStore()),
+	repo, store := newGAUserRepo(), newGASocialStore()
+	owner := repo.seed(&models.User{Name: "Pembaca", Email: gaEmail, Role: "reader"})
+	store.seed(googleauth.ProviderGoogle, gaSub, owner.ID)
+	svc := NewGoogleAuthService(configGoogle(), perakitAuthService(repo, store),
 		WithGoogleVerifier(verifier), WithGoogleOAuth(flow, states))
 
 	result, err := svc.CompleteAuthorization(context.Background(), "KODE-CALLBACK", stateKey)
@@ -1190,7 +1195,7 @@ func TestLoginWithGoogleAtomicCreatePersistsUserAndLink(t *testing.T) {
 	store := newGATxSocialStore(repo)
 	svc := perakitAuthService(repo, store)
 
-	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, Name: "Pembaca", EmailVerified: true})
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, Name: "Pembaca", EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if err != nil {
 		t.Fatalf("kasus (b) lewat transaksi gagal: %v", err)
 	}
@@ -1221,7 +1226,7 @@ func TestLoginWithGoogleAtomicCreateRollsBackOnLinkFailure(t *testing.T) {
 	store.txErr = errors.New("duplicate key uq_social_accounts_provider_sub")
 	svc := perakitAuthService(repo, store)
 
-	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if codeAppError(t, err).Code != 500 {
 		t.Errorf("status = %d, ingin 500", codeAppError(t, err).Code)
 	}
@@ -1249,7 +1254,7 @@ func TestLoginWithGoogleConcurrentSameSubUsesWinnerLink(t *testing.T) {
 	store.raceWinner = &models.User{ID: 55, Name: "Pemenang", Email: gaEmail, Password: "hash:x", Role: "reader"}
 	svc := perakitAuthService(repo, store)
 
-	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	result, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if err != nil {
 		t.Fatalf("balapan sub sama seharusnya masuk lewat tautan pemenang: %v", err)
 	}
@@ -1274,7 +1279,7 @@ func TestLoginWithGoogleConcurrentSameSubSuspendedWinnerRejected(t *testing.T) {
 	store.raceWinner = &models.User{ID: 56, Name: "Dinonaktifkan", Email: gaEmail, Password: "hash:x", Role: "reader", DeletedAt: &now}
 	svc := perakitAuthService(repo, store)
 
-	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true})
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{ProviderUserID: gaSub, Email: gaEmail, EmailVerified: true, TosAccepted: true, AgeConfirmed: true})
 	if codeAppError(t, err).Code != 401 {
 		t.Errorf("status = %d, ingin 401 untuk pemenang yang dinonaktifkan", codeAppError(t, err).Code)
 	}
@@ -1337,5 +1342,42 @@ func TestLinkGoogleAndStatusLifecycle(t *testing.T) {
 	})
 	if code := codeAppError(t, err).Code; code != 409 {
 		t.Fatalf("konflik sub kedua pada user sama harus 409, dapat %d", code)
+	}
+}
+
+func TestLoginWithGoogleNormalizesEmailAndMarksSignupRequired(t *testing.T) {
+	pasangConfig(t, configGoogle())
+	repo := newGAUserRepo()
+	store := newGASocialStore()
+	svc := NewAuthService(repo, WithSocialAccountStore(store))
+
+	// Unregistered Google account on explicit Login returns 403 signup_required.
+	signupFalse := false
+	_, err := svc.LoginWithGoogle(GoogleLoginInput{
+		ProviderUserID: "sub-unregistered",
+		Email:          "Reader@Example.COM",
+		EmailVerified:  true,
+		Signup:         &signupFalse,
+	})
+	if appErr := codeAppError(t, err); appErr.Code != 403 || appErr.ErrorCode != "signup_required" {
+		t.Fatalf("expected 403 signup_required, got code=%d errorCode=%q", appErr.Code, appErr.ErrorCode)
+	}
+
+	// Register via password normalizes stored email to lowercase and allows mixed-case Login.
+	user, _, err := svc.Register(RegisterInput{
+		Name:         "Case User",
+		Email:        " MixedCase@Altverse.Test ",
+		Password:     "password123",
+		TosAccepted:  true,
+		AgeConfirmed: true,
+	})
+	if err != nil {
+		t.Fatalf("Register failed: %v", err)
+	}
+	if user.Email != "mixedcase@altverse.test" {
+		t.Fatalf("stored Email = %q, want lowercase", user.Email)
+	}
+	if _, _, err := svc.Login(LoginInput{Email: "MIXEDCASE@altverse.test", Password: "password123"}); err != nil {
+		t.Fatalf("case-insensitive Login failed: %v", err)
 	}
 }

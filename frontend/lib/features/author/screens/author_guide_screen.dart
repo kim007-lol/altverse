@@ -1,5 +1,6 @@
 // author_guide_screen.dart
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/utils/money_rules.dart';
 
 class AuthorGuideScreen extends StatelessWidget {
@@ -8,10 +9,11 @@ class AuthorGuideScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
-      appBar: AppBar(title: const Text('Author Guide'), backgroundColor: theme.scaffoldBackgroundColor, elevation: 0),
+      appBar: AppBar(title: Text(s.authorGuideTitle), backgroundColor: theme.scaffoldBackgroundColor, elevation: 0),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
         child: Column(
@@ -43,18 +45,21 @@ class AuthorGuideScreen extends StatelessWidget {
                         child: const Icon(Icons.school_outlined, color: Colors.white, size: 28),
                       ),
                       const SizedBox(width: 12),
-                      const Expanded(
+                      Expanded(
                         child: Text(
-                          'Panduan Author',
-                          style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
+                          s.authorGuideTitle,
+                          style: const TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold),
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Pelajari sistem tier, benefit, dan cara memaksimalkan potensi Anda sebagai author di AU Reader',
-                    style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
+                  Text(
+                    s.tr(
+                      'Learn about the tier system, benefits, and how to maximize your potential as an author on AltVerse',
+                      'Pelajari sistem tier, benefit, dan cara memaksimalkan potensi Anda sebagai author di AltVerse',
+                    ),
+                    style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
                   ),
                 ],
               ),
@@ -62,36 +67,52 @@ class AuthorGuideScreen extends StatelessWidget {
             const SizedBox(height: 24),
 
             // Quick Navigation
-            _buildSectionTitle('Quick Navigation', Icons.explore_outlined, theme.primaryColor),
+            _buildSectionTitle(
+              s.tr('Quick Navigation', 'Navigasi Cepat'),
+              Icons.explore_outlined,
+              theme.primaryColor,
+            ),
             const SizedBox(height: 12),
             _buildQuickNavCard(
               context,
-              'Sistem Tier',
-              'Pelajari 4 level tier dan cara naik tier',
+              s.tr('Tier System', 'Sistem Tier'),
+              s.tr(
+                'Learn about the 4 tier levels and how to level up',
+                'Pelajari 4 level tier dan cara naik tier',
+              ),
               Icons.military_tech_outlined,
               Colors.amber,
               () => _scrollToSection(context, _tierSystemKey),
             ),
             _buildQuickNavCard(
               context,
-              'Benefit per Tier',
-              'Lihat fitur eksklusif setiap tier',
+              s.tr('Benefits by Tier', 'Benefit per Tier'),
+              s.tr(
+                'See exclusive features for each tier',
+                'Lihat fitur eksklusif setiap tier',
+              ),
               Icons.card_giftcard_outlined,
               Colors.purple,
               () => _scrollToSection(context, _benefitsKey),
             ),
             _buildQuickNavCard(
               context,
-              'Cara Naik Tier',
-              'Tips dan strategi untuk upgrade tier',
+              s.tr('How to Level Up', 'Cara Naik Tier'),
+              s.tr(
+                'Tips and strategies to upgrade your tier',
+                'Tips dan strategi untuk upgrade tier',
+              ),
               Icons.trending_up_outlined,
               Colors.green,
               () => _scrollToSection(context, _tipsKey),
             ),
             _buildQuickNavCard(
               context,
-              'Monetisasi',
-              'Cara menghasilkan uang dari karya Anda',
+              s.tr('Monetization', 'Monetisasi'),
+              s.tr(
+                'How to earn money from your stories',
+                'Cara menghasilkan uang dari karya Anda',
+              ),
               Icons.monetization_on_outlined,
               Colors.orange,
               () => _scrollToSection(context, _monetizationKey),
@@ -99,12 +120,20 @@ class AuthorGuideScreen extends StatelessWidget {
             const SizedBox(height: 32),
 
             // Tier System Section
-            _buildSectionTitle('Sistem Tier Author', Icons.military_tech_outlined, Colors.amber, key: _tierSystemKey),
+            _buildSectionTitle(
+              s.tr('Author Tier System', 'Sistem Tier Author'),
+              Icons.military_tech_outlined,
+              Colors.amber,
+              key: _tierSystemKey,
+            ),
             const SizedBox(height: 12),
             _buildInfoCard(
               theme,
-              'Apa itu Tier System?',
-              'Sistem tier adalah sistem penghargaan yang memberikan pengakuan dan benefit khusus kepada author berdasarkan performa dan pencapaian mereka. Semakin aktif dan sukses, semakin tinggi tier Anda!',
+              s.tr('What is the Tier System?', 'Apa itu Tier System?'),
+              s.tr(
+                'The tier system is a recognition program that rewards authors with special benefits based on performance and achievements. The more active and successful you are, the higher your tier!',
+                'Sistem tier adalah sistem penghargaan yang memberikan pengakuan dan benefit khusus kepada author berdasarkan performa dan pencapaian mereka. Semakin aktif dan sukses, semakin tinggi tier Anda!',
+              ),
               Icons.info_outline,
               Colors.blue,
             ),
@@ -113,137 +142,293 @@ class AuthorGuideScreen extends StatelessWidget {
             // Tier Cards
             _buildTierCard(
               theme,
+              s,
               'Bronze',
               Icons.local_fire_department_outlined,
-              'Tier Awal',
+              s.tr('Starter Tier', 'Tier Awal'),
               const Color(0xFFCD7F32),
               [
-                'Tier default untuk semua author baru',
-                'Akses dasar untuk membuat dan publish series',
-                'Tidak ada requirement khusus',
+                s.tr(
+                  'Default tier for all new authors',
+                  'Tier default untuk semua author baru',
+                ),
+                s.tr(
+                  'Basic access to create and publish series',
+                  'Akses dasar untuk membuat dan publish series',
+                ),
+                s.tr('No special requirements', 'Tidak ada requirement khusus'),
               ],
               [],
             ),
             _buildTierCard(
               theme,
+              s,
               'Silver',
               Icons.bolt_outlined,
-              'Tier Menengah',
+              s.tr('Intermediate Tier', 'Tier Menengah'),
               const Color(0xFFC0C0C0),
-              ['100+ Followers', '100+ Total Views'],
               [
-                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
-                (Icons.brush_rounded, Colors.purple, 'Bisa customize banner profile'),
+                s.tr('100+ Followers', '100+ Pengikut'),
+                s.tr('100+ Total Views', '100+ Total Tayangan'),
+              ],
+              [
+                (
+                  Icons.palette_rounded,
+                  Colors.pink,
+                  s.tr('Banner Customization', 'Banner Kustom'),
+                ),
+                (
+                  Icons.brush_rounded,
+                  Colors.purple,
+                  s.tr(
+                    'Customize your profile banner',
+                    'Bisa customize banner profile',
+                  ),
+                ),
               ],
             ),
             _buildTierCard(
               theme,
+              s,
               'Gold',
               Icons.auto_awesome,
-              'Tier Tinggi',
+              s.tr('High Tier', 'Tier Tinggi'),
               const Color(0xFFFFD700),
-              ['500+ Followers', '1,000+ Total Views'],
               [
-                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
-                (Icons.paid_rounded, Colors.orange, 'Tipping Enabled'),
-                (Icons.volunteer_activism_rounded, Colors.deepOrange, 'Reader bisa mengirim tip langsung'),
+                s.tr('500+ Followers', '500+ Pengikut'),
+                s.tr('1,000+ Total Views', '1.000+ Total Tayangan'),
+              ],
+              [
+                (
+                  Icons.palette_rounded,
+                  Colors.pink,
+                  s.tr('Banner Customization', 'Banner Kustom'),
+                ),
+                (
+                  Icons.paid_rounded,
+                  Colors.orange,
+                  s.tr('Tipping Enabled', 'Tipping Aktif'),
+                ),
+                (
+                  Icons.volunteer_activism_rounded,
+                  Colors.deepOrange,
+                  s.tr(
+                    'Readers can send tips directly',
+                    'Reader bisa mengirim tip langsung',
+                  ),
+                ),
               ],
             ),
             _buildTierCard(
               theme,
+              s,
               'Diamond',
               Icons.diamond_outlined,
-              'Tier Sangat Tinggi',
+              s.tr('Very High Tier', 'Tier Sangat Tinggi'),
               const Color(0xFFB9F2FF),
-              ['2,000+ Followers', '5,000+ Total Views'],
               [
-                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
-                (Icons.paid_rounded, Colors.orange, 'Tipping Enabled'),
-                (Icons.volunteer_activism_rounded, Colors.deepOrange, 'Reader bisa mengirim tip langsung'),
-                (Icons.diamond_rounded, Colors.cyan, 'Exclusive Diamond Border'),
-                (Icons.border_style_rounded, Colors.blue, 'Border kristal biru di profil Anda'),
+                s.tr('2,000+ Followers', '2.000+ Pengikut'),
+                s.tr('5,000+ Total Views', '5.000+ Total Tayangan'),
+              ],
+              [
+                (
+                  Icons.palette_rounded,
+                  Colors.pink,
+                  s.tr('Banner Customization', 'Banner Kustom'),
+                ),
+                (
+                  Icons.paid_rounded,
+                  Colors.orange,
+                  s.tr('Tipping Enabled', 'Tipping Aktif'),
+                ),
+                (
+                  Icons.volunteer_activism_rounded,
+                  Colors.deepOrange,
+                  s.tr(
+                    'Readers can send tips directly',
+                    'Reader bisa mengirim tip langsung',
+                  ),
+                ),
+                (
+                  Icons.diamond_rounded,
+                  Colors.cyan,
+                  s.tr('Exclusive Diamond Border', 'Bingkai Diamond Eksklusif'),
+                ),
+                (
+                  Icons.border_style_rounded,
+                  Colors.blue,
+                  s.tr(
+                    'Blue crystal border on your profile',
+                    'Border kristal biru di profil Anda',
+                  ),
+                ),
               ],
             ),
             _buildTierCard(
               theme,
+              s,
               'Popular',
               Icons.verified,
-              'Tier Tertinggi',
+              s.tr('Top Tier', 'Tier Tertinggi'),
               Colors.blue[500]!,
-              ['7,000+ Followers', '10,000+ Total Views'],
               [
-                (Icons.palette_rounded, Colors.pink, 'Banner Customization'),
-                (Icons.paid_rounded, Colors.orange, 'Tipping Enabled'),
-                (Icons.verified_rounded, Colors.blue, 'Verified Badge'),
-                (Icons.workspace_premium_rounded, Colors.indigo, 'Badge verifikasi resmi'),
-                (Icons.star_rounded, Colors.amber, 'Priority Placement (coming soon)'),
+                s.tr('7,000+ Followers', '7.000+ Pengikut'),
+                s.tr('10,000+ Total Views', '10.000+ Total Tayangan'),
+              ],
+              [
+                (
+                  Icons.palette_rounded,
+                  Colors.pink,
+                  s.tr('Banner Customization', 'Banner Kustom'),
+                ),
+                (
+                  Icons.paid_rounded,
+                  Colors.orange,
+                  s.tr('Tipping Enabled', 'Tipping Aktif'),
+                ),
+                (
+                  Icons.verified_rounded,
+                  Colors.blue,
+                  s.tr('Verified Badge', 'Lencana Terverifikasi'),
+                ),
+                (
+                  Icons.workspace_premium_rounded,
+                  Colors.indigo,
+                  s.tr('Official verification badge', 'Badge verifikasi resmi'),
+                ),
+                (
+                  Icons.star_rounded,
+                  Colors.amber,
+                  s.tr(
+                    'Priority Placement (coming soon)',
+                    'Penempatan Prioritas (segera hadir)',
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 32),
 
             // Benefits Section
-            _buildSectionTitle('Benefit Detail', Icons.card_giftcard_outlined, Colors.purple, key: _benefitsKey),
+            _buildSectionTitle(
+              s.tr('Benefit Details', 'Benefit Detail'),
+              Icons.card_giftcard_outlined,
+              Colors.purple,
+              key: _benefitsKey,
+            ),
             const SizedBox(height: 12),
 
             _buildBenefitDetailCard(
               theme,
               Icons.palette_rounded,
-              'Banner Customization',
-              'Silver+',
-              'Upload gambar header custom di profile Anda untuk branding personal dan tampilan lebih profesional. Banner akan terlihat oleh semua pengunjung profile.',
+              s.tr('Banner Customization', 'Banner Kustom'),
+              'Silver+ / Author Pro',
+              s.tr(
+                'Upload a custom backdrop banner on your creator profile (unlocked at Silver Tier or with Author Pro) for personal branding and a richer visual header.',
+                'Upload gambar banner latar di profil kreator Anda (terbuka mulai Tier Silver atau dengan Author Pro) untuk branding personal dan tampilan header yang lebih rapi.',
+              ),
               Colors.pink,
             ),
             _buildBenefitDetailCard(
               theme,
               Icons.paid_rounded,
-              'Tipping System',
+              s.tr('Tipping System', 'Sistem Tipping'),
               'Gold+',
-              'Reader bisa mengirim tip (koin) langsung ke Anda sebagai bentuk apresiasi. Tip masuk langsung ke wallet dan bisa ditarik kapan saja.',
+              s.tr(
+                'Readers can send coin tips directly to you as appreciation. Tips go straight to your wallet and can be withdrawn anytime.',
+                'Reader bisa mengirim tip (koin) langsung ke Anda sebagai bentuk apresiasi. Tip masuk langsung ke wallet dan bisa ditarik kapan saja.',
+              ),
               Colors.orange,
             ),
             _buildBenefitDetailCard(
               theme,
               Icons.verified_rounded,
-              'Verified Badge',
+              s.tr('Verified Badge', 'Lencana Terverifikasi'),
               'Popular',
-              'Badge verifikasi resmi yang menunjukkan Anda adalah author terpercaya dan populer. Meningkatkan kredibilitas dan trust dari reader.',
+              s.tr(
+                'An official verification badge showing that you are a trusted and popular author. Boosts credibility and reader trust.',
+                'Badge verifikasi resmi yang menunjukkan Anda adalah author terpercaya dan populer. Meningkatkan kredibilitas dan trust dari reader.',
+              ),
               Colors.blue,
             ),
             const SizedBox(height: 32),
 
             // Tips Section
-            _buildSectionTitle('Cara Naik Tier', Icons.trending_up_outlined, Colors.green, key: _tipsKey),
+            _buildSectionTitle(
+              s.tr('How to Level Up', 'Cara Naik Tier'),
+              Icons.trending_up_outlined,
+              Colors.green,
+              key: _tipsKey,
+            ),
             const SizedBox(height: 12),
 
             _buildTipsCard(theme, 'Bronze → Silver', [
-              'Fokus publish episode berkualitas',
-              'Promosikan series di social media',
-              'Engage dengan reader melalui comments',
-              'Target: 100 followers & 100 views',
+              s.tr(
+                'Focus on publishing quality episodes',
+                'Fokus publish episode berkualitas',
+              ),
+              s.tr(
+                'Promote your series on social media',
+                'Promosikan series di social media',
+              ),
+              s.tr(
+                'Engage with readers through comments',
+                'Engage dengan reader melalui comments',
+              ),
+              s.tr(
+                'Target: 100 followers & 100 views',
+                'Target: 100 followers & 100 views',
+              ),
             ], Colors.teal),
             _buildTipsCard(theme, 'Silver → Gold', [
-              'Konsisten publish episode baru',
-              'Build loyal fanbase',
-              'Fokus pada quality content untuk views organik',
-              'Target: 500 followers & 1,000 views',
+              s.tr(
+                'Publish new episodes consistently',
+                'Konsisten publish episode baru',
+              ),
+              s.tr('Build a loyal fanbase', 'Build loyal fanbase'),
+              s.tr(
+                'Focus on quality content for organic views',
+                'Fokus pada quality content untuk views organik',
+              ),
+              s.tr(
+                'Target: 500 followers & 1,000 views',
+                'Target: 500 followers & 1.000 views',
+              ),
             ], Colors.amber),
             _buildTipsCard(theme, 'Gold → Diamond', [
-              'Pertahankan views yang tinggi',
-              'Tingkatkan interaksi dengan pembaca',
-              'Fokus pada quality content',
-              'Target: 2,000 followers & 5,000 views',
+              s.tr('Maintain strong view counts', 'Pertahankan views yang tinggi'),
+              s.tr(
+                'Increase interaction with your readers',
+                'Tingkatkan interaksi dengan pembaca',
+              ),
+              s.tr('Focus on quality content', 'Fokus pada quality content'),
+              s.tr(
+                'Target: 2,000 followers & 5,000 views',
+                'Target: 2.000 followers & 5.000 views',
+              ),
             ], Colors.cyan),
             _buildTipsCard(theme, 'Diamond → Popular', [
-              'Maintain consistency dalam publishing',
-              'Promosikan karya Anda secara masif',
-              'Grow fanbase & leverage tipping feature',
-              'Target: 7,000 followers & 100,000 views',
+              s.tr(
+                'Maintain consistency in publishing',
+                'Maintain consistency dalam publishing',
+              ),
+              s.tr(
+                'Promote your work widely',
+                'Promosikan karya Anda secara masif',
+              ),
+              s.tr(
+                'Grow your fanbase & leverage tipping',
+                'Grow fanbase & leverage tipping feature',
+              ),
+              s.tr(
+                'Target: 7,000 followers & 100,000 views',
+                'Target: 7.000 followers & 100.000 views',
+              ),
             ], Colors.purple),
             const SizedBox(height: 32),
 
             // Monetization Section
             _buildSectionTitle(
-              'Sistem Monetisasi',
+              s.tr('Monetization System', 'Sistem Monetisasi'),
               Icons.monetization_on_outlined,
               Colors.orange,
               key: _monetizationKey,
@@ -252,53 +437,87 @@ class AuthorGuideScreen extends StatelessWidget {
 
             _buildMonetizationCard(
               theme,
-              'Premium Episodes',
-              'Semua Tier',
-              'Set episode sebagai premium dan reader harus unlock dengan koin. Anda mendapat 80% dari harga unlock.',
+              s.tr('Premium Episodes', 'Episode Premium'),
+              s.tr('All Tiers', 'Semua Tier'),
+              s.tr(
+                'Set episodes as premium so readers unlock them with coins. You earn 80% of the unlock price.',
+                'Set episode sebagai premium dan reader harus unlock dengan koin. Anda mendapat 80% dari harga unlock.',
+              ),
               Icons.lock_outline,
               Colors.blue,
             ),
             _buildMonetizationCard(
               theme,
-              'Tipping',
+              s.tr('Tipping', 'Tipping'),
               'Gold+',
-              'Reader bisa mengirim tip langsung ke Anda. 100% tip masuk ke wallet Anda tanpa potongan.',
+              s.tr(
+                'Readers can send tips directly to you. 100% of tips go to your wallet with no deductions.',
+                'Reader bisa mengirim tip langsung ke Anda. 100% tip masuk ke wallet Anda tanpa potongan.',
+              ),
               Icons.volunteer_activism_outlined,
               Colors.pink,
             ),
             _buildMonetizationCard(
               theme,
-              'Withdrawal',
-              'Semua Tier',
-              'Tarik dana dari wallet ke rekening bank. Minimum penarikan ${MoneyRules.current.minWithdrawalCoins} coin (≈ Rp ${MoneyRules.toRupiah(MoneyRules.current.minWithdrawalCoins)}), mengikuti pengaturan platform.',
+              s.tr('Withdrawal', 'Penarikan Dana'),
+              s.tr('All Tiers', 'Semua Tier'),
+              s.tr(
+                'Withdraw funds from your wallet to your bank account. Minimum withdrawal is ${MoneyRules.current.minWithdrawalCoins} coins (≈ Rp ${s.formatNumber(MoneyRules.toRupiah(MoneyRules.current.minWithdrawalCoins))}), based on platform settings.',
+                'Tarik dana dari wallet ke rekening bank. Minimum penarikan ${MoneyRules.current.minWithdrawalCoins} coin (≈ Rp ${s.formatNumber(MoneyRules.toRupiah(MoneyRules.current.minWithdrawalCoins))}), mengikuti pengaturan platform.',
+              ),
               Icons.account_balance_wallet_outlined,
               Colors.green,
             ),
             const SizedBox(height: 32),
 
             // FAQ Section
-            _buildSectionTitle('Frequently Asked Questions', Icons.help_outline, Colors.indigo),
+            _buildSectionTitle(
+              s.tr('Frequently Asked Questions', 'Pertanyaan yang Sering Diajukan'),
+              Icons.help_outline,
+              Colors.indigo,
+            ),
             const SizedBox(height: 12),
 
             _buildFAQCard(
               theme,
-              'Berapa lama waktu untuk naik tier?',
-              'Tier dihitung otomatis oleh sistem. Begitu Anda memenuhi semua requirement, tier akan naik secara otomatis dalam beberapa menit.',
+              s.tr(
+                'How long does it take to level up?',
+                'Berapa lama waktu untuk naik tier?',
+              ),
+              s.tr(
+                'Tiers are calculated automatically by the system. Once you meet all requirements, your tier upgrades automatically within minutes.',
+                'Tier dihitung otomatis oleh sistem. Begitu Anda memenuhi semua requirement, tier akan naik secara otomatis dalam beberapa menit.',
+              ),
             ),
             _buildFAQCard(
               theme,
-              'Apakah tier bisa turun?',
-              'Tidak, tier tidak akan turun. Sekali Anda mencapai tier tertentu, benefit akan tetap aktif meskipun statistik turun.',
+              s.tr('Can my tier drop?', 'Apakah tier bisa turun?'),
+              s.tr(
+                'No, your tier will never drop. Once you reach a tier, its benefits remain active even if your stats fluctuate.',
+                'Tidak, tier tidak akan turun. Sekali Anda mencapai tier tertentu, benefit akan tetap aktif meskipun statistik turun.',
+              ),
             ),
             _buildFAQCard(
               theme,
-              'Bagaimana cara melihat progress tier?',
-              'Buka Analytics screen, di sana Anda bisa melihat tier saat ini dan progress menuju tier berikutnya dengan detail.',
+              s.tr(
+                'How do I check my tier progress?',
+                'Bagaimana cara melihat progress tier?',
+              ),
+              s.tr(
+                'Open the Analytics screen to see your current tier and detailed progress toward the next tier.',
+                'Buka Analytics screen, di sana Anda bisa melihat tier saat ini dan progress menuju tier berikutnya dengan detail.',
+              ),
             ),
             _buildFAQCard(
               theme,
-              'Apakah ada biaya untuk naik tier?',
-              'Tidak ada biaya sama sekali! Tier system sepenuhnya gratis dan berdasarkan performa Anda.',
+              s.tr(
+                'Is there a fee to level up?',
+                'Apakah ada biaya untuk naik tier?',
+              ),
+              s.tr(
+                'No fee at all! The tier system is completely free and based solely on your performance.',
+                'Tidak ada biaya sama sekali! Tier system sepenuhnya gratis dan berdasarkan performa Anda.',
+              ),
             ),
             const SizedBox(height: 32),
 
@@ -318,15 +537,18 @@ class AuthorGuideScreen extends StatelessWidget {
                 children: [
                   const Icon(Icons.rocket_launch_outlined, color: Colors.white, size: 48),
                   const SizedBox(height: 12),
-                  const Text(
-                    'Siap Memulai?',
-                    style: TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
+                  Text(
+                    s.tr('Ready to Get Started?', 'Siap Memulai?'),
+                    style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.bold),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
-                    'Mulai publish episode berkualitas dan bangun fanbase Anda. Tier yang lebih tinggi menanti!',
+                  Text(
+                    s.tr(
+                      'Start publishing quality episodes and build your fanbase. Higher tiers await!',
+                      'Mulai publish episode berkualitas dan bangun fanbase Anda. Tier yang lebih tinggi menanti!',
+                    ),
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
+                    style: const TextStyle(color: Colors.white70, fontSize: 14, height: 1.5),
                   ),
                   const SizedBox(height: 16),
                   ElevatedButton(
@@ -337,7 +559,10 @@ class AuthorGuideScreen extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 14),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                     ),
-                    child: const Text('Kembali ke Dashboard', style: TextStyle(fontWeight: FontWeight.bold)),
+                    child: Text(
+                      s.tr('Back to Dashboard', 'Kembali ke Dashboard'),
+                      style: const TextStyle(fontWeight: FontWeight.bold),
+                    ),
                   ),
                 ],
               ),
@@ -369,7 +594,7 @@ class AuthorGuideScreen extends StatelessWidget {
           child: Icon(icon, size: 20, color: color),
         ),
         const SizedBox(width: 12),
-        Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+        Expanded(child: Text(title, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold))),
       ],
     );
   }
@@ -451,6 +676,7 @@ class AuthorGuideScreen extends StatelessWidget {
 
   Widget _buildTierCard(
     ThemeData theme,
+    AppStrings s,
     String tierName,
     IconData tierIcon,
     String tierLevel,
@@ -470,15 +696,16 @@ class AuthorGuideScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(tierIcon, color: color, size: 28),
-              const SizedBox(width: 8),
               Text(
                 tierName,
                 style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: color),
               ),
-              const SizedBox(width: 8),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
                 decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(8)),
@@ -493,7 +720,7 @@ class AuthorGuideScreen extends StatelessWidget {
 
           // Requirements
           Text(
-            'Requirements:',
+            s.tr('Requirements:', 'Persyaratan:'),
             style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey[700]),
           ),
           const SizedBox(height: 6),
@@ -516,7 +743,7 @@ class AuthorGuideScreen extends StatelessWidget {
           if (benefits.isNotEmpty) ...[
             const SizedBox(height: 12),
             Text(
-              'Benefits:',
+              s.tr('Benefits:', 'Keuntungan:'),
               style: TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Colors.grey[700]),
             ),
             const SizedBox(height: 6),
@@ -559,15 +786,16 @@ class AuthorGuideScreen extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Icon(icon, size: 20, color: color),
-              const SizedBox(width: 8),
               Text(
                 title,
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: color),
               ),
-              const Spacer(),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(color: color.withAlpha(38), borderRadius: BorderRadius.circular(6)),

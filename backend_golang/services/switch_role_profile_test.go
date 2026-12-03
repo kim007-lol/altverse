@@ -216,7 +216,7 @@ func TestRegisterCreatesRoleProfile(t *testing.T) {
 	)
 
 	user, _, err := svc.Register(RegisterInput{
-		Name: "Penulis Baru", Email: "baru@test.id", Password: "rahasia123", Role: "author", PenName: "Nama Penulis",
+		Name: "Penulis Baru", Email: "baru@test.id", Password: "rahasia123", Role: "author", PenName: "Nama Penulis", TosAccepted: true, AgeConfirmed: true,
 	})
 	if err != nil {
 		t.Fatalf("register: %v", err)

@@ -26,6 +26,7 @@ class _AuHomeScreenEditorState extends State<AuHomeScreenEditor> {
   void initState() {
     super.initState();
     _hs = widget.homeScreen.copy();
+    _fillAvailableApps();
   }
 
   @override
@@ -33,7 +34,27 @@ class _AuHomeScreenEditorState extends State<AuHomeScreenEditor> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.homeScreen != widget.homeScreen) {
       _hs = widget.homeScreen.copy();
+      _fillAvailableApps();
     }
+  }
+
+  void _fillAvailableApps() {
+    final placed = {..._hs.apps, ..._hs.dock, ..._hs.hidden};
+    _hs.hidden.addAll(
+      widget.appCatalog.keys.where((id) => !placed.contains(id)),
+    );
+  }
+
+  void _moveZone(String id, bool dock) {
+    final target = dock ? _hs.dock : _hs.apps;
+    if (target.length >= (dock ? auDockMaxApps : auHomeScreenMaxApps)) return;
+    setState(() {
+      _hs.apps.remove(id);
+      _hs.dock.remove(id);
+      _hs.hidden.remove(id);
+      target.add(id);
+    });
+    _emit();
   }
 
   String _labelFor(String appId) => widget.appCatalog[appId] ?? appId;
@@ -117,6 +138,13 @@ class _AuHomeScreenEditorState extends State<AuHomeScreenEditor> {
                       : null,
                 ),
                 IconButton(
+                  tooltip: 'Pindah ke bottom bar',
+                  onPressed: isDockFull
+                      ? null
+                      : () => _moveZone(_hs.apps[i], true),
+                  icon: const Icon(Icons.vertical_align_bottom),
+                ),
+                IconButton(
                   key: Key('au_hide_${_hs.apps[i]}'),
                   icon: const Icon(Icons.visibility_off, size: 18),
                   onPressed: () => _hideApp(_hs.apps[i]),
@@ -153,6 +181,13 @@ class _AuHomeScreenEditorState extends State<AuHomeScreenEditor> {
                       : null,
                 ),
                 IconButton(
+                  tooltip: 'Pindah ke layar utama',
+                  onPressed: isHomeFull
+                      ? null
+                      : () => _moveZone(_hs.dock[i], false),
+                  icon: const Icon(Icons.home_outlined),
+                ),
+                IconButton(
                   key: Key('au_hide_${_hs.dock[i]}'),
                   icon: const Icon(Icons.visibility_off, size: 18),
                   onPressed: () => _hideApp(_hs.dock[i]),
@@ -164,6 +199,21 @@ class _AuHomeScreenEditorState extends State<AuHomeScreenEditor> {
             'Disembunyikan',
             style: TextStyle(fontWeight: FontWeight.bold),
           ),
+          for (final widgetId in ['calendar', 'weather'])
+            CheckboxListTile(
+              title: Text('Widget $widgetId'),
+              value: _hs.widgets.contains(widgetId),
+              onChanged: (selected) {
+                setState(() {
+                  if (selected == true) {
+                    _hs.widgets.add(widgetId);
+                  } else {
+                    _hs.widgets.remove(widgetId);
+                  }
+                });
+                _emit();
+              },
+            ),
           for (int i = 0; i < _hs.hidden.length; i++)
             Row(
               key: ValueKey('hidden_${_hs.hidden[i]}'),
@@ -181,4 +231,3 @@ class _AuHomeScreenEditorState extends State<AuHomeScreenEditor> {
     );
   }
 }
-

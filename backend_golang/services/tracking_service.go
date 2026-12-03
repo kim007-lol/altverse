@@ -1,6 +1,7 @@
 package services
 
 import (
+	"fmt"
 	"sync"
 	"time"
 
@@ -31,6 +32,7 @@ type trackingService struct {
 	viewQueue    chan models.ViewLog
 	pendingMu    sync.Mutex
 	pendingViews map[uint64]int
+	viewSeen     map[string]time.Time
 }
 
 func NewTrackingService(trackingRepo repositories.TrackingRepository, episodeRepo repositories.EpisodeRepository) TrackingService {
@@ -111,6 +113,32 @@ func (s *trackingService) LogView(episodeID uint64, userID *uint64, ipAddress st
 	}
 
 	s.pendingMu.Lock()
+	now := time.Now()
+	subject := "ip:" + ipAddress
+	if userID != nil && *userID != 0 {
+		subject = fmt.Sprintf("user:%d", *userID)
+	}
+	key := fmt.Sprintf("%d:%s", episodeID, subject)
+	if s.viewSeen == nil {
+		s.viewSeen = make(map[string]time.Time)
+	}
+	if until, exists := s.viewSeen[key]; exists && now.Before(until) {
+		s.pendingMu.Unlock()
+		return nil
+	}
+	// Bound anonymous traffic memory and collapse reload/page-turn duplicates.
+	if len(s.viewSeen) >= 16384 {
+		for candidate, until := range s.viewSeen {
+			if !now.Before(until) {
+				delete(s.viewSeen, candidate)
+			}
+		}
+		if len(s.viewSeen) >= 16384 {
+			s.pendingMu.Unlock()
+			return nil
+		}
+	}
+	s.viewSeen[key] = now.Add(30 * time.Minute)
 	s.pendingViews[episodeID]++
 	s.pendingMu.Unlock()
 

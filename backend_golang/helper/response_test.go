@@ -69,3 +69,17 @@ func TestNormalizeErrorsUnwrapsFieldMessages(t *testing.T) {
 		t.Errorf("errors.detail = %v, want [satu dua]", got["detail"])
 	}
 }
+
+func TestRegistrationConsentValidationUsesReadableMessages(t *testing.T) {
+	type payload struct {
+		TosAccepted  bool `binding:"required"`
+		AgeConfirmed bool `binding:"required"`
+	}
+	v := validator.New()
+	v.SetTagName("binding")
+	got := normalizeErrors(v.Struct(payload{}))
+	if got["tos_accepted"][0] != "Setujui ketentuan layanan dan kebijakan privasi sebelum mendaftar." ||
+		got["age_confirmed"][0] != "Konfirmasi bahwa usia Anda memenuhi syarat sebelum mendaftar." {
+		t.Fatalf("consent validation does not explain the action: %#v", got)
+	}
+}

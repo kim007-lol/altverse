@@ -4,8 +4,10 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"testing"
 
+	"aureader/backend/pkg/modernau"
 	"github.com/gin-gonic/gin"
 )
 
@@ -13,10 +15,11 @@ import (
 // bentuknya supaya Studio Flutter dan Studio web tidak tiba-tiba kehilangan
 // field yang mereka andalkan.
 type schemaResponse struct {
-	FormatVersion int               `json:"format_version"`
-	SceneTypes    []string          `json:"scene_types"`
-	Apps          map[string]string `json:"apps"`
-	Limits        struct {
+	FormatVersion    int               `json:"format_version"`
+	SceneTypes       []string          `json:"scene_types"`
+	AuthorSceneTypes []string          `json:"author_scene_types"`
+	Apps             map[string]string `json:"apps"`
+	Limits           struct {
 		Free struct {
 			MaxCheckpoints  int  `json:"max_checkpoints"`
 			MaxScenes       int  `json:"max_scenes"`
@@ -83,10 +86,22 @@ func TestAuSchemaSceneTypesCoverPlayerTypes(t *testing.T) {
 	}
 }
 
+func TestAuSchemaAuthorSceneTypesMatchCanonicalPalette(t *testing.T) {
+	body := fetchSchema(t)
+	if !reflect.DeepEqual(body.AuthorSceneTypes, modernau.AuthorSceneTypes) {
+		t.Fatalf("author_scene_types = %v, want %v", body.AuthorSceneTypes, modernau.AuthorSceneTypes)
+	}
+	for _, sceneType := range body.AuthorSceneTypes {
+		if !modernau.IsKnownSceneType(sceneType) {
+			t.Errorf("author palette scene %q is rejected by validator", sceneType)
+		}
+	}
+}
+
 func TestAuSchemaAppsCatalog(t *testing.T) {
 	body := fetchSchema(t)
-	if len(body.Apps) != 24 {
-		t.Fatalf("expected 24 apps, got %d", len(body.Apps))
+	if len(body.Apps) != 26 {
+		t.Fatalf("expected 26 apps, got %d", len(body.Apps))
 	}
 	if body.Apps["chat"] == "" || body.Apps["instagram"] == "" {
 		t.Fatalf("expected display names for chat and instagram, got %v", body.Apps)

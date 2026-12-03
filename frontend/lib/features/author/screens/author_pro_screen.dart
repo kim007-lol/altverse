@@ -1,7 +1,6 @@
-import 'dart:io';
 import 'package:flutter/material.dart';
-import 'package:image_picker/image_picker.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/utils/money_rules.dart';
@@ -18,6 +17,7 @@ class AuthorProPaywall {
     required String description,
   }) async {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -70,7 +70,10 @@ class AuthorProPaywall {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         PopTag(
-                          label: 'PAYWALL GATE • AUTHOR PRO',
+                          label: s.tr(
+                            'PAYWALL GATE • AUTHOR PRO',
+                            'PAYWALL GATE • AUTHOR PRO',
+                          ),
                           icon: Icons.lock_rounded,
                           isAccent: true,
                           fontSize: 9,
@@ -109,7 +112,10 @@ class AuthorProPaywall {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'KEUNTUNGAN UPGRADE AUTHOR PRO:',
+                      s.tr(
+                        'AUTHOR PRO UPGRADE BENEFITS:',
+                        'KEUNTUNGAN UPGRADE AUTHOR PRO:',
+                      ),
                       style: TextStyle(
                         fontFamily: tokens.displayFamily,
                         fontSize: 10.5,
@@ -119,19 +125,31 @@ class AuthorProPaywall {
                     ),
                     const SizedBox(height: 8),
                     _gateBullet(
-                      'Potongan penarikan 0% (Akun Free dipotong 20%)',
+                      s.tr(
+                        '0% withdrawal fee (Free accounts have a 20% fee)',
+                        'Potongan penarikan 0% (Akun Free dipotong 20%)',
+                      ),
                       tokens,
                     ),
                     _gateBullet(
-                      'Unlimited Checkpoint, Adegan & Episode AU Modern',
+                      s.tr(
+                        'Unlimited Checkpoints, Scenes & AU Modern Episodes',
+                        'Unlimited Checkpoint, Adegan & Episode AU Modern',
+                      ),
                       tokens,
                     ),
                     _gateBullet(
-                      'Audio Voice Call telepon kustom & Jadwal Rilis Otomatis',
+                      s.tr(
+                        'Custom Voice Call Audio & Auto-Schedule Releases',
+                        'Audio Voice Call telepon kustom & Jadwal Rilis Otomatis',
+                      ),
                       tokens,
                     ),
                     _gateBullet(
-                      'Analitik 30/90 hari, Ekspor CSV & Lencana Emas Author Pro',
+                      s.tr(
+                        '30/90-day Analytics, CSV Export & Gold Author Pro Badge',
+                        'Analitik 30/90 hari, Ekspor CSV & Lencana Emas Author Pro',
+                      ),
                       tokens,
                     ),
                   ],
@@ -142,7 +160,7 @@ class AuthorProPaywall {
                 children: [
                   Expanded(
                     child: PopButton(
-                      label: 'Nanti Saja',
+                      label: s.tr('Maybe Later', 'Nanti Saja'),
                       isPrimary: false,
                       onPressed: () => Navigator.pop(ctx),
                     ),
@@ -151,7 +169,10 @@ class AuthorProPaywall {
                   Expanded(
                     flex: 2,
                     child: PopButton(
-                      label: 'Lihat Paket Author Pro',
+                      label: s.tr(
+                        'View Author Pro Plans',
+                        'Lihat Paket Author Pro',
+                      ),
                       icon: Icons.workspace_premium_rounded,
                       isPrimary: true,
                       onPressed: () {
@@ -207,61 +228,18 @@ class AuthorProScreen extends StatefulWidget {
 }
 
 class _AuthorProScreenState extends State<AuthorProScreen> {
-  final ImagePicker _picker = ImagePicker();
   bool _isLoading = true;
+  String? _loadError;
   bool _isSubmitting = false;
-  bool _isUploadingProof = false;
   bool _isPro = MoneyRules.current.isAuthorPro;
   bool _isLifetime = false;
   int _daysLeft = MoneyRules.current.authorProDaysLeft;
-  String _expiryLabel = MoneyRules.current.formattedProExpiry;
-  int _uniqueCode = 142;
+  DateTime? _expiryDate = MoneyRules.current.authorProUntil;
 
   String _selectedPackageId = 'pro_3m';
-  final _paymentNoteCtrl = TextEditingController();
-  final _proofUrlCtrl = TextEditingController();
-  File? _localProofFile;
-  String? _uploadedProofUrl;
   Map<String, dynamic>? _submittedOrder;
 
-  List<Map<String, dynamic>> _packages = [
-    {
-      'id': 'pro_1m',
-      'name': 'Paket Bulanan (1 Bulan)',
-      'duration_days': 30,
-      'price_idr': 29000,
-      'monthly_equivalent_idr': 29000,
-      'badge': 'FLEKSIBEL',
-      'is_lifetime': false,
-    },
-    {
-      'id': 'pro_3m',
-      'name': 'Paket Musiman (3 Bulan)',
-      'duration_days': 90,
-      'price_idr': 75000,
-      'monthly_equivalent_idr': 25000,
-      'badge': 'HEMAT 14% • PALING LARIS',
-      'is_lifetime': false,
-    },
-    {
-      'id': 'pro_12m',
-      'name': 'Paket Tahunan (12 Bulan)',
-      'duration_days': 365,
-      'price_idr': 249000,
-      'monthly_equivalent_idr': 20750,
-      'badge': 'HEMAT 28% • PRO CREATOR',
-      'is_lifetime': false,
-    },
-    {
-      'id': 'pro_lifetime',
-      'name': 'Paket Lifetime (Selamanya)',
-      'duration_days': 36500,
-      'price_idr': 499000,
-      'monthly_equivalent_idr': 0,
-      'badge': 'SEKALI BAYAR SELAMANYA',
-      'is_lifetime': true,
-    },
-  ];
+  List<Map<String, dynamic>> _packages = [];
 
   @override
   void initState() {
@@ -269,17 +247,18 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     _fetchStatus();
   }
 
-  @override
-  void dispose() {
-    _paymentNoteCtrl.dispose();
-    _proofUrlCtrl.dispose();
-    super.dispose();
-  }
-
   Future<void> _fetchStatus() async {
+    if (!mounted) return;
+    setState(() => _isLoading = true);
     await MoneyRules.refresh();
+    if (!mounted) return;
     try {
-      final res = await ApiService.get(ApiEndpoints.authorProStatus);
+      final res = await ApiService.get(ApiEndpoints.authorProStatus, forceRefresh: true);
+      if (!mounted) return;
+      _loadError = AppStrings.current.tr(
+        'Failed to load Author Pro plans. Check your connection and try again.',
+        'Paket Author Pro belum berhasil dimuat. Periksa koneksi dan coba lagi.',
+      );
       if (res.success && res.payload is Map) {
         final data = res.payload as Map;
         final rawPackages = data['packages'];
@@ -287,7 +266,9 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
           _packages = rawPackages
               .whereType<Map>()
               .map((e) => Map<String, dynamic>.from(e))
+              .where((p) => p['id'] is String && (p['id'] as String).isNotEmpty && p['price_idr'] is num && (p['price_idr'] as num) > 0)
               .toList();
+          if (_packages.isNotEmpty) _loadError = null;
           if (!_packages.any((p) => p['id'] == _selectedPackageId) &&
               _packages.isNotEmpty) {
             _selectedPackageId = (_packages.first['id'] ?? 'pro_3m').toString();
@@ -295,44 +276,49 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
         }
         _isPro = data['is_author_pro'] == true;
         _isLifetime = data['is_lifetime'] == true;
-        _daysLeft = (data['days_left'] as num?)?.toInt() ??
+        _daysLeft =
+            (data['days_left'] as num?)?.toInt() ??
             MoneyRules.current.authorProDaysLeft;
         if (_daysLeft >= 3650) {
           _isLifetime = true;
         }
-        _uniqueCode = (data['unique_code'] as num?)?.toInt() ?? 142;
         final rawUntil = data['author_pro_until']?.toString();
         if (rawUntil != null && rawUntil.isNotEmpty) {
           final dt = DateTime.tryParse(rawUntil);
           if (dt != null) {
-            final d = dt.toLocal();
-            const months = [
-              'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-              'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-            ];
-            _expiryLabel = '${d.day} ${months[d.month - 1]} ${d.year}';
+            _expiryDate = dt.toLocal();
           }
+        } else {
+          _expiryDate = MoneyRules.current.authorProUntil;
         }
-        if (data['pending_order'] is Map && _submittedOrder == null) {
-          final pending = Map<String, dynamic>.from(data['pending_order'] as Map);
+        if (data['pending_order'] is Map) {
+          final pending = Map<String, dynamic>.from(
+            data['pending_order'] as Map,
+          );
           _submittedOrder = {
-            'reference_code': pending['order_id'],
+            ...pending,
+            'reference_code': pending['order_id'] ?? pending['reference_code'],
             'total_transfer_idr': pending['amount_idr'],
             'proof_url': pending['proof_url'],
           };
-          final pUrl = pending['proof_url']?.toString() ?? '';
-          if (pUrl.isNotEmpty) {
-            _uploadedProofUrl = pUrl;
-          }
+        } else {
+          _submittedOrder = null;
         }
       }
-    } catch (_) {}
+    } catch (_) {
+      if (!mounted) return;
+      _loadError = AppStrings.current.tr(
+        'Failed to load Author Pro plans. Check your connection and try again.',
+        'Paket Author Pro belum berhasil dimuat. Periksa koneksi dan coba lagi.',
+      );
+    }
     if (mounted) {
       setState(() => _isLoading = false);
     }
   }
 
   Map<String, dynamic> get _selectedPackage {
+    if (_packages.isEmpty) return const {};
     return _packages.firstWhere(
       (p) => p['id'] == _selectedPackageId,
       orElse: () => _packages.first,
@@ -341,110 +327,91 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
 
   String _formatIdr(int number) {
     return number.toString().replaceAllMapped(
-          RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
-          (m) => '${m[1]}.',
-        );
+      RegExp(r'(\d)(?=(\d{3})+(?!\d))'),
+      (m) => '${m[1]}.',
+    );
   }
 
-  Future<void> _pickProofImage({String? uploadToOrderId}) async {
-    try {
-      final picked = await _picker.pickImage(
-        source: ImageSource.gallery,
-        imageQuality: 85,
-      );
-      if (picked == null || !mounted) return;
-      final file = File(picked.path);
-      setState(() {
-        _localProofFile = file;
-      });
-      if (uploadToOrderId != null && uploadToOrderId.isNotEmpty) {
-        await _uploadProofFile(uploadToOrderId, file);
-      }
-    } catch (_) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal memilih foto bukti transfer.'),
-            backgroundColor: Colors.red,
+  Future<void> _confirmAndSubscribe() async {
+    if (_loadError != null || _packages.isEmpty || _isSubmitting) return;
+    final s = context.strings;
+    final pkg = _selectedPackage;
+    final name = AppStrings.translateServerMessage(
+      (pkg['name'] ?? 'Author Pro').toString(),
+      s.code,
+    );
+    final amount = (pkg['price_idr'] as num?)?.toInt() ?? 0;
+    final shouldContinue = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: Text(
+          s.tr('Confirm Author Pro plan', 'Konfirmasi paket Author Pro'),
+        ),
+        content: Text(
+          s.tr(
+            'Plan: $name\n'
+            'Total payment: Rp ${_formatIdr(amount)}\n\n'
+            'A payment order will be created after you select Continue to Pay. '
+            'Pro status activates once Admin verifies your payment.',
+            'Paket: $name\n'
+            'Total pembayaran: Rp ${_formatIdr(amount)}\n\n'
+            'Order pembayaran akan dibuat setelah kamu memilih Lanjut Bayar. '
+            'Status Pro aktif setelah pembayaran diverifikasi Admin.',
           ),
-        );
-      }
-    }
-  }
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: Text(s.back),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: Text(s.tr('Continue to Pay', 'Lanjut Bayar')),
+          ),
+        ],
+      ),
+    );
+    if (shouldContinue != true || !mounted) return;
 
-  Future<String?> _uploadProofFile(String orderId, File file) async {
-    setState(() => _isUploadingProof = true);
-    try {
-      final res = await ApiService.multipart(
-        ApiEndpoints.topupProof(orderId),
-        files: {'file': file},
-      );
-      if (!mounted) return null;
-      if (res.success && res.payload is Map) {
-        final data = res.payload as Map;
-        final url = (data['proof_url'] ?? '').toString();
-        setState(() {
-          _uploadedProofUrl = url.isNotEmpty ? url : 'uploaded';
-          _isUploadingProof = false;
-        });
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text(
-              'Foto bukti transfer berhasil diunggah ke Admin!',
-            ),
-            backgroundColor: Colors.green,
-          ),
-        );
-        return url;
-      } else {
-        setState(() => _isUploadingProof = false);
-      }
-    } catch (_) {
-      if (mounted) setState(() => _isUploadingProof = false);
-    }
-    return null;
+    await _submitSubscription();
   }
 
   Future<void> _submitSubscription() async {
-    final rawNote = _paymentNoteCtrl.text.trim();
-    final note = rawNote.isEmpty
-        ? 'Pengajuan QRIS in-app via panel Web Admin'
-        : rawNote;
-
     setState(() => _isSubmitting = true);
     try {
       final res = await ApiService.post(
         ApiEndpoints.authorProSubscribe,
         body: {
           'package_id': _selectedPackageId,
-          'payment_note': note,
-          'proof_url': _uploadedProofUrl ?? _proofUrlCtrl.text.trim(),
+          'payment_note': 'Order dibuat dari aplikasi AltVerse.',
         },
       );
       if (!mounted) return;
       if (res.success && res.payload is Map) {
         final orderData = Map<String, dynamic>.from(res.payload as Map);
-        final refCode = (orderData['reference_code'] ?? 'PRO-ORDER').toString();
-        if (_localProofFile != null && refCode.isNotEmpty) {
-          final uploaded = await _uploadProofFile(refCode, _localProofFile!);
-          if (!mounted) return;
-          if (uploaded != null && uploaded.isNotEmpty) {
-            orderData['proof_url'] = uploaded;
-          }
+        final refCode =
+            (orderData['reference_code'] ?? orderData['order_id'] ?? '')
+                .toString()
+                .trim();
+        if (refCode.isEmpty) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                AppStrings.current.tr(
+                  'Order does not have a reference number yet. Please try again.',
+                  'Order belum memiliki nomor referensi. Coba lagi.',
+                ),
+              ),
+              backgroundColor: Colors.red,
+            ),
+          );
+          return;
         }
+        orderData['reference_code'] = refCode;
         setState(() {
           _submittedOrder = orderData;
         });
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text(
-                'Pengajuan Author Pro tercatat di sistem Admin!',
-              ),
-              backgroundColor: Colors.green,
-            ),
-          );
-        }
+        await _openPaymentSheet(orderData);
       } else {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
@@ -456,8 +423,13 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     } catch (_) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal mengirim konfirmasi. Periksa koneksi Anda.'),
+          SnackBar(
+            content: Text(
+              AppStrings.current.tr(
+                'Failed to send confirmation. Check your connection.',
+                'Gagal mengirim konfirmasi. Periksa koneksi Anda.',
+              ),
+            ),
             backgroundColor: Colors.red,
           ),
         );
@@ -467,12 +439,52 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     }
   }
 
+  Future<void> _openPaymentSheet(Map<String, dynamic> order) async {
+    final reference = (order['reference_code'] ?? order['order_id'] ?? '')
+        .toString()
+        .trim();
+    if (reference.isEmpty) return;
+    final amount = (order['total_transfer_idr'] ?? order['amount_idr']) is num
+        ? ((order['total_transfer_idr'] ?? order['amount_idr']) as num).toInt()
+        : ((order['base_price_idr'] as num?)?.toInt() ??
+              (_selectedPackage['price_idr'] as num?)?.toInt() ??
+              0);
+    final packageName =
+        (order['package_name'] ?? _selectedPackage['name'] ?? 'Author Pro')
+            .toString();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: AppTheme.tokensOf(context).surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+        side: BorderSide(
+          color: AppTheme.tokensOf(context).border,
+          width: AppTheme.tokensOf(context).borderWidth,
+        ),
+      ),
+      builder: (_) => QrisPaymentBottomSheet(
+        title: 'Author Pro • $packageName',
+        itemLabel: packageName,
+        amountIdr: amount,
+        orderOrRefId: reference,
+        expiresAt: QrisHelper.paymentDeadline(order['expires_at']),
+        initialProofUrl: order['proof_url']?.toString(),
+        onDone: () => _fetchStatus(),
+      ),
+    );
+    if (mounted) await _fetchStatus();
+  }
+
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     final pkg = _selectedPackage;
-    final basePrice = (pkg['price_idr'] as num?)?.toInt() ?? 75000;
-    final totalTransfer = basePrice + _uniqueCode;
+    final basePrice = (pkg['price_idr'] as num?)?.toInt() ?? 0;
+    final expiryLabel = _expiryDate != null
+        ? s.formatDate(_expiryDate!)
+        : MoneyRules.current.formattedProExpiry;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -480,7 +492,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
         backgroundColor: tokens.background,
         elevation: 0,
         title: Text(
-          'Langganan Author Pro',
+          s.authorProTitle,
           style: TextStyle(
             fontFamily: tokens.displayFamily,
             fontSize: 18,
@@ -491,55 +503,89 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       ),
       body: _isLoading
           ? Center(child: CircularProgressIndicator(color: tokens.accent))
+          : _loadError != null
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(_loadError!, textAlign: TextAlign.center),
+                    TextButton(onPressed: _fetchStatus, child: Text(s.retry)),
+                  ],
+                ),
+              ),
+            )
           : ListView(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 36),
               children: [
                 // ─── 1. Status / Hero Card ───
-                _buildStatusHeroCard(tokens),
+                _buildStatusHeroCard(tokens, s, expiryLabel),
                 const SizedBox(height: 22),
 
-                // ─── 2. Perbandingan Fitur Free vs Pro ───
-                const PopSectionTitle(
-                  title: 'Keuntungan Eksklusif Author Pro',
-                  subtitle:
-                      'Dirancang untuk kreator AU Classic & AU Modern Interaktif',
+                // ─── 2. Free vs Pro Feature Comparison ───
+                PopSectionTitle(
+                  title: s.tr(
+                    'Exclusive Author Pro Benefits',
+                    'Keuntungan Eksklusif Author Pro',
+                  ),
+                  subtitle: s.tr(
+                    'Built for AU Classic & Interactive AU Modern creators',
+                    'Dirancang untuk kreator AU Classic & AU Modern Interaktif',
+                  ),
                 ),
                 const SizedBox(height: 12),
-                _buildComparisonCard(tokens),
+                _buildComparisonCard(tokens, s),
                 const SizedBox(height: 24),
 
-                // ─── 3. Pilihan Paket Harga (Tunai Rupiah) ───
-                const PopSectionTitle(
-                  title: 'Pilih Paket Langganan (Tunai IDR)',
-                  subtitle:
-                      'Bukan koin pembaca. Pembayaran tunai via QRIS Admin.',
+                // ─── 3. Subscription Plan Options (IDR) ───
+                PopSectionTitle(
+                  title: s.tr(
+                    'Choose Subscription Plan (IDR)',
+                    'Pilih Paket Langganan (Tunai IDR)',
+                  ),
+                  subtitle: s.tr(
+                    'Not reader coins. Cash payment via Admin QRIS.',
+                    'Bukan koin pembaca. Pembayaran tunai via QRIS Admin.',
+                  ),
                 ),
                 const SizedBox(height: 12),
-                ..._packages.map((p) => _buildPackageTile(p, tokens)),
+                ..._packages.map((p) => _buildPackageTile(p, tokens, s)),
                 const SizedBox(height: 24),
 
-                // ─── 4. Pembayaran QRIS Manual Admin ───
-                const PopSectionTitle(
-                  title: 'Pembayaran QRIS Manual Admin',
-                  subtitle:
-                      'Transfer sesuai nominal kode unik agar verifikasi cepat',
+                // ─── 4. Manual Admin QRIS Payment ───
+                PopSectionTitle(
+                  title: s.tr(
+                    'Manual Admin QRIS Payment',
+                    'Pembayaran QRIS Manual Admin',
+                  ),
+                  subtitle: s.tr(
+                    'Transfer the exact amount with unique code for fast verification',
+                    'Transfer sesuai nominal kode unik agar verifikasi cepat',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _buildQrisPaymentCard(
                   tokens: tokens,
+                  s: s,
                   pkg: pkg,
                   basePrice: basePrice,
-                  totalTransfer: totalTransfer,
                 ),
               ],
             ),
     );
   }
 
-  Widget _buildStatusHeroCard(AppThemeTokens tokens) {
+  Widget _buildStatusHeroCard(
+    AppThemeTokens tokens,
+    AppStrings s,
+    String expiryLabel,
+  ) {
     if (_isPro) {
       final isLifetimeActive = _isLifetime || _daysLeft >= 3650;
-      final progress = isLifetimeActive ? 1.0 : (_daysLeft / 30).clamp(0.08, 1.0);
+      final progress = isLifetimeActive
+          ? 1.0
+          : (_daysLeft / 30).clamp(0.08, 1.0);
       return PopPanel(
         padding: const EdgeInsets.all(18),
         borderRadius: tokens.cardRadius,
@@ -548,21 +594,28 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
               children: [
                 PopTag(
                   label: isLifetimeActive
-                      ? 'STATUS: AUTHOR PRO LIFETIME'
-                      : 'STATUS: AUTHOR PRO AKTIF',
+                      ? s.tr(
+                          'STATUS: AUTHOR PRO LIFETIME',
+                          'STATUS: AUTHOR PRO LIFETIME',
+                        )
+                      : s.tr(
+                          'STATUS: AUTHOR PRO ACTIVE',
+                          'STATUS: AUTHOR PRO AKTIF',
+                        ),
                   icon: Icons.workspace_premium_rounded,
                   isAccent: true,
                   fontSize: 9.5,
                 ),
                 PopTag(
                   label: isLifetimeActive
-                      ? 'AKTIF SELAMANYA'
-                      : 'SISA $_daysLeft HARI',
+                      ? s.tr('LIFETIME ACCESS', 'AKTIF SELAMANYA')
+                      : s.tr('$_daysLeft DAYS LEFT', 'SISA $_daysLeft HARI'),
                   backgroundColor: Colors.green.withValues(alpha: 0.18),
                   textColor: Colors.green.shade800,
                   fontSize: 9.5,
@@ -572,8 +625,11 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
             const SizedBox(height: 12),
             Text(
               isLifetimeActive
-                  ? 'Masa Aktif: LIFETIME (Selamanya)'
-                  : 'Masa Aktif s/d $_expiryLabel',
+                  ? s.tr(
+                      'Validity: LIFETIME (Forever)',
+                      'Masa Aktif: LIFETIME (Selamanya)',
+                    )
+                  : '${s.authorProActiveUntil} $expiryLabel',
               style: TextStyle(
                 fontFamily: tokens.displayFamily,
                 fontSize: 19,
@@ -583,7 +639,10 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Seluruh fitur eksklusif Author Pro terbuka penuh: potongan penarikan 0%, kuota AU Modern tanpa batas, audio voice call, dan analitik penuh.',
+              s.tr(
+                'All exclusive Author Pro features are unlocked: 0% withdrawal fee, unlimited AU Modern quota, voice call audio, and full analytics.',
+                'Seluruh fitur eksklusif Author Pro terbuka penuh: potongan penarikan 0%, kuota AU Modern tanpa batas, audio voice call, dan analitik penuh.',
+              ),
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.4,
@@ -613,17 +672,21 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               PopTag(
-                label: 'STATUS: AUTHOR REGULER (FREE)',
+                label: s.tr(
+                  'STATUS: REGULAR AUTHOR (FREE)',
+                  'STATUS: AUTHOR REGULER (FREE)',
+                ),
                 icon: Icons.info_outline_rounded,
                 isAccent: false,
                 fontSize: 9.5,
               ),
               PopTag(
-                label: 'MULAI RP 29.000/BLN',
+                label: s.tr('AUTHOR PRO PLANS', 'PAKET AUTHOR PRO'),
                 isAccent: true,
                 fontSize: 9.5,
               ),
@@ -631,7 +694,10 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
           ),
           const SizedBox(height: 12),
           Text(
-            'Simpan 100% Penghasilanmu & Buka Studio AU Tanpa Batas',
+            s.tr(
+              'Keep 100% of Your Earnings & Unlock Unlimited AU Studio',
+              'Simpan 100% Penghasilanmu & Buka Studio AU Tanpa Batas',
+            ),
             style: TextStyle(
               fontFamily: tokens.displayFamily,
               fontSize: 18,
@@ -654,7 +720,10 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: Text(
-                    'Ilustrasi Hemat: Jika kamu menarik Rp 200.000, akun Free dipotong Rp 40.000 (20%). Dengan Author Pro Rp 29.000/bln, potongan jadi Rp 0 (langsung hemat Rp 11.000 + dapat semua fitur Pro).',
+                    s.tr(
+                      'Select a plan below to see the latest pricing. With Author Pro, withdrawals have zero platform fees.',
+                      'Pilih paket di bawah untuk melihat harga terbaru. Dengan Author Pro, penarikan dana bebas potongan platform.',
+                    ),
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.4,
@@ -671,37 +740,43 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     );
   }
 
-  Widget _buildComparisonCard(AppThemeTokens tokens) {
-    const rows = [
+  Widget _buildComparisonCard(AppThemeTokens tokens, AppStrings s) {
+    final rows = [
       (
-        title: 'Potongan Penarikan Dana (Fee)',
-        free: 'Dipotong 20%',
-        pro: '0% (Bebas Potongan)',
+        title: s.tr('Withdrawal Fee', 'Potongan Penarikan Dana (Fee)'),
+        free: s.tr('20% fee', 'Dipotong 20%'),
+        pro: s.tr('0% (No Fee)', '0% (Bebas Potongan)'),
       ),
       (
-        title: 'Kuota Studio AU Modern',
-        free: 'Maks 3 CP, 15 Adegan, 3 Ep',
-        pro: 'Tanpa Batas (Unlimited)',
+        title: s.tr('AU Modern Studio Quota', 'Kuota Studio AU Modern'),
+        free: s.tr('Max 3 CP, 15 Scenes, 3 Ep', 'Maks 3 CP, 15 Adegan, 3 Ep'),
+        pro: s.tr('Unlimited', 'Tanpa Batas (Unlimited)'),
       ),
       (
-        title: 'Audio Voice Call Simulasi HP',
-        free: 'Hanya teks transkrip',
-        pro: 'Upload Audio Suara Kustom',
+        title: s.tr('Phone Sim Voice Call Audio', 'Audio Voice Call Simulasi HP'),
+        free: s.tr('Text transcript only', 'Hanya teks transkrip'),
+        pro: s.tr('Upload Custom Voice Audio', 'Upload Audio Suara Kustom'),
       ),
       (
-        title: 'Penjadwalan Rilis Episode',
-        free: 'Publish manual',
-        pro: 'Jadwal Rilis Otomatis',
+        title: s.tr('Episode Release Scheduling', 'Penjadwalan Rilis Episode'),
+        free: s.tr('Manual publish', 'Publish manual'),
+        pro: s.tr('Auto-Schedule Releases', 'Jadwal Rilis Otomatis'),
       ),
       (
-        title: 'Analitik 30/90 Hari & Ekspor CSV',
-        free: 'Hanya 7 hari terakhir',
-        pro: 'Terbuka Penuh + Unduh CSV',
+        title: s.tr(
+          '30/90-Day Analytics & CSV Export',
+          'Analitik 30/90 Hari & Ekspor CSV',
+        ),
+        free: s.tr('Last 7 days only', 'Hanya 7 hari terakhir'),
+        pro: s.tr('Full Access + CSV Download', 'Terbuka Penuh + Unduh CSV'),
       ),
       (
-        title: 'Identitas & Prioritas Discover',
-        free: 'Standar',
-        pro: 'Badge Author Pro & Spotlight',
+        title: s.tr(
+          'Identity & Discover Priority',
+          'Identitas & Prioritas Discover',
+        ),
+        free: s.tr('Standard', 'Standar'),
+        pro: s.tr('Author Pro Badge & Spotlight', 'Badge Author Pro & Spotlight'),
       ),
     ];
 
@@ -771,14 +846,25 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     );
   }
 
-  Widget _buildPackageTile(Map<String, dynamic> pkg, AppThemeTokens tokens) {
+  Widget _buildPackageTile(
+    Map<String, dynamic> pkg,
+    AppThemeTokens tokens,
+    AppStrings s,
+  ) {
     final id = (pkg['id'] ?? '').toString();
     final selected = id == _selectedPackageId;
     final price = (pkg['price_idr'] as num?)?.toInt() ?? 0;
     final monthly = (pkg['monthly_equivalent_idr'] as num?)?.toInt() ?? price;
     final days = (pkg['duration_days'] as num?)?.toInt() ?? 30;
     final isLifetimePkg = pkg['is_lifetime'] == true || days >= 3650;
-    final badge = (pkg['badge'] ?? '').toString();
+    final badge = AppStrings.translateServerMessage(
+      (pkg['badge'] ?? '').toString(),
+      s.code,
+    );
+    final pkgDisplayName = AppStrings.translateServerMessage(
+      (pkg['name'] ?? '').toString(),
+      s.code,
+    );
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
@@ -813,7 +899,7 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                     const SizedBox(height: 4),
                   ],
                   Text(
-                    (pkg['name'] ?? '').toString(),
+                    pkgDisplayName,
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 14.5,
@@ -824,8 +910,14 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
                   const SizedBox(height: 2),
                   Text(
                     isLifetimePkg
-                        ? 'Aktif Selamanya (Lifetime) • Tanpa biaya bulanan lagi'
-                        : 'Durasi $days hari • Setara Rp ${_formatIdr(monthly)} / bulan',
+                        ? s.tr(
+                            'Lifetime Access • No more monthly fees',
+                            'Aktif Selamanya (Lifetime) • Tanpa biaya bulanan lagi',
+                          )
+                        : s.tr(
+                            '$days days • Equal to Rp ${_formatIdr(monthly)} / month',
+                            'Durasi $days hari • Setara Rp ${_formatIdr(monthly)} / bulan',
+                          ),
                     style: TextStyle(
                       fontSize: 11.5,
                       color: tokens.textSecondary,
@@ -851,19 +943,31 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
 
   Widget _buildQrisPaymentCard({
     required AppThemeTokens tokens,
+    required AppStrings s,
     required Map<String, dynamic> pkg,
     required int basePrice,
-    required int totalTransfer,
   }) {
-    final pkgName = (pkg['name'] ?? 'Author Pro').toString();
-    final hasProof =
-        _uploadedProofUrl != null && _uploadedProofUrl!.trim().isNotEmpty;
+    final pkgName = AppStrings.translateServerMessage(
+      (pkg['name'] ?? 'Author Pro').toString(),
+      s.code,
+    );
+    final pendingOrder = _submittedOrder;
 
-    if (_submittedOrder != null) {
-      final ref = (_submittedOrder!['reference_code'] ?? '').toString();
-      final total =
-          (_submittedOrder!['total_transfer_idr'] as num?)?.toInt() ??
-              basePrice;
+    if (pendingOrder != null) {
+      final reference =
+          (pendingOrder['reference_code'] ?? pendingOrder['order_id'] ?? '')
+              .toString();
+      final amountValue =
+          pendingOrder['total_transfer_idr'] ??
+          pendingOrder['amount_idr'] ??
+          pendingOrder['base_price_idr'];
+      final amount = amountValue is num ? amountValue.toInt() : basePrice;
+      final orderPackage = AppStrings.translateServerMessage(
+        (pendingOrder['package_name'] ?? pkgName).toString(),
+        s.code,
+      );
+      final proofUrl = (pendingOrder['proof_url'] ?? '').toString().trim();
+      final hasProof = proofUrl.isNotEmpty;
 
       return PopPanel(
         padding: const EdgeInsets.all(18),
@@ -874,14 +978,27 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             PopTag(
-              label: 'MENUNGGU VERIFIKASI ADMIN',
+              label: hasProof
+                  ? s.tr(
+                      'AWAITING ADMIN VERIFICATION',
+                      'MENUNGGU VERIFIKASI ADMIN',
+                    )
+                  : s.tr('PAYMENT ORDER CREATED', 'ORDER PEMBAYARAN DIBUAT'),
               icon: Icons.hourglass_top_rounded,
               isAccent: true,
               fontSize: 9.5,
             ),
             const SizedBox(height: 12),
             Text(
-              'Pengajuan Author Pro Terkirim!',
+              hasProof
+                  ? s.tr(
+                      'Payment proof submitted',
+                      'Bukti pembayaran sudah terkirim',
+                    )
+                  : s.tr(
+                      'Continue Author Pro payment',
+                      'Lanjutkan pembayaran Author Pro',
+                    ),
               style: TextStyle(
                 fontFamily: tokens.displayFamily,
                 fontSize: 17,
@@ -891,10 +1008,12 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              'Kode Referensi: $ref\n'
-              'Merchant QRIS: ${QrisHelper.merchantName} (NMID: ${QrisHelper.nmid})\n'
-              'Nominal Pembayaran: Rp ${_formatIdr(total)}\n\n'
-              'Unggah foto bukti pembayaran QRIS di bawah agar pengajuan masuk antrean verifikasi Web Admin.',
+              s.tr(
+                'Plan: $orderPackage\nOrder ID: $reference\nAmount: Rp ${_formatIdr(amount)}\n\n'
+                '${hasProof ? 'Admin will verify your payment. Pro activates once payment is approved.' : 'Open QRIS to pay and upload your payment screenshot. Pro status activates once Admin approves.'}',
+                'Paket: $orderPackage\nNomor pesanan: $reference\nNominal: Rp ${_formatIdr(amount)}\n\n'
+                '${hasProof ? 'Admin akan memverifikasi pembayaran. Pro baru aktif setelah pembayaran disetujui.' : 'Buka QRIS untuk membayar dan unggah screenshot bukti. Status Pro aktif setelah pembayaran disetujui Admin.'}',
+              ),
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.45,
@@ -902,59 +1021,16 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
               ),
             ),
             const SizedBox(height: 14),
-            if (_localProofFile != null)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.file(
-                  _localProofFile!,
-                  height: 150,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                ),
-              )
-            else if (hasProof && _uploadedProofUrl!.startsWith('http'))
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.network(
-                  ApiService.getImageUrl(_uploadedProofUrl),
-                  height: 150,
-                  width: double.infinity,
-                  fit: BoxFit.cover,
-                  errorBuilder: (_, _, _) => const SizedBox.shrink(),
-                ),
-              ),
-            if (_localProofFile != null || hasProof)
-              const SizedBox(height: 10),
             PopButton(
               label: hasProof
-                  ? 'Ganti Foto Bukti Transfer (Terkirim ke Admin)'
-                  : 'Unggah Foto Bukti Transfer ke Admin',
-              icon: Icons.upload_file_rounded,
-              isPrimary: !hasProof,
-              isLoading: _isUploadingProof,
-              onPressed: _isUploadingProof
-                  ? null
-                  : () => _pickProofImage(uploadToOrderId: ref),
-            ),
-            const SizedBox(height: 8),
-            PopButton(
-              label: 'Butuh Bantuan? (${QrisHelper.supportEmail})',
-              icon: Icons.support_agent_rounded,
-              isPrimary: false,
-              onPressed: () {
-                QrisHelper.openSupportEmail(
-                  context,
-                  subject: 'Bantuan Author Pro $ref',
-                  body:
-                      'Kode Referensi: $ref\nPaket: $pkgName\nNominal: Rp ${_formatIdr(total)}',
-                );
-              },
-            ),
-            const SizedBox(height: 8),
-            PopButton(
-              label: 'Buat Pengajuan Lain',
-              isPrimary: false,
-              onPressed: () => setState(() => _submittedOrder = null),
+                  ? s.tr(
+                      'View status & confirmation',
+                      'Lihat status & konfirmasi',
+                    )
+                  : s.tr('Continue to QRIS', 'Lanjutkan ke QRIS'),
+              icon: Icons.qr_code_2_rounded,
+              isPrimary: true,
+              onPressed: () => _openPaymentSheet(pendingOrder),
             ),
           ],
         ),
@@ -964,140 +1040,54 @@ class _AuthorProScreenState extends State<AuthorProScreen> {
     return PopPanel(
       padding: const EdgeInsets.all(18),
       borderRadius: tokens.cardRadius,
-      shadowOffset: const Offset(4, 4),
+      shadowOffset: const Offset(3, 3),
       backgroundColor: tokens.surface,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          // Kartu QRIS Dinamis himstore (harga otomatis sesuai paket yang dipilih)
-          QrisDynamicCard(
-            amountIdr: basePrice,
-            itemLabel: pkgName,
-          ),
-          const SizedBox(height: 16),
-
-          // Rincian Nominal Otomatis
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      'TOTAL BAYAR QRIS (${pkgName.toUpperCase()})',
-                      style: TextStyle(
-                        fontFamily: tokens.displayFamily,
-                        fontSize: 11,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                    Text(
-                      'Rp ${_formatIdr(basePrice)}',
-                      style: TextStyle(
-                        fontFamily: tokens.displayFamily,
-                        fontSize: 22,
-                        fontWeight: FontWeight.w800,
-                        color: tokens.accent,
-                      ),
-                    ),
-                    Text(
-                      'Nominal otomatis terisi saat QR di-scan • Verifikasi via panel Web Admin',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: tokens.textSecondary,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
-
-          TextField(
-            controller: _paymentNoteCtrl,
-            decoration: const InputDecoration(
-              labelText: 'Nama Pengirim & Bank / e-Wallet (Opsional)',
-              hintText: 'mis. Transfer dari GoPay a.n. Rizky Pratama',
-              prefixIcon: Icon(Icons.receipt_long_rounded),
+          Text(
+            pkgName,
+            style: TextStyle(
+              fontFamily: tokens.displayFamily,
+              fontSize: 16,
+              fontWeight: FontWeight.w800,
+              color: tokens.textPrimary,
             ),
           ),
-          const SizedBox(height: 12),
-
-          // Lampirkan Foto Bukti Transfer
-          PopPanel(
-            padding: const EdgeInsets.all(12),
-            borderRadius: tokens.cardRadius,
-            shadowOffset: const Offset(2, 2),
-            backgroundColor: _localProofFile != null
-                ? Colors.green.withValues(alpha: 0.08)
-                : tokens.surfaceSecondary,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  children: [
-                    Icon(
-                      _localProofFile != null
-                          ? Icons.check_circle_rounded
-                          : Icons.add_photo_alternate_rounded,
-                      size: 18,
-                      color: _localProofFile != null
-                          ? Colors.green.shade700
-                          : tokens.accent,
-                    ),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        _localProofFile != null
-                            ? 'Foto Bukti Transfer Siap Dikirim ke Admin'
-                            : 'Lampirkan Foto Bukti Transfer QRIS',
-                        style: TextStyle(
-                          fontFamily: tokens.displayFamily,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w800,
-                          color: tokens.textPrimary,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                if (_localProofFile != null) ...[
-                  const SizedBox(height: 8),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.file(
-                      _localProofFile!,
-                      height: 140,
-                      width: double.infinity,
-                      fit: BoxFit.cover,
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 8),
-                PopButton(
-                  label: _localProofFile != null
-                      ? 'Ganti Foto Bukti Transfer'
-                      : 'Pilih Foto / Screenshot Bukti Transfer',
-                  icon: Icons.upload_file_rounded,
-                  isPrimary: false,
-                  onPressed: () => _pickProofImage(),
-                ),
-              ],
+          const SizedBox(height: 6),
+          Text(
+            s.tr('Total QRIS payment', 'Total pembayaran QRIS'),
+            style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Rp ${_formatIdr(basePrice)}',
+            style: TextStyle(
+              fontFamily: tokens.displayFamily,
+              fontSize: 22,
+              fontWeight: FontWeight.w900,
+              color: tokens.accent,
             ),
           ),
-          const SizedBox(height: 18),
+          const SizedBox(height: 8),
+          Text(
+            s.tr(
+              'You will see an order summary before the order is created. Admin verifies payment before Pro status activates.',
+              'Kamu akan melihat ringkasan pesanan sebelum order dibuat. Pembayaran diverifikasi Admin sebelum status Pro aktif.',
+            ),
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.4,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 16),
           PopButton(
-            label: 'Kirim Bukti & Ajukan Author Pro',
-            icon: Icons.verified_rounded,
+            label: s.tr('Continue to Pay', 'Lanjut Bayar'),
+            icon: Icons.qr_code_2_rounded,
             isPrimary: true,
-            isLoading: _isSubmitting || _isUploadingProof,
-            onPressed: (_isSubmitting || _isUploadingProof)
-                ? null
-                : () => _submitSubscription(),
+            isLoading: _isSubmitting,
+            onPressed: _isSubmitting ? null : _confirmAndSubscribe,
           ),
         ],
       ),

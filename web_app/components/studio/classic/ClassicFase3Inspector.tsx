@@ -1,10 +1,14 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { apiUploadMedia } from "@/lib/api-client";
-import { CLASSIC_LIMITS, rewriteMediaForSameOriginCapture } from "@/lib/classic-render-engine";
+import { autoSplitNarrationText } from "@/lib/classic-autosplit";
+import {
+  CLASSIC_LIMITS,
+  rewriteMediaForSameOriginCapture,
+} from "@/lib/classic-render-engine";
 import {
   makeClassicUid,
   type ClassicCastMember,
@@ -25,24 +29,62 @@ export interface ClassicFase3InspectorProps {
   panel: ClassicPanelRecord;
   cast: ClassicCastMember[];
   onPatchDoc: (patch: Partial<ClassicPanelDocJson>) => void;
+  autoSplitEnabled?: boolean;
+  onAutoSplitNarration?: (
+    pages: string[],
+    cursorPageIndex: number,
+    cursorOffsetInPage: number,
+  ) => void;
+  pendingCursorOffset?: number | null;
+  onClearPendingCursor?: () => void;
 }
 
 export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
   panel,
   cast,
   onPatchDoc,
+  autoSplitEnabled = true,
+  onAutoSplitNarration,
+  pendingCursorOffset,
+  onClearPendingCursor,
 }) => {
-  const [notifSenderId, setNotifSenderId] = useState(cast[0]?.char_key || "c_lead");
+  const narrationRef = useRef<HTMLTextAreaElement | null>(null);
+  const splitTimerRef = useRef<number | null>(null);
+  const lastCursorRef = useRef<number>(0);
+
+  useEffect(() => {
+    return () => {
+      if (splitTimerRef.current) window.clearTimeout(splitTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (
+      panel.mode === "narration" &&
+      typeof pendingCursorOffset === "number" &&
+      narrationRef.current
+    ) {
+      const el = narrationRef.current;
+      const pos = Math.max(0, Math.min(el.value.length, pendingCursorOffset));
+      el.focus();
+      el.setSelectionRange(pos, pos);
+      onClearPendingCursor?.();
+    }
+  }, [panel.client_uid, panel.mode, pendingCursorOffset, onClearPendingCursor]);
+  const [notifSenderId, setNotifSenderId] = useState(
+    cast[0]?.char_key || "c_lead",
+  );
   const resolvedNotifSenderId = cast.some((c) => c.char_key === notifSenderId)
     ? notifSenderId
     : cast[0]?.char_key || "c_lead";
-  const [notifApp, setNotifApp] = useState<ClassicLockscreenNotif["app"]>("imessage");
+  const [notifApp, setNotifApp] =
+    useState<ClassicLockscreenNotif["app"]>("imessage");
   const [notifText, setNotifText] = useState("");
   const [notifTime, setNotifTime] = useState("Baru saja");
 
   const handleUploadImageField = async (
     file: File | undefined,
-    field: "backgroundImage" | "wallpaperUrl" | "photoAppend"
+    field: "backgroundImage" | "wallpaperUrl" | "photoAppend",
   ) => {
     if (!file) return;
     const res = await apiUploadMedia(file, "page");
@@ -78,10 +120,34 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
           className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-1.5 text-xs text-white"
         />
         <textarea
-          rows={4}
+          ref={narrationRef}
+          rows={6}
           value={nar.text}
-          onChange={(e) => onPatchDoc({ paragraphs: e.target.value })}
-          placeholder="Tulis narasi POV atau catatan kertas..."
+          onChange={(e) => {
+            const val = e.target.value;
+            lastCursorRef.current = e.target.selectionStart ?? val.length;
+            onPatchDoc({ paragraphs: val });
+            if (splitTimerRef.current) {
+              window.clearTimeout(splitTimerRef.current);
+              splitTimerRef.current = null;
+            }
+            if (autoSplitEnabled && onAutoSplitNarration) {
+              splitTimerRef.current = window.setTimeout(() => {
+                const res = autoSplitNarrationText(val, {
+                  aspectRatio: panel.aspect_ratio,
+                  cursorOffset: lastCursorRef.current,
+                });
+                if (res.pages.length > 1) {
+                  onAutoSplitNarration(
+                    res.pages,
+                    res.cursorPageIndex,
+                    res.cursorOffsetInPage,
+                  );
+                }
+              }, 1500);
+            }
+          }}
+          placeholder="Tulis narasi POV atau catatan kertas... (otomatis lanjut ke slide berikutnya bila panjang)"
           className="w-full rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white"
         />
         <div className="grid grid-cols-3 gap-2">
@@ -152,7 +218,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
               onChange={(e) =>
                 handleUploadImageField(
                   e.target.files?.[0],
-                  panel.skin === "creative_bg" ? "backgroundImage" : "photoAppend"
+                  panel.skin === "creative_bg"
+                    ? "backgroundImage"
+                    : "photoAppend",
                 )
               }
             />
@@ -202,7 +270,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                 type="file"
                 accept="image/*"
                 className="hidden"
-                onChange={(e) => handleUploadImageField(e.target.files?.[0], "wallpaperUrl")}
+                onChange={(e) =>
+                  handleUploadImageField(e.target.files?.[0], "wallpaperUrl")
+                }
               />
             </label>
           </div>
@@ -211,7 +281,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
               <input
                 type="checkbox"
                 checked={lock.showDynamicIsland}
-                onChange={(e) => onPatchDoc({ showDynamicIsland: e.target.checked })}
+                onChange={(e) =>
+                  onPatchDoc({ showDynamicIsland: e.target.checked })
+                }
               />
               Dynamic Island
             </label>
@@ -221,7 +293,10 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                 checked={lock.musicPlayer.enabled}
                 onChange={(e) =>
                   onPatchDoc({
-                    musicPlayer: { ...lock.musicPlayer, enabled: e.target.checked },
+                    musicPlayer: {
+                      ...lock.musicPlayer,
+                      enabled: e.target.checked,
+                    },
                   })
                 }
               />
@@ -244,7 +319,10 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                 value={lock.musicPlayer.artist}
                 onChange={(e) =>
                   onPatchDoc({
-                    musicPlayer: { ...lock.musicPlayer, artist: e.target.value },
+                    musicPlayer: {
+                      ...lock.musicPlayer,
+                      artist: e.target.value,
+                    },
                   })
                 }
                 placeholder="Nama Artis"
@@ -274,7 +352,7 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                       notifications: reorderLockscreenNotification(
                         panel.doc_json,
                         idx,
-                        Math.max(0, idx - 1)
+                        Math.max(0, idx - 1),
                       ).notifications,
                     })
                   }
@@ -289,7 +367,7 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                       notifications: reorderLockscreenNotification(
                         panel.doc_json,
                         idx,
-                        Math.min(lock.notifications.length - 1, idx + 1)
+                        Math.min(lock.notifications.length - 1, idx + 1),
                       ).notifications,
                     })
                   }
@@ -301,7 +379,9 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
                   type="button"
                   onClick={() =>
                     onPatchDoc({
-                      notifications: lock.notifications.filter((x) => x.id !== n.id),
+                      notifications: lock.notifications.filter(
+                        (x) => x.id !== n.id,
+                      ),
                     })
                   }
                   className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
@@ -449,4 +529,3 @@ export const ClassicFase3Inspector: React.FC<ClassicFase3InspectorProps> = ({
     </section>
   );
 };
-

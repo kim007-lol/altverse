@@ -89,14 +89,15 @@ func (h *ProfileController) UpdateProfile(c *gin.Context) {
 	}
 
 	h.applyAndRespond(c, userID, services.UpdateProfileInput{
-		Role:            req.ProfileRole,
-		Name:            req.Name,
-		PenName:         req.PenName,
-		Bio:             req.Bio,
-		ThemePreference: req.ThemePreference,
-		Username:        req.Username,
-		ThemeColor:      req.ThemeColor,
-		SocialLinks:     req.EffectiveSocialLinks(),
+		Role:               req.ProfileRole,
+		Name:               req.Name,
+		PenName:            req.PenName,
+		Bio:                req.Bio,
+		ThemePreference:    req.ThemePreference,
+		LanguagePreference: req.LanguagePreference,
+		Username:           req.Username,
+		ThemeColor:         req.ThemeColor,
+		SocialLinks:        req.EffectiveSocialLinks(),
 	})
 }
 
@@ -146,6 +147,12 @@ func (h *ProfileController) inputFromMultipart(c *gin.Context, userID uint64) (s
 		}
 		input.ThemePreference = &v
 	}
+	if v, ok := formValue(c, "language_preference"); ok {
+		if v != "en" && v != "id" {
+			return input, errInvalid("language_preference harus en atau id")
+		}
+		input.LanguagePreference = &v
+	}
 	if v, ok := firstFormValue(c, "social_links", "author_social_links"); ok {
 		if !json.Valid([]byte(v)) {
 			return input, errInvalid("social_links bukan JSON yang valid")
@@ -161,6 +168,24 @@ func (h *ProfileController) inputFromMultipart(c *gin.Context, userID uint64) (s
 			return input, err
 		}
 		input.AvatarURL = &url
+	}
+
+	// Banner opsional (mendukung remove_banner dan unggah file "banner").
+	if v, ok := formValue(c, "remove_banner"); ok && (strings.EqualFold(v, "true") || v == "1") {
+		input.RemoveBanner = true
+	} else if fileHeader, err := c.FormFile("banner"); err == nil && fileHeader != nil {
+		requestedRole := ""
+		if input.Role != nil {
+			requestedRole = *input.Role
+		}
+		if _, err := h.userSvc.CheckBannerEligibility(userID, requestedRole); err != nil {
+			return input, err
+		}
+		url, err := h.storeUpload(c, fileHeader, "banners")
+		if err != nil {
+			return input, err
+		}
+		input.BannerURL = &url
 	}
 
 	return input, nil
@@ -190,10 +215,40 @@ func (h *ProfileController) storeUpload(c *gin.Context, fileHeader *multipart.Fi
 	return url, nil
 }
 
-// UploadBanner: POST author/banner (multipart, file "banner").
+func resolveRequestedBannerRole(c *gin.Context) (string, error) {
+	role := strings.ToLower(strings.TrimSpace(c.PostForm("profile_role")))
+	if role == "" {
+		role = strings.ToLower(strings.TrimSpace(c.Query("profile_role")))
+	}
+	if role == "" {
+		role = strings.ToLower(strings.TrimSpace(c.PostForm("role")))
+	}
+	if role == "" && strings.Contains(c.FullPath(), "/author/banner") {
+		role = models.RoleAuthor
+	}
+	if role != "" && role != models.RoleReader && role != models.RoleAuthor {
+		return "", errInvalid("profile_role harus 'reader' atau 'author'")
+	}
+	return role, nil
+}
+
+// UploadBanner: POST user/profile/banner atau POST author/banner (multipart, file "banner").
 func (h *ProfileController) UploadBanner(c *gin.Context) {
 	if h.storage == nil {
 		helper.ServiceUnavailable(c, "penyimpanan objek (R2) tidak dikonfigurasi")
+		return
+	}
+
+	requestedRole, err := resolveRequestedBannerRole(c)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+
+	userID := uint64(middleware.GetUserID(c))
+	resolvedRole, err := h.userSvc.CheckBannerEligibility(userID, requestedRole)
+	if err != nil {
+		controllers.HandleErr(c, err)
 		return
 	}
 
@@ -209,18 +264,25 @@ func (h *ProfileController) UploadBanner(c *gin.Context) {
 		return
 	}
 
-	userID := uint64(middleware.GetUserID(c))
-	if err := h.userSvc.SetBanner(userID, &url); err != nil {
+	if err := h.userSvc.SetBannerForRole(userID, resolvedRole, &url); err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.OK(c, "Banner uploaded", gin.H{"banner_url": url})
+	helper.OK(c, "Banner uploaded", gin.H{
+		"banner_url":   url,
+		"profile_role": resolvedRole,
+	})
 }
 
-// DeleteBanner: DELETE author/banner.
+// DeleteBanner: DELETE user/profile/banner atau DELETE author/banner.
 func (h *ProfileController) DeleteBanner(c *gin.Context) {
+	requestedRole, err := resolveRequestedBannerRole(c)
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
 	userID := uint64(middleware.GetUserID(c))
-	if err := h.userSvc.SetBanner(userID, nil); err != nil {
+	if err := h.userSvc.SetBannerForRole(userID, requestedRole, nil); err != nil {
 		controllers.HandleErr(c, err)
 		return
 	}

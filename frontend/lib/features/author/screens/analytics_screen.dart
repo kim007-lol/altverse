@@ -6,7 +6,9 @@ import '../../../core/services/api_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/utils/money_rules.dart';
+import '../../../core/utils/user_message.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 import 'author_pro_screen.dart';
 
@@ -23,6 +25,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   bool get wantKeepAlive => true;
 
   bool _isLoading = true;
+  String? _loadError;
+  String _serverProMessage = '';
   String _selectedRange = '7d';
   final List<String> _ranges = ['7d', '30d', '90d'];
 
@@ -56,7 +60,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     if (trendResp != null && trendResp.success && trendResp.payload is Map) {
       final rawViews = (trendResp.payload as Map)['views'];
       _trendViews = List<int>.from(
-        (rawViews as List? ?? const []).map((v) => (v as num).toInt()),
+        (rawViews is List ? rawViews : const []).map(_parseInt),
       );
     }
     if (topSeriesResp != null && topSeriesResp.success && topSeriesResp.payload is List) {
@@ -68,28 +72,41 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   }
 
   Future<void> _fetchAll() async {
+    if (!mounted) return;
+    final requestedRange = _selectedRange;
     if (_overview.isEmpty && mounted) {
       setState(() => _isLoading = true);
     }
     try {
       final results = await Future.wait([
         ApiService.get(
-          '${ApiEndpoints.authorAnalyticsOverview}?range=$_selectedRange',
+          '${ApiEndpoints.authorAnalyticsOverview}?range=$requestedRange',
         ),
         ApiService.get(
-          '${ApiEndpoints.authorAnalyticsTrend}?range=$_selectedRange',
+          '${ApiEndpoints.authorAnalyticsTrend}?range=$requestedRange',
         ),
         ApiService.get(ApiEndpoints.authorAnalyticsTopSeries),
         ApiService.get(ApiEndpoints.authorAnalyticsTopEpisodes),
       ]);
 
-      if (!mounted) return;
+      if (!mounted || requestedRange != _selectedRange) return;
       final overviewResp = results[0];
       final trendResp = results[1];
       final topSeriesResp = results[2];
       final topEpisodesResp = results[3];
+      final proDenied = [overviewResp, trendResp].where(
+        (response) => response.statusCode == 403 &&
+            response.message.toLowerCase().contains('author pro'),
+      );
 
       setState(() {
+        _serverProMessage = proDenied.isEmpty ? '' : userMessage(proDenied.first);
+        _loadError = results.any((response) => !response.success && response.statusCode != 403)
+            ? AppStrings.current.tr(
+                'Some analytics could not be loaded. Check your connection and try again.',
+                'Sebagian analitik belum berhasil dimuat. Periksa koneksi dan coba lagi.',
+              )
+            : null;
         if (overviewResp.success && overviewResp.payload is Map) {
           _overview = Map<String, dynamic>.from(overviewResp.payload as Map);
         }
@@ -97,7 +114,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           final trendData = trendResp.payload;
           final rawViews = trendData is Map ? trendData['views'] : null;
           _trendViews = List<int>.from(
-            (rawViews as List? ?? const []).map((v) => (v as num).toInt()),
+            (rawViews is List ? rawViews : const []).map(_parseInt),
           );
         }
         if (topSeriesResp.success) {
@@ -111,18 +128,32 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         _isLoading = false;
       });
     } catch (e) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted && requestedRange == _selectedRange) {
+        setState(() {
+          _isLoading = false;
+          _loadError = AppStrings.current.tr(
+            'Failed to load analytics. Check your connection and try again.',
+            'Analitik belum berhasil dimuat. Periksa koneksi dan coba lagi.',
+          );
+        });
+      }
     }
   }
 
   void _onRangeChanged(String range) {
+    final s = context.strings;
     if ((range == '30d' || range == '90d') &&
         !MoneyRules.current.isAuthorPro) {
       AuthorProPaywall.showGate(
         context,
-        featureTitle: 'Analitik Mendalam 30 & 90 Hari',
-        description:
-            'Akun Free Author hanya dapat mengakses analitik 7 hari terakhir. Upgrade ke Author Pro untuk membuka tren performa 30 dan 90 hari penuh.',
+        featureTitle: s.tr(
+          'Deep 30 & 90-Day Analytics',
+          'Analitik Mendalam 30 & 90 Hari',
+        ),
+        description: s.tr(
+          'Free Author accounts can only view the last 7 days of analytics. Upgrade to Author Pro to unlock full 30- and 90-day performance trends.',
+          'Akun Free Author hanya dapat mengakses analitik 7 hari terakhir. Upgrade ke Author Pro untuk membuka tren performa 30 dan 90 hari penuh.',
+        ),
       );
       return;
     }
@@ -131,12 +162,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   }
 
   Future<void> _exportAnalytics() async {
+    final s = context.strings;
     if (!MoneyRules.current.isAuthorPro) {
       await AuthorProPaywall.showGate(
         context,
-        featureTitle: 'Ekspor Laporan Analitik (CSV)',
-        description:
-            'Unduh laporan lengkap analitik seri dan episode dalam format CSV khusus untuk pelanggan Author Pro.',
+        featureTitle: s.tr(
+          'Export Analytics Report (CSV)',
+          'Ekspor Laporan Analitik (CSV)',
+        ),
+        description: s.tr(
+          'Download complete series and episode analytics reports in CSV format, exclusively for Author Pro subscribers.',
+          'Unduh laporan lengkap analitik seri dan episode dalam format CSV khusus untuk pelanggan Author Pro.',
+        ),
       );
       return;
     }
@@ -156,16 +193,59 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           }
           if (!mounted) return;
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Export berhasil! File CSV: $resolvedUrl')),
+            SnackBar(
+              content: Text(
+                s.tr(
+                  'Export successful! CSV file: $resolvedUrl',
+                  'Export berhasil! File CSV: $resolvedUrl',
+                ),
+              ),
+            ),
           );
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Export berhasil, namun URL tidak ditemukan')));
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                s.tr(
+                  'Export succeeded, but the download URL was not found',
+                  'Export berhasil, namun URL tidak ditemukan',
+                ),
+              ),
+            ),
+          );
         }
       } else if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Gagal mengekspor analitik')));
+        if (res.statusCode == 403 && res.message.toLowerCase().contains('author pro')) {
+          setState(() => _serverProMessage = userMessage(res));
+        } else {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(
+              content: Text(
+                userMessage(
+                  res,
+                  fallback: s.tr(
+                    'Failed to export analytics.',
+                    'Gagal mengekspor analitik.',
+                  ),
+                ),
+              ),
+            ),
+          );
+        }
       }
     } catch (_) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Terjadi kesalahan saat mengekspor')));
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.tr(
+                'An error occurred while exporting',
+                'Terjadi kesalahan saat mengekspor',
+              ),
+            ),
+          ),
+        );
+      }
     }
   }
 
@@ -207,6 +287,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   }
 
   Widget _buildContent(ThemeData theme) {
+    final s = context.strings;
     return SingleChildScrollView(
       physics: const AlwaysScrollableScrollPhysics(),
       padding: const EdgeInsets.all(20),
@@ -214,14 +295,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // ─── Header + Range Filter ───
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Analytics',
+                    s.analyticsTitle,
                     style: TextStyle(
                       fontFamily: AppTheme.tokensOf(context).displayFamily,
                       fontSize: PopPageHeader.titleSize,
@@ -232,17 +313,18 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                   ),
                   const SizedBox(height: 2),
                   Text(
-                    'Track your performance',
+                    s.tr('Track your performance', 'Pantau performamu'),
                     style: TextStyle(fontSize: 13, color: Colors.grey[500]),
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
               Row(
                 children: [
                   IconButton(
                     icon: const Icon(Icons.download_rounded, size: 20),
                     onPressed: _exportAnalytics,
-                    tooltip: 'Export Data',
+                    tooltip: s.tr('Export Data', 'Ekspor Data'),
                     color: theme.primaryColor,
                     style: IconButton.styleFrom(
                       backgroundColor: theme.primaryColor.withAlpha(20),
@@ -250,18 +332,47 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                     ),
                   ),
                   const SizedBox(width: 8),
-                  _buildRangeFilter(theme),
+                  Expanded(child: _buildRangeFilter(theme, s)),
                 ],
               ),
             ],
           ),
           const SizedBox(height: 20),
 
+          if (_loadError != null) ...[
+            Text(_loadError!),
+            TextButton(onPressed: _fetchAll, child: Text(s.retry)),
+            const SizedBox(height: 16),
+          ],
+
+          if (_serverProMessage.isNotEmpty) ...[
+            MaterialBanner(
+              content: Text(_serverProMessage),
+              leading: const Icon(Icons.workspace_premium_rounded),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const AuthorProScreen()),
+                  ),
+                  child: Text(
+                    s.tr('View Author Pro plans', 'Lihat paket Author Pro'),
+                  ),
+                ),
+                TextButton(
+                  onPressed: () => setState(() => _serverProMessage = ''),
+                  child: Text(s.close),
+                ),
+              ],
+            ),
+            const SizedBox(height: 16),
+          ],
+
           // ─── Section 1: Key Metrics ───
           Row(
             children: [
               _MetricCard(
-                label: 'Views',
+                label: s.tr('Views', 'Tayangan'),
                 value: _formatNumber(_overview['total_views'] ?? 0),
                 icon: Icons.visibility_outlined,
                 color: Colors.blue,
@@ -269,7 +380,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               ),
               const SizedBox(width: 12),
               _MetricCard(
-                label: 'Followers',
+                label: s.followersTitle,
                 value: _formatNumber(_overview['followers'] ?? 0),
                 icon: Icons.people_outline,
                 color: theme.primaryColor,
@@ -281,7 +392,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           Row(
             children: [
               _MetricCard(
-                label: 'Likes',
+                label: s.tr('Likes', 'Suka'),
                 value: _formatNumber(_overview['total_likes'] ?? 0),
                 icon: Icons.favorite_outline,
                 color: Colors.red,
@@ -289,7 +400,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               ),
               const SizedBox(width: 12),
               _MetricCard(
-                label: 'Engagement',
+                label: s.tr('Engagement', 'Interaksi'),
                 value: '${_overview['engagement_rate'] ?? 0}%',
                 icon: Icons.trending_up_rounded,
                 color: Colors.green,
@@ -302,14 +413,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           // ─── Section 2: Trend Chart ───
           _SectionCard(
             theme: theme,
-            title: 'Performance Trend',
-            subtitle: 'Views per day',
+            title: s.tr('Performance Trend', 'Tren Performa'),
+            subtitle: s.tr('Views per day', 'Tayangan per hari'),
             child: SizedBox(
               height: 160,
               child: _trendViews.isEmpty
                   ? Center(
                       child: Text(
-                        'No data yet',
+                        s.tr('No data yet', 'Belum ada data'),
                         style: TextStyle(fontSize: 13, color: Colors.grey[400]),
                       ),
                     )
@@ -327,23 +438,27 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
 
           // ─── Section 3: Top Series ───
           _sectionHeader(
-            'Top Performing Series',
+            s.tr('Top Performing Series', 'Series Performa Terbaik'),
             Icons.emoji_events_outlined,
             Colors.amber,
           ),
           const SizedBox(height: 10),
           if (_topSeries.isEmpty)
-            _emptySection('Belum ada data series', theme)
+            _emptySection(
+              s.tr('No series data yet', 'Belum ada data series'),
+              theme,
+              s,
+            )
           else
             ..._topSeries.asMap().entries.map((entry) {
               final idx = entry.key;
-              final s = entry.value;
+              final series = entry.value;
               return _TopSeriesCard(
                 rank: idx + 1,
-                title: s['title'] ?? '',
-                views: _formatNumber(s['total_views'] ?? 0),
-                episodes: _parseInt(s['episodes_count']),
-                coverUrl: s['cover_url'],
+                title: series['title'] ?? '',
+                views: _formatNumber(series['total_views'] ?? 0),
+                episodes: _parseInt(series['episodes_count']),
+                coverUrl: series['cover_url'],
                 theme: theme,
               );
             }),
@@ -351,13 +466,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
 
           // ─── Section 4: Top Episodes ───
           _sectionHeader(
-            'Best Episodes',
+            s.tr('Best Episodes', 'Episode Terbaik'),
             Icons.play_circle_outline,
             Colors.teal,
           ),
           const SizedBox(height: 10),
           if (_topEpisodes.isEmpty)
-            _emptySection('Belum ada data episode', theme)
+            _emptySection(
+              s.tr('No episode data yet', 'Belum ada data episode'),
+              theme,
+              s,
+            )
           else
             ..._topEpisodes.asMap().entries.map((entry) {
               final idx = entry.key;
@@ -374,14 +493,14 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           const SizedBox(height: 20),
 
           // ─── Author Tier ───
-          _buildTierBadge(theme),
+          _buildTierBadge(theme, s),
           const SizedBox(height: 40),
         ],
       ),
     );
   }
 
-  Widget _buildRangeFilter(ThemeData theme) {
+  Widget _buildRangeFilter(ThemeData theme, AppStrings s) {
     return Container(
       padding: const EdgeInsets.all(3),
       decoration: BoxDecoration(
@@ -392,7 +511,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
         mainAxisSize: MainAxisSize.min,
         children: _ranges.map((r) {
           final isActive = r == _selectedRange;
-          return GestureDetector(
+          return Expanded(child: GestureDetector(
             onTap: () => _onRangeChanged(r),
             child: AnimatedContainer(
               duration: const Duration(milliseconds: 200),
@@ -402,7 +521,8 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Text(
-                r.replaceAll('d', ' days'),
+                r.replaceAll('d', s.tr(' days', ' hari')),
+                textAlign: TextAlign.center,
                 style: TextStyle(
                   fontSize: 11,
                   fontWeight: isActive ? FontWeight.w700 : FontWeight.w500,
@@ -410,13 +530,13 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 ),
               ),
             ),
-          );
+          ));
         }).toList(),
       ),
     );
   }
 
-  Widget _buildTierBadge(ThemeData theme) {
+  Widget _buildTierBadge(ThemeData theme, AppStrings s) {
     final tier = _overview['author_tier'] ?? 'bronze';
     final tierName = tier.toString().isNotEmpty
         ? '${tier[0].toUpperCase()}${tier.substring(1)}'
@@ -472,9 +592,9 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
-                      'Author Tier',
-                      style: TextStyle(fontSize: 12, color: Colors.grey),
+                    Text(
+                      s.tr('Author Tier', 'Tier Author'),
+                      style: const TextStyle(fontSize: 12, color: Colors.grey),
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -499,22 +619,22 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
               children: benefits.map((b) {
                 final (label, icon, iconColor) = switch (b) {
                   'banner_customization' || 'can_customize_banner' => (
-                    'Banner Kustom',
+                    s.tr('Custom Banner', 'Banner Kustom'),
                     Icons.palette_rounded,
                     Colors.pink,
                   ),
                   'tipping' || 'can_tip' => (
-                    'Tipping Pembaca',
+                    s.tr('Reader Tipping', 'Tipping Pembaca'),
                     Icons.paid_rounded,
                     Colors.amber,
                   ),
                   'priority_search' => (
-                    'Prioritas Pencarian',
+                    s.tr('Search Priority', 'Prioritas Pencarian'),
                     Icons.trending_up_rounded,
                     Colors.purple,
                   ),
                   'verified_badge' || 'is_verified' => (
-                    'Verified Badge',
+                    s.tr('Verified Badge', 'Lencana Terverifikasi'),
                     Icons.verified_rounded,
                     Colors.blue,
                   ),
@@ -562,7 +682,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Text(
-                    'Next: $nextTierName',
+                    s.tr('Next: $nextTierName', 'Berikutnya: $nextTierName'),
                     style: const TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.bold,
@@ -572,6 +692,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
                   ..._buildProgressBars(
                     tierProgress[nextTier] as Map<String, dynamic>? ?? {},
                     theme,
+                    s,
                   ),
                 ],
               ),
@@ -585,6 +706,7 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
   List<Widget> _buildProgressBars(
     Map<String, dynamic> tierData,
     ThemeData theme,
+    AppStrings s,
   ) {
     final required = tierData['required'] as Map<String, dynamic>? ?? {};
     final current = tierData['current'] as Map<String, dynamic>? ?? {};
@@ -593,10 +715,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
     required.forEach((key, reqValue) {
       final curValue = current[key];
       final label = switch (key) {
-        'followers' => 'Followers',
-        'published_episodes' => 'Published Episodes',
-        'total_views' => 'Total Views',
-        'has_archived_series' => 'Completed Series',
+        'followers' => s.followersTitle,
+        'published_episodes' => s.tr('Published Episodes', 'Episode Terbit'),
+        'total_views' => s.authorTotalViews,
+        'has_archived_series' => s.tr('Completed Series', 'Series Selesai'),
         _ => key,
       };
       final icon = switch (key) {
@@ -714,15 +836,17 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           child: Icon(icon, size: 16, color: color),
         ),
         const SizedBox(width: 8),
-        Text(
-          title,
-          style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+        Expanded(
+          child: Text(
+            title,
+            style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+          ),
         ),
       ],
     );
   }
 
-  Widget _emptySection(String text, ThemeData theme) {
+  Widget _emptySection(String text, ThemeData theme, AppStrings s) {
     return Container(
       width: double.infinity,
       padding: const EdgeInsets.all(32),
@@ -737,7 +861,10 @@ class _AnalyticsScreenState extends State<AnalyticsScreen>
           Text(text, style: TextStyle(fontSize: 13, color: Colors.grey[500])),
           const SizedBox(height: 4),
           Text(
-            'Start publishing to see analytics',
+            s.tr(
+              'Start publishing to see analytics',
+              'Mulai terbitkan karya untuk melihat analitik',
+            ),
             style: TextStyle(fontSize: 11, color: Colors.grey[500]),
           ),
         ],
@@ -907,6 +1034,7 @@ class _TopSeriesCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     final resolvedUrl = ApiService.getImageUrl(coverUrl);
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
@@ -965,7 +1093,7 @@ class _TopSeriesCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '$episodes episodes',
+                  s.episodeCountLabel(episodes),
                   style: TextStyle(fontSize: 11, color: Colors.grey[500]),
                 ),
               ],
@@ -983,7 +1111,7 @@ class _TopSeriesCard extends StatelessWidget {
                 ),
               ),
               Text(
-                'views',
+                s.tr('views', 'tayangan'),
                 style: TextStyle(fontSize: 10, color: Colors.grey[500]),
               ),
             ],
@@ -1038,6 +1166,7 @@ class _TopEpisodeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     return Container(
       margin: const EdgeInsets.only(bottom: 8),
       padding: const EdgeInsets.all(12),
@@ -1102,7 +1231,7 @@ class _TopEpisodeCard extends StatelessWidget {
                 ),
               ),
               Text(
-                'views',
+                s.tr('views', 'tayangan'),
                 style: TextStyle(fontSize: 10, color: Colors.grey[500]),
               ),
             ],

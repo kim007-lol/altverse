@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -16,12 +16,15 @@ import { toast } from 'sonner';
 import { useAuthStore } from '@/lib/auth-store';
 import { useThemeStore } from '@/lib/theme-store';
 import { apiGet } from '@/lib/api-client';
+import { useTranslation } from '@/lib/use-translation';
+import { LanguageSwitcher } from '@/components/shared/language-switcher';
 import GoogleSignInButton, {
   readSafeNextPathFromLocation,
+  resolveWebClientId,
   type GoogleAuthConfig,
 } from '@/components/shared/google-sign-in-button';
 
-// Samakan dengan aturan backend (dto RegisterRequest: name 2..100, username omitempty 3..50, password min=8).
+// Match backend rules (dto RegisterRequest: name 2..100, username omitempty 3..50, password min=8).
 const MIN_NAME_LENGTH = 2;
 const MAX_NAME_LENGTH = 100;
 const MIN_USERNAME_LENGTH = 3;
@@ -37,18 +40,43 @@ type FieldErrors = {
   password?: string;
 };
 
+interface ValidationMessages {
+  nameRequiredError: string;
+  nameMinErrorPrefix: string;
+  nameMaxErrorPrefix: string;
+  usernameMinErrorPrefix: string;
+  usernameMaxErrorPrefix: string;
+  emailRequiredError: string;
+  invalidEmailFormatError: string;
+  passwordMinErrorPrefix: string;
+  charsSuffix: string;
+}
+
+const DEFAULT_VALIDATION_MESSAGES: ValidationMessages = {
+  nameRequiredError: 'Name is required',
+  nameMinErrorPrefix: 'Name must be at least',
+  nameMaxErrorPrefix: 'Name must be at most',
+  usernameMinErrorPrefix: 'Username must be at least',
+  usernameMaxErrorPrefix: 'Username must be at most',
+  emailRequiredError: 'Email is required.',
+  invalidEmailFormatError: 'Invalid email format',
+  passwordMinErrorPrefix: 'Password must be at least',
+  charsSuffix: 'characters',
+};
+
 function validateFieldValue(
   field: 'name' | 'username' | 'email' | 'password',
   value: string,
+  messages: ValidationMessages = DEFAULT_VALIDATION_MESSAGES,
 ): string | undefined {
   if (field === 'name') {
     const trimmed = value.trim();
-    if (!trimmed) return 'Nama wajib diisi';
+    if (!trimmed) return messages.nameRequiredError;
     if (trimmed.length < MIN_NAME_LENGTH) {
-      return `Nama minimal ${MIN_NAME_LENGTH} karakter`;
+      return `${messages.nameMinErrorPrefix} ${MIN_NAME_LENGTH} ${messages.charsSuffix}`;
     }
     if (trimmed.length > MAX_NAME_LENGTH) {
-      return `Nama maksimal ${MAX_NAME_LENGTH} karakter`;
+      return `${messages.nameMaxErrorPrefix} ${MAX_NAME_LENGTH} ${messages.charsSuffix}`;
     }
     return undefined;
   }
@@ -56,22 +84,22 @@ function validateFieldValue(
     const trimmed = value.trim();
     if (!trimmed) return undefined;
     if (trimmed.length < MIN_USERNAME_LENGTH) {
-      return `Username minimal ${MIN_USERNAME_LENGTH} karakter`;
+      return `${messages.usernameMinErrorPrefix} ${MIN_USERNAME_LENGTH} ${messages.charsSuffix}`;
     }
     if (trimmed.length > MAX_USERNAME_LENGTH) {
-      return `Username maksimal ${MAX_USERNAME_LENGTH} karakter`;
+      return `${messages.usernameMaxErrorPrefix} ${MAX_USERNAME_LENGTH} ${messages.charsSuffix}`;
     }
     return undefined;
   }
   if (field === 'email') {
-    if (!value.trim()) return 'Email wajib diisi';
+    if (!value.trim()) return messages.emailRequiredError;
     return EMAIL_REGEX.test(value.trim())
       ? undefined
-      : 'Format email tidak valid';
+      : messages.invalidEmailFormatError;
   }
   return value.length >= MIN_PASSWORD_LENGTH
     ? undefined
-    : `Password minimal ${MIN_PASSWORD_LENGTH} karakter`;
+    : `${messages.passwordMinErrorPrefix} ${MIN_PASSWORD_LENGTH} ${messages.charsSuffix}`;
 }
 
 function resolveUsername(rawName: string, rawUsername = ''): string {
@@ -90,7 +118,7 @@ function resolveUsername(rawName: string, rawUsername = ''): string {
   return candidate.slice(0, MAX_USERNAME_LENGTH);
 }
 
-// Backend mengirim errors sebagai map field -> daftar pesan (422).
+// Backend returns errors as a map of field -> list of messages (422).
 function mapBackendErrors(raw: unknown): FieldErrors {
   const mapped: FieldErrors = {};
   if (!raw || typeof raw !== 'object') return mapped;
@@ -110,6 +138,7 @@ export default function RegisterPage() {
   const router = useRouter();
   const { setUser, setActiveMode } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { locale, t } = useTranslation();
 
   const [name, setName] = useState('');
   const [username, setUsername] = useState('');
@@ -118,6 +147,9 @@ export default function RegisterPage() {
   const [role, setRole] = useState<'reader' | 'author'>('reader');
   const [honeypot, setHoneypot] = useState('');
   const [showPass, setShowPass] = useState(false);
+  const [signupConsent, setSignupConsent] = useState(false);
+  const consentRef = useRef<HTMLInputElement>(null);
+  const [consentError, setConsentError] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [googleConfig, setGoogleConfig] = useState<GoogleAuthConfig | null>(
@@ -160,17 +192,23 @@ export default function RegisterPage() {
             : password;
     setErrors((prev) => ({
       ...prev,
-      [field]: validateFieldValue(field, value),
+      [field]: validateFieldValue(field, value, t.auth),
     }));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
+    if (!signupConsent) {
+      setConsentError(true);
+      consentRef.current?.focus();
+      return;
+    }
     const nextErrors: FieldErrors = {
-      name: validateFieldValue('name', name),
-      username: validateFieldValue('username', username),
-      email: validateFieldValue('email', email),
-      password: validateFieldValue('password', password),
+      name: validateFieldValue('name', name, t.auth),
+      username: validateFieldValue('username', username, t.auth),
+      email: validateFieldValue('email', email, t.auth),
+      password: validateFieldValue('password', password, t.auth),
     };
     setErrors(nextErrors);
     if (
@@ -179,7 +217,7 @@ export default function RegisterPage() {
       nextErrors.email ||
       nextErrors.password
     ) {
-      toast.error('Mohon periksa kembali isian formulir');
+      toast.error(t.auth.checkFormFieldsToast);
       return;
     }
 
@@ -188,20 +226,25 @@ export default function RegisterPage() {
       const resp = await fetch('/api/auth/register', {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept-Language': locale,
+        },
         body: JSON.stringify({
           name: name.trim(),
           username: resolveUsername(name, username),
           email: email.trim(),
           password,
           role,
+          tos_accepted: signupConsent,
+          age_confirmed: signupConsent,
           _hp: honeypot,
         }),
       });
 
       const json = await resp.json().catch(() => ({
         success: false,
-        message: 'Gagal memproses registrasi',
+        message: t.auth.processRegisterError,
       }));
 
       if (!resp.ok || json?.success === false) {
@@ -209,7 +252,7 @@ export default function RegisterPage() {
         if (mapped.name || mapped.username || mapped.email || mapped.password) {
           setErrors(mapped);
         }
-        toast.error(json?.message || 'Registrasi gagal');
+        toast.error(json?.message || t.auth.registerFailedError);
         return;
       }
 
@@ -218,12 +261,12 @@ export default function RegisterPage() {
         setUser(user);
         setActiveMode(role);
       }
-      toast.success('Akun berhasil dibuat! Selamat datang di Altverse.');
+      toast.success(t.auth.accountCreatedWelcomeToast);
       const nextPath = readSafeNextPathFromLocation();
       router.push(nextPath ?? '/onboarding');
       router.refresh();
     } catch {
-      toast.error('Gagal menghubungi server registrasi');
+      toast.error(t.auth.registerServerNetworkError);
     } finally {
       setIsSubmitting(false);
     }
@@ -232,40 +275,42 @@ export default function RegisterPage() {
   return (
     <div className="min-h-dvh flex flex-col justify-center items-center px-4 py-10">
       <div className="w-full max-w-lg space-y-5">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <Link
             href="/"
             style={{ color: tokens.textSecondary }}
             className="inline-flex items-center gap-2 text-xs font-bold hover:underline"
           >
             <ArrowLeft className="w-4 h-4" />
-            <span>Kembali ke Beranda</span>
+            <span>{t.auth.backToHome}</span>
           </Link>
-          <span
-            style={{
-              backgroundColor: tokens.surfaceAlt,
-              borderColor: tokens.border,
-              color: tokens.accent,
-            }}
-            className="px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1"
-          >
-            <ShieldCheck className="w-3.5 h-3.5" />
-            <span>Anti-Bot Protected</span>
-          </span>
+          <div className="flex items-center gap-2">
+            <LanguageSwitcher variant="compact" />
+            <span
+              style={{
+                backgroundColor: tokens.surfaceAlt,
+                borderColor: tokens.border,
+                color: tokens.accent,
+              }}
+              className="px-2.5 py-1 rounded-full border text-[11px] font-bold inline-flex items-center gap-1"
+            >
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>{t.auth.antiBotProtected}</span>
+            </span>
+          </div>
         </div>
 
         <div className="pop-card p-6 sm:p-8 space-y-6 shadow-lg">
           <div className="space-y-1.5 text-center">
             <h1 className="font-display text-2xl font-extrabold tracking-tight">
-              Buat Akun Altverse
+              {t.auth.registerTitle}
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Satu akun untuk membaca ribuan cerita & membangun karya AU-mu
-              sendiri
+              {t.auth.registerSubtitle}
             </p>
           </div>
 
-          {/* Pilih Peran Awal */}
+          {/* Initial Role Selection */}
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"
@@ -279,9 +324,11 @@ export default function RegisterPage() {
               className="p-3.5 rounded-xl border text-left transition cursor-pointer space-y-1"
             >
               <BookOpen className="w-5 h-5" />
-              <div className="text-xs font-extrabold">Mode Reader</div>
+              <div className="text-xs font-extrabold">
+                {t.auth.readerModeTitle}
+              </div>
               <div className="text-[11px] opacity-80">
-                Baca cerita AU Classic & simulasi HP interaktif
+                {t.auth.readerModeDesc}
               </div>
             </button>
 
@@ -297,9 +344,11 @@ export default function RegisterPage() {
               className="p-3.5 rounded-xl border text-left transition cursor-pointer space-y-1"
             >
               <Wand2 className="w-5 h-5" />
-              <div className="text-xs font-extrabold">Mode Author Studio</div>
+              <div className="text-xs font-extrabold">
+                {t.auth.authorModeTitle}
+              </div>
               <div className="text-[11px] opacity-80">
-                Buat cerita AU, upload visual & hasilkan koin
+                {t.auth.authorModeDesc}
               </div>
             </button>
           </div>
@@ -318,11 +367,13 @@ export default function RegisterPage() {
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold">Nama Tampilan</label>
+                <label className="block text-xs font-bold">
+                  {t.auth.displayNameLabel}
+                </label>
                 <input
                   type="text"
                   required
-                  placeholder="Nama lengkap / pena"
+                  placeholder={t.auth.displayNamePlaceholder}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   onBlur={() => handleBlur('name')}
@@ -339,10 +390,12 @@ export default function RegisterPage() {
                 )}
               </div>
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold">Username</label>
+                <label className="block text-xs font-bold">
+                  {t.auth.usernameLabel}
+                </label>
                 <input
                   type="text"
-                  placeholder="username_unik"
+                  placeholder={t.auth.usernamePlaceholder}
                   value={username}
                   onChange={(e) => setUsername(e.target.value)}
                   onBlur={() => handleBlur('username')}
@@ -361,11 +414,13 @@ export default function RegisterPage() {
             </div>
 
             <div className="space-y-1.5">
-              <label className="block text-xs font-bold">Email</label>
+              <label className="block text-xs font-bold">
+                {t.auth.emailLabel}
+              </label>
               <input
                 type="email"
                 required
-                placeholder="nama@email.com"
+                placeholder={t.auth.emailPlaceholder}
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 onBlur={() => handleBlur('email')}
@@ -384,14 +439,15 @@ export default function RegisterPage() {
 
             <div className="space-y-1.5">
               <label className="block text-xs font-bold">
-                Password (min. {MIN_PASSWORD_LENGTH} karakter)
+                {t.auth.passwordMinLabelPrefix} {MIN_PASSWORD_LENGTH}{' '}
+                {t.auth.charsSuffix})
               </label>
               <div className="relative">
                 <input
                   type={showPass ? 'text' : 'password'}
                   required
                   minLength={MIN_PASSWORD_LENGTH}
-                  placeholder={`Minimal ${MIN_PASSWORD_LENGTH} karakter`}
+                  placeholder={`${t.auth.passwordMinPlaceholderPrefix} ${MIN_PASSWORD_LENGTH} ${t.auth.charsSuffix}`}
                   value={password}
                   onChange={(e) => setPassword(e.target.value)}
                   onBlur={() => handleBlur('password')}
@@ -403,6 +459,9 @@ export default function RegisterPage() {
                   onClick={() => setShowPass((v) => !v)}
                   style={{ color: tokens.textSecondary }}
                   className="absolute right-3 top-1/2 -translate-y-1/2 cursor-pointer"
+                  aria-label={
+                    showPass ? t.auth.hidePasswordAria : t.auth.showPasswordAria
+                  }
                 >
                   {showPass ? (
                     <EyeOff className="w-4 h-4" />
@@ -421,32 +480,118 @@ export default function RegisterPage() {
               )}
             </div>
 
+            <div className="flex items-start gap-2 text-xs leading-relaxed">
+              <input
+                id="signup-consent"
+                ref={consentRef}
+                type="checkbox"
+                required
+                checked={signupConsent}
+                onChange={(event) => {
+                  setSignupConsent(event.target.checked);
+                  setConsentError(false);
+                }}
+                aria-describedby="signup-consent-help"
+                aria-invalid={consentError}
+                className="mt-0.5"
+              />
+              <div>
+                <label htmlFor="signup-consent">{t.auth.consentLabel}</label>
+                <div className="mt-1 flex flex-wrap gap-x-3">
+                  <Link
+                    href="/terms"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    {t.auth.termsLink}
+                  </Link>
+                  <Link
+                    href="/eula"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="underline"
+                  >
+                    {t.auth.eulaLink}
+                  </Link>
+                </div>
+              </div>
+            </div>
+            <p
+              id="signup-consent-help"
+              role={consentError ? 'alert' : undefined}
+              style={{
+                color: consentError ? tokens.danger : tokens.textSecondary,
+              }}
+              className="text-xs leading-relaxed"
+            >
+              {t.auth.consentRequiredHelp}
+            </p>
+
             <button
               type="submit"
-              disabled={isSubmitting}
-              className="pop-btn-primary w-full py-3 text-sm flex items-center justify-center gap-2 cursor-pointer"
+              disabled={isSubmitting || !signupConsent}
+              className="pop-btn-primary w-full py-3 text-sm flex items-center justify-center gap-2 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
             >
               <UserPlus className="w-4 h-4" />
               <span>
                 {isSubmitting
-                  ? 'Mendaftarkan Akun...'
-                  : `Daftar sebagai ${role === 'author' ? 'Author' : 'Reader'}`}
+                  ? t.auth.registeringAccount
+                  : `${t.auth.registerAsPrefix} ${role === 'author' ? 'Author' : 'Reader'}`}
               </span>
             </button>
           </form>
 
-          <GoogleSignInButton
-            config={googleConfig}
-            variant="signup"
-            preferredRole={role}
-          />
+          {resolveWebClientId(googleConfig) &&
+            (signupConsent ? (
+              <GoogleSignInButton
+                config={googleConfig}
+                variant="signup"
+                signupConsent={signupConsent}
+                preferredRole={role}
+              />
+            ) : (
+              <div
+                className="pt-2 border-t space-y-2"
+                style={{ borderColor: tokens.border }}
+              >
+                <button
+                  type="button"
+                  onClick={() => {
+                    setConsentError(true);
+                    consentRef.current?.scrollIntoView?.({
+                      behavior: 'smooth',
+                      block: 'center',
+                    });
+                    consentRef.current?.focus();
+                  }}
+                  style={{
+                    backgroundColor: tokens.surfaceAlt,
+                    borderColor: tokens.border,
+                    color: tokens.textPrimary,
+                  }}
+                  className="w-full py-2.5 px-4 rounded-xl border text-xs font-extrabold flex items-center justify-center gap-2 hover:opacity-90 transition cursor-pointer"
+                >
+                  <span className="font-black text-sm">G</span>
+                  <span>{t.auth.googleConsentGateBtn}</span>
+                </button>
+                <p
+                  style={{
+                    color: consentError ? tokens.danger : tokens.textSecondary,
+                  }}
+                  className="text-[11px] text-center leading-relaxed"
+                >
+                  {t.auth.googleConsentGateHint}
+                </p>
+              </div>
+            ))}
 
           <div
             style={{ borderColor: tokens.border, color: tokens.textSecondary }}
             className="pt-4 border-t text-center text-xs space-y-2"
           >
             <div>
-              Sudah punya akun?{' '}
+              {t.auth.alreadyHaveAccount}{' '}
               <Link
                 href="/login"
                 onClick={(e) => {
@@ -459,15 +604,15 @@ export default function RegisterPage() {
                 style={{ color: tokens.accent }}
                 className="font-extrabold hover:underline"
               >
-                Masuk di sini
+                {t.auth.signInHereLink}
               </Link>
             </div>
             <div className="pt-1 text-[11px] text-[#8E8EA6]">
-              Dengan mendaftar, Anda menyetujui{' '}
+              {t.auth.registerLegalPrefix}
               <Link href="/privacy" className="underline hover:text-white">
-                Kebijakan Privasi
-              </Link>{' '}
-              AltVerse.
+                {t.auth.privacyPolicyLink}
+              </Link>
+              .
             </div>
           </div>
         </div>

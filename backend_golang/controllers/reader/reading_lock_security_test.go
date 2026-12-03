@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"testing"
 
 	"aureader/backend/models"
@@ -59,7 +60,8 @@ func (s *lockSecurityUnlockService) GetAccess(userID, episodeID uint64) (*servic
 
 type lockSecurityEpisodeService struct {
 	services.EpisodeService
-	pages []models.Page
+	pages     []models.Page
+	legacyPIN bool
 }
 
 func (s *lockSecurityEpisodeService) GetByID(id uint64) (*models.Episode, error) {
@@ -86,7 +88,10 @@ func (s *lockSecurityEpisodeService) GetBySeriesAndIdentifier(seriesID uint64, i
 }
 
 func (s *lockSecurityEpisodeService) GetSeriesByID(id uint64) (*models.Series, error) {
-	cfg := `{"passcode":"1234","instagram_posts":[{"caption":"spoiler"}]}`
+	cfg := `{"instagram_posts":[{"caption":"spoiler"}]}`
+	if s.legacyPIN {
+		cfg = `{"passcode":"1234","instagram_posts":[{"caption":"spoiler"}]}`
+	}
 	chars := `[{"name":"Ares"}]`
 	return &models.Series{
 		ID:          id,
@@ -96,6 +101,36 @@ func (s *lockSecurityEpisodeService) GetSeriesByID(id uint64) (*models.Series, e
 		PhoneConfig: &cfg,
 		Characters:  &chars,
 	}, nil
+}
+
+func (s *lockSecurityEpisodeService) VerifySeriesPasscode(_ uint64, pin string) (bool, error) {
+	return s.legacyPIN && pin == "1234", nil
+}
+
+func TestLegacyPINHidesStoryUntilVerified(t *testing.T) {
+	ctrl := NewReadingController(&lockSecurityEpisodeService{legacyPIN: true}, nil,
+		&lockSecurityUnlockService{unlockedMap: map[uint64]bool{}}, nil, nil)
+	r := gin.New()
+	r.GET("/episodes/:id/read", ctrl.ReadEpisode)
+	r.GET("/reader/series/:id/episodes/:episodeId", ctrl.ReadEpisodeNested)
+	r.POST("/reader/series/:id/verify-passcode", ctrl.VerifyPasscode)
+	for _, path := range []string{"/episodes/999/read", "/reader/series/1/episodes/999"} {
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, httptest.NewRequest("GET", path, nil))
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"legacy_passcode_required":true`) ||
+			strings.Contains(w.Body.String(), "cannot_leak") || strings.Contains(w.Body.String(), "spoiler") {
+			t.Fatalf("unverified response = %d %s", w.Code, w.Body.String())
+		}
+	}
+	for _, pin := range []string{"0000", "1234"} {
+		w := httptest.NewRecorder()
+		req := httptest.NewRequest("POST", "/reader/series/1/verify-passcode", strings.NewReader(`{"episode_id":999,"passcode":"`+pin+`"}`))
+		req.Header.Set("Content-Type", "application/json")
+		r.ServeHTTP(w, req)
+		if w.Code != 200 || strings.Contains(w.Body.String(), "cannot_leak") != (pin == "1234") {
+			t.Fatalf("verification response = %d %s", w.Code, w.Body.String())
+		}
+	}
 }
 
 func (s *lockSecurityEpisodeService) GetSeriesByIdentifier(identifier string) (*models.Series, error) {
@@ -116,6 +151,10 @@ func (s *lockSecuritySocialService) IsEpisodeLiked(userID, episodeID uint64) (bo
 
 func (s *lockSecuritySocialService) CountEpisodeLikes(episodeID uint64) (int64, error) {
 	return 0, nil
+}
+
+func (s *lockSecuritySocialService) GetComments(episodeID uint64, page, perPage int, viewerID uint64) ([]models.Comment, int64, error) {
+	return nil, 0, nil
 }
 
 func TestLockedEpisodePaywallIntegrityAndAntiBypass(t *testing.T) {

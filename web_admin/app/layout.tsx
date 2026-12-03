@@ -6,8 +6,8 @@ import { Providers } from "@/lib/providers";
 const geist = Geist({ variable: "--font-geist", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "AU Reader - Admin",
-  description: "Admin panel for AU Reader V2",
+  title: "AltVerse - Admin",
+  description: "Admin panel for AltVerse",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

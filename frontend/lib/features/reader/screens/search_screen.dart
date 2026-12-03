@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:provider/provider.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/services/auth_provider.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
 import '../../../core/theme/app_theme.dart';
@@ -9,10 +12,13 @@ import '../../../core/widgets/pop_panel.dart';
 import 'series_detail_screen.dart';
 import 'reader_profile_screen.dart';
 import 'author_profile_screen.dart';
+import '../widgets/reader_load_error.dart';
 import '../../shared/widgets/author_tier_badge.dart';
 
 class SearchScreen extends StatefulWidget {
-  const SearchScreen({super.key});
+  final String initialSort;
+
+  const SearchScreen({super.key, this.initialSort = 'trending'});
 
   @override
   State<SearchScreen> createState() => _SearchScreenState();
@@ -37,6 +43,7 @@ class _SearchScreenState extends State<SearchScreen>
   int _currentPage = 1;
   int _lastPage = 1;
   bool _isLoading = false;
+  bool _hasError = false;
   bool _isLoadingMore = false;
   bool _showHistory = false;
   Timer? _debounce;
@@ -57,16 +64,17 @@ class _SearchScreenState extends State<SearchScreen>
     'Sports',
   ];
 
-  static const _sortOptions = [
-    {'key': 'trending', 'label': 'Trending', 'icon': Icons.local_fire_department},
-    {'key': 'popular', 'label': 'Most Popular', 'icon': Icons.emoji_events},
-    {'key': 'new', 'label': 'Terbaru', 'icon': Icons.new_releases},
-    {'key': 'liked', 'label': 'Most Liked', 'icon': Icons.favorite},
+  List<Map<String, dynamic>> _sortOptions(AppStrings s) => [
+    {'key': 'trending', 'label': s.tr('Trending', 'Tren'), 'icon': Icons.local_fire_department},
+    {'key': 'popular', 'label': s.tr('Most Popular', 'Terpopuler'), 'icon': Icons.emoji_events},
+    {'key': 'new', 'label': s.tr('Newest', 'Terbaru'), 'icon': Icons.new_releases},
+    {'key': 'liked', 'label': s.tr('Most Liked', 'Paling Disukai'), 'icon': Icons.favorite},
   ];
 
   @override
   void initState() {
     super.initState();
+    _sortBy = widget.initialSort;
     _scrollCtrl.addListener(_onScroll);
     _searchFocus.addListener(() {
       if (_searchFocus.hasFocus && _searchHistory.isEmpty) {
@@ -121,6 +129,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _loadSearchHistory() async {
+    if (!mounted || !context.read<AuthProvider>().isLoggedIn) return;
     try {
       final res = await ApiService.get(ApiEndpoints.searchHistory);
       if (res.success && mounted) {
@@ -192,14 +201,15 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Future<void> _performSearch() async {
+    if (mounted) setState(() => _hasError = false);
     if (_results.isEmpty && mounted) {
       setState(() => _isLoading = true);
     }
 
     try {
-      final response = await ApiService.get(_buildSearchEndpoint(_currentPage));
+      final response = await ApiService.get(_buildSearchEndpoint(_currentPage), forceRefresh: true);
 
-      if (response.success) {
+      if (response.success && (response.payload is List || response.payload is Map)) {
         if (!mounted) return;
         final data = response.payload;
         final meta = (data is Map && data['meta'] is Map) ? (data['meta'] as Map) : const {};
@@ -212,9 +222,12 @@ class _SearchScreenState extends State<SearchScreen>
           _currentPage = (meta['page'] as num?)?.toInt() ?? 1;
           _lastPage = (meta['last_page'] as num?)?.toInt() ?? 1;
         });
+      } else if (mounted) {
+        setState(() => _hasError = true);
       }
     } catch (e) {
       debugPrint('Discover error: $e');
+      if (mounted) setState(() => _hasError = true);
     }
 
     if (mounted) setState(() => _isLoading = false);
@@ -262,6 +275,8 @@ class _SearchScreenState extends State<SearchScreen>
     super.build(context);
     final theme = Theme.of(context);
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
+    final sortOptions = _sortOptions(s);
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -271,8 +286,11 @@ class _SearchScreenState extends State<SearchScreen>
           children: [
             // ─── Header ───
             PopPageHeader(
-              title: 'Discover',
-              subtitle: 'Cari cerita AU, kreator, dan genre favoritmu',
+              title: s.navExplore,
+              subtitle: s.tr(
+                'Discover AU stories, creators, and your favorite genres',
+                'Cari cerita AU, kreator, dan genre favoritmu',
+              ),
               leading: Navigator.canPop(context)
                   ? PopPanel(
                       borderRadius: 18,
@@ -282,7 +300,7 @@ class _SearchScreenState extends State<SearchScreen>
                       child: IconButton(
                         onPressed: () => Navigator.maybePop(context),
                         icon: const Icon(Icons.arrow_back_rounded, size: 18),
-                        tooltip: 'Kembali',
+                        tooltip: s.back,
                         padding: EdgeInsets.zero,
                         constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                         color: tokens.textPrimary,
@@ -318,7 +336,7 @@ class _SearchScreenState extends State<SearchScreen>
                     color: tokens.textPrimary,
                   ),
                   decoration: InputDecoration(
-                    hintText: 'Cari judul series atau nama author...',
+                    hintText: s.searchHint,
                     hintStyle: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       color: tokens.textSecondary,
@@ -349,10 +367,11 @@ class _SearchScreenState extends State<SearchScreen>
             // ─── Format AU Filter ───
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Row(
+              child: Wrap(
+                runSpacing: 8,
                 children: [
-                  for (final fmt in const [
-                    {'key': 'all', 'label': 'Semua Format', 'icon': Icons.apps_rounded},
+                  for (final fmt in [
+                    {'key': 'all', 'label': s.allFormats, 'icon': Icons.apps_rounded},
                     {'key': 'modern', 'label': 'AU Modern', 'icon': Icons.smartphone_rounded},
                     {'key': 'classic', 'label': 'AU Classic', 'icon': Icons.forum_outlined},
                   ])
@@ -392,6 +411,7 @@ class _SearchScreenState extends State<SearchScreen>
                   final genre = _genres[i];
                   final key = genre.toLowerCase();
                   final isSelected = _selectedGenre == key || (i == 0 && _selectedGenre == 'all');
+                  final label = i == 0 ? s.seriesFilterAll : genre;
                   return Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 4),
                     child: GestureDetector(
@@ -400,7 +420,7 @@ class _SearchScreenState extends State<SearchScreen>
                         _resetAndSearch();
                       },
                       child: PopTag(
-                        label: genre,
+                        label: label,
                         backgroundColor: isSelected ? tokens.accent : tokens.surfaceAlt,
                         textColor: isSelected ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,
                         fontSize: 11,
@@ -419,7 +439,7 @@ class _SearchScreenState extends State<SearchScreen>
                 height: 32,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
-                  children: _sortOptions.map<Widget>((opt) {
+                  children: sortOptions.map<Widget>((opt) {
                     final isActive = _sortBy == opt['key'];
                     return Padding(
                       padding: const EdgeInsets.only(right: 8),
@@ -486,8 +506,8 @@ class _SearchScreenState extends State<SearchScreen>
                   shrinkWrap: true,
                   itemCount: _suggestions.length,
                   itemBuilder: (_, i) {
-                    final s = _suggestions[i];
-                    final label = s is String ? s : (s['title'] ?? s.toString());
+                    final item = _suggestions[i];
+                    final label = item is String ? item : (item['title'] ?? item.toString());
                     return ListTile(
                       dense: true,
                       leading: Icon(Icons.search_rounded, size: 16, color: tokens.textSecondary),
@@ -523,7 +543,7 @@ class _SearchScreenState extends State<SearchScreen>
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Riwayat Pencarian',
+                          s.searchRecentTitle,
                           style: TextStyle(
                             fontFamily: tokens.displayFamily,
                             fontSize: 13,
@@ -534,7 +554,7 @@ class _SearchScreenState extends State<SearchScreen>
                         TextButton(
                           onPressed: _clearSearchHistory,
                           child: Text(
-                            'Hapus Semua',
+                            s.searchClearHistory,
                             style: TextStyle(
                               fontFamily: tokens.displayFamily,
                               fontSize: 12,
@@ -580,6 +600,11 @@ class _SearchScreenState extends State<SearchScreen>
             Expanded(
               child: _isLoading
                   ? _buildSkeleton()
+                  : _hasError
+                    ? ReaderLoadError(
+                        message: s.tr('Search results could not be loaded.', 'Hasil pencarian belum dapat dimuat.'),
+                        onRetry: _performSearch,
+                      )
                   : (_results.isEmpty && _userResults.isEmpty)
                   ? _buildEmpty()
                   : ListView.builder(
@@ -662,6 +687,7 @@ class _SearchScreenState extends State<SearchScreen>
   }
 
   Widget _buildEmpty() {
+    final s = context.strings;
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
@@ -669,11 +695,11 @@ class _SearchScreenState extends State<SearchScreen>
           Icon(Icons.search_off_rounded, size: 64, color: Colors.grey[300]),
           const SizedBox(height: 16),
           Text(
-            'Tidak ada hasil ditemukan',
+            s.searchEmptyTitle,
             style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600, color: Colors.grey[600]),
           ),
           const SizedBox(height: 8),
-          Text('Coba kata kunci atau genre lain', style: TextStyle(fontSize: 13, color: Colors.grey[400])),
+          Text(s.searchEmptySubtitle, style: TextStyle(fontSize: 13, color: Colors.grey[400])),
         ],
       ),
     );
@@ -944,7 +970,7 @@ class _RankCard extends StatelessWidget {
                       builder: (_) {
                         final isModern = (s['au_type'] ?? 'classic').toString().toLowerCase() == 'modern';
                         return PopTag(
-                          label: isModern ? 'AU MODERN' : 'AU KLASIK',
+                          label: isModern ? 'AU MODERN' : 'AU CLASSIC',
                           icon: isModern ? Icons.smartphone_rounded : Icons.forum_outlined,
                           backgroundColor: isModern ? tokens.accent : tokens.surfaceAlt,
                           textColor: isModern ? AppTheme.onColor(tokens.accent) : tokens.textPrimary,

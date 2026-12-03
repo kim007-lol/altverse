@@ -209,3 +209,194 @@ func TestValidatePanelNormalizesComposerSourceKindToStudio(t *testing.T) {
 		t.Fatalf("SourceKind = %q, want %q", res.SourceKind, "studio")
 	}
 }
+
+func TestValidatePanelAllowsAuthorProWatermarkHide(t *testing.T) {
+	res, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:               "chat",
+		Skin:               "whatsapp",
+		AllowHideWatermark: true,
+		DocJSON: json.RawMessage(`{
+			"showWatermark": false,
+			"watermarkText": "",
+			"messages": [{"senderId":"c1","sender":"Kai","text":"Halo"}]
+		}`),
+	}, nil)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	var parsed map[string]interface{}
+	if uErr := json.Unmarshal(res.DocJSON, &parsed); uErr != nil {
+		t.Fatalf("unmarshal doc_json: %v", uErr)
+	}
+	if parsed["showWatermark"] != false {
+		t.Fatalf("expected showWatermark=false for Author Pro, got %#v", parsed["showWatermark"])
+	}
+	if wm, _ := parsed["watermarkText"].(string); wm != "" {
+		t.Fatalf("expected empty watermarkText when Author Pro hides watermark, got %q", wm)
+	}
+}
+
+func TestValidatePanelClampsFontScaleAndPreservesLegacyOmission(t *testing.T) {
+	// Legacy panel without fontScale keeps it omitted so existing DocHash stays backward-compatible.
+	legacy, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "chat",
+		Skin:    "whatsapp",
+		DocJSON: json.RawMessage(`{"messages":[{"senderId":"c1","sender":"Kai","text":"Halo"}]}`),
+	}, nil)
+	if err != nil {
+		t.Fatalf("legacy panel failed: %v", err)
+	}
+	var legacyDoc map[string]interface{}
+	_ = json.Unmarshal(legacy.DocJSON, &legacyDoc)
+	if _, has := legacyDoc["fontScale"]; has {
+		t.Fatalf("expected fontScale omitted for legacy panel, got %#v", legacyDoc["fontScale"])
+	}
+
+	// Clamp below minimum -> 0.80
+	low, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "chat",
+		Skin:    "whatsapp",
+		DocJSON: json.RawMessage(`{"fontScale":0.4,"messages":[]}`),
+	}, nil)
+	if err != nil {
+		t.Fatalf("low fontScale failed: %v", err)
+	}
+	var lowDoc map[string]interface{}
+	_ = json.Unmarshal(low.DocJSON, &lowDoc)
+	if lowDoc["fontScale"] != 0.8 {
+		t.Fatalf("expected fontScale clamped to 0.8, got %#v", lowDoc["fontScale"])
+	}
+
+	// Clamp above maximum -> 1.35 and normalize snake_case font_scale -> fontScale
+	high, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "narration",
+		Skin:    "paper",
+		DocJSON: json.RawMessage(`{"font_scale":2.5,"text":"Narasi"}`),
+	}, nil)
+	if err != nil {
+		t.Fatalf("high font_scale failed: %v", err)
+	}
+	var highDoc map[string]interface{}
+	_ = json.Unmarshal(high.DocJSON, &highDoc)
+	if highDoc["fontScale"] != 1.35 {
+		t.Fatalf("expected fontScale clamped to 1.35, got %#v", highDoc["fontScale"])
+	}
+	if _, hasSnake := highDoc["font_scale"]; hasSnake {
+		t.Fatalf("expected snake_case font_scale removed after normalization")
+	}
+
+	// Non-numeric fontScale rejected
+	if _, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "chat",
+		Skin:    "whatsapp",
+		DocJSON: json.RawMessage(`{"fontScale":"besar"}`),
+	}, nil); err == nil {
+		t.Fatal("expected non-numeric fontScale to be rejected")
+	}
+}
+
+func TestValidateFase2SkinsMediaBoundsEmojiStyleAndDeterminism(t *testing.T) {
+	samples := []struct {
+		mode string
+		skin string
+		doc  string
+	}{
+		{"story", "wa_status", `{"characterKey":"c_kalu","bgPreset":"senja","text":"Malam di peron 4","emojiStyle":"ios"}`},
+		{"dating", "bumble_swipe", `{"characterKey":"c_aru","cardPhotoUrl":"classic/aru.webp","swipeState":"right","age":24}`},
+		{"dating", "bumble_match", `{"characterKey":"c_kalu","secondAvatarUrl":"classic/aru.webp","matchAvatarUrl":"classic/kalu.webp"}`},
+		{"chat", "bumble_chat", `{"contactId":"c_aru","emojiStyle":"ios","messages":[{"senderId":"c_aru","text":"Hai!","storyReply":{"platform":"wa_status","authorName":"Kalu","storyReplyImageUrl":"classic/st1.webp"}}]}`},
+		{"chat", "x_dm", `{"contactId":"c_aru","messages":[{"senderId":"c_kalu","text":"DM X masuk","isMe":true}]}`},
+		{"inbox", "x_dm_inbox", `{"characterKey":"c_kalu","inboxRows":[{"id":"r1","name":"Aru","preview":"Cek DM"}]}`},
+		{"post", "x_home", `{"tab":"for_you","feedPosts":[{"id":"fp1","authorId":"c_aru","text":"Hujan lagi"}]}`},
+		{"search", "google_search", `{"query":"stasiun manggarai 2026","suggestions":["stasiun manggarai peron 4"],"searchResults":[{"id":"sr1","title":"Jadwal KRL","displayUrl":"krl.example/jadwal","snippet":"Jadwal kereta terakhir pukul 23:45."}]}`},
+	}
+	for _, tc := range samples {
+		res1, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+			Mode:    tc.mode,
+			Skin:    tc.skin,
+			DocJSON: json.RawMessage(tc.doc),
+		}, nil)
+		if err != nil {
+			t.Fatalf("expected Fase 2 %s/%s to validate: %v", tc.mode, tc.skin, err)
+		}
+		res2, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+			Mode:    tc.mode,
+			Skin:    tc.skin,
+			DocJSON: json.RawMessage(tc.doc),
+		}, nil)
+		if err != nil {
+			t.Fatalf("second pass %s/%s failed: %v", tc.mode, tc.skin, err)
+		}
+		if res1.DocHash != res2.DocHash {
+			t.Fatalf("non-deterministic DocHash for %s: %s != %s", tc.skin, res1.DocHash, res2.DocHash)
+		}
+		if res1.Skin != tc.skin || res1.Mode != tc.mode {
+			t.Fatalf("unexpected normalized pair for %s: %+v", tc.skin, res1)
+		}
+		if tc.skin != "google_search" && len(res1.CastRefs) == 0 {
+			t.Fatalf("expected CastRefs extracted for %s, got empty", tc.skin)
+		}
+	}
+
+	// Unsafe new media keys rejected
+	unsafeNewMedia := []string{
+		`{"cardPhotoUrl":"javascript:alert(1)"}`,
+		`{"secondAvatarUrl":"data:image/svg+xml;base64,PHN2Zz4="}`,
+		`{"matchAvatarUrl":"file:///etc/passwd"}`,
+		`{"messages":[{"senderId":"c1","storyReply":{"storyReplyImageUrl":"javascript:void(0)"}}]}`,
+	}
+	for _, p := range unsafeNewMedia {
+		if _, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+			Mode:    "dating",
+			Skin:    "bumble_swipe",
+			DocJSON: json.RawMessage(p),
+		}, nil); err == nil {
+			t.Fatalf("expected unsafe media payload rejected: %s", p)
+		}
+	}
+
+	// Array caps: >8 searchResults and >6 feedPosts rejected
+	var sr9 []string
+	for i := 0; i < 9; i++ {
+		sr9 = append(sr9, `{"id":"s","title":"T"}`)
+	}
+	if _, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "search",
+		Skin:    "google_search",
+		DocJSON: json.RawMessage(`{"searchResults":[` + strings.Join(sr9, ",") + `]}`),
+	}, nil); err == nil {
+		t.Fatal("expected >8 searchResults to fail validation")
+	}
+
+	var fp7 []string
+	for i := 0; i < 7; i++ {
+		fp7 = append(fp7, `{"id":"f","text":"hi"}`)
+	}
+	if _, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "post",
+		Skin:    "x_home",
+		DocJSON: json.RawMessage(`{"feedPosts":[` + strings.Join(fp7, ",") + `]}`),
+	}, nil); err == nil {
+		t.Fatal("expected >6 feedPosts to fail validation")
+	}
+
+	// Invalid emojiStyle rejected
+	if _, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+		Mode:    "chat",
+		Skin:    "whatsapp",
+		DocJSON: json.RawMessage(`{"emojiStyle":"weird"}`),
+	}, nil); err == nil {
+		t.Fatal("expected invalid emojiStyle to be rejected")
+	}
+
+	// Banned forgery skins still strictly rejected
+	for _, banned := range BannedSkins {
+		if _, err := ValidateAndNormalizePanel(context.Background(), PanelInput{
+			Mode:    "image",
+			Skin:    banned,
+			DocJSON: json.RawMessage(`{}`),
+		}, nil); err == nil {
+			t.Fatalf("expected banned skin %q still rejected", banned)
+		}
+	}
+}

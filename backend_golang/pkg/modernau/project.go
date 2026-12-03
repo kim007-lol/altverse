@@ -41,119 +41,60 @@ func ProjectToV1View(raw string, kind string) (string, error) {
 // ditulis, karena player memperlakukan key yang tidak ada sebagai "pakai
 // default".
 func projectPhone(raw string) (string, error) {
-	var doc PhoneDoc
-	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		// Bukan bentuk v2. Teruskan apa adanya supaya dokumen lama tetap jalan.
+	var source map[string]any
+	if json.Unmarshal([]byte(raw), &source) != nil || toInt(source["format_version"]) != CurrentFormatVersion {
 		return raw, nil
 	}
-	if doc.FormatVersion != CurrentFormatVersion {
-		return raw, nil
-	}
-
-	out := map[string]any{}
-	if d := doc.Device; d != nil {
-		putText(out, "device_name", d.Name)
-		putText(out, "phone_owner", d.Owner)
-		putText(out, "city", d.City)
-		putText(out, "page_title", d.PageTitle)
-		putText(out, "story_date", d.StartDate)
-		if d.StartMinute > 0 {
-			out["story_clock"] = MinuteToClock(d.StartMinute)
-		}
-		if len(d.Wallpapers) > 0 && strings.TrimSpace(d.Wallpapers[0]) != "" {
-			out["wallpaper_url"] = d.Wallpapers[0]
-		}
-		// PIN tidak pernah ikut. Yang dikirim hanya flag, panjang digit, dan
-		// petunjuk yang memang aman dibaca.
-		if pin := strings.TrimSpace(d.Passcode); pin != "" {
-			out["has_passcode"] = true
-			out["passcode_length"] = len(pin)
-		}
-		// passcode_clue kanonik; jatuh ke alias passcode_hint bila clue kosong
-		// supaya petunjuk yang disimpan klien dengan key lama tetap terbaca.
-		clue := d.PasscodeClue
-		if strings.TrimSpace(clue) == "" {
-			clue = d.PasscodeHint
-		}
-		putText(out, "passcode_clue", clue)
-		putText(out, "appearance", d.Appearance)
-		putText(out, "chat_app", d.ChatApp)
-		putText(out, "secondary_chat_app", d.SecondaryChatApp)
-		if d.AllowReaderName {
-			out["allow_reader_name"] = true
-		}
-		putText(out, "weather_temp", d.WeatherTemp)
-		putText(out, "weather_cond", d.WeatherCond)
-		if d.HomeScreen != nil {
-			out["home_screen"] = d.HomeScreen
-		}
-		if len(d.Unread) > 0 {
-			out["unread"] = d.Unread
-		}
-	}
-	if doc.Characters != nil {
-		out["characters"] = doc.Characters
-	}
-	if a := doc.Apps; a != nil {
-		if a.Chat != nil {
-			out["app_status"] = map[string]string{"chat": defaultStr(a.Chat.App, "whatsapp")}
-			if len(a.Chat.Conversations) > 0 || len(a.Chat.Today) > 0 {
-				out["chat"] = a.Chat
+	out := SanitizePhone(raw)
+	if d, ok := out["device"].(map[string]any); ok {
+		for from, to := range map[string]string{"name": "device_name", "owner": "phone_owner", "start_date": "story_date", "city": "city", "page_title": "page_title", "frame": "frame", "font_family": "font_family", "appearance": "appearance", "chat_app": "chat_app", "secondary_chat_app": "secondary_chat_app", "allow_reader_name": "allow_reader_name", "weather_temp": "weather_temp", "weather_cond": "weather_cond", "home_screen": "home_screen", "unread": "unread", "passcode_clue": "passcode_clue"} {
+			if value, exists := d[from]; exists {
+				out[to] = value
 			}
 		}
-		if len(a.Notes) > 0 {
-			out["notes"] = a.Notes
+		if minute, exists := d["start_minute"]; exists {
+			out["story_clock"] = MinuteToClock(toInt(minute))
 		}
-		if a.Photos != nil && len(a.Photos.Sections) > 0 {
-			out["photos"] = a.Photos.Sections
+		if walls, ok := d["wallpapers"].([]any); ok && len(walls) > 0 {
+			out["wallpaper_url"] = walls[0]
 		}
-		if a.Instagram != nil && len(a.Instagram.Posts) > 0 {
-			out["instagram_posts"] = a.Instagram.Posts
-		}
-		if a.Social != nil && len(a.Social.Posts) > 0 {
-			out["x_posts"] = a.Social.Posts
+		if _, exists := out["passcode_clue"]; !exists {
+			if hint, ok := d["passcode_hint"]; ok {
+				out["passcode_clue"] = hint
+			}
 		}
 	}
-	if doc.Meta != nil {
-		out["meta"] = doc.Meta
+	if apps, ok := out["apps"].(map[string]any); ok {
+		for key, value := range apps {
+			if _, exists := out[key]; !exists {
+				out[key] = value
+			}
+		}
+		if instagram, ok := apps["instagram"].(map[string]any); ok {
+			if value, exists := instagram["posts"]; exists {
+				out["instagram_posts"] = value
+			}
+		}
+		if social, ok := apps["social"].(map[string]any); ok {
+			if value, exists := social["posts"]; exists {
+				out["x_posts"] = value
+			}
+		}
+		if photos, ok := apps["photos"].(map[string]any); ok {
+			if value, exists := photos["sections"]; exists {
+				out["photos"] = value
+			}
+		}
 	}
-
 	return marshalFlat(out)
 }
 
 // projectScript memproyeksikan ScriptDoc v2 ke map datar. Player membutuhkan
 // checkpoints dan flow secara bersamaan selama masa transisi.
 func projectScript(raw string) (string, error) {
-	var doc ScriptDoc
-	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		// Bukan bentuk v2. Teruskan apa adanya supaya dokumen lama tetap jalan.
-		return raw, nil
-	}
-	if doc.FormatVersion != CurrentFormatVersion {
-		return raw, nil
-	}
-
-	out := map[string]any{}
-	if len(doc.Checkpoints) > 0 {
-		out["checkpoints"] = doc.Checkpoints
-	}
-	if doc.Flow != nil {
-		out["flow"] = doc.Flow
-	}
-	if len(doc.InstagramPosts) > 0 {
-		out["instagram_posts"] = doc.InstagramPosts
-	}
-	if len(doc.XPosts) > 0 {
-		out["x_posts"] = doc.XPosts
-	}
-	if len(doc.Notes) > 0 {
-		out["notes"] = doc.Notes
-	}
-	if len(doc.Photos) > 0 {
-		out["photos"] = doc.Photos
-	}
-
-	return marshalFlat(out)
+	// The reader understands both flow and checkpoints. Retain optional and future
+	// scene/message/ending data rather than round-tripping through typed structs.
+	return raw, nil
 }
 
 // putText menulis pasangan key/nilai hanya bila nilainya bermakna. Nilai yang

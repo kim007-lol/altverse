@@ -5,24 +5,22 @@ import { useRouter } from 'next/navigation';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/lib/auth-store';
 import { useThemeStore } from '@/lib/theme-store';
+import { useTranslation } from '@/lib/use-translation';
 
 /**
- * Tombol login/daftar Google untuk web reader/author.
+ * Google sign-in / sign-up button for web readers and authors.
  *
- * Alur: Google Identity Services (GIS) memunculkan popup, callback menerima
- * ID token (JWT), lalu token dikirim ke BFF same-origin /api/auth/login.
- * BFF meneruskan ke backend /auth/google, menyimpan token di cookie HttpOnly,
- * dan menolak akun admin. Tidak ada client secret maupun token di browser.
- *
- * Config diambil sekali oleh halaman login/register (apiGet "auth/google/config")
- * dan diteruskan sebagai prop supaya tidak ada panggilan jaringan kedua.
+ * Flow: Google Identity Services (GIS) opens a popup, receives an ID token (JWT),
+ * and posts it to same-origin BFF /api/auth/login. The BFF forwards it to backend
+ * /auth/google, stores the session in an HttpOnly cookie, and rejects admin accounts.
+ * No client secret or token is exposed to browser storage.
  */
 
 export interface GoogleAuthConfig {
   enabled?: boolean;
-  /** True bila alur ID-token web hidup dan WEB OAuth client id terpasang. */
+  /** True when the web ID-token flow is enabled and a WEB OAuth client id is configured. */
   web_enabled?: boolean;
-  /** Alur kode lama (legacy). Tidak pernah dipakai sebagai gate tombol ini. */
+  /** Legacy code flow. Never used as a gate for this button. */
   oauth_enabled?: boolean;
   client_id?: string;
   android_client_id?: string;
@@ -34,6 +32,7 @@ export type GoogleSignInVariant = 'signin' | 'signup' | 'continue';
 export interface GoogleSignInButtonProps {
   config: GoogleAuthConfig | null;
   variant?: GoogleSignInVariant;
+  signupConsent?: boolean;
   preferredRole?: 'reader' | 'author';
   nextPath?: string | null;
   mode?: 'auth' | 'link';
@@ -89,9 +88,6 @@ declare global {
 const GIS_SCRIPT_ID = 'altverse-gis-client';
 const GIS_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
-// Promise dan state GIS tingkat modul: skrip disuntik sekali dan id.initialize
-// hanya dipanggil sekali per instance GIS + client_id agar popup callback tetap stabil
-// walau tema berubah, StrictMode mount dua kali, atau navigasi antara /login dan /register.
 let gisScriptPromise: Promise<GisAccountsId> | null = null;
 let initializedAccountsId: GisAccountsId | null = null;
 let initializedClientId: string | null = null;
@@ -100,7 +96,7 @@ let activeCredentialHandler:
   | null = null;
 
 /**
- * Validasi path tujuan internal (?next=...) untuk mencegah open redirect.
+ * Validate internal redirect target (?next=...) to prevent open redirects.
  */
 export function resolveSafeNextPath(
   rawNext: string | null | undefined,
@@ -118,10 +114,14 @@ export function resolveSafeNextPath(
   try {
     const parsed = new URL(trimmed, 'https://altverse.local');
     if (parsed.origin !== 'https://altverse.local') return null;
+    const path = parsed.pathname.replace(/\/+$/, '') || '/';
     if (
-      parsed.pathname === '/login' ||
-      parsed.pathname === '/register' ||
-      parsed.pathname.startsWith('/api/')
+      path.startsWith('//') ||
+      /%2f|%5c/i.test(path) ||
+      path === '/login' ||
+      path === '/register' ||
+      path === '/api' ||
+      path.startsWith('/api/')
     ) {
       return null;
     }
@@ -139,11 +139,10 @@ export function readSafeNextPathFromLocation(): string | null {
 }
 
 /**
- * Menentukan client id web yang boleh dipakai. Gate utama: web_enabled true.
- * Fallback bentuk backend lama (belum ada web_enabled): enabled true dan
- * client_id tidak kosong. oauth_enabled sengaja tidak diperiksa.
+ * Determine which web client id can be used. Primary gate: web_enabled === true.
+ * Legacy fallback when web_enabled is omitted: enabled === true and non-empty client_id.
  */
-function resolveWebClientId(
+export function resolveWebClientId(
   config: GoogleAuthConfig | null | undefined,
 ): string {
   const clientId =
@@ -157,7 +156,7 @@ function resolveWebClientId(
 
 function loadGisScript(): Promise<GisAccountsId> {
   if (typeof window === 'undefined') {
-    return Promise.reject(new Error('GIS hanya tersedia di browser'));
+    return Promise.reject(new Error('GIS is only available in the browser'));
   }
   const alreadyLoaded = window.google?.accounts?.id;
   if (alreadyLoaded) return Promise.resolve(alreadyLoaded);
@@ -168,10 +167,9 @@ function loadGisScript(): Promise<GisAccountsId> {
       ) as HTMLScriptElement | null;
       const script = existing ?? document.createElement('script');
       const fail = () => {
-        // Reset supaya tombol "Coba lagi" bisa menyuntik skrip baru.
         gisScriptPromise = null;
         script.remove();
-        reject(new Error('Gagal memuat skrip Google'));
+        reject(new Error('Failed to load Google script'));
       };
       script.onload = () => {
         const id = window.google?.accounts?.id;
@@ -190,14 +188,20 @@ function loadGisScript(): Promise<GisAccountsId> {
   return gisScriptPromise;
 }
 
+interface GoogleFailureStrings {
+  googleEmailRequiresPasswordFallback: string;
+  googleServerError: string;
+  googleSigninFailed: string;
+}
+
 /**
- * Pesan gagal login yang terlihat user. BFF meneruskan status + message backend
- * apa adanya, jadi pesan backend (mis. kasus email_requires_password: email
- * sudah dipakai akun berkata sandi) diprioritaskan agar tetap actionable.
+ * User-visible Google sign-in failure message. Prioritizes actionable backend
+ * messages (such as email_requires_password).
  */
 function loginFailureMessage(
   status: number,
   json: Record<string, unknown> | null | undefined,
+  strings: GoogleFailureStrings,
 ): string {
   const backendMessage =
     typeof json?.message === 'string' ? json.message.trim() : '';
@@ -205,15 +209,11 @@ function loginFailureMessage(
     json?.code === 'email_requires_password' ||
     json?.error === 'email_requires_password';
   if (status === 403 || sentinel) {
-    return (
-      backendMessage ||
-      'Email Google ini sudah dipakai akun dengan kata sandi. Silakan masuk dengan email dan kata sandi terlebih dahulu, lalu tautkan Google dari menu Profil.'
-    );
+    return backendMessage || strings.googleEmailRequiresPasswordFallback;
   }
   if (backendMessage) return backendMessage;
-  if (status >= 500)
-    return 'Server sedang bermasalah. Coba lagi beberapa saat.';
-  return 'Login Google gagal. Coba lagi.';
+  if (status >= 500) return strings.googleServerError;
+  return strings.googleSigninFailed;
 }
 
 type GisStatus = 'loading' | 'ready' | 'error';
@@ -227,12 +227,16 @@ type GoogleUserRecord = Record<string, unknown> & {
 
 async function promoteNewGoogleAccountToAuthor(
   user: GoogleUserRecord,
+  locale: string,
 ): Promise<GoogleUserRecord> {
   try {
     const resp = await fetch('/api/auth/switch-role', {
       method: 'POST',
       credentials: 'same-origin',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept-Language': locale,
+      },
       body: JSON.stringify({ role: 'author' }),
     });
     const json = await resp.json().catch(() => null);
@@ -245,7 +249,7 @@ async function promoteNewGoogleAccountToAuthor(
       );
     }
   } catch {
-    // Tetap lanjutkan onboarding bila switch-role sementara gagal.
+    // Continue onboarding if role switch fails transiently.
   }
   return user;
 }
@@ -256,11 +260,13 @@ export default function GoogleSignInButton({
   preferredRole = 'reader',
   nextPath,
   mode = 'auth',
+  signupConsent = false,
   onLinked,
 }: GoogleSignInButtonProps) {
   const router = useRouter();
   const { setUser, setActiveMode } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { locale, t, tr } = useTranslation();
 
   const clientId = resolveWebClientId(config);
   const buttonText = VARIANT_TEXT_MAP[variant] ?? 'signin_with';
@@ -268,6 +274,7 @@ export default function GoogleSignInButton({
   const [status, setStatus] = useState<GisStatus>('loading');
   const [isExchanging, setIsExchanging] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [needsSignupRedirect, setNeedsSignupRedirect] = useState(false);
 
   const slotRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLDivElement>(null);
@@ -278,17 +285,18 @@ export default function GoogleSignInButton({
   >(() => {});
 
   async function exchangeCredential(credential: string | undefined) {
-    // Popup ditutup atau dibatalkan user: GIS tidak mengirim credential.
-    // Kembali ke idle dengan tenang, tanpa pesan error.
     if (!credential) {
       exchangingRef.current = false;
       setIsExchanging(false);
       return;
     }
     if (exchangingRef.current) return;
+    const signup = mode === 'auth' && variant === 'signup';
+    if (signup && !signupConsent) return;
     exchangingRef.current = true;
     setIsExchanging(true);
     setErrorMessage(null);
+    setNeedsSignupRedirect(false);
     try {
       const isLinkMode = mode === 'link';
       const endpoint = isLinkMode
@@ -297,8 +305,15 @@ export default function GoogleSignInButton({
       const resp = await fetch(endpoint, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id_token: credential }),
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept-Language': locale,
+        },
+        body: JSON.stringify({
+          id_token: credential,
+          ...(!isLinkMode && { signup }),
+          ...(signup && { tos_accepted: true, age_confirmed: true }),
+        }),
       });
       const json = await resp.json().catch(() => ({
         success: false,
@@ -306,7 +321,15 @@ export default function GoogleSignInButton({
       }));
 
       if (!resp.ok || json?.success === false) {
-        const message = loginFailureMessage(resp.status, json);
+        const message = loginFailureMessage(resp.status, json, t.auth);
+        const signupRequired =
+          !isLinkMode &&
+          !signup &&
+          resp.status === 403 &&
+          (json?.code === 'signup_required' ||
+            json?.error === 'signup_required' ||
+            /belum terdaftar|not registered/i.test(message));
+        setNeedsSignupRedirect(signupRequired);
         setErrorMessage(message);
         toast.error(message);
         return;
@@ -315,59 +338,59 @@ export default function GoogleSignInButton({
       const payload = json?.data ?? json;
       if (isLinkMode) {
         const linkedEmail =
-          typeof payload?.email === 'string' && payload.email.trim()
-            ? payload.email.trim()
-            : undefined;
+          typeof payload?.email === 'string' ? payload.email : undefined;
         toast.success(
-          linkedEmail
-            ? `Akun Google (${linkedEmail}) berhasil ditautkan!`
-            : 'Akun Google berhasil ditautkan!',
+          typeof json?.message === 'string' && json.message.trim()
+            ? json.message
+            : t.auth.googleLinkedToast,
         );
         onLinked?.(linkedEmail);
         return;
       }
 
-      let resolvedUser = payload?.user ?? payload;
-      const isNewAccount = Boolean(payload?.new_account);
-
-      // Bila akun Google baru dibuat dari halaman Daftar dengan peran Author,
-      // sinkronkan peran ke server sebelum masuk onboarding.
-      if (
-        isNewAccount &&
-        preferredRole === 'author' &&
-        resolvedUser?.role !== 'author'
-      ) {
-        resolvedUser = await promoteNewGoogleAccountToAuthor(resolvedUser);
-      }
-
-      setUser(resolvedUser);
-      const targetMode: 'reader' | 'author' =
-        resolvedUser?.role === 'author' ? 'author' : 'reader';
-      setActiveMode(targetMode);
-
-      const safeNext =
-        nextPath !== undefined
-          ? resolveSafeNextPath(nextPath)
-          : readSafeNextPathFromLocation();
-      if (isNewAccount) {
-        toast.success(
-          'Akun Google berhasil dibuat! Selamat datang di Altverse.',
-        );
-        router.push(safeNext ?? '/onboarding');
-        router.refresh?.();
+      let user = (payload?.user ?? payload) as GoogleUserRecord | undefined;
+      if (!user || typeof user !== 'object') {
+        const message = t.auth.googleProfileProcessError;
+        setErrorMessage(message);
+        toast.error(message);
         return;
       }
 
+      const isNewAccount = Boolean(payload?.new_account ?? json?.new_account);
+      if (isNewAccount && preferredRole === 'author') {
+        user = await promoteNewGoogleAccountToAuthor(user, locale);
+      }
+
+      setUser(user as any);
+      const role = user.role === 'author' ? 'author' : 'reader';
+      setActiveMode(role);
+
+      const displayName =
+        (typeof user.display_name === 'string' && user.display_name.trim()) ||
+        (typeof user.name === 'string' && user.name.trim()) ||
+        (typeof user.username === 'string' && user.username.trim()) ||
+        tr('there', 'Kamu');
       toast.success(
-        `Selamat datang kembali, ${resolvedUser?.display_name || resolvedUser?.name || resolvedUser?.username || 'Sobat Altverse'}!`,
+        isNewAccount
+          ? `${t.auth.googleNewAccountToastPrefix} ${displayName}!`
+          : `${t.auth.googleWelcomeBackToastPrefix} ${displayName}!`,
       );
-      router.push(
-        safeNext ?? (targetMode === 'author' ? '/author/dashboard' : '/'),
-      );
-      router.refresh?.();
+
+      const safeNext =
+        nextPath === undefined
+          ? readSafeNextPathFromLocation()
+          : resolveSafeNextPath(nextPath);
+      const target =
+        safeNext ??
+        (isNewAccount
+          ? '/onboarding'
+          : role === 'author'
+            ? '/author/dashboard'
+            : '/');
+      router.replace(target);
+      router.refresh();
     } catch {
-      const message =
-        'Gagal menghubungi server autentikasi. Periksa koneksi internet Anda, lalu coba lagi.';
+      const message = t.auth.googleNetworkError;
       setErrorMessage(message);
       toast.error(message);
     } finally {
@@ -376,8 +399,6 @@ export default function GoogleSignInButton({
     }
   }
 
-  // Ref selalu menunjuk handler terbaru supaya callback stabil meski
-  // user mengganti role pilihan di halaman Daftar atau mengubah tema.
   credentialHandlerRef.current = (response) => {
     void exchangeCredential(response?.credential);
   };
@@ -404,7 +425,6 @@ export default function GoogleSignInButton({
         }
         const container = buttonRef.current;
         if (container) {
-          // Lebar mengikuti slot tombol form (GIS membatasi 200..400 px).
           const slotWidth = slotRef.current?.clientWidth ?? 0;
           const width = Math.min(400, Math.max(200, slotWidth || 320));
           container.innerHTML = '';
@@ -449,13 +469,13 @@ export default function GoogleSignInButton({
   const showButton = status === 'ready' && !isExchanging;
   const actionLabel =
     mode === 'link'
-      ? 'tautan'
+      ? t.auth.googleActionLink
       : variant === 'signup'
-        ? 'daftar'
-        : 'login';
+        ? t.auth.googleActionSignup
+        : t.auth.googleActionSignin;
   const placeholderText = isExchanging
-    ? `Memproses ${actionLabel} Google...`
-    : `Memuat ${actionLabel} Google...`;
+    ? `${t.auth.googleProcessingPrefix} ${actionLabel}...`
+    : `${t.auth.googleLoadingPrefix} ${actionLabel}...`;
 
   return (
     <div
@@ -467,8 +487,6 @@ export default function GoogleSignInButton({
         <div
           className={status === 'error' ? 'hidden' : 'relative min-h-[44px]'}
         >
-          {/* Kontainer GIS dirender penuh (tanpa display: none) agar iframe
-              Google tetap terukur dan callback popup/FedCM berjalan stabil. */}
           <div
             ref={buttonRef}
             className={
@@ -497,8 +515,7 @@ export default function GoogleSignInButton({
               className="text-xs leading-relaxed"
               style={{ color: tokens.danger }}
             >
-              Gagal memuat login Google. Periksa koneksi internet Anda, lalu
-              coba lagi. Login dengan email dan password tetap bisa dipakai.
+              {t.auth.googleLoadErrorText}
             </p>
             <button
               type="button"
@@ -509,18 +526,40 @@ export default function GoogleSignInButton({
               }}
               className="w-full py-2.5 px-4 rounded-xl border text-xs font-bold flex items-center justify-center gap-2 hover:opacity-90 transition cursor-pointer"
             >
-              <span>Coba lagi</span>
+              <span>{t.auth.retryBtn}</span>
             </button>
           </div>
         )}
         {errorMessage && status !== 'error' && (
-          <p
-            className="text-xs leading-relaxed"
-            style={{ color: tokens.danger }}
-            role="alert"
-          >
-            {errorMessage}
-          </p>
+          <div className="space-y-2" role="alert">
+            <p className="text-xs leading-relaxed" style={{ color: tokens.danger }}>
+              {errorMessage}
+            </p>
+            {needsSignupRedirect && (
+              <button
+                type="button"
+                onClick={() => {
+                  const safeNext =
+                    nextPath === undefined
+                      ? readSafeNextPathFromLocation()
+                      : resolveSafeNextPath(nextPath);
+                  router.push(
+                    safeNext
+                      ? `/register?next=${encodeURIComponent(safeNext)}`
+                      : '/register',
+                  );
+                }}
+                style={{
+                  backgroundColor: tokens.surfaceAlt,
+                  borderColor: tokens.accent,
+                  color: tokens.accent,
+                }}
+                className="w-full py-2 px-3 rounded-xl border text-xs font-extrabold hover:opacity-90 transition cursor-pointer"
+              >
+                {t.auth.googleGoToSignupCta}
+              </button>
+            )}
+          </div>
         )}
       </div>
     </div>

@@ -1,21 +1,35 @@
 package admin
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"strconv"
 	"time"
 
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
 	"aureader/backend/models"
+	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
 
-type SeasonController struct{ db *gorm.DB }
+type SeasonController struct {
+	db        *gorm.DB
+	notifSvc  services.NotificationService
+	onRotated func()
+}
 
 func NewSeasonController(db *gorm.DB) *SeasonController { return &SeasonController{db: db} }
+
+// WithHooks attaches realtime notification dispatch & FYP cache refresh on finalization.
+func (h *SeasonController) WithHooks(notifSvc services.NotificationService, onRotated func()) *SeasonController {
+	h.notifSvc = notifSvc
+	h.onRotated = onRotated
+	return h
+}
 
 // ListSeasons returns all seasons, newest first.
 func (h *SeasonController) ListSeasons(c *gin.Context) {
@@ -119,7 +133,7 @@ func (h *SeasonController) GetSeasonLeaderboard(c *gin.Context) {
 		       RANK() OVER (ORDER BY sx.xp DESC) AS rank
 		FROM gam_season_xp sx
 		JOIN usr_users u ON u.id = sx.user_id
-		WHERE sx.season_id = ? AND u.deleted_at IS NULL
+		WHERE sx.season_id = ? AND u.role = 'reader' AND u.deleted_at IS NULL
 		ORDER BY sx.xp DESC, sx.user_id ASC LIMIT 50
 	`, seasonID).Scan(&rows)
 
@@ -146,10 +160,11 @@ func DefaultSeasonRewardsCatalog() []SeasonRewardItem {
 		{Category: "Top Reader XP", Rank: "#2", Prize: "60 Koin + Podium Perak Rare Badge + Silver Sheen Nameplate", CoinReward: 60, ProDays: 0, BadgeSlug: "season-runner-up", BadgeName: "Podium Perak", NameplateID: "silver_podium", Icon: "award"},
 		{Category: "Top Reader XP", Rank: "#3", Prize: "40 Koin + Podium Perunggu Rare Badge + Bronze Sheen Nameplate", CoinReward: 40, ProDays: 0, BadgeSlug: "season-bronze", BadgeName: "Podium Perunggu", NameplateID: "bronze_podium", Icon: "award"},
 		{Category: "Top Reader XP", Rank: "#4 - #10", Prize: "20 Koin + Top 10 Global Rare Badge + Top 10 Slate Nameplate", CoinReward: 20, ProDays: 0, BadgeSlug: "top-10-global", BadgeName: "Top 10 Global", NameplateID: "top_ten", Icon: "award"},
-		// Top Authors
-		{Category: "Top Author", Rank: "#1", Prize: "60 Hari Author Pro + Featured Homepage Banner + Author of the Season Badge + Pro Author Nameplate", CoinReward: 0, ProDays: 60, BadgeSlug: "author-of-the-season", BadgeName: "Author of the Season", NameplateID: "pro_author", Icon: "sparkles"},
-		{Category: "Top Author", Rank: "#2 - #3", Prize: "30 Hari Author Pro + Slot Rekomendasi Unggulan + Elite Author Badge", CoinReward: 0, ProDays: 30, BadgeSlug: "elite-author", BadgeName: "Elite Author", NameplateID: "pro_author", Icon: "sparkles"},
-		{Category: "Top Author", Rank: "#4 - #10", Prize: "14 Hari Author Pro + Top Author Badge", CoinReward: 0, ProDays: 14, BadgeSlug: "top-author", BadgeName: "Top Author", NameplateID: "pro_author", Icon: "sparkles"},
+		// Top 10 Authors (#1-#3 Author Pro 30/14/7 hari, #4-#10 Badge Top 10 Author)
+		{Category: "Top Author", Rank: "#1", Prize: "30 Hari Author Pro + Featured Homepage Banner + Author of the Season Badge + Pro Author Nameplate", CoinReward: 0, ProDays: 30, BadgeSlug: "author-of-the-season", BadgeName: "Author of the Season", NameplateID: "pro_author", Icon: "sparkles"},
+		{Category: "Top Author", Rank: "#2", Prize: "14 Hari Author Pro + Slot Rekomendasi Unggulan + Elite Author Badge", CoinReward: 0, ProDays: 14, BadgeSlug: "elite-author", BadgeName: "Elite Author", NameplateID: "pro_author", Icon: "sparkles"},
+		{Category: "Top Author", Rank: "#3", Prize: "7 Hari Author Pro + Podium Author Badge", CoinReward: 0, ProDays: 7, BadgeSlug: "rising-author", BadgeName: "Podium Author", NameplateID: "pro_author", Icon: "sparkles"},
+		{Category: "Top Author", Rank: "#4 - #10", Prize: "Top 10 Author Badge", CoinReward: 0, ProDays: 0, BadgeSlug: "top-author", BadgeName: "Top 10 Author", NameplateID: "default", Icon: "award"},
 		// Top Supporters
 		{Category: "Top Supporter", Rank: "#1", Prize: "Emperor Supporter Rare Badge + Imperial Violet Nameplate + Pinned Supporter Spotlight", CoinReward: 0, ProDays: 0, BadgeSlug: "emperor-supporter", BadgeName: "Emperor Supporter", NameplateID: "royal_gem", Icon: "gem"},
 		{Category: "Top Supporter", Rank: "#2 - #3", Prize: "Royal Supporter Rare Badge + Royal Diamond Nameplate", CoinReward: 0, ProDays: 0, BadgeSlug: "royal-supporter", BadgeName: "Royal Supporter", NameplateID: "royal_gem", Icon: "gem"},
@@ -194,10 +209,10 @@ func (h *SeasonController) GetSeasonSummary(c *gin.Context) {
 	var topReaders []readerSummary
 	h.db.Raw(`
 		SELECT sx.user_id, u.name, u.username, u.avatar_url, sx.xp,
-		       RANK() OVER (ORDER BY sx.xp DESC) AS rank
+		       ROW_NUMBER() OVER (ORDER BY sx.xp DESC, sx.user_id ASC) AS rank
 		FROM gam_season_xp sx
 		JOIN usr_users u ON u.id = sx.user_id
-		WHERE sx.season_id = ? AND u.deleted_at IS NULL
+		WHERE sx.season_id = ? AND sx.xp > 0 AND u.role = 'reader' AND u.deleted_at IS NULL
 		ORDER BY sx.xp DESC, sx.user_id ASC LIMIT 10
 	`, season.ID).Scan(&topReaders)
 
@@ -231,24 +246,35 @@ func (h *SeasonController) GetSeasonSummary(c *gin.Context) {
 
 	var topAuthors []authorSummary
 	h.db.Raw(`
-		SELECT sae.author_id, u.name, u.pen_name, u.avatar_url, sae.coins_earned,
-		       RANK() OVER (ORDER BY sae.coins_earned DESC) AS rank
+		SELECT sae.author_id,
+		       COALESCE(NULLIF(TRIM(rp.display_name), ''), u.name) AS name,
+		       COALESCE(NULLIF(TRIM(rp.pen_name), ''), u.pen_name) AS pen_name,
+		       COALESCE(NULLIF(TRIM(rp.avatar_url), ''), u.avatar_url) AS avatar_url,
+		       SUM(sae.coins_earned) AS coins_earned,
+		       ROW_NUMBER() OVER (ORDER BY SUM(sae.coins_earned) DESC, sae.author_id ASC) AS rank
 		FROM gam_season_author_earnings sae
 		JOIN usr_users u ON u.id = sae.author_id
-		WHERE sae.season_id = ? AND u.deleted_at IS NULL
-		ORDER BY sae.coins_earned DESC, sae.author_id ASC LIMIT 10
+		LEFT JOIN usr_role_profiles rp ON rp.user_id = u.id AND rp.role = 'author'
+		WHERE sae.season_id = ? AND u.role != 'admin' AND u.deleted_at IS NULL
+		GROUP BY sae.author_id, rp.display_name, rp.pen_name, rp.avatar_url, u.name, u.pen_name, u.avatar_url
+		HAVING SUM(sae.coins_earned) > 0
+		ORDER BY coins_earned DESC, sae.author_id ASC LIMIT 10
 	`, season.ID).Scan(&topAuthors)
 
 	for i := range topAuthors {
-		if topAuthors[i].Rank == 1 {
-			topAuthors[i].Prize = "60 Hari Author Pro + Featured Banner + Author of Season Badge"
-			topAuthors[i].ProDays = 60
-		} else if topAuthors[i].Rank <= 3 {
-			topAuthors[i].Prize = "30 Hari Author Pro + Rekomendasi Unggulan + Elite Author Badge"
+		switch topAuthors[i].Rank {
+		case 1:
+			topAuthors[i].Prize = "30 Hari Author Pro + Featured Banner + Author of Season Badge"
 			topAuthors[i].ProDays = 30
-		} else {
-			topAuthors[i].Prize = "14 Hari Author Pro + Top Author Badge"
+		case 2:
+			topAuthors[i].Prize = "14 Hari Author Pro + Rekomendasi Unggulan + Elite Author Badge"
 			topAuthors[i].ProDays = 14
+		case 3:
+			topAuthors[i].Prize = "7 Hari Author Pro + Podium Author Badge"
+			topAuthors[i].ProDays = 7
+		default:
+			topAuthors[i].Prize = "Top 10 Author Badge"
+			topAuthors[i].ProDays = 0
 		}
 	}
 
@@ -265,11 +291,12 @@ func (h *SeasonController) GetSeasonSummary(c *gin.Context) {
 	var topSupporters []supporterSummary
 	h.db.Raw(`
 		SELECT ss.user_id, u.name, u.username, u.avatar_url, SUM(ss.coins_spent) as coins_spent,
-		       RANK() OVER (ORDER BY SUM(ss.coins_spent) DESC) AS rank
+		       ROW_NUMBER() OVER (ORDER BY SUM(ss.coins_spent) DESC, ss.user_id ASC) AS rank
 		FROM gam_season_supporters ss
 		JOIN usr_users u ON u.id = ss.user_id
-		WHERE ss.season_id = ? AND u.deleted_at IS NULL
+		WHERE ss.season_id = ? AND u.role != 'admin' AND u.deleted_at IS NULL
 		GROUP BY ss.user_id, u.name, u.username, u.avatar_url
+		HAVING SUM(ss.coins_spent) > 0
 		ORDER BY coins_spent DESC, ss.user_id ASC LIMIT 10
 	`, season.ID).Scan(&topSupporters)
 
@@ -283,6 +310,27 @@ func (h *SeasonController) GetSeasonSummary(c *gin.Context) {
 		}
 	}
 
+	type payoutRow struct {
+		Category        string     `gorm:"column:category" json:"category"`
+		Rank            int        `gorm:"column:rank" json:"rank"`
+		UserID          uint64     `gorm:"column:user_id" json:"user_id"`
+		Score           int        `gorm:"column:score" json:"score"`
+		CoinsAwarded    int        `gorm:"column:coins_awarded" json:"coins_awarded"`
+		ProDaysAwarded  int        `gorm:"column:pro_days_awarded" json:"pro_days_awarded"`
+		BadgeSlug       string     `gorm:"column:badge_slug" json:"badge_slug"`
+		NameplateID     string     `gorm:"column:nameplate_id" json:"nameplate_id"`
+		RewardExpiresAt *time.Time `gorm:"column:reward_expires_at" json:"reward_expires_at,omitempty"`
+		CreatedAt       time.Time  `gorm:"column:created_at" json:"created_at"`
+	}
+	var payouts []payoutRow
+	_ = h.db.Raw(`
+		SELECT category, rank, user_id, score, coins_awarded, pro_days_awarded,
+		       badge_slug, nameplate_id, reward_expires_at, created_at
+		FROM gam_season_reward_payouts
+		WHERE season_id = ?
+		ORDER BY category ASC, rank ASC
+	`, season.ID).Scan(&payouts).Error
+
 	helper.OK(c, "Season summary fetched", gin.H{
 		"season":         season,
 		"days_remaining": daysRemaining,
@@ -290,257 +338,44 @@ func (h *SeasonController) GetSeasonSummary(c *gin.Context) {
 		"top_authors":    topAuthors,
 		"top_supporters": topSupporters,
 		"rewards":        DefaultSeasonRewardsCatalog(),
+		"payouts":        payouts,
 	})
 }
 
 // FinalizeSeason menutup musim aktif, membagikan hadiah koin dan Author Pro ke para pemenang,
 // mencatat ke ledger mutasi koin, dan memutar ke musim 90 hari berikutnya secara otomatis.
 func (h *SeasonController) FinalizeSeason(c *gin.Context) {
-	seasonID := c.Param("id")
-	var season models.Season
-	if seasonID == "" || seasonID == "active" {
-		if err := h.db.Where("is_active = true").First(&season).Error; err != nil {
+	seasonIDParam := c.Param("id")
+	var explicitID *uint64
+	if seasonIDParam != "" && seasonIDParam != "active" {
+		parsed, err := strconv.ParseUint(seasonIDParam, 10, 64)
+		if err != nil {
+			helper.BadRequest(c, "invalid season id", nil)
+			return
+		}
+		explicitID = &parsed
+	}
+
+	res, err := services.FinalizeAndRotateSeasonWithHooks(h.db, explicitID, time.Now(), services.SeasonRolloverHooks{
+		Notifier:  h.notifSvc,
+		OnRotated: h.onRotated,
+	})
+	if err != nil {
+		if errors.Is(err, services.ErrNoActiveSeason) {
 			helper.NotFound(c, "Tidak ada musim aktif untuk ditutup")
 			return
 		}
-	} else {
-		if err := h.db.Where("id = ?", seasonID).First(&season).Error; err != nil {
-			helper.NotFound(c, "Musim tidak ditemukan")
-			return
-		}
-	}
-
-	var nextSeason models.Season
-	totalCoinsAwarded := 0
-	readersAwarded := 0
-	authorsAwarded := 0
-	supportersAwarded := 0
-
-	err := h.db.Transaction(func(tx *gorm.DB) error {
-		// 1. TOP READERS: Koin (100, 60, 40, 20), Badge Eksklusif & Nameplate
-		type rRow struct {
-			UserID uint64 `gorm:"column:user_id"`
-			XP     int    `gorm:"column:xp"`
-		}
-		var readerRows []rRow
-		if err := tx.Raw(`
-			SELECT user_id, xp FROM gam_season_xp 
-			WHERE season_id = ? ORDER BY xp DESC, user_id ASC LIMIT 10
-		`, season.ID).Scan(&readerRows).Error; err != nil {
-			return err
-		}
-
-		for idx, r := range readerRows {
-			rank := idx + 1
-			coins := 20
-			badgeSlug := "top-10-global"
-			nameplateID := "top_ten"
-
-			switch rank {
-			case 1:
-				coins = 100
-				badgeSlug = "season-champion"
-				nameplateID = "gold_champion"
-			case 2:
-				coins = 60
-				badgeSlug = "season-runner-up"
-				nameplateID = "silver_podium"
-			case 3:
-				coins = 40
-				badgeSlug = "season-bronze"
-				nameplateID = "bronze_podium"
-			}
-
-			// Tambah koin user secara atomic
-			if err := tx.Exec("UPDATE usr_users SET coins = coins + ?, nameplate_id = ? WHERE id = ?", coins, nameplateID, r.UserID).Error; err != nil {
-				return err
-			}
-
-			// Catat mutasi koin resmi di trx_transactions
-			desc := fmt.Sprintf("Hadiah Turnamen Musim (%s) - Peringkat #%d Reader", season.Name, rank)
-			txRecord := models.Transaction{
-				UserID:      r.UserID,
-				Type:        "reward",
-				Coins:       coins,
-				Description: &desc,
-			}
-			if err := tx.Create(&txRecord).Error; err != nil {
-				return err
-			}
-
-			// Berikan Rare Badge
-			tx.Exec(`
-				INSERT INTO gam_user_badges (user_id, badge_id, is_pinned)
-				SELECT ?, id, true FROM gam_badges WHERE slug = ?
-				ON CONFLICT DO NOTHING
-			`, r.UserID, badgeSlug)
-
-			// Berikan Nameplate
-			tx.Exec(`
-				INSERT INTO usr_user_nameplates (user_id, nameplate_id, is_equipped)
-				VALUES (?, ?, true)
-				ON CONFLICT (user_id, nameplate_id) DO UPDATE SET is_equipped = true
-			`, r.UserID, nameplateID)
-
-			// In-app notification
-			notifBody := fmt.Sprintf("Kamu meraih peringkat #%d di %s dan memenangkan %d Koin turnamen serta Emblem dan Plat Nama eksklusif!", rank, season.Name, coins)
-			tx.Exec(`
-				INSERT INTO ntf_notifications (user_id, type, title, body, is_read, created_at)
-				VALUES (?, 'badge_earned', 'Selamat! Hadiah Turnamen Musim', ?, false, NOW())
-			`, r.UserID, notifBody)
-
-			totalCoinsAwarded += coins
-			readersAwarded++
-		}
-
-		// 2. TOP AUTHORS: Author Pro (60, 30, 14 hari) + Badge + Nameplate Pro
-		type aRow struct {
-			AuthorID    uint64     `gorm:"column:author_id"`
-			CoinsEarned int        `gorm:"column:coins_earned"`
-			ProUntil    *time.Time `gorm:"column:author_pro_until"`
-		}
-		var authorRows []aRow
-		if err := tx.Raw(`
-			SELECT sae.author_id, sae.coins_earned, u.author_pro_until
-			FROM gam_season_author_earnings sae
-			JOIN usr_users u ON u.id = sae.author_id
-			WHERE sae.season_id = ?
-			ORDER BY sae.coins_earned DESC, sae.author_id ASC LIMIT 10
-		`, season.ID).Scan(&authorRows).Error; err != nil {
-			return err
-		}
-
-		for idx, a := range authorRows {
-			rank := idx + 1
-			proDays := 14
-			badgeSlug := "top-author"
-
-			if rank == 1 {
-				proDays = 60
-				badgeSlug = "author-of-the-season"
-			} else if rank <= 3 {
-				proDays = 30
-				badgeSlug = "elite-author"
-			}
-
-			base := time.Now()
-			if a.ProUntil != nil && a.ProUntil.After(base) {
-				base = *a.ProUntil
-			}
-			newPro := base.AddDate(0, 0, proDays)
-
-			if err := tx.Exec("UPDATE usr_users SET author_pro_until = ?, nameplate_id = 'pro_author' WHERE id = ?", newPro, a.AuthorID).Error; err != nil {
-				return err
-			}
-
-			tx.Exec(`
-				INSERT INTO gam_user_badges (user_id, badge_id, is_pinned)
-				SELECT ?, id, true FROM gam_badges WHERE slug = ?
-				ON CONFLICT DO NOTHING
-			`, a.AuthorID, badgeSlug)
-
-			tx.Exec(`
-				INSERT INTO usr_user_nameplates (user_id, nameplate_id, is_equipped)
-				VALUES (?, 'pro_author', true)
-				ON CONFLICT (user_id, nameplate_id) DO UPDATE SET is_equipped = true
-			`, a.AuthorID)
-
-			notifBody := fmt.Sprintf("Kamu meraih peringkat #%d Top Kreator di %s dan mendapatkan %d hari Author Pro gratis serta Emblem Unggulan!", rank, season.Name, proDays)
-			tx.Exec(`
-				INSERT INTO ntf_notifications (user_id, type, title, body, is_read, created_at)
-				VALUES (?, 'badge_earned', 'Selamat! Penghargaan Kreator Musim', ?, false, NOW())
-			`, a.AuthorID, notifBody)
-
-			authorsAwarded++
-		}
-
-		// 3. TOP SUPPORTERS: Badge Kehormatan & Nameplate Kerajaan
-		type sRow struct {
-			UserID     uint64 `gorm:"column:user_id"`
-			CoinsSpent int    `gorm:"column:coins_spent"`
-		}
-		var supporterRows []sRow
-		if err := tx.Raw(`
-			SELECT user_id, SUM(coins_spent) as coins_spent
-			FROM gam_season_supporters
-			WHERE season_id = ?
-			GROUP BY user_id
-			ORDER BY coins_spent DESC, user_id ASC LIMIT 10
-		`, season.ID).Scan(&supporterRows).Error; err != nil {
-			return err
-		}
-
-		for idx, s := range supporterRows {
-			rank := idx + 1
-			badgeSlug := "top-supporter"
-			nameplateID := "default"
-
-			if rank == 1 {
-				badgeSlug = "emperor-supporter"
-				nameplateID = "royal_gem"
-			} else if rank <= 3 {
-				badgeSlug = "royal-supporter"
-				nameplateID = "royal_gem"
-			}
-
-			tx.Exec(`
-				INSERT INTO gam_user_badges (user_id, badge_id, is_pinned)
-				SELECT ?, id, true FROM gam_badges WHERE slug = ?
-				ON CONFLICT DO NOTHING
-			`, s.UserID, badgeSlug)
-
-			if nameplateID != "default" {
-				tx.Exec(`
-					INSERT INTO usr_user_nameplates (user_id, nameplate_id, is_equipped)
-					VALUES (?, ?, true)
-					ON CONFLICT (user_id, nameplate_id) DO UPDATE SET is_equipped = true
-				`, s.UserID, nameplateID)
-				tx.Exec("UPDATE usr_users SET nameplate_id = ? WHERE id = ?", nameplateID, s.UserID)
-			}
-
-			notifBody := fmt.Sprintf("Terima kasih telah mendukung author di %s! Kamu dianugerahi emblem resmi %s.", season.Name, badgeSlug)
-			tx.Exec(`
-				INSERT INTO ntf_notifications (user_id, type, title, body, is_read, created_at)
-				VALUES (?, 'badge_earned', 'Gelar Top Supporter Musim', ?, false, NOW())
-			`, s.UserID, notifBody)
-
-			supportersAwarded++
-		}
-
-		// 4. Tutup musim lama & buat musim baru berdurasi 90 hari
-		if err := tx.Model(&models.Season{}).Where("id = ?", season.ID).Updates(map[string]any{
-			"is_active": false,
-			"end_date":  time.Now(),
-		}).Error; err != nil {
-			return err
-		}
-
-		now := time.Now()
-		nextSeason = models.Season{
-			Name:      fmt.Sprintf("Season %d: Era Baru Turnamen", season.ID+1),
-			StartDate: now,
-			EndDate:   now.AddDate(0, 0, 90),
-			IsActive:  true,
-		}
-		if err := tx.Create(&nextSeason).Error; err != nil {
-			return err
-		}
-
-		return nil
-	})
-
-	if err != nil {
 		helper.InternalError(c, fmt.Sprintf("Gagal menutup musim: %v", err))
 		return
 	}
 
 	helper.OK(c, "Musim berhasil ditutup dan hadiah turnamen didistribusikan", gin.H{
-		"finished_season":     season.Name,
-		"next_season":         nextSeason.Name,
-		"next_season_end":     nextSeason.EndDate.Format("2006-01-02"),
-		"readers_rewarded":    readersAwarded,
-		"total_coins_awarded": totalCoinsAwarded,
-		"authors_rewarded":    authorsAwarded,
-		"supporters_rewarded": supportersAwarded,
+		"finished_season":     res.FinishedSeason,
+		"next_season":         res.NextSeason,
+		"next_season_end":     res.NextSeasonEnd,
+		"readers_rewarded":    res.ReadersRewarded,
+		"total_coins_awarded": res.TotalCoinsAwarded,
+		"authors_rewarded":    res.AuthorsRewarded,
+		"supporters_rewarded": res.SupportersRewarded,
 	})
 }

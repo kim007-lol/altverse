@@ -2,7 +2,10 @@ package modernau
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
@@ -21,6 +24,7 @@ var nestedMediaRefKeys = map[string]bool{
 	"video_url":     true,
 	"playlist_url":  true,
 	"wallpaper_url": true,
+	"media_url":     true,
 }
 
 func validateNestedMediaValue(v any) error {
@@ -74,14 +78,35 @@ func validateNestedMediaValue(v any) error {
 // ini mengembalikan error PERTAMA yang ditemukan, bukan mengumpulkan semuanya,
 // supaya penulis langsung tahu apa yang harus diperbaiki.
 func Validate(raw string, kind string) error {
+	return validate(raw, kind, false)
+}
+
+// ValidatePublishScript checks canonical flow content in addition to the
+// normal shape checks. Checkpoint-based stories keep their legacy rules.
+func ValidatePublishScript(raw string) error {
+	return validate(raw, KindScript, true)
+}
+
+func validate(raw string, kind string, forPublish bool) error {
 	if strings.TrimSpace(raw) == "" {
 		return nil
 	}
+	var rawObject map[string]any
+	if json.Unmarshal([]byte(raw), &rawObject) != nil || rawObject == nil {
+		if kind == KindPhone {
+			return errorhandler.NewValidation("Konfigurasi ponsel bukan format yang dikenali.")
+		}
+		return errorhandler.NewValidation("Naskah episode bukan format yang dikenali.")
+	}
+	if err := validateNestedMediaValue(rawObject); err != nil {
+		return err
+	}
+	raw = validationView(raw, kind)
 	switch kind {
 	case KindPhone:
 		return validatePhone(raw)
 	case KindScript:
-		return validateScript(raw)
+		return validateScript(raw, forPublish)
 	default:
 		// Jenis tak dikenal bukan urusan validator bentuk; biarkan pemanggil
 		// yang memutuskan. Dokumen dianggap belum perlu diperiksa.
@@ -190,11 +215,41 @@ func validatePhoneAssets(doc *PhoneDoc) error {
 	return nil
 }
 
+func describeUnmarshalError(err error, kind string) error {
+	var ute *json.UnmarshalTypeError
+	if errors.As(err, &ute) && strings.TrimSpace(ute.Field) != "" {
+		fieldPath := strings.TrimSpace(ute.Field)
+		docLabel := "konfigurasi ponsel"
+		if kind == KindScript {
+			docLabel = "naskah episode"
+		}
+		details := map[string]any{"field": kind + "." + fieldPath}
+		switch fieldPath {
+		case "device.home_screen":
+			return errorhandler.NewValidationWithDetails("Bagian layar utama ponsel (home_screen) harus berupa objek berisi daftar aplikasi, dock, atau widget.", details)
+		case "device.start_minute":
+			return errorhandler.NewValidationWithDetails("Jam mulai ponsel (start_minute) harus berupa angka menit antara 0 dan 1439.", details)
+		case "device.owner":
+			return errorhandler.NewValidationWithDetails("Nama pemilik ponsel (device.owner) harus berupa teks.", details)
+		case "device.wallpapers":
+			return errorhandler.NewValidationWithDetails("Daftar wallpaper ponsel (device.wallpapers) harus berupa daftar teks tautan gambar.", details)
+		case "characters", "characters.owner", "characters.companion", "characters.people":
+			return errorhandler.NewValidationWithDetails(fmt.Sprintf("Bagian tokoh (%s) pada %s tidak sesuai format yang dikenali.", fieldPath, docLabel), details)
+		default:
+			return errorhandler.NewValidationWithDetails(fmt.Sprintf("Bagian %s pada %s tidak sesuai format yang dikenali.", fieldPath, docLabel), details)
+		}
+	}
+	if kind == KindPhone {
+		return errorhandler.NewValidation("Konfigurasi ponsel bukan format yang dikenali.")
+	}
+	return errorhandler.NewValidation("Naskah episode bukan format yang dikenali.")
+}
+
 // validatePhone memeriksa dokumen konfigurasi ponsel (KindPhone).
 func validatePhone(raw string) error {
 	var doc PhoneDoc
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		return errorhandler.NewValidation("Konfigurasi ponsel bukan format yang dikenali.")
+		return describeUnmarshalError(err, KindPhone)
 	}
 	if err := validatePhoneAssets(&doc); err != nil {
 		return err
@@ -303,10 +358,10 @@ func validateHomeScreen(hs *HomeScreen) error {
 }
 
 // validateScript memeriksa dokumen naskah episode (KindScript).
-func validateScript(raw string) error {
+func validateScript(raw string, forPublish bool) error {
 	var doc ScriptDoc
 	if err := json.Unmarshal([]byte(raw), &doc); err != nil {
-		return errorhandler.NewValidation("Naskah episode bukan format yang dikenali.")
+		return describeUnmarshalError(err, KindScript)
 	}
 
 	if err := validateNestedMediaValue(doc.InstagramPosts); err != nil {
@@ -328,10 +383,31 @@ func validateScript(raw string) error {
 	if doc.Flow == nil || len(doc.Flow.Scenes) == 0 {
 		return nil
 	}
-	return validateFlow(doc.Flow)
+	return validateFlow(doc.Flow, forPublish)
 }
 
 func validateModernMediaRef(raw string) error {
+	value := strings.TrimSpace(raw)
+	if strings.HasPrefix(strings.ToLower(value), "http:") {
+		return errorhandler.NewValidation("Gunakan tautan HTTPS agar media cerita dapat dibuka dengan aman.")
+	}
+	if strings.HasPrefix(strings.ToLower(value), "https:") {
+		u, err := url.Parse(value)
+		if err != nil || u.User != nil {
+			return errorhandler.NewValidation("Tautan media tidak valid.")
+		}
+		host := strings.ToLower(strings.TrimSuffix(u.Hostname(), "."))
+		ip := net.ParseIP(host)
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") || strings.HasSuffix(host, ".local") ||
+			(ip != nil && (ip.IsPrivate() || ip.IsLoopback() || ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast())) {
+			return errorhandler.NewValidation("Gunakan tautan media publik, bukan alamat jaringan internal.")
+		}
+		if host == "altverse.web.id" || host == "admin.altverse.web.id" || host == "api.altverse.web.id" {
+			if host != "api.altverse.web.id" || !strings.HasPrefix(u.Path, "/api/v1/images/") {
+				return errorhandler.NewValidation("Tautan halaman Altverse bukan media cerita. Unggah media atau gunakan URL media langsung.")
+			}
+		}
+	}
 	if err := media.ValidateSafeMediaRef(raw); err != nil {
 		return errorhandler.NewValidation("Tautan atau aset media tidak diizinkan.")
 	}
@@ -392,11 +468,17 @@ func validateCheckpoints(checkpoints []Checkpoint) error {
 // validateFlow memeriksa mesin alur baru: id unik, tipe dikenal, pembuka ada,
 // dan semua rujukan tujuan menunjuk adegan yang benar-benar ada. Adegan ending
 // tidak butuh tujuan maupun pilihan karena ia menutup cerita.
-func validateFlow(flow *Flow) error {
+func validateFlow(flow *Flow, forPublish bool) error {
 	if len(flow.Scenes) > 500 {
 		return errorhandler.NewValidation("Jumlah adegan melebihi batas maksimum.")
 	}
 	ids := map[string]bool{}
+	sceneIDs := map[string]bool{}
+	for id := range flow.Endings {
+		if !forPublish || strings.TrimSpace(id) != "" {
+			ids[id] = true
+		}
+	}
 	for _, sc := range flow.Scenes {
 		if strings.TrimSpace(sc.ID) == "" {
 			return errorhandler.NewValidation("Setiap adegan harus punya id.")
@@ -408,6 +490,7 @@ func validateFlow(flow *Flow) error {
 			return errorhandler.NewValidation(fmt.Sprintf("Id adegan %q dipakai dua kali.", sc.ID))
 		}
 		ids[sc.ID] = true
+		sceneIDs[sc.ID] = true
 	}
 	for _, sc := range flow.Scenes {
 		if !IsKnownSceneType(sc.Type) {
@@ -419,15 +502,21 @@ func validateFlow(flow *Flow) error {
 	}
 
 	start := defaultStr(flow.Start, flow.Scenes[0].ID)
-	if !ids[start] {
+	if !ids[start] || forPublish && !sceneIDs[start] {
 		return errorhandler.NewValidation(fmt.Sprintf("Adegan pembuka %q tidak ditemukan.", start))
 	}
 
-	for _, sc := range flow.Scenes {
+	for i, sc := range flow.Scenes {
 		if next := strings.TrimSpace(sc.Next); next != "" && !ids[next] {
 			return errorhandler.NewValidation(fmt.Sprintf("Adegan %q mengarah ke %q yang tidak ada.", sc.ID, next))
 		}
-		if sc.Type != SceneChoice {
+		sceneType := CanonicalSceneType(sc.Type)
+		if forPublish {
+			if err := validateSceneContent(sc, sceneType, i); err != nil {
+				return err
+			}
+		}
+		if sceneType != SceneChoice && !(forPublish && sceneType == SceneReplyChoices) && len(sc.Choices) == 0 {
 			continue
 		}
 		if len(sc.Choices) == 0 {
@@ -440,6 +529,41 @@ func validateFlow(flow *Flow) error {
 			if !ids[ch.To] {
 				return errorhandler.NewValidation(fmt.Sprintf("Pilihan %q di adegan %q mengarah ke adegan yang tidak ada.", ch.Text, sc.ID))
 			}
+		}
+	}
+	return nil
+}
+
+func validateSceneContent(scene Scene, sceneType string, index int) error {
+	nonblank := func(values ...string) bool {
+		for _, value := range values {
+			if strings.TrimSpace(value) != "" {
+				return true
+			}
+		}
+		return false
+	}
+	hasMessages := func() bool {
+		for _, message := range scene.Messages {
+			if nonblank(message.Text, message.MediaURL) {
+				return true
+			}
+		}
+		return false
+	}
+	name := defaultStr(strings.TrimSpace(scene.Title), fmt.Sprintf("Adegan %d", index+1))
+	switch sceneType {
+	case SceneChat:
+		if !nonblank(scene.Text, scene.Dialogue, scene.Content) && !hasMessages() {
+			return errorhandler.NewValidation(name + " masih kosong. Tambahkan minimal satu pesan.")
+		}
+	case SceneCall, SceneIncomingCall, SceneFaceTime:
+		if !nonblank(scene.Transcript, scene.Text, scene.Dialogue, scene.Content, scene.AudioURL, scene.VideoURL) && !hasMessages() {
+			return errorhandler.NewValidation(name + " belum berisi dialog panggilan. Tulis transkrip atau tambahkan media panggilan.")
+		}
+	case ScenePhoto, SceneImage, SceneSendPhoto:
+		if !nonblank(scene.Photo, scene.ImageURL) {
+			return errorhandler.NewValidation(name + " membutuhkan foto. Unggah atau pilih gambar sebelum menerbitkan.")
 		}
 	}
 	return nil

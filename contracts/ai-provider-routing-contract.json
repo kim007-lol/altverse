@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "name": "Altverse hot AI provider routing",
+  "authority": "go_server_admin_only",
+  "protocols": ["openai_compatible", "openai_compatible_system", "openai_responses", "anthropic", "gemini"],
+  "endpoints": {
+    "list_create_providers": "GET|POST /admin/ai/providers",
+    "update_delete_provider": "PUT|DELETE /admin/ai/providers/:id",
+    "create_key": "POST /admin/ai/providers/:id/keys",
+    "update_delete_key": "PUT|DELETE /admin/ai/keys/:id",
+    "test_key": "POST /admin/ai/keys/:id/test"
+  },
+  "provider_fields": ["id", "name", "kind", "endpoint", "model", "enabled", "supports_vision", "max_output_tokens", "timeout_seconds", "revision", "keys"],
+  "key_fields": ["id", "provider_id", "label", "masked_key", "enabled", "max_concurrent", "revision", "status", "health_status", "last_code", "status_message", "cooldown_until", "last_used_at", "last_success_at", "last_failure_at", "consecutive_failures", "total_requests", "successes", "failures", "input_tokens", "output_tokens", "in_flight"],
+  "pool_fields": ["state", "reason", "eligible_keys", "waiting_keys", "busy_keys", "invalid_keys", "disabled_keys", "unsupported_keys", "text_eligible_keys", "vision_eligible_keys", "next_retry_at"],
+  "pool_states": ["ready", "degraded", "busy", "limited", "exhausted", "unavailable", "paused", "unconfigured"],
+  "pool_reasons": ["legacy_unmanaged", "no_keys", "operator_paused", "eligible_keys", "partial_availability", "concurrency_limit", "rate_limited", "quota_exhausted", "mixed_unavailable"],
+  "write_only_fields": ["api_key"],
+  "never_returned_fields": ["api_key", "ciphertext", "key_hash", "uid", "lease_token", "raw_provider_error"],
+  "mutation_guards": {
+    "create_key": "expected_provider_revision",
+    "update_delete_provider": "expected_revision",
+    "update_delete_test_key": "expected_revision"
+  },
+  "key_states": ["unknown", "ready", "rate_limited", "quota_exhausted", "invalid", "forbidden", "unsupported", "provider_error", "unknown_result", "cancelled", "disabled"],
+  "limits": {"providers": 50, "keys": 200, "key_bytes": 4096, "key_max_concurrent": 16, "max_distinct_attempts_per_job": 3, "max_timeout_seconds": 120},
+  "invariants": [
+    "Provider keys are write-only Admin input over HTTPS; exceptions are explicit loopback development only.",
+    "Credential API responses are no-store and contain a mask only; author Web and Flutter never receive routing credentials.",
+    "Admin AI request bodies are omitted before audit capture, including malformed and oversized JSON.",
+    "Stored credentials use AES-GCM, randomized nonces, record-bound AAD and domain-separated server key material; deduplication hashes are HMAC and remain private.",
+    "Routing reads committed live configuration on each selection; adding or replacing a key needs no backend restart or manual database migration.",
+    "The first successful key registration activates managed mode; disabling or deleting every managed key cannot silently enable legacy environment credentials.",
+    "Provider endpoint and protocol are bound while credentials remain; changing destination requires a new provider and key reentry.",
+    "Creating a key checks the provider revision under the parent lock so stale Admin forms cannot target a changed endpoint.",
+    "Selection uses atomic shared leases, round robin and per-key concurrency; vision requires a compatible provider, and provider output limits cap the requested budget.",
+    "Known authentication, billing and rate-limit rejections may select another key, preferably another provider, within the same durable author job and quota reservation.",
+    "Model policy refusals are terminal; ambiguous timeouts, response-read failures and HTTP 5xx are not blindly replayed on another provider.",
+    "Provider retry hints are respected; invalid credentials, exhausted quota, transient limit, provider outage and uncertain results remain distinct states.",
+    "Provider/key revisions and completion ordering prevent old results from disabling replacements or clearing newer cooldowns.",
+    "Custom endpoints use public HTTPS with connection-time address validation and IP pinning; private networks, metadata endpoints, redirects and proxies are rejected.",
+    "Gemini endpoints keep a model template so an Admin model change is used by the next request.",
+    "A connection test is an explicit potentially billable Admin operation and never implies knowledge of remaining monetary balance.",
+    "Chat instruction role is explicit: openai_compatible uses developer; openai_compatible_system uses system without heuristic retry or hidden role downgrade.",
+    "Responses accepts completed structured output only; a definite terminal truncation may try a different provider within the same job and attempt/time limits. Refusals, ambiguous lifecycle states, and uncertain paid work are not replayed.",
+    "Pool counts are exclusive per key, with text/vision subsets of eligibility; expired cooldown means eligible to attempt, not guaranteed recovered credit.",
+    "Operator pause changes status to disabled while health_status retains the last observed vendor outcome; neither exposes raw provider diagnostics.",
+    "next_retry_at is a known attempt eligibility time, not an inferred provider daily reset; daily_limit_free on 4xx is quota_exhausted while ambiguous 5xx is never treated as safe retry."
+  ]
+}

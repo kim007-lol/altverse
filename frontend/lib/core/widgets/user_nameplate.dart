@@ -151,6 +151,7 @@ class UserNameplateWidget extends StatelessWidget {
           ),
         ],
         _buildRareEmblem(context),
+        _buildAuthorProEmblem(context),
       ],
     );
 
@@ -187,6 +188,76 @@ class UserNameplateWidget extends StatelessWidget {
       );
     }
 
+    if (s == 'emperor_supporter') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Rank #1 Emperor Supporter',
+          child: Icon(Icons.diamond, size: fontSize + 2, color: const Color(0xFFC084FC)),
+        ),
+      );
+    }
+
+    if (s == 'royal_supporter') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Royal Supporter Podium',
+          child: Icon(Icons.diamond, size: fontSize + 1, color: const Color(0xFFA78BFA)),
+        ),
+      );
+    }
+
+    if (s == 'top_supporter' || s.contains('supporter') || p == 'royal_gem') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Top 10 Supporter',
+          child: Icon(Icons.diamond, size: fontSize + 1, color: const Color(0xFF10B981)),
+        ),
+      );
+    }
+
+    if (s == 'author_of_season') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Rank #1 Creator of the Season',
+          child: Icon(Icons.workspace_premium, size: fontSize + 2, color: const Color(0xFFF59E0B)),
+        ),
+      );
+    }
+
+    if (s == 'elite_author') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Rank #2 Elite Creator',
+          child: Icon(Icons.military_tech, size: fontSize + 2, color: const Color(0xFFCBD5E1)),
+        ),
+      );
+    }
+
+    if (s == 'podium_author') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Rank #3 Podium Creator',
+          child: Icon(Icons.military_tech, size: fontSize + 2, color: const Color(0xFFD97706)),
+        ),
+      );
+    }
+
+    if (s == 'top_10_author') {
+      return Padding(
+        padding: const EdgeInsets.only(left: 4),
+        child: Tooltip(
+          message: 'Top 10 Author',
+          child: Icon(Icons.military_tech, size: fontSize + 1, color: const Color(0xFF6366F1)),
+        ),
+      );
+    }
+
     if (s.contains('champion') || p == 'gold_champion' || rank == 1) {
       return Padding(
         padding: const EdgeInsets.only(left: 4),
@@ -201,7 +272,7 @@ class UserNameplateWidget extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(left: 4),
         child: Tooltip(
-          message: 'Podium Perak #2',
+          message: 'Silver Podium #2',
           child: Icon(Icons.military_tech, size: fontSize + 2, color: const Color(0xFFCBD5E1)),
         ),
       );
@@ -211,28 +282,8 @@ class UserNameplateWidget extends StatelessWidget {
       return Padding(
         padding: const EdgeInsets.only(left: 4),
         child: Tooltip(
-          message: 'Podium Perunggu #3',
+          message: 'Bronze Podium #3',
           child: Icon(Icons.military_tech, size: fontSize + 2, color: const Color(0xFFD97706)),
-        ),
-      );
-    }
-
-    if (s.contains('supporter') || p == 'royal_gem') {
-      return Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: Tooltip(
-          message: 'Top Supporter Sultan',
-          child: Icon(Icons.diamond, size: fontSize + 1, color: const Color(0xFF10B981)),
-        ),
-      );
-    }
-
-    if (isAuthorPro || s.contains('pro') || p == 'pro_author' || (authorTier != null && authorTier!.toLowerCase() == 'pro')) {
-      return Padding(
-        padding: const EdgeInsets.only(left: 4),
-        child: Tooltip(
-          message: 'Author Pro',
-          child: Icon(Icons.verified, size: fontSize + 1, color: const Color(0xFFF43F5E)),
         ),
       );
     }
@@ -264,6 +315,34 @@ class UserNameplateWidget extends StatelessWidget {
     }
 
     return const SizedBox.shrink();
+  }
+
+  Widget _buildAuthorProEmblem(BuildContext context) {
+    final s = (specialBadge ?? '').toLowerCase();
+    final activePro = isAuthorPro || s == 'verified_pro';
+    if (!activePro) return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Tooltip(
+        message: 'Verified Author Pro',
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF43F5E),
+            borderRadius: BorderRadius.circular(4),
+          ),
+          child: const Text(
+            'PRO',
+            style: TextStyle(
+              fontSize: 8.5,
+              fontWeight: FontWeight.w900,
+              color: Colors.white,
+              letterSpacing: 0.3,
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 

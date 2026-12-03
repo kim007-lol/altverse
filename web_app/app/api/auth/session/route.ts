@@ -46,6 +46,16 @@ export async function GET(req: NextRequest) {
     }
 
     if (!resp.ok) {
+      if (resp.status === 429 || resp.status >= 500) {
+        return NextResponse.json(
+          {
+            success: false,
+            transient: true,
+            data: { authenticated: false, user: null },
+          },
+          { status: resp.status }
+        );
+      }
       const unauthRes = NextResponse.json({
         success: true,
         data: { authenticated: false, user: null },

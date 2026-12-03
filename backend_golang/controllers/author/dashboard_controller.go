@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/csv"
 	"fmt"
+	"log"
 	"math"
 	"strings"
 	"sync"
@@ -12,8 +13,10 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
+	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
@@ -50,6 +53,7 @@ type authorStats struct {
 	CompletedSeries   int64
 	Followers         int64
 	PublishedEpisodes int64
+	TotalEpisodes     int64
 	TotalLikes        int64 // like seri (denormalisasi) + like episode
 }
 
@@ -64,9 +68,10 @@ func (h *DashboardController) statsFor(authorID uint64) authorStats {
 		CompletedSeries   int64 `gorm:"column:completed_series"`
 		Followers         int64 `gorm:"column:followers"`
 		PublishedEpisodes int64 `gorm:"column:published_episodes"`
+		TotalEpisodes     int64 `gorm:"column:total_episodes"`
 		EpisodeLikes      int64 `gorm:"column:episode_likes"`
 	}
-	h.db.Raw(`
+	if err := h.db.Raw(`
 		SELECT
 			COALESCE((
 				SELECT SUM(e.total_views)
@@ -84,12 +89,19 @@ func (h *DashboardController) statsFor(authorID uint64) authorStats {
 				WHERE s.author_id = ? AND e.status = 'published' AND e.deleted_at IS NULL AND s.deleted_at IS NULL
 			) AS published_episodes,
 			(
+				SELECT COUNT(*) FROM cnt_episodes e
+				JOIN cnt_series s ON s.id = e.series_id
+				WHERE s.author_id = ? AND e.deleted_at IS NULL AND s.deleted_at IS NULL
+			) AS total_episodes,
+			(
 				SELECT COUNT(*) FROM soc_episode_likes el
 				JOIN cnt_episodes e ON e.id = el.episode_id
 				JOIN cnt_series s ON s.id = e.series_id
 				WHERE s.author_id = ? AND e.deleted_at IS NULL AND s.deleted_at IS NULL
 			) AS episode_likes
-	`, authorID, authorID, authorID, authorID, authorID, authorID, authorID).Scan(&row)
+	`, authorID, authorID, authorID, authorID, authorID, authorID, authorID, authorID).Scan(&row).Error; err != nil {
+		log.Printf("[author.DashboardController.statsFor] author_id=%d err=%v", authorID, err)
+	}
 
 	return authorStats{
 		TotalViews:        row.TotalViews,
@@ -97,6 +109,7 @@ func (h *DashboardController) statsFor(authorID uint64) authorStats {
 		CompletedSeries:   row.CompletedSeries,
 		Followers:         row.Followers,
 		PublishedEpisodes: row.PublishedEpisodes,
+		TotalEpisodes:     row.TotalEpisodes,
 		TotalLikes:        row.SeriesLikes + row.EpisodeLikes,
 	}
 }
@@ -143,11 +156,12 @@ func (h *DashboardController) Dashboard(c *gin.Context) {
 
 	helper.OK(c, "Dashboard fetched", gin.H{
 		"stats": gin.H{
-			"total_views":    s.TotalViews,
-			"followers":      s.Followers,
-			"total_series":   s.TotalSeries,
-			"total_episodes": s.PublishedEpisodes,
-			"total_likes":    s.TotalLikes,
+			"total_views":        s.TotalViews,
+			"followers":          s.Followers,
+			"total_series":       s.TotalSeries,
+			"total_episodes":     s.TotalEpisodes,
+			"published_episodes": s.PublishedEpisodes,
+			"total_likes":        s.TotalLikes,
 		},
 		"author_pro": gin.H{
 			"is_active": isPro,
@@ -199,18 +213,7 @@ var tierSteps = []struct {
 // tierBenefitsFor menjaga daftar benefit tetap sama dengan endpoint
 // /wallet/tier-progress di paket gamification.
 func tierBenefitsFor(tier string) []string {
-	switch tier {
-	case "silver":
-		return []string{"banner_customization"}
-	case "gold":
-		return []string{"banner_customization", "tipping"}
-	case "diamond":
-		return []string{"banner_customization", "tipping", "priority_search"}
-	case "popular":
-		return []string{"banner_customization", "tipping", "priority_search", "verified_badge"}
-	default:
-		return []string{}
-	}
+	return services.AuthorTierBenefits(tier)
 }
 
 // tierProgressFor menyusun benefit tier sekarang plus syarat tier berikutnya
@@ -266,7 +269,7 @@ func (h *DashboardController) AnalyticsOverview(c *gin.Context) {
 	}()
 	go func() {
 		defer wg.Done()
-		h.db.Table("usr_users").Select("author_tier").Where("id = ?", authorID).Scan(&tier)
+		tier, _, _ = services.EvaluateAndSyncAuthorTier(h.db, authorID, nil)
 	}()
 	wg.Wait()
 
@@ -275,19 +278,19 @@ func (h *DashboardController) AnalyticsOverview(c *gin.Context) {
 		engagement = float64(s.TotalLikes) / float64(s.TotalViews) * 100
 		engagement = float64(int(engagement*10+0.5)) / 10
 	}
-	if tier == "" {
-		tier = "bronze"
-	}
+	tier = services.NormalizeAuthorTier(tier)
 
 	helper.OK(c, "Analytics overview fetched", gin.H{
-		"total_views":     s.TotalViews,
-		"followers":       s.Followers,
-		"total_likes":     s.TotalLikes,
-		"total_series":    s.TotalSeries,
-		"total_episodes":  s.PublishedEpisodes,
-		"engagement_rate": engagement,
-		"author_tier":     tier,
-		"tier_progress":   tierProgressFor(tier, s),
+		"total_views":        s.TotalViews,
+		"followers":          s.Followers,
+		"total_likes":        s.TotalLikes,
+		"total_series":       s.TotalSeries,
+		"total_episodes":     s.TotalEpisodes,
+		"published_episodes": s.PublishedEpisodes,
+		"engagement_rate":    engagement,
+		"author_tier":        tier,
+		"next_tier":          services.NextAuthorTier(tier),
+		"tier_progress":      tierProgressFor(tier, s),
 	})
 }
 
@@ -419,31 +422,60 @@ func (h *DashboardController) ExportAnalytics(c *gin.Context) {
 
 	writeRow := func(cells ...string) { _ = w.Write(cells) }
 
-	writeRow("Laporan Analitik AU Reader")
-	writeRow("Periode", fmt.Sprintf("%d hari terakhir", days))
-	writeRow("Dibuat", time.Now().Format("02 January 2006 15:04"))
-	writeRow()
+	if helper.RequestLocale(c) == "en" {
+		writeRow("AltVerse Analytics Report")
+		writeRow("Period", fmt.Sprintf("Last %d days", days))
+		writeRow("Generated", time.Now().Format("02 January 2006 15:04"))
+		writeRow()
 
-	writeRow("Ringkasan")
-	writeRow("Metrik", "Nilai")
-	writeRow("Total pembaca", fmt.Sprint(stats.TotalViews))
-	writeRow("Pengikut", fmt.Sprint(stats.Followers))
-	writeRow("Total suka", fmt.Sprint(stats.TotalLikes))
-	writeRow("Jumlah seri", fmt.Sprint(stats.TotalSeries))
-	writeRow("Episode terbit", fmt.Sprint(stats.PublishedEpisodes))
-	writeRow()
+		writeRow("Summary")
+		writeRow("Metric", "Value")
+		writeRow("Total views", fmt.Sprint(stats.TotalViews))
+		writeRow("Followers", fmt.Sprint(stats.Followers))
+		writeRow("Total likes", fmt.Sprint(stats.TotalLikes))
+		writeRow("Total series", fmt.Sprint(stats.TotalSeries))
+		writeRow("Published episodes", fmt.Sprint(stats.PublishedEpisodes))
+		writeRow()
 
-	writeRow("Seri Teratas")
-	writeRow("Peringkat", "Judul", "Jumlah Episode", "Total Pembaca")
-	for i, s := range h.topSeries(authorID, 10) {
-		writeRow(fmt.Sprint(i+1), s.Title, fmt.Sprint(s.EpisodesCount), fmt.Sprint(s.TotalViews))
-	}
-	writeRow()
+		writeRow("Top Series")
+		writeRow("Rank", "Title", "Episode Count", "Total Views")
+		for i, s := range h.topSeries(authorID, 10) {
+			writeRow(fmt.Sprint(i+1), s.Title, fmt.Sprint(s.EpisodesCount), fmt.Sprint(s.TotalViews))
+		}
+		writeRow()
 
-	writeRow("Episode Teratas")
-	writeRow("Peringkat", "Judul Episode", "Seri", "Total Pembaca")
-	for i, e := range h.topEpisodes(authorID, 10) {
-		writeRow(fmt.Sprint(i+1), e.EpisodeTitle, e.SeriesTitle, fmt.Sprint(e.ViewCount))
+		writeRow("Top Episodes")
+		writeRow("Rank", "Episode Title", "Series", "Total Views")
+		for i, e := range h.topEpisodes(authorID, 10) {
+			writeRow(fmt.Sprint(i+1), e.EpisodeTitle, e.SeriesTitle, fmt.Sprint(e.ViewCount))
+		}
+	} else {
+		writeRow("Laporan Analitik AltVerse")
+		writeRow("Periode", fmt.Sprintf("%d hari terakhir", days))
+		writeRow("Dibuat", time.Now().Format("02 January 2006 15:04"))
+		writeRow()
+
+		writeRow("Ringkasan")
+		writeRow("Metrik", "Nilai")
+		writeRow("Total pembaca", fmt.Sprint(stats.TotalViews))
+		writeRow("Pengikut", fmt.Sprint(stats.Followers))
+		writeRow("Total suka", fmt.Sprint(stats.TotalLikes))
+		writeRow("Jumlah seri", fmt.Sprint(stats.TotalSeries))
+		writeRow("Episode terbit", fmt.Sprint(stats.PublishedEpisodes))
+		writeRow()
+
+		writeRow("Seri Teratas")
+		writeRow("Peringkat", "Judul", "Jumlah Episode", "Total Pembaca")
+		for i, s := range h.topSeries(authorID, 10) {
+			writeRow(fmt.Sprint(i+1), s.Title, fmt.Sprint(s.EpisodesCount), fmt.Sprint(s.TotalViews))
+		}
+		writeRow()
+
+		writeRow("Episode Teratas")
+		writeRow("Peringkat", "Judul Episode", "Seri", "Total Pembaca")
+		for i, e := range h.topEpisodes(authorID, 10) {
+			writeRow(fmt.Sprint(i+1), e.EpisodeTitle, e.SeriesTitle, fmt.Sprint(e.ViewCount))
+		}
 	}
 
 	w.Flush()
@@ -472,7 +504,16 @@ func (h *DashboardController) AuthorProStatus(c *gin.Context) {
 	isPro, until, daysLeft := h.authorProMeta(authorID)
 	uniqueCode := int((authorID*7+uint64(time.Now().YearDay()))%899 + 100)
 
-	pkgs := platformsettings.Current().AuthorProPackages
+	locale := helper.RequestLocale(c)
+	rawPkgs := platformsettings.Current().AuthorProPackages
+	pkgs := make([]platformsettings.AuthorProPackage, len(rawPkgs))
+	copy(pkgs, rawPkgs)
+	if locale != "" {
+		for i := range pkgs {
+			pkgs[i].Name = l10n.TranslateMessage(locale, pkgs[i].Name)
+			pkgs[i].Badge = l10n.TranslateMessage(locale, pkgs[i].Badge)
+		}
+	}
 
 	var pendingOrder *gin.H
 	if h.db != nil {
@@ -486,9 +527,13 @@ func (h *DashboardController) AuthorProStatus(c *gin.Context) {
 				"proof_url":     topup.PaymentURL,
 				"status":        topup.Status,
 				"created_at":    topup.CreatedAt,
+				"expires_at":    models.ManualQRISExpiresAt(topup.CreatedAt),
+				"server_time":   time.Now().UTC(),
 			}
 		}
 	}
+
+	qrisInstruction := l10n.TranslateMessage(locale, "Scan QRIS Dinamis melalui m-Banking atau e-Wallet (nominal harga paket otomatis muncul saat di-scan), lalu unggah foto bukti transfer di aplikasi untuk diverifikasi admin.")
 
 	helper.OK(c, "Author Pro status fetched", gin.H{
 		"is_author_pro":    isPro,
@@ -501,7 +546,7 @@ func (h *DashboardController) AuthorProStatus(c *gin.Context) {
 		"qris_info": gin.H{
 			"merchant_name": "himstore",
 			"nmid":          "ID1026562324149",
-			"instruction":   "Scan QRIS Dinamis melalui m-Banking atau e-Wallet (nominal harga paket otomatis muncul saat di-scan), lalu unggah foto bukti transfer di aplikasi untuk diverifikasi admin.",
+			"instruction":   qrisInstruction,
 		},
 	})
 }
@@ -518,6 +563,10 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
+		return
+	}
+	if strings.TrimSpace(req.ProofURL) != "" {
+		helper.UnprocessableEntity(c, gin.H{"proof_url": "Buat pesanan terlebih dahulu, lalu unggah screenshot bukti pembayaran melalui pesanan tersebut."})
 		return
 	}
 
@@ -540,37 +589,50 @@ func (h *DashboardController) SubscribeAuthorPro(c *gin.Context) {
 
 	basePrice := selected.PriceIDR
 	refCode := fmt.Sprintf("PRO-%d-%dd-%d", authorID, selected.DurationDays, time.Now().Unix())
-	proofURL := strings.TrimSpace(req.ProofURL)
+	proofURL := ""
 
 	if h.db == nil {
 		helper.ServiceUnavailable(c, "Pemesanan Author Pro belum tersedia. Coba lagi nanti.")
 		return
 	}
-	if err := h.db.Create(&models.TopUp{
+	topup := models.TopUp{
 		UserID:          authorID,
 		CoinsRequested:  selected.DurationDays,
 		AmountIDR:       float64(basePrice),
 		MidtransOrderID: refCode,
 		PaymentURL:      &proofURL,
 		Status:          "pending",
-	}).Error; err != nil {
+		CreatedAt:       time.Now().UTC().Truncate(time.Microsecond),
+	}
+	if err := h.db.Create(&topup).Error; err != nil {
 		helper.InternalError(c, "Pesanan Author Pro gagal dibuat. Jangan melakukan pembayaran; coba lagi nanti.")
 		return
+	}
+
+	locale := helper.RequestLocale(c)
+	packageName := selected.Name
+	paymentNote := note
+	if locale != "" {
+		packageName = l10n.TranslateMessage(locale, packageName)
+		paymentNote = l10n.TranslateMessage(locale, paymentNote)
 	}
 
 	helper.Created(c, "Pengajuan Author Pro berhasil dibuat. Silakan unggah foto bukti transfer di aplikasi untuk diverifikasi admin.", gin.H{
 		"order_id":           refCode,
 		"reference_code":     refCode,
 		"package_id":         selected.ID,
-		"package_name":       selected.Name,
+		"package_name":       packageName,
 		"duration_days":      selected.DurationDays,
 		"is_lifetime":        selected.IsLifetime || selected.DurationDays >= 3650,
 		"base_price_idr":     basePrice,
 		"total_transfer_idr": basePrice,
 		"qris_merchant":      "himstore",
 		"qris_nmid":          "ID1026562324149",
-		"payment_note":       note,
+		"payment_note":       paymentNote,
 		"proof_url":          proofURL,
 		"status":             "pending_verification",
+		"created_at":         topup.CreatedAt,
+		"expires_at":         models.ManualQRISExpiresAt(topup.CreatedAt),
+		"server_time":        time.Now().UTC(),
 	})
 }

@@ -246,3 +246,205 @@ func TestClassicStudioCastCascadeRenderUploadReorderZipAndPublishGuard(t *testin
 		t.Fatalf("expected 422 AppError, got %v", pubErr)
 	}
 }
+
+func TestClassicStudioMoveOverflowAndCharacterUXFields(t *testing.T) {
+	ctx := context.Background()
+	_, srv, storage := newClassicTestS3()
+	defer srv.Close()
+
+	studioRepo := repositories.NewInMemoryClassicStudioRepository()
+	mediaRepo := repositories.NewInMemoryMediaObjectRepository()
+	epRepo := &epFakeEpisodeRepo{
+		eps: map[uint64]*models.Episode{
+			201: {ID: 201, SeriesID: 20, EpisodeNumber: 1, Title: "Four Years Too Late", Status: "draft"},
+		},
+	}
+	seriesRepo := &epFakeSeriesRepo{
+		series: &models.Series{ID: 20, AuthorID: 77, Title: "AU Revamp Test", AuType: "classic", Status: "draft"},
+	}
+	studioSvc := NewClassicStudioService(studioRepo, seriesRepo, epRepo, mediaRepo, storage)
+
+	// 1. Upsert character with gender, default_theme, contact_aliases, full_name
+	fullName := "Kaluna Anwesha"
+	ch, err := studioSvc.UpsertCharacter(ctx, 20, 77, ClassicCharacterInput{
+		CharKey:        "c_kalu",
+		DisplayName:    "Kalu",
+		FullName:       &fullName,
+		Gender:         "female",
+		DefaultTheme:   "light",
+		IsProtagonist:  true,
+		ContactAliases: json.RawMessage(`{"c_aru":"Bu Kaluna A."}`),
+	})
+	if err != nil {
+		t.Fatalf("UpsertCharacter: %v", err)
+	}
+	if ch.Gender != "female" || ch.DefaultTheme != "light" || ch.FullName == nil || *ch.FullName != "Kaluna Anwesha" {
+		t.Fatalf("character UX fields not persisted: %+v", ch)
+	}
+	var aliases map[string]string
+	if err := json.Unmarshal(ch.ContactAliases, &aliases); err != nil || aliases["c_aru"] != "Bu Kaluna A." {
+		t.Fatalf("contact_aliases mismatch: %s (err=%v)", string(ch.ContactAliases), err)
+	}
+
+	// 2. Create 4 panels in Episode 201 and move overflow starting from position 3 -> auto-creates "Four Years Too Late (2)"
+	for i := 0; i < 4; i++ {
+		if _, err := studioSvc.CreatePanel(ctx, 201, 77, ClassicPanelCreateInput{
+			Mode:    "chat",
+			Skin:    "whatsapp",
+			DocJSON: json.RawMessage(`{"contactId":"c_kalu","messages":[{"senderId":"c_kalu","sender":"Kalu","text":"Slide ` + itoa64(int64(i+1)) + `","time":"21:15","isMe":true}]}`),
+		}); err != nil {
+			t.Fatalf("CreatePanel %d: %v", i, err)
+		}
+	}
+
+	res, err := studioSvc.MoveOverflowPanels(ctx, 201, 77, ClassicMoveOverflowInput{
+		FromPosition: 3,
+	})
+	if err != nil {
+		t.Fatalf("MoveOverflowPanels: %v", err)
+	}
+	if !res.CreatedEpisode || res.MovedCount != 2 || len(res.MovedPanelUIDs) != 2 {
+		t.Fatalf("unexpected move overflow result: %+v", res)
+	}
+	if res.TargetEpisodeTitle != "Four Years Too Late (2)" {
+		t.Fatalf("expected auto-created title 'Four Years Too Late (2)', got %q", res.TargetEpisodeTitle)
+	}
+	srcPanels, _ := studioSvc.ListPanels(ctx, 201, 77)
+	dstPanels, _ := studioSvc.ListPanels(ctx, res.TargetEpisodeID, 77)
+	if len(srcPanels) != 2 || len(dstPanels) != 2 {
+		t.Fatalf("expected 2 src & 2 dst panels, got src=%d dst=%d", len(srcPanels), len(dstPanels))
+	}
+}
+
+func TestClassicStudioUpdateEpisodeSettingsValidatesDefaultWaWallpaper(t *testing.T) {
+	ctx := context.Background()
+	_, srv, storage := newClassicTestS3()
+	defer srv.Close()
+
+	studioRepo := repositories.NewInMemoryClassicStudioRepository()
+	mediaRepo := repositories.NewInMemoryMediaObjectRepository()
+	epRepo := &epFakeEpisodeRepo{
+		eps: map[uint64]*models.Episode{
+			301: {ID: 301, SeriesID: 30, EpisodeNumber: 1, Title: "Part 1", Status: "draft"},
+		},
+	}
+	seriesRepo := &epFakeSeriesRepo{
+		series: &models.Series{ID: 30, AuthorID: 88, Title: "AU Wallpaper Test", AuType: "classic", Status: "draft"},
+	}
+	studioSvc := NewClassicStudioService(studioRepo, seriesRepo, epRepo, mediaRepo, storage)
+
+	// Safe media key passes
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 301, 88, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    json.RawMessage(`{"default_wa_wallpaper_url":"classic/wa-bg-1.webp"}`),
+	}); err != nil {
+		t.Fatalf("expected safe default_wa_wallpaper_url accepted, got: %v", err)
+	}
+
+	// Empty string clears wallpaper cleanly
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 301, 88, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    json.RawMessage(`{"default_wa_wallpaper_url":""}`),
+	}); err != nil {
+		t.Fatalf("expected empty default_wa_wallpaper_url accepted, got: %v", err)
+	}
+
+	// Unsafe javascript: URI rejected
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 301, 88, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    json.RawMessage(`{"default_wa_wallpaper_url":"javascript:alert(1)"}`),
+	}); err == nil {
+		t.Fatal("expected javascript: default_wa_wallpaper_url to be rejected")
+	}
+
+	// Non-string value rejected
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 301, 88, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    json.RawMessage(`{"default_wa_wallpaper_url":12345}`),
+	}); err == nil {
+		t.Fatal("expected non-string default_wa_wallpaper_url to be rejected")
+	}
+}
+
+func TestClassicStudioUpdateEpisodeSettingsValidatesOutlineItems(t *testing.T) {
+	ctx := context.Background()
+	_, srv, storage := newClassicTestS3()
+	defer srv.Close()
+
+	studioRepo := repositories.NewInMemoryClassicStudioRepository()
+	mediaRepo := repositories.NewInMemoryMediaObjectRepository()
+	epRepo := &epFakeEpisodeRepo{
+		eps: map[uint64]*models.Episode{
+			401: {ID: 401, SeriesID: 40, EpisodeNumber: 1, Title: "Part Outline", Status: "draft"},
+		},
+	}
+	seriesRepo := &epFakeSeriesRepo{
+		series: &models.Series{ID: 40, AuthorID: 91, Title: "AU Outline Test", AuType: "classic", Status: "draft"},
+	}
+	studioSvc := NewClassicStudioService(studioRepo, seriesRepo, epRepo, mediaRepo, storage)
+
+	// 1. Valid outline_items accepted
+	validSettings := json.RawMessage(`{
+		"outline_items": [
+			{"id":"sc_1","title":"Konfrontasi di lift","summary":"Kalu ketemu Naka","target_skin":"whatsapp","done":false},
+			{"id":"sc_2","title":"Tweet galau","summary":"","target_skin":"twitter","done":true}
+		]
+	}`)
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 401, 91, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    validSettings,
+	}); err != nil {
+		t.Fatalf("expected valid outline_items accepted, got: %v", err)
+	}
+
+	// 2. > 30 outline_items rejected
+	tooMany := make([]map[string]interface{}, 31)
+	for i := range tooMany {
+		tooMany[i] = map[string]interface{}{
+			"id":    "sc_" + itoa64(int64(i+1)),
+			"title": "Adegan",
+			"done":  false,
+		}
+	}
+	tooManyRaw, _ := json.Marshal(map[string]interface{}{"outline_items": tooMany})
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 401, 91, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    tooManyRaw,
+	}); err == nil {
+		t.Fatal("expected >30 outline_items to be rejected")
+	}
+
+	// 3. Banned target_skin rejected
+	bannedSkinSettings := json.RawMessage(`{
+		"outline_items": [
+			{"id":"sc_1","title":"Bukti palsu","target_skin":"bca_transfer","done":false}
+		]
+	}`)
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 401, 91, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    bannedSkinSettings,
+	}); err == nil {
+		t.Fatal("expected banned target_skin in outline_items to be rejected")
+	}
+
+	// 4. Empty id or oversized title rejected
+	emptyIDSettings := json.RawMessage(`{"outline_items":[{"id":"  ","title":"Ok","done":false}]}`)
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 401, 91, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    emptyIDSettings,
+	}); err == nil {
+		t.Fatal("expected empty outline item id to be rejected")
+	}
+
+	longTitleSettings, _ := json.Marshal(map[string]interface{}{
+		"outline_items": []map[string]interface{}{
+			{"id": "sc_1", "title": strings.Repeat("a", 161), "done": false},
+		},
+	})
+	if err := studioSvc.UpdateEpisodeSettings(ctx, 401, 91, ClassicEpisodeSettingsInput{
+		AspectRatio: "4:5",
+		Settings:    longTitleSettings,
+	}); err == nil {
+		t.Fatal("expected >160 rune outline title to be rejected")
+	}
+}

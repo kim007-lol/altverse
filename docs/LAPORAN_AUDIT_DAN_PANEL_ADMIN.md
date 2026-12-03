@@ -3,6 +3,8 @@
 **Tanggal Penyelesaian**: 5 November 2026  
 **Cakupan Sistem**: Backend Go (`backend_golang`), Frontend Flutter (`frontend`), Web Admin Next.js (`web_admin`), Database PostgreSQL (Supabase), dan Object Storage Cloudflare R2 (`aureader`).
 
+> Snapshot audit 5 November 2026. Perubahan Admin pada batch 19 sampai 21 November mencakup pemeriksaan sumber eksternal, alur bukti QRIS, serta pengaturan provider dan key AI. [Stage rilis dan matriks QC](QC_ALTVERSE_2026-11-21.md)
+
 ---
 
 ## 1. RINGKASAN EKSEKUTIF

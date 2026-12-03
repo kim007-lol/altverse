@@ -105,23 +105,27 @@ func (s *unlockService) GetAccess(userID, episodeID uint64) (*AccessInfo, error)
 
 func (s *unlockService) Unlock(userID, episodeID uint64) (*UnlockResult, error) {
 	ep, err := s.episodeRepo.FindByID(episodeID)
-	if err != nil {
+	if err != nil || ep == nil || ep.Status != "published" || !ExternalEpisodeReadable(ep) {
 		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
-	}
-	if ep.PriceCoins <= 0 {
-		return nil, errorhandler.NewBadRequest("this episode is free")
 	}
 
 	series, err := s.seriesRepo.FindByID(ep.SeriesID)
-	if err != nil {
-		return nil, errorhandler.NewNotFound("Series tidak ditemukan.")
+	if err != nil || series == nil || series.Status == "draft" {
+		return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
+	}
+	if ep.PriceCoins <= 0 {
+		return nil, errorhandler.NewBadRequest("Episode ini gratis dan bisa langsung dibaca.")
 	}
 	if series.AuthorID == userID {
-		return nil, errorhandler.NewBadRequest("you cannot unlock your own episode")
+		return nil, errorhandler.NewBadRequest("Kamu bisa langsung membaca episode milikmu.")
 	}
 
-	if err := s.unlockRepo.Unlock(userID, episodeID, series.AuthorID, ep.PriceCoins); err != nil {
+	if err := s.unlockRepo.Unlock(userID, episodeID, ep.SeriesID, series.AuthorID, ep.PriceCoins); err != nil {
 		switch {
+		case errors.Is(err, repositories.ErrEpisodeUnavailable):
+			return nil, errorhandler.NewNotFound("Episode tidak ditemukan.")
+		case errors.Is(err, repositories.ErrEpisodePriceChanged):
+			return nil, errorhandler.NewConflict("Harga episode berubah. Buka ulang episode untuk melihat harga terbaru.")
 		case errors.Is(err, repositories.ErrAlreadyUnlocked):
 			return nil, errorhandler.NewConflict("Episode ini sudah kamu buka.")
 		case errors.Is(err, repositories.ErrInsufficientCoins):

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -135,6 +136,7 @@ func (r *classicReaderRepository) ResolvePanelByUIDOrID(ctx context.Context, key
 			COALESCE(pg.image_url, cp.render_r2_key, '') AS page_image_url`).
 		Joins("JOIN cnt_episodes AS e ON e.id = cp.episode_id AND e.deleted_at IS NULL").
 		Joins("JOIN cnt_series AS s ON s.id = e.series_id AND s.deleted_at IS NULL").
+		Where(accountstate.SeriesAuthorSQL("s")).
 		Joins("LEFT JOIN cnt_pages AS pg ON pg.id = cp.page_id")
 
 	if numID, err := strconv.ParseUint(key, 10, 64); err == nil && numID > 0 {
@@ -227,6 +229,7 @@ func (r *classicReaderRepository) ListPanelBookmarks(
 		Joins("JOIN classic_panels AS cp ON cp.id = b.panel_id").
 		Joins("JOIN cnt_episodes AS e ON e.id = cp.episode_id AND e.deleted_at IS NULL AND e.status = 'published'").
 		Joins("JOIN cnt_series AS s ON s.id = e.series_id AND s.deleted_at IS NULL AND s.status != 'draft'").
+		Where(accountstate.SeriesAuthorSQL("s")).
 		Joins("LEFT JOIN cnt_pages AS pg ON pg.id = cp.page_id").
 		Where("b.user_id = ? AND (e.price_coins <= 0 OR s.author_id = ? OR EXISTS (SELECT 1 FROM trx_episode_unlocks u WHERE u.episode_id = e.id AND u.user_id = ?))", userID, userID, userID)
 
@@ -281,7 +284,7 @@ func (r *classicReaderRepository) ListPanelComments(
 
 	var users []models.User
 	if err := r.db.WithContext(ctx).
-		Select("id, name, username, pen_name, avatar_url, bio, level, exp_points, role, nameplate_id, is_author_pro, author_pro_until").
+		Select("id, name, username, pen_name, avatar_url, bio, level, exp_points, role, nameplate_id, author_pro_until").
 		Where("id IN ?", userIDs).
 		Find(&users).Error; err != nil {
 		return nil, 0, err
@@ -321,7 +324,7 @@ func (r *classicReaderRepository) FindPanelCommentByID(
 	}
 	var author models.User
 	_ = r.db.WithContext(ctx).
-		Select("id, name, username, pen_name, avatar_url, bio, level, exp_points, role, nameplate_id, is_author_pro, author_pro_until").
+		Select("id, name, username, pen_name, avatar_url, bio, level, exp_points, role, nameplate_id, author_pro_until").
 		Where("id = ?", c.UserID).
 		First(&author).Error
 
@@ -348,9 +351,9 @@ func (r *classicReaderRepository) ResolveSeriesBasic(ctx context.Context, key st
 	var s models.Series
 	var err error
 	if id, pErr := strconv.ParseUint(key, 10, 64); pErr == nil && id > 0 {
-		err = r.db.WithContext(ctx).Where("id = ? AND deleted_at IS NULL", id).First(&s).Error
+		err = r.db.WithContext(ctx).Where("id = ? AND deleted_at IS NULL", id).Where(accountstate.SeriesAuthorSQL("cnt_series")).First(&s).Error
 	} else {
-		err = r.db.WithContext(ctx).Where("slug = ? AND deleted_at IS NULL", key).First(&s).Error
+		err = r.db.WithContext(ctx).Where("slug = ? AND deleted_at IS NULL", key).Where(accountstate.SeriesAuthorSQL("cnt_series")).First(&s).Error
 	}
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -366,7 +369,7 @@ func (r *classicReaderRepository) LoadSeriesMasterlist(
 	seriesID uint64,
 	includeDrafts bool,
 ) ([]ClassicMasterlistEpisodeRow, []ClassicMasterlistCastRow, error) {
-	statusFilter := "AND e.status = 'published'"
+	statusFilter := "AND e.status = 'published' AND (e.modern_source_type <> 'external_link' OR e.external_review_status = 'approved')"
 	if includeDrafts {
 		statusFilter = ""
 	}

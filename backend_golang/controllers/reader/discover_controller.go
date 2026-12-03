@@ -4,15 +4,19 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"aureader/backend/config"
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/repositories"
 	"aureader/backend/services"
 
@@ -231,11 +235,16 @@ func (h *DiscoverController) ListSeries(c *gin.Context) {
 		status = repositories.SeriesVisibleStatus
 	}
 
+	search := strings.TrimSpace(c.Query("search"))
+	if search == "" {
+		search = strings.TrimSpace(c.Query("q"))
+	}
+
 	series, total, err := h.seriesSvc.List(repositories.SeriesFilter{
 		Status:  status,
 		Type:    c.Query("type"),
 		AuType:  c.Query("au_type"),
-		Search:  c.Query("search"),
+		Search:  search,
 		GenreID: genreID,
 		OrderBy: mapSeriesSort(c.Query("sort"), c.Query("order_by")),
 		Page:    page,
@@ -278,22 +287,71 @@ func (h *DiscoverController) GetSeries(c *gin.Context) {
 	// menampilkan "belum di-like"/"belum di-follow" dan "0 followers" - dan
 	// ketukan pada tombol follow justru meng-unfollow author yang sudah diikuti.
 	view.IsLiked = h.isSeriesLikedBy(viewerID, view.ID)
+	view.IsBookmarked = h.isSeriesBookmarkedBy(viewerID, view.ID)
 	if middleware.GetUserRole(c) == models.RoleReader {
 		view.IsFollowingAuthor = h.isFollowingAuthor(viewerID, view.AuthorID)
 	}
 	view.AuthorFollowersCount = h.authorFollowerCount(view.AuthorID)
+	view.LastReadEpisode = h.lastReadEpisodeForSeries(viewerID, view.ID)
 
 	helper.OK(c, "Series fetched", view)
+}
+
+// lastReadEpisodeForSeries mengambil episode terakhir yang dibaca viewer pada
+// seri tertentu dari trc_reading_histories. viewerID 0 selalu nil.
+func (h *DiscoverController) lastReadEpisodeForSeries(viewerID, seriesID uint64) *models.LastReadEpisodeSummary {
+	if viewerID == 0 || seriesID == 0 || h.db == nil {
+		return nil
+	}
+	var row struct {
+		EpisodeID          uint64    `gorm:"column:episode_id"`
+		EpisodeNumber      float64   `gorm:"column:episode_number"`
+		Title              string    `gorm:"column:title"`
+		LastReadPage       int       `gorm:"column:last_read_page"`
+		ProgressPercentage float64   `gorm:"column:progress_percentage"`
+		LastReadAt         time.Time `gorm:"column:last_read_at"`
+	}
+	err := h.db.Table("trc_reading_histories rh").
+		Select("rh.episode_id, ep.episode_number, ep.title, rh.last_read_page, rh.progress_percentage, rh.last_read_at").
+		Joins("JOIN cnt_episodes ep ON ep.id = rh.episode_id AND ep.deleted_at IS NULL").
+		Where("rh.user_id = ? AND ep.series_id = ?", viewerID, seriesID).
+		Order("rh.last_read_at DESC, rh.episode_id DESC").
+		Limit(1).
+		Scan(&row).Error
+	if err != nil || row.EpisodeID == 0 {
+		return nil
+	}
+	return &models.LastReadEpisodeSummary{
+		EpisodeID:          row.EpisodeID,
+		EpisodeNumber:      row.EpisodeNumber,
+		Title:              row.Title,
+		LastReadPage:       row.LastReadPage,
+		ProgressPercentage: row.ProgressPercentage,
+		LastReadAt:         row.LastReadAt,
+	}
 }
 
 // isSeriesLikedBy melaporkan apakah viewer sudah menyukai seri. viewerID 0
 // (belum login) selalu false tanpa menyentuh database.
 func (h *DiscoverController) isSeriesLikedBy(viewerID, seriesID uint64) bool {
-	if viewerID == 0 || seriesID == 0 {
+	if viewerID == 0 || seriesID == 0 || h.db == nil {
 		return false
 	}
 	var count int64
 	if err := h.db.Model(&models.SeriesLike{}).
+		Where("user_id = ? AND series_id = ?", viewerID, seriesID).Count(&count).Error; err != nil {
+		return false
+	}
+	return count > 0
+}
+
+// isSeriesBookmarkedBy melaporkan apakah viewer sudah menyimpan seri ke bookmark.
+func (h *DiscoverController) isSeriesBookmarkedBy(viewerID, seriesID uint64) bool {
+	if viewerID == 0 || seriesID == 0 || h.db == nil {
+		return false
+	}
+	var count int64
+	if err := h.db.Model(&models.Bookmark{}).
 		Where("user_id = ? AND series_id = ?", viewerID, seriesID).Count(&count).Error; err != nil {
 		return false
 	}
@@ -350,7 +408,96 @@ func (h *DiscoverController) ListEpisodes(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	var viewerID uint64
+	if uid := middleware.GetUserID(c); uid > 0 {
+		viewerID = uint64(uid)
+	}
+	applyEpisodeUnlockState(episodes, viewerID, series.AuthorID, func(episodeIDs []uint64) (map[uint64]bool, error) {
+		if h.db == nil || viewerID == 0 || len(episodeIDs) == 0 {
+			return nil, nil
+		}
+		var unlockedIDs []uint64
+		if err := h.db.Table("trx_episode_unlocks").
+			Where("user_id = ? AND episode_id IN ?", viewerID, episodeIDs).
+			Pluck("episode_id", &unlockedIDs).Error; err != nil {
+			return nil, err
+		}
+		res := make(map[uint64]bool, len(unlockedIDs))
+		for _, id := range unlockedIDs {
+			res[id] = true
+		}
+		return res, nil
+	})
+	h.applyEpisodeReadHistory(episodes, viewerID, seriesID)
 	helper.Paginated(c, "Episodes fetched", episodes, page, perPage, total)
+}
+
+// applyEpisodeReadHistory menandai episode yang pernah dibaca dan episode yang
+// paling terakhir dibaca oleh viewer pada seri ini.
+func (h *DiscoverController) applyEpisodeReadHistory(episodes []models.Episode, viewerID, seriesID uint64) {
+	if viewerID == 0 || seriesID == 0 || h.db == nil || len(episodes) == 0 {
+		return
+	}
+	type historyRow struct {
+		EpisodeID          uint64  `gorm:"column:episode_id"`
+		ProgressPercentage float64 `gorm:"column:progress_percentage"`
+	}
+	var rows []historyRow
+	if err := h.db.Table("trc_reading_histories rh").
+		Select("rh.episode_id, rh.progress_percentage").
+		Joins("JOIN cnt_episodes ep ON ep.id = rh.episode_id AND ep.deleted_at IS NULL").
+		Where("rh.user_id = ? AND ep.series_id = ?", viewerID, seriesID).
+		Order("rh.last_read_at DESC, rh.episode_id DESC").
+		Scan(&rows).Error; err != nil || len(rows) == 0 {
+		return
+	}
+	lastReadEpID := rows[0].EpisodeID
+	progressByEp := make(map[uint64]float64, len(rows))
+	for _, r := range rows {
+		progressByEp[r.EpisodeID] = r.ProgressPercentage
+	}
+	for i := range episodes {
+		if pct, ok := progressByEp[episodes[i].ID]; ok {
+			episodes[i].IsRead = true
+			episodes[i].ReadProgress = pct
+			if episodes[i].ID == lastReadEpID {
+				episodes[i].IsLastRead = true
+			}
+		}
+	}
+}
+
+type episodeUnlockLookup func(episodeIDs []uint64) (map[uint64]bool, error)
+
+func applyEpisodeUnlockState(
+	episodes []models.Episode,
+	viewerID uint64,
+	seriesAuthorID uint64,
+	lookupUnlocked episodeUnlockLookup,
+) {
+	if len(episodes) == 0 {
+		return
+	}
+	isAuthor := viewerID > 0 && viewerID == seriesAuthorID
+	var paidIDs []uint64
+	if !isAuthor && viewerID > 0 {
+		for i := range episodes {
+			if episodes[i].PriceCoins > 0 {
+				paidIDs = append(paidIDs, episodes[i].ID)
+			}
+		}
+	}
+	var unlockedMap map[uint64]bool
+	if len(paidIDs) > 0 && lookupUnlocked != nil {
+		if m, err := lookupUnlocked(paidIDs); err == nil {
+			unlockedMap = m
+		}
+	}
+	for i := range episodes {
+		unlocked := episodes[i].PriceCoins <= 0 || isAuthor || unlockedMap[episodes[i].ID]
+		episodes[i].IsUnlocked = unlocked
+		episodes[i].IsLocked = !unlocked
+	}
 }
 
 func (h *DiscoverController) ListGenres(c *gin.Context) {
@@ -372,24 +519,35 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 	isSelf := viewerID == authorID
 
 	var (
-		author         *models.User
-		authorErr      error
-		authorProf     models.UserRoleProfile
-		hasAuthorProf  bool
-		series         []models.Series
-		rawSupporters  []struct {
+		author        *models.User
+		authorErr     error
+		authorProf    models.UserRoleProfile
+		hasAuthorProf bool
+		series        []models.Series
+		rawSupporters []struct {
 			UserID     uint64  `gorm:"column:user_id"`
 			Name       string  `gorm:"column:name"`
 			PenName    *string `gorm:"column:pen_name"`
 			AvatarURL  *string `gorm:"column:avatar_url"`
 			CoinsSpent int     `gorm:"column:coins_spent"`
 		}
+		rawAuthorBadges []struct {
+			ID             uint64    `gorm:"column:id"`
+			Name           string    `gorm:"column:name"`
+			Slug           string    `gorm:"column:slug"`
+			Description    *string   `gorm:"column:description"`
+			IconURL        *string   `gorm:"column:icon_url"`
+			ConditionType  string    `gorm:"column:condition_type"`
+			ConditionValue int       `gorm:"column:condition_value"`
+			IsPinned       bool      `gorm:"column:is_pinned"`
+			EarnedAt       time.Time `gorm:"column:earned_at"`
+		}
 		followerCount, seriesCount, totalViews int64
 		isFollowing                            bool
 	)
 
 	var wg sync.WaitGroup
-	wg.Add(5)
+	wg.Add(6)
 	go func() {
 		defer wg.Done()
 		author, authorErr = h.userRepo.FindByID(authorID)
@@ -436,9 +594,19 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 		totalViews = stats.TotalViews
 		isFollowing = stats.IsFollowing
 	}()
+	go func() {
+		defer wg.Done()
+		h.db.Table("gam_user_badges ub").
+			Select("b.id, b.name, b.slug, b.description, b.icon_url, b.condition_type, b.condition_value, ub.is_pinned, ub.earned_at").
+			Joins("JOIN gam_badges b ON b.id = ub.badge_id").
+			Where("ub.user_id = ?", authorID).
+			Order("ub.is_pinned DESC, CASE WHEN b.condition_type IN ('followers_count', 'author_rank') THEN 0 ELSE 1 END ASC, ub.earned_at DESC, b.id ASC").
+			Limit(12).
+			Scan(&rawAuthorBadges)
+	}()
 	wg.Wait()
 
-	if authorErr != nil || author == nil || author.Role == "admin" || author.DeletedAt != nil {
+	if authorErr != nil || author == nil || author.Role == "admin" || author.IsRestricted(time.Now()) {
 		helper.NotFound(c, "author not found")
 		return
 	}
@@ -464,7 +632,13 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 		})
 	}
 
-	canCustomizeBanner := author.AuthorTier != "bronze"
+	authorTier := services.NormalizeAuthorTier(author.AuthorTier)
+	if h.db != nil {
+		if syncedTier, _, _ := services.EvaluateAndSyncAuthorTier(h.db, authorID, nil); syncedTier != "" {
+			authorTier = syncedTier
+		}
+	}
+	canCustomizeBanner := services.CanCustomizeAuthorBanner(authorTier, author.IsAuthorPro())
 	authorPenName := firstNonEmptyPtr(authorProf.PenName, authorProf.DisplayName, author.PenName)
 	authorDisplayName := author.Name
 	if authorPenName != nil && strings.TrimSpace(*authorPenName) != "" {
@@ -491,12 +665,43 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 		authorSocial = author.SocialLinks
 	}
 
-	authorUsername := authorDisplayName
+	authorUsername := ""
 	if hasAuthorProf && authorProf.Username != nil && strings.TrimSpace(*authorProf.Username) != "" {
-		authorUsername = *authorProf.Username
+		authorUsername = strings.TrimSpace(*authorProf.Username)
 	} else if author.Role == models.RoleAuthor && author.Username != nil && strings.TrimSpace(*author.Username) != "" {
-		authorUsername = *author.Username
+		authorUsername = strings.TrimSpace(*author.Username)
 	}
+
+	locale := helper.RequestLocale(c)
+	authorBadges := make([]gin.H, 0, len(rawAuthorBadges))
+	for _, b := range rawAuthorBadges {
+		name := b.Name
+		desc := b.Description
+		if locale != "" {
+			name = l10n.TranslateMessage(locale, name)
+			if desc != nil && *desc != "" {
+				tr := l10n.TranslateMessage(locale, *desc)
+				desc = &tr
+			}
+		}
+		meta := services.ResolveBadgeMeta(b.Slug, b.ConditionType, b.ConditionValue)
+		authorBadges = append(authorBadges, gin.H{
+			"id":              b.ID,
+			"name":            name,
+			"slug":            b.Slug,
+			"description":     desc,
+			"icon_url":        b.IconURL,
+			"condition_type":  b.ConditionType,
+			"condition_value": b.ConditionValue,
+			"category":        meta.Category,
+			"tier":            meta.Tier,
+			"tier_order":      meta.TierOrder,
+			"is_seasonal":     meta.IsSeasonal,
+			"is_pinned":       b.IsPinned,
+			"earned_at":       b.EarnedAt,
+		})
+	}
+
 	viewerIsReader := middleware.GetUserRole(c) == models.RoleReader
 	helper.OK(c, "Author profile fetched", gin.H{
 		"author": gin.H{
@@ -506,21 +711,24 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 			"pen_name":             authorPenName,
 			"bio":                  authorBio,
 			"author_bio":           authorBio,
-			"avatar_url":           authorAvatar,
-			"author_avatar_url":    authorAvatar,
-			"author_tier":          author.AuthorTier,
-			"banner_url":           authorBanner,
-			"author_banner_url":    authorBanner,
-			"social_links":         authorSocial,
-			"author_social_links":  authorSocial,
-			"followers_count":      followerCount,
-			"series_count":         seriesCount,
-			"total_views":          totalViews,
-			"joined_at":            author.CreatedAt,
-			"is_verified":          false,
-			"can_tip":              true,
-			"can_customize_banner": canCustomizeBanner,
+			"avatar_url":                readerProfileMediaURL(authorAvatar),
+			"author_avatar_url":         readerProfileMediaURL(authorAvatar),
+			"author_tier":               authorTier,
+			"is_author_pro":             author.IsAuthorPro(),
+			"banner_url":                readerProfileMediaURL(authorBanner),
+			"author_banner_url":         readerProfileMediaURL(authorBanner),
+			"social_links":              authorSocial,
+			"author_social_links":       authorSocial,
+			"followers_count":           followerCount,
+			"series_count":              seriesCount,
+			"total_views":               totalViews,
+			"joined_at":                 author.CreatedAt,
+			"is_verified":               authorTier == "popular",
+			"can_tip":                   true,
+			"can_customize_banner":      canCustomizeBanner,
+			"banner_unlock_requirement": "silver_or_pro",
 		},
+		"badges":         authorBadges,
 		"series":         series,
 		"top_supporters": supporters,
 		"is_following":   isFollowing && viewerIsReader,
@@ -529,7 +737,10 @@ func (h *DiscoverController) GetAuthorProfile(c *gin.Context) {
 }
 
 func (h *DiscoverController) Search(c *gin.Context) {
-	q := c.Query("q")
+	q := strings.TrimSpace(c.Query("q"))
+	if q == "" {
+		q = strings.TrimSpace(c.Query("search"))
+	}
 	genre := c.Query("genre")
 	orderBy := mapSeriesSort(c.Query("sort"), c.Query("order_by"))
 	page, perPage := controllers.PaginationParams(c)
@@ -577,7 +788,9 @@ func (h *DiscoverController) Search(c *gin.Context) {
 	users := make([]userCard, 0)
 	if q != "" {
 		var rawUsers []models.User
-		h.db.Where("(name ILIKE ? OR pen_name ILIKE ?) AND role != 'admin' AND deleted_at IS NULL", "%"+q+"%", "%"+q+"%").
+		pattern := helper.ContainsILike(q)
+		h.db.Where("(name ILIKE ? OR pen_name ILIKE ?) AND role != 'admin' AND deleted_at IS NULL", pattern, pattern).
+			Where(accountstate.ActiveSQL("usr_users")).
 			Limit(10).Find(&rawUsers)
 
 		authorIDs := make(map[uint64]bool, len(rawUsers))
@@ -650,6 +863,12 @@ func (h *DiscoverController) InvalidateContentCache() gin.HandlerFunc {
 			return
 		}
 		path := c.Request.URL.Path
+		if (strings.HasSuffix(path, "/auth/account") && c.Request.Method == "DELETE") ||
+			(strings.Contains(path, "/admin/users/") && (strings.HasSuffix(path, "/status") || c.Request.Method == "DELETE")) ||
+			strings.Contains(path, "/admin/reports/") {
+			h.InvalidateFYP(context.Background())
+			return
+		}
 		if (strings.Contains(path, "/author/") || strings.Contains(path, "/admin/")) &&
 			(strings.Contains(path, "/series") || strings.Contains(path, "/episodes") || strings.Contains(path, "/pages") || strings.Contains(path, "/content")) {
 			h.InvalidateFYP(context.Background())
@@ -946,6 +1165,61 @@ func (h *DiscoverController) rebuildFYPAsync() {
 	_ = h.doRebuildFYP(ctx)
 }
 
+// loadSeasonSpotlightSeries resolves the top published series of the most
+// recent season winner for the requested Top Author rank (rank 1 = Featured
+// Homepage Banner for 30 days, rank 2 = Featured Recommendation Slot for 14 days).
+func (h *DiscoverController) loadSeasonSpotlightSeries(rank int) *models.Series {
+	if h == nil || h.db == nil || rank <= 0 {
+		return nil
+	}
+	var authorID uint64
+	err := h.db.Raw(`
+		SELECT user_id
+		FROM gam_season_reward_payouts
+		WHERE category = 'top_author'
+		  AND rank = ?
+		  AND reward_expires_at IS NOT NULL
+		  AND reward_expires_at > NOW()
+		ORDER BY season_id DESC, id DESC
+		LIMIT 1
+	`, rank).Scan(&authorID).Error
+	if err != nil || authorID == 0 {
+		return nil
+	}
+	var seriesID uint64
+	if err := h.db.Table("cnt_series").
+		Select("id").
+		Where("author_id = ? AND status <> 'draft' AND deleted_at IS NULL", authorID).
+		Order("total_views DESC, total_likes DESC, id DESC").
+		Limit(1).
+		Scan(&seriesID).Error; err != nil || seriesID == 0 {
+		return nil
+	}
+	fetched := h.enrichPublicSeriesAuthors(h.fetchSeriesOrderedByIDs([]uint64{seriesID}))
+	if len(fetched) == 0 {
+		return nil
+	}
+	return &fetched[0]
+}
+
+func prependUniqueSeries(target []models.Series, spotlight *models.Series, maxLen int) []models.Series {
+	if spotlight == nil || spotlight.ID == 0 {
+		return target
+	}
+	out := make([]models.Series, 0, len(target)+1)
+	out = append(out, *spotlight)
+	for _, item := range target {
+		if item.ID == spotlight.ID {
+			continue
+		}
+		out = append(out, item)
+		if maxLen > 0 && len(out) >= maxLen {
+			break
+		}
+	}
+	return out
+}
+
 func (h *DiscoverController) doRebuildFYP(ctx context.Context) fypSections {
 	h.fypMu.Lock()
 	generation, skipRedis := h.fypGeneration, h.fypSkipRedis
@@ -968,16 +1242,25 @@ func (h *DiscoverController) doRebuildFYP(ctx context.Context) fypSections {
 			list := h.loadTrendingDaily(10)
 			list = h.enrichPublicSeriesAuthors(list)
 			sections.Trending = list
-			if len(list) > 5 {
-				sections.Featured = list[:5]
-			} else {
-				sections.Featured = list
+			featured := list
+			if len(featured) > 5 {
+				featured = featured[:5]
 			}
+			// Rank #1 Top Creator reward: 30-day Featured Homepage Banner slot
+			if winnerBanner := h.loadSeasonSpotlightSeries(1); winnerBanner != nil {
+				featured = prependUniqueSeries(featured, winnerBanner, 5)
+			}
+			sections.Featured = featured
 		}()
 		go func() {
 			defer wg.Done()
 			list, _, _ := h.seriesSvc.List(repositories.SeriesFilter{Status: repositories.SeriesVisibleStatus, OrderBy: "likes", Page: 1, PerPage: 10})
-			sections.Recommended = h.enrichPublicSeriesAuthors(list)
+			rec := h.enrichPublicSeriesAuthors(list)
+			// Rank #2 Top Creator reward: 14-day Featured Recommendation Slot
+			if winnerRec := h.loadSeasonSpotlightSeries(2); winnerRec != nil {
+				rec = prependUniqueSeries(rec, winnerRec, 10)
+			}
+			sections.Recommended = rec
 		}()
 		go func() {
 			defer wg.Done()
@@ -1035,7 +1318,7 @@ func (h *DiscoverController) doRebuildFYP(ctx context.Context) fypSections {
 
 func (h *DiscoverController) GetFYP(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
-	sections := h.loadFYPSections(c.Request.Context())
+	sections := h.filterFYPVisibility(c.Request.Context(), h.loadFYPSections(c.Request.Context()))
 
 	continueItems := []gin.H{}
 	if userID > 0 {
@@ -1098,7 +1381,8 @@ func (h *DiscoverController) GetSearchSuggestions(c *gin.Context) {
 	}
 	titles := make([]string, 0)
 	h.db.Model(&models.Series{}).
-		Where("title ILIKE ? AND status <> 'draft' AND deleted_at IS NULL", "%"+q+"%").
+		Where("title ILIKE ? AND status <> 'draft' AND deleted_at IS NULL", helper.ContainsILike(q)).
+		Where(accountstate.SeriesAuthorSQL("cnt_series")).
 		Limit(8).Pluck("title", &titles)
 	helper.OK(c, "Suggestions fetched", gin.H{"data": titles})
 }
@@ -1197,6 +1481,7 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 		unlockedCount    int64
 		authorProfCount  int64
 		authorSeriesCnt  int64
+		gamTotalXP       int64
 		rawBadges        []badgeRow
 		rawFollowingAuth []followedAuthorRow
 		wg               sync.WaitGroup
@@ -1220,6 +1505,7 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 			UnlockedCount  int64 `gorm:"column:unlocked_count"`
 			AuthorProfCnt  int64 `gorm:"column:author_prof_cnt"`
 			AuthorSerCnt   int64 `gorm:"column:author_ser_cnt"`
+			GamTotalXP     int64 `gorm:"column:gam_total_xp"`
 		}
 		h.db.Raw(`
 			SELECT
@@ -1227,13 +1513,15 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 				(SELECT COUNT(*) FROM soc_bookmarks WHERE user_id = ?) AS bookmarks_count,
 				(SELECT COUNT(*) FROM trx_episode_unlocks WHERE user_id = ?) AS unlocked_count,
 				(SELECT COUNT(*) FROM usr_role_profiles WHERE user_id = ? AND role = 'author') AS author_prof_cnt,
-				(SELECT COUNT(*) FROM cnt_series WHERE author_id = ? AND deleted_at IS NULL) AS author_ser_cnt
-		`, targetID, targetID, targetID, targetID, targetID).Scan(&stats)
+				(SELECT COUNT(*) FROM cnt_series WHERE author_id = ? AND deleted_at IS NULL) AS author_ser_cnt,
+				COALESCE((SELECT total_xp FROM gam_user_xp WHERE user_id = ?), 0) AS gam_total_xp
+		`, targetID, targetID, targetID, targetID, targetID, targetID).Scan(&stats)
 		followingCount = stats.FollowingCount
 		bookmarksCount = stats.BookmarksCount
 		unlockedCount = stats.UnlockedCount
 		authorProfCount = stats.AuthorProfCnt
 		authorSeriesCnt = stats.AuthorSerCnt
+		gamTotalXP = stats.GamTotalXP
 	}()
 	go func() {
 		defer wg.Done()
@@ -1247,18 +1535,22 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 	}()
 	go func() {
 		defer wg.Done()
+		if !isSelf {
+			return
+		}
 		h.db.Table("soc_follows f").
 			Select("u.id, u.name, COALESCE(NULLIF(rp.pen_name, ''), NULLIF(rp.display_name, ''), u.pen_name) AS pen_name, rp.display_name, COALESCE(NULLIF(rp.avatar_url, ''), u.avatar_url) AS avatar_url, u.author_tier").
 			Joins("JOIN usr_users u ON u.id = f.followed_id").
 			Joins("LEFT JOIN usr_role_profiles rp ON rp.user_id = u.id AND rp.role = 'author'").
 			Where("f.follower_id = ? AND u.deleted_at IS NULL AND u.role != 'admin' AND (u.role = 'author' OR rp.id IS NOT NULL)", targetID).
+			Where(accountstate.ActiveSQL("u")).
 			Order("f.created_at DESC, f.followed_id DESC").
 			Limit(6).
 			Scan(&rawFollowingAuth)
 	}()
 	wg.Wait()
 
-	if targetErr != nil || target == nil || target.Role == "admin" || target.DeletedAt != nil {
+	if targetErr != nil || target == nil || target.Role == "admin" || target.IsRestricted(time.Now()) {
 		helper.NotFound(c, "user not found")
 		return
 	}
@@ -1267,11 +1559,11 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 	if hasReaderProf && readerProf.DisplayName != nil && strings.TrimSpace(*readerProf.DisplayName) != "" {
 		displayName = *readerProf.DisplayName
 	}
-	readerUsername := displayName
+	readerUsername := ""
 	if hasReaderProf && readerProf.Username != nil && strings.TrimSpace(*readerProf.Username) != "" {
-		readerUsername = *readerProf.Username
+		readerUsername = strings.TrimSpace(*readerProf.Username)
 	} else if target.Role == models.RoleReader && target.Username != nil && strings.TrimSpace(*target.Username) != "" {
-		readerUsername = *target.Username
+		readerUsername = strings.TrimSpace(*target.Username)
 	}
 
 	var (
@@ -1299,16 +1591,31 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 		authorSeriesCnt > 0 ||
 		(target.PenName != nil && strings.TrimSpace(*target.PenName) != "")
 
+	locale := helper.RequestLocale(c)
 	badges := make([]gin.H, 0, len(rawBadges))
 	for _, b := range rawBadges {
+		name := b.Name
+		desc := b.Description
+		if locale != "" {
+			name = l10n.TranslateMessage(locale, name)
+			if desc != nil && *desc != "" {
+				tr := l10n.TranslateMessage(locale, *desc)
+				desc = &tr
+			}
+		}
+		meta := services.ResolveBadgeMeta(b.Slug, b.ConditionType, b.ConditionValue)
 		badges = append(badges, gin.H{
 			"id":              b.ID,
-			"name":            b.Name,
+			"name":            name,
 			"slug":            b.Slug,
-			"description":     b.Description,
+			"description":     desc,
 			"icon_url":        b.IconURL,
 			"condition_type":  b.ConditionType,
 			"condition_value": b.ConditionValue,
+			"category":        meta.Category,
+			"tier":            meta.Tier,
+			"tier_order":      meta.TierOrder,
+			"is_seasonal":     meta.IsSeasonal,
 			"is_pinned":       b.IsPinned,
 			"earned_at":       b.EarnedAt,
 		})
@@ -1353,44 +1660,68 @@ func (h *DiscoverController) GetPublicReaderProfile(c *gin.Context) {
 		})
 	}
 
-	calcLevel, xpInLevel, xpNeeded := services.LevelProgress(target.ExpPoints)
+	effectiveXP := target.ExpPoints
+	if int(gamTotalXP) > effectiveXP {
+		effectiveXP = int(gamTotalXP)
+	}
+	calcLevel, xpInLevel, xpNeeded := services.LevelProgress(effectiveXP)
 	if calcLevel < target.Level {
 		calcLevel = target.Level
 	}
+	canCustomizeReaderBanner := services.CanCustomizeReaderBanner(calcLevel)
 
-	helper.OK(c, "Reader profile fetched", gin.H{
-		"id":                 target.ID,
-		"name":               displayName,
-		"username":           readerUsername,
-		"pen_name":           nil,
-		"avatar_url":         readerAvatar,
-		"banner_url":         readerBanner,
-		"bio":                readerBio,
-		"social_links":       readerSocial,
-		"level":              calcLevel,
-		"exp_points":         target.ExpPoints,
-		"xp":                 target.ExpPoints,
-		"lifetime_xp":        target.ExpPoints,
-		"xp_in_level":        xpInLevel,
-		"xp_needed":          xpNeeded,
-		"next_level_xp":      xpNeeded,
-		"role":               target.Role,
-		"nameplate_id":       target.NameplateID,
-		"author_tier":        target.AuthorTier,
-		"is_author_pro":      target.IsAuthorPro(),
-		"author_pro_until":   target.AuthorProUntil,
-		"has_author_profile": hasAuthorProfile,
+	profile := gin.H{
+		"id":                        target.ID,
+		"name":                      displayName,
+		"username":                  readerUsername,
+		"pen_name":                  nil,
+		"avatar_url":                readerProfileMediaURL(readerAvatar),
+		"banner_url":                readerProfileMediaURL(readerBanner),
+		"bio":                       readerBio,
+		"social_links":              readerSocial,
+		"level":                     calcLevel,
+		"exp_points":                effectiveXP,
+		"xp":                        effectiveXP,
+		"lifetime_xp":               effectiveXP,
+		"xp_in_level":               xpInLevel,
+		"xp_needed":                 xpNeeded,
+		"next_level_xp":             xpNeeded,
+		"role":                      target.Role,
+		"nameplate_id":              target.NameplateID,
+		"author_tier":               target.AuthorTier,
+		"is_author_pro":             target.IsAuthorPro(),
+		"has_author_profile":        hasAuthorProfile,
+		"can_customize_banner":      canCustomizeReaderBanner,
+		"reader_banner_min_level":   services.ReaderBannerMinLevel,
+		"banner_unlock_requirement": "reader_level_5",
 		// Reader tidak memiliki fitur pengikut / tidak dapat di-follow.
-		"followers_count":   int64(0),
-		"following_count":   followingCount,
-		"bookmarks_count":   bookmarksCount,
-		"unlocked_count":    unlockedCount,
-		"badges":            badges,
-		"following_authors": followingAuthors,
-		"is_following":      false,
-		"is_self":           isSelf,
-		"joined_at":         target.CreatedAt,
-	})
+		"followers_count": int64(0),
+		"following_count": followingCount,
+		"badges":          badges,
+		"is_following":    false,
+		"is_self":         isSelf,
+		"joined_at":       target.CreatedAt,
+	}
+	if isSelf {
+		profile["author_pro_until"] = target.AuthorProUntil
+		profile["bookmarks_count"] = bookmarksCount
+		profile["unlocked_count"] = unlockedCount
+		profile["following_authors"] = followingAuthors
+	}
+	helper.OK(c, "Reader profile fetched", profile)
+}
+
+func readerProfileMediaURL(value *string) *string {
+	if value == nil || config.App == nil || config.App.R2PublicURL == "" {
+		return value
+	}
+	parsed, err := url.Parse(*value)
+	if err != nil || parsed.Scheme != "https" || !strings.HasSuffix(parsed.Hostname(), ".r2.dev") ||
+		(!strings.HasPrefix(parsed.Path, "/avatars/") && !strings.HasPrefix(parsed.Path, "/banners/")) {
+		return value
+	}
+	resolved := strings.TrimRight(config.App.R2PublicURL, "/") + parsed.EscapedPath()
+	return &resolved
 }
 
 func buildContinueReadingItem(entry models.ReadingHistory) gin.H {

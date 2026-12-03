@@ -6,9 +6,28 @@ import (
 	"net/http"
 	"strings"
 
+	"aureader/backend/pkg/l10n"
+
 	"github.com/gin-gonic/gin"
 	"github.com/go-playground/validator/v10"
 )
+
+// RequestLocale returns the negotiated request locale ("en", "id", or "")
+// stored in the Gin context by middleware.Locale() or parsed from Accept-Language.
+func RequestLocale(c *gin.Context) string {
+	if c == nil {
+		return ""
+	}
+	if v, ok := c.Get(l10n.ContextKey); ok {
+		if s, ok := v.(string); ok && s != "" {
+			return s
+		}
+	}
+	if c.Request != nil {
+		return l10n.ParseAcceptLanguage(c.GetHeader("Accept-Language"))
+	}
+	return ""
+}
 
 // ─── Response structs ──────────────────────────────────────────────────────
 
@@ -41,27 +60,30 @@ type PaginaMeta struct {
 
 // OK sends a 200 response with data.
 func OK(c *gin.Context, message string, data interface{}) {
+	locale := RequestLocale(c)
 	c.JSON(http.StatusOK, Response{
 		Success: true,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 		Data:    data,
 	})
 }
 
 // Created sends a 201 response with data.
 func Created(c *gin.Context, message string, data interface{}) {
+	locale := RequestLocale(c)
 	c.JSON(http.StatusCreated, Response{
 		Success: true,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 		Data:    data,
 	})
 }
 
 // NoContent sends a 200 with a success message and no data.
 func NoContent(c *gin.Context, message string) {
+	locale := RequestLocale(c)
 	c.JSON(http.StatusOK, Response{
 		Success: true,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }
 
@@ -71,10 +93,11 @@ func Paginated(c *gin.Context, message string, data interface{}, page, perPage i
 	if perPage > 0 && total > 0 {
 		lastPage = int((total + int64(perPage) - 1) / int64(perPage))
 	}
+	locale := RequestLocale(c)
 
 	c.JSON(http.StatusOK, PaginatedResponse{
 		Success: true,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 		Data:    data,
 		Meta: &PaginaMeta{
 			Page:     page,
@@ -89,10 +112,11 @@ func Paginated(c *gin.Context, message string, data interface{}, page, perPage i
 
 // BadRequest sends a 400 response.
 func BadRequest(c *gin.Context, message string, errs interface{}) {
+	locale := RequestLocale(c)
 	c.JSON(http.StatusBadRequest, Response{
 		Success: false,
-		Message: message,
-		Errors:  errs,
+		Message: l10n.TranslateMessage(locale, message),
+		Errors:  l10n.TranslateErrors(locale, errs),
 	})
 }
 
@@ -101,9 +125,10 @@ func Unauthorized(c *gin.Context, message string) {
 	if message == "" {
 		message = "Unauthorized"
 	}
+	locale := RequestLocale(c)
 	c.JSON(http.StatusUnauthorized, Response{
 		Success: false,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }
 
@@ -112,9 +137,10 @@ func Forbidden(c *gin.Context, message string) {
 	if message == "" {
 		message = "Forbidden - you don't have permission"
 	}
+	locale := RequestLocale(c)
 	c.JSON(http.StatusForbidden, Response{
 		Success: false,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }
 
@@ -123,17 +149,19 @@ func NotFound(c *gin.Context, message string) {
 	if message == "" {
 		message = "Resource not found"
 	}
+	locale := RequestLocale(c)
 	c.JSON(http.StatusNotFound, Response{
 		Success: false,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }
 
 // Conflict sends a 409 response.
 func Conflict(c *gin.Context, message string) {
+	locale := RequestLocale(c)
 	c.JSON(http.StatusConflict, Response{
 		Success: false,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }
 
@@ -149,10 +177,11 @@ func UnprocessableEntity(c *gin.Context, errs interface{}) {
 			break
 		}
 	}
+	locale := RequestLocale(c)
 	c.JSON(http.StatusUnprocessableEntity, Response{
 		Success: false,
-		Message: msg,
-		Errors:  norm,
+		Message: l10n.TranslateMessage(locale, msg),
+		Errors:  l10n.TranslateErrors(locale, norm),
 	})
 }
 
@@ -235,6 +264,12 @@ func validationMessage(fe validator.FieldError) string {
 	field := toSnake(fe.Field())
 	switch fe.Tag() {
 	case "required":
+		if field == "tos_accepted" {
+			return "Setujui ketentuan layanan dan kebijakan privasi sebelum mendaftar."
+		}
+		if field == "age_confirmed" {
+			return "Konfirmasi bahwa usia Anda memenuhi syarat sebelum mendaftar."
+		}
 		return field + " wajib diisi"
 	case "email":
 		return field + " harus berupa email yang valid"
@@ -273,10 +308,12 @@ func TooManyRequests(c *gin.Context, retryAfterSeconds int) {
 	if retryAfterSeconds <= 0 {
 		retryAfterSeconds = 60
 	}
+	locale := RequestLocale(c)
+	msg := fmt.Sprintf("Terlalu banyak permintaan. Tunggu %d detik lalu coba lagi.", retryAfterSeconds)
 	c.Header("Retry-After", fmt.Sprintf("%d", retryAfterSeconds))
 	c.JSON(http.StatusTooManyRequests, Response{
 		Success: false,
-		Message: fmt.Sprintf("Terlalu banyak permintaan. Tunggu %d detik lalu coba lagi.", retryAfterSeconds),
+		Message: l10n.TranslateMessage(locale, msg),
 		Data:    map[string]int{"retry_after_seconds": retryAfterSeconds},
 	})
 }
@@ -286,16 +323,18 @@ func InternalError(c *gin.Context, message string) {
 	if message == "" {
 		message = "Internal server error"
 	}
+	locale := RequestLocale(c)
 	c.JSON(http.StatusInternalServerError, Response{
 		Success: false,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }
 
 // ServiceUnavailable sends a 503 response.
 func ServiceUnavailable(c *gin.Context, message string) {
+	locale := RequestLocale(c)
 	c.JSON(http.StatusServiceUnavailable, Response{
 		Success: false,
-		Message: message,
+		Message: l10n.TranslateMessage(locale, message),
 	})
 }

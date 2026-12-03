@@ -15,7 +15,12 @@ api.interceptors.request.use((config) => {
 });
 
 function isAuthEndpoint(url?: string) {
-  return !!url && (url.includes("/auth/login") || url.includes("/auth/refresh"));
+  return (
+    !!url &&
+    (url.includes("/auth/login") ||
+      url.includes("/auth/refresh") ||
+      url.includes("/auth/logout"))
+  );
 }
 
 function clearSession() {

@@ -25,14 +25,17 @@ import {
   apiGet,
   apiPost,
   getCached,
+  invalidateApiCache,
   resolveMediaUrl,
 } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
 
 export default function AuthorDashboardPage() {
-  const { user, switchRole, refreshProfile } = useAuthStore();
+  const { user, isInitialized, switchRole, refreshProfile } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, tr, formatNumber } = useTranslation();
 
   const cachedDash = getCached("author/dashboard");
   const cachedSeries = getCached("author/series");
@@ -55,7 +58,7 @@ export default function AuthorDashboardPage() {
   const loadDashboard = async (force = false) => {
     const [dRes, sRes] = await Promise.all([
       apiGet("author/dashboard", undefined, { forceRefresh: force }),
-      apiGet("author/series", undefined, { forceRefresh: force }),
+      apiGet("author/series", { per_page: 100 }, { forceRefresh: force }),
     ]);
     if (dRes.success && dRes.data) setDash(dRes.data);
     if (sRes.success) setSeriesList(extractSeries(sRes.data));
@@ -63,6 +66,7 @@ export default function AuthorDashboardPage() {
   };
 
   useEffect(() => {
+    if (!isInitialized) return;
     if (!user) {
       setIsLoading(false);
       return;
@@ -70,9 +74,9 @@ export default function AuthorDashboardPage() {
     if (user.role !== "author") {
       switchRole("author").then(() => loadDashboard(true));
     } else {
-      loadDashboard();
+      loadDashboard(true);
     }
-  }, [user]);
+  }, [isInitialized, user]);
 
   const handleBannerUpload = async (file?: File) => {
     if (!file) return;
@@ -80,14 +84,14 @@ export default function AuthorDashboardPage() {
     try {
       const form = new FormData();
       form.append("banner", file);
-      form.append("file", file);
       const res = await apiPost("author/banner", form);
       if (res.success) {
-        toast.success("Banner profil Author berhasil diperbarui!");
+        toast.success(t.authorDashboard.bannerUpdatedToast);
+        if (user?.id) invalidateApiCache(`reader/author/${user.id}/profile`);
         await refreshProfile();
         loadDashboard(true);
       } else {
-        toast.error(res.message || "Gagal mengunggah banner");
+        toast.error(res.message || t.authorDashboard.bannerUploadFailedToast);
       }
     } finally {
       setIsUploadingBanner(false);
@@ -97,11 +101,28 @@ export default function AuthorDashboardPage() {
   const handleDeleteBanner = async () => {
     const res = await apiDelete("author/banner");
     if (res.success) {
-      toast.success("Banner profil dihapus");
+      toast.success(t.authorDashboard.bannerDeletedToast);
+      if (user?.id) invalidateApiCache(`reader/author/${user.id}/profile`);
       await refreshProfile();
       loadDashboard(true);
     }
   };
+
+  if (!isInitialized) {
+    return (
+      <AppShell>
+        <div className="space-y-6 animate-pulse">
+          <div style={{ backgroundColor: tokens.surface }} className="h-12 w-64 rounded-xl" />
+          <div style={{ backgroundColor: tokens.surface }} className="h-36 w-full rounded-2xl" />
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div key={i} style={{ backgroundColor: tokens.surface }} className="h-24 rounded-2xl" />
+            ))}
+          </div>
+        </div>
+      </AppShell>
+    );
+  }
 
   if (!user) {
     return (
@@ -112,10 +133,10 @@ export default function AuthorDashboardPage() {
             className="w-12 h-12 mx-auto"
           />
           <h1 className="font-display text-xl font-extrabold">
-            Masuk untuk Membuka Altverse Author Studio
+            {t.authorDashboard.guestTitle}
           </h1>
           <Link href="/login" className="pop-btn-primary inline-block px-6 py-2.5 text-xs">
-            Masuk Sekarang
+            {t.authorDashboard.signInNow}
           </Link>
         </div>
       </AppShell>
@@ -123,10 +144,18 @@ export default function AuthorDashboardPage() {
   }
 
   const stats = dash?.stats ?? dash ?? {};
-  const totalSeries = Number(
-    stats.total_series ?? stats.series_count ?? seriesList.length
+  const seriesEpisodesSum = seriesList.reduce(
+    (sum: number, item: any) => sum + Number(item?.episodes_count ?? 0),
+    0
   );
-  const totalEpisodes = Number(stats.total_episodes ?? stats.episodes_count ?? 0);
+  const totalSeries = Math.max(
+    Number(stats.total_series ?? stats.series_count ?? 0),
+    seriesList.length
+  );
+  const totalEpisodes = Math.max(
+    Number(stats.total_episodes ?? stats.episodes_count ?? 0),
+    seriesEpisodesSum
+  );
   const totalViews = Number(stats.total_views ?? stats.views_count ?? 0);
   const totalLikes = Number(stats.total_likes ?? stats.likes_count ?? 0);
   const authorTier = String(
@@ -146,10 +175,10 @@ export default function AuthorDashboardPage() {
                 style={{ color: tokens.accent }}
                 className="w-6 h-6"
               />
-              <span>Author Studio Dashboard</span>
+              <span>{t.authorDashboard.title}</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Kelola karya, bangun skrip AU Classic & AU Modern, dan pantau performa pembaca
+              {t.authorDashboard.subtitle}
             </p>
           </div>
 
@@ -159,7 +188,7 @@ export default function AuthorDashboardPage() {
               className="pop-btn-primary px-4 py-2.5 text-xs flex items-center gap-1.5"
             >
               <Plus className="w-4 h-4" />
-              <span>Karya Baru / Kelola Karya</span>
+              <span>{t.authorDashboard.newOrManageSeriesBtn}</span>
             </Link>
             <Link
               href="/author/builder"
@@ -170,7 +199,7 @@ export default function AuthorDashboardPage() {
               className="px-4 py-2.5 rounded-xl border text-xs font-bold flex items-center gap-1.5"
             >
               <Wand2 style={{ color: tokens.accent }} className="w-4 h-4" />
-              <span>AU Builder Hub</span>
+              <span>{t.authorDashboard.auBuilderHubBtn}</span>
             </Link>
           </div>
         </div>
@@ -184,7 +213,7 @@ export default function AuthorDashboardPage() {
             {bannerUrl && (
               <img
                 src={bannerUrl}
-                alt="Author Banner"
+                alt={tr("Author Banner", "Banner Author")}
                 className="absolute inset-0 w-full h-full object-cover"
               />
             )}
@@ -207,7 +236,7 @@ export default function AuthorDashboardPage() {
             <div className="relative z-10 flex items-center gap-2">
               <label className="px-3 py-1.5 rounded-xl bg-black/70 text-white text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer hover:bg-black/85">
                 <Upload className="w-3.5 h-3.5" />
-                <span>{isUploadingBanner ? "Mengunggah..." : "Ganti Banner"}</span>
+                <span>{isUploadingBanner ? t.authorDashboard.uploading : t.authorDashboard.changeBannerBtn}</span>
                 <input
                   type="file"
                   accept="image/*"
@@ -219,7 +248,7 @@ export default function AuthorDashboardPage() {
                 <button
                   onClick={handleDeleteBanner}
                   className="p-1.5 rounded-xl bg-rose-600/85 text-white cursor-pointer"
-                  title="Hapus Banner"
+                  title={t.authorDashboard.deleteBannerTitle}
                 >
                   <Trash2 className="w-4 h-4" />
                 </button>
@@ -232,25 +261,25 @@ export default function AuthorDashboardPage() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             {
-              label: "Total Karya",
+              label: t.authorDashboard.kpiTotalSeries,
               val: totalSeries,
               icon: Layers,
               color: tokens.accent,
             },
             {
-              label: "Total Episode",
+              label: t.authorDashboard.kpiTotalEpisodes,
               val: totalEpisodes,
               icon: Film,
               color: "#38bdf8",
             },
             {
-              label: "Total Pembaca (Views)",
+              label: t.authorDashboard.kpiTotalViews,
               val: totalViews,
               icon: Eye,
               color: "#34d399",
             },
             {
-              label: "Total Disukai (Likes)",
+              label: t.authorDashboard.kpiTotalLikes,
               val: totalLikes,
               icon: Heart,
               color: "#fb7185",
@@ -269,7 +298,7 @@ export default function AuthorDashboardPage() {
                   <Icon style={{ color: k.color }} className="w-5 h-5" />
                 </div>
                 <div className="font-display text-2xl font-black">
-                  {k.val.toLocaleString("id-ID")}
+                  {formatNumber(k.val)}
                 </div>
               </div>
             );
@@ -286,13 +315,13 @@ export default function AuthorDashboardPage() {
               <Sparkles className="w-5 h-5 text-amber-400" />
               <div>
                 <div className="text-xs font-extrabold">
-                  {isPro ? "Status Author Pro Aktif" : "Upgrade ke Author Pro"}
+                  {isPro ? t.authorDashboard.proActiveTitle : t.authorDashboard.upgradeProTitle}
                 </div>
                 <div
                   style={{ color: tokens.textSecondary }}
                   className="text-[11px]"
                 >
-                  Buka Modern Phone Studio & bagi hasil ekstra
+                  {t.authorDashboard.proCardSubtitle}
                 </div>
               </div>
             </div>
@@ -309,12 +338,12 @@ export default function AuthorDashboardPage() {
                 className="w-5 h-5"
               />
               <div>
-                <div className="text-xs font-extrabold">Analitik & Export</div>
+                <div className="text-xs font-extrabold">{t.authorDashboard.analyticsCardTitle}</div>
                 <div
                   style={{ color: tokens.textSecondary }}
                   className="text-[11px]"
                 >
-                  Tren pembaca, Top Episode & CSV Export
+                  {t.authorDashboard.analyticsCardSubtitle}
                 </div>
               </div>
             </div>
@@ -328,12 +357,12 @@ export default function AuthorDashboardPage() {
             <div className="flex items-center gap-3">
               <Banknote className="w-5 h-5 text-emerald-400" />
               <div>
-                <div className="text-xs font-extrabold">Penarikan Dana</div>
+                <div className="text-xs font-extrabold">{t.authorDashboard.withdrawalsCardTitle}</div>
                 <div
                   style={{ color: tokens.textSecondary }}
                   className="text-[11px]"
                 >
-                  Cairkan pendapatan koin ke Bank / E-Wallet
+                  {t.authorDashboard.withdrawalsCardSubtitle}
                 </div>
               </div>
             </div>
@@ -345,29 +374,29 @@ export default function AuthorDashboardPage() {
         <section className="pop-card p-5 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-display font-extrabold text-base">
-              Karya Saya ({seriesList.length})
+              {t.authorDashboard.mySeriesTitlePrefix} ({seriesList.length})
             </h2>
             <Link
               href="/author/series"
               style={{ color: tokens.accent }}
               className="text-xs font-bold hover:underline"
             >
-              Kelola Semua Karya
+              {t.authorDashboard.manageAllSeriesLink}
             </Link>
           </div>
 
           {isLoading && seriesList.length === 0 ? (
-            <div className="py-8 text-center text-xs">Memuat daftar karya...</div>
+            <div className="py-8 text-center text-xs">{t.authorDashboard.loadingSeries}</div>
           ) : seriesList.length === 0 ? (
             <div className="py-8 text-center space-y-3">
               <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Kamu belum memiliki karya. Yuk buat karya pertamamu sekarang!
+                {t.authorDashboard.emptySeriesText}
               </p>
               <Link
                 href="/author/series"
                 className="pop-btn-primary inline-block px-5 py-2 text-xs"
               >
-                + Buat Karya Pertama
+                {t.authorDashboard.createFirstSeriesBtn}
               </Link>
             </div>
           ) : (
@@ -401,9 +430,11 @@ export default function AuthorDashboardPage() {
                           style={{ color: tokens.textSecondary }}
                           className="text-[11px] flex items-center gap-2.5 mt-0.5"
                         >
-                          <span className="uppercase font-bold">{status}</span>
+                          <span className="uppercase font-bold">
+                            {status === "published" ? t.common.published : status === "draft" ? t.common.draft : status}
+                          </span>
                           <span>•</span>
-                          <span>Tipe: {(s.au_type || "classic").toUpperCase()}</span>
+                          <span>{t.authorDashboard.typeLabel} {(s.au_type || "classic").toUpperCase()}</span>
                         </div>
                       </div>
                     </div>
@@ -413,7 +444,7 @@ export default function AuthorDashboardPage() {
                         href={`/author/series/${s.id}/episodes`}
                         className="pop-btn-primary px-3.5 py-2 text-xs"
                       >
-                        Kelola Episode & Studio
+                        {t.authorDashboard.manageEpisodesAndStudioBtn}
                       </Link>
                     </div>
                   </div>

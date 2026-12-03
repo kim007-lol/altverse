@@ -2,6 +2,8 @@
 
 import { create } from "zustand";
 import { clearAllApiCaches, apiGet } from "./api-client";
+import { getDictionary } from "./i18n";
+import { useLanguageStore } from "./language-store";
 
 export interface AltverseUser {
   id: number;
@@ -19,7 +21,12 @@ export interface AltverseUser {
   lifetime_xp?: number;
   author_tier?: string;
   is_author_pro?: boolean;
+  can_customize_banner?: boolean;
+  can_customize_reader_banner?: boolean;
+  can_customize_author_banner?: boolean;
+  reader_banner_min_level?: number;
   theme_color?: string;
+  language_preference?: "en" | "id" | string;
   social_links?: any;
   [key: string]: any;
 }
@@ -37,9 +44,26 @@ interface AuthState {
     success: boolean;
     message: string;
   }>;
-  logout: () => Promise<void>;
+  logout: (options?: { localOnly?: boolean }) => Promise<void>;
 }
 
+function syncUserLanguage(user: AltverseUser | null | undefined) {
+  try {
+    useLanguageStore?.getState?.()?.setAuthenticated?.(Boolean(user?.id));
+  } catch {
+    // ignore in isolated test VMs
+  }
+  const pref = user?.language_preference;
+  if (pref === "en" || pref === "id") {
+    try {
+      useLanguageStore?.getState?.()?.syncFromUserPreference?.(pref);
+    } catch {
+      // ignore in isolated test VMs
+    }
+  }
+}
+
+let authGeneration = 0;
 export const useAuthStore = create<AuthState>((set, get) => ({
   user: null,
   activeMode: "reader",
@@ -47,11 +71,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isInitialized: false,
 
   setUser: (user) => {
+    authGeneration++;
     const prevId = get().user?.id ?? null;
     const nextId = user?.id ?? null;
-    if (prevId !== nextId) {
+    if (prevId !== nextId || get().user?.role !== user?.role) {
       clearAllApiCaches();
     }
+    syncUserLanguage(user);
     const mode =
       user?.role === "author"
         ? "author"
@@ -69,6 +95,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   hydrateSession: async () => {
+    const generation = authGeneration;
     try {
       const resp = await fetch("/api/auth/session", {
         method: "GET",
@@ -76,7 +103,13 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         cache: "no-store",
       });
       const json = await resp.json().catch(() => null);
+      if (generation !== authGeneration) return;
+      if ((resp.status === 429 || resp.status >= 500) && get().user) {
+        set({ isLoading: false, isInitialized: true });
+        return;
+      }
       const user = json?.data?.user ?? null;
+      syncUserLanguage(user);
       const savedMode =
         typeof window !== "undefined"
           ? (localStorage.getItem("altverse_active_mode") as
@@ -94,6 +127,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
       const prevId = get().user?.id ?? null;
       const nextId = user?.id ?? null;
       if (prevId !== nextId) {
+        authGeneration++;
         clearAllApiCaches();
       }
       set({
@@ -103,6 +137,11 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isInitialized: true,
       });
     } catch {
+      if (generation !== authGeneration) return;
+      if (get().user) {
+        authGeneration++;
+        clearAllApiCaches();
+      }
       set({
         user: null,
         isLoading: false,
@@ -112,33 +151,48 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   refreshProfile: async () => {
+    const generation = authGeneration;
     const res = await apiGet("auth/me", undefined, { forceRefresh: true });
+    if (generation !== authGeneration) return get().user;
     if (res.success && res.data) {
       const u = (res.data.user ?? res.data) as AltverseUser;
-      set({ user: u });
+      get().setUser(u);
       return u;
     }
     return get().user;
   },
 
   switchRole: async (targetRole) => {
+    const generation = authGeneration;
+    const t = getDictionary();
+    const locale = useLanguageStore?.getState?.()?.locale ?? "en";
     try {
       const resp = await fetch("/api/auth/switch-role", {
         method: "POST",
         credentials: "same-origin",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Accept-Language": locale,
+        },
         body: JSON.stringify({ role: targetRole }),
       });
       const json = await resp.json().catch(() => ({
         success: false,
-        message: "Gagal mengubah peran",
+        message: t.nav.switchRoleFailed,
       }));
+      if (generation !== authGeneration) {
+        return {
+          success: false,
+          message: t.nav.sessionChangedReload,
+        };
+      }
       if (!resp.ok || json?.success === false) {
         return {
           success: false,
-          message: json?.message || "Gagal mengubah peran",
+          message: json?.message || t.nav.switchRoleFailed,
         };
       }
+      authGeneration++;
       clearAllApiCaches();
       const updatedUser = json?.data?.user ?? {
         ...get().user,
@@ -153,31 +207,40 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         success: true,
         message:
           targetRole === "author"
-            ? "Berhasil beralih ke Mode Author Studio"
-            : "Berhasil beralih ke Mode Reader",
+            ? t.nav.switchedToAuthorRole
+            : t.nav.switchedToReaderRole,
       };
     } catch {
       return {
         success: false,
-        message: "Gagal menghubungi server saat beralih peran",
+        message: t.nav.switchRoleServerError,
       };
     }
   },
 
-  logout: async () => {
+  logout: async (options) => {
+    const generation = ++authGeneration;
+    const clearLocal = () => {
+      if (generation !== authGeneration) return;
+      authGeneration++;
+      clearAllApiCaches();
+      syncUserLanguage(null);
+      if (typeof window !== "undefined") localStorage.removeItem("altverse_active_mode");
+      set({ user: null, activeMode: "reader" });
+    };
+    if (options?.localOnly) {
+      clearLocal();
+      return;
+    }
     try {
       await fetch("/api/auth/logout", {
         method: "POST",
         credentials: "same-origin",
+        signal: AbortSignal.timeout(8_000),
       });
     } catch {
       // ignore
     }
-    clearAllApiCaches();
-    if (typeof window !== "undefined") {
-      localStorage.removeItem("altverse_active_mode");
-    }
-    set({ user: null, activeMode: "reader" });
+    clearLocal();
   },
 }));
-

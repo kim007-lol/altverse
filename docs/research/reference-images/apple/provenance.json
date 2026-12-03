@@ -1,0 +1,43 @@
+{
+  "researchDate": "2026-11-16",
+  "researchTimezone": "Asia/Jakarta",
+  "purpose": "Visual reference evidence for Altverse virtual iPhone; source images are unmodified.",
+  "images": [
+    {
+      "id": "home-island",
+      "file": "ios27-home-screen-dynamic-island.png",
+      "sourceUrl": "https://ipcdn-web.apple.com/assets/v2/web/a4020aad-5dd1-4aeb-8c99-3c94fe8b823a",
+      "sourcePage": "https://support.apple.com/guide/iphone/iph28f50d10d/27/ios/27",
+      "accessedOn": "2026-11-16",
+      "sha256": "7953a18046f5c03bd346c3e24acf63a1249a02f6923d136e0fec417ab09f34d6",
+      "bytes": 507327,
+      "format": "png",
+      "altered": false,
+      "sourceOwner": "Apple Inc."
+    },
+    {
+      "id": "glass",
+      "file": "ios27-liquid-glass-controls.jpg",
+      "sourceUrl": "https://www.apple.com/v/os/g/images/shared/improvements/design__b82s0uhegkmu_large_2x.jpg",
+      "sourcePage": "https://www.apple.com/os/ios/",
+      "accessedOn": "2026-11-16",
+      "sha256": "0569b3ed65edc48bc857ef73a62f25c5f3283bfe1b73b22c1a385e5dd9708a72",
+      "bytes": 95972,
+      "format": "jpeg",
+      "altered": false,
+      "sourceOwner": "Apple Inc."
+    },
+    {
+      "id": "frame",
+      "file": "ios27-iphone-frame.jpg",
+      "sourceUrl": "https://www.apple.com/v/os/g/images/shared/welcome/hero_iphone__f896dhkmo86e_large_2x.jpg",
+      "sourcePage": "https://www.apple.com/os/ios/",
+      "accessedOn": "2026-11-16",
+      "sha256": "ff0772b75144b0223acadd6607f835b5739914335dce6c1ac4108248c8b8dfaf",
+      "bytes": 59898,
+      "format": "jpeg",
+      "altered": false,
+      "sourceOwner": "Apple Inc."
+    }
+  ]
+}

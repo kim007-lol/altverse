@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ExternalLinkReviewPanel } from "@/components/shared/external-link-review-panel";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
@@ -12,16 +13,19 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
-import { apiErrorMessage } from "@/lib/utils";
+import { ConfirmDeleteDialog, type ConfirmDeletePayload } from "@/components/shared/confirm-delete-dialog";
+import { apiErrorMessage, resolveAdminMediaUrl } from "@/lib/utils";
 import { useDebouncedValue } from "@/lib/use-debounced-value";
-import { Search, EyeOff, Eye, MessageSquare, BookOpen, Info } from "lucide-react";
+import { Search, EyeOff, Eye, MessageSquare, BookOpen, Info, Trash2 } from "lucide-react";
 
 function SeriesCoverThumb({ url, title, large = false }: { url: string | null; title: string; large?: boolean }) {
-  const [failed, setFailed] = useState(false);
+  const resolved = resolveAdminMediaUrl(url);
+  const [failedUrl, setFailedUrl] = useState<string | null>(null);
+  const failed = !resolved || failedUrl === resolved;
   const cls = large
     ? "h-24 w-16 rounded-md object-cover border shrink-0 bg-muted"
     : "h-9 w-7 rounded object-cover border shrink-0 bg-muted";
-  if (!url || failed) {
+  if (failed) {
     return (
       <div className={`${cls} flex items-center justify-center text-[10px] font-medium text-muted-foreground`}>
         AU
@@ -30,7 +34,7 @@ function SeriesCoverThumb({ url, title, large = false }: { url: string | null; t
   }
   return (
     // eslint-disable-next-line @next/next/no-img-element
-    <img src={url} alt={title} className={cls} onError={() => setFailed(true)} />
+    <img src={resolved} alt={title} className={cls} onError={() => setFailedUrl(resolved)} />
   );
 }
 
@@ -80,6 +84,12 @@ export default function ContentPage() {
   const [pendingId, setPendingId] = useState<number | null>(null);
   const [confirmTakedown, setConfirmTakedown] = useState<Series | null>(null);
   const [confirmRestore, setConfirmRestore] = useState<Series | null>(null);
+  const [confirmDeleteSeries, setConfirmDeleteSeries] = useState<Series | null>(null);
+  const [confirmDeleteEpisode, setConfirmDeleteEpisode] = useState<{
+    id: number;
+    title: string;
+    episode_number: number;
+  } | null>(null);
   const [detailSeriesId, setDetailSeriesId] = useState<number | null>(null);
 
   const debouncedSearch = useDebouncedValue(search);
@@ -116,6 +126,8 @@ export default function ContentPage() {
     onSuccess: () => {
       toast.success("Series taken down");
       qc.invalidateQueries({ queryKey: ["admin-content"] });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      qc.invalidateQueries({ queryKey: ["admin-series-detail"] });
       setPendingId(null);
       setConfirmTakedown(null);
     },
@@ -134,6 +146,7 @@ export default function ContentPage() {
     onSuccess: () => {
       toast.success("Series restored");
       qc.invalidateQueries({ queryKey: ["admin-content"] });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-series-detail"] });
       setPendingId(null);
       setConfirmRestore(null);
@@ -145,11 +158,57 @@ export default function ContentPage() {
     },
   });
 
+  const deleteSeriesMut = useMutation({
+    mutationFn: ({ id, confirmation, reason }: { id: number } & ConfirmDeletePayload) => {
+      setPendingId(id);
+      return api.delete(`/admin/content/series/${id}`, {
+        data: { confirmation, reason },
+      });
+    },
+    onSuccess: (_, { id }) => {
+      toast.success("Series dan seluruh episode/media terkait berhasil dihapus permanen");
+      qc.setQueriesData<{ data: Series[] }>({ queryKey: ["admin-content"] }, (old) =>
+        old ? { ...old, data: old.data.filter((item) => item.id !== id) } : old
+      );
+      qc.invalidateQueries({ queryKey: ["admin-content"] });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      qc.invalidateQueries({ queryKey: ["admin-reports"] });
+      qc.invalidateQueries({ queryKey: ["admin-audit"] });
+      if (detailSeriesId === id) setDetailSeriesId(null);
+      setPendingId(null);
+      setConfirmDeleteSeries(null);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Gagal menghapus series permanen"));
+      setPendingId(null);
+    },
+  });
+
+  const deleteEpisodeMut = useMutation({
+    mutationFn: ({ id, confirmation, reason }: { id: number } & ConfirmDeletePayload) =>
+      api.delete(`/admin/content/episodes/${id}`, {
+        data: { confirmation, reason },
+      }),
+    onSuccess: () => {
+      toast.success("Episode berhasil dihapus permanen");
+      qc.invalidateQueries({ queryKey: ["admin-series-detail", detailSeriesId] });
+      qc.invalidateQueries({ queryKey: ["admin-content"] });
+      qc.invalidateQueries({ queryKey: ["admin-overview"] });
+      qc.invalidateQueries({ queryKey: ["admin-reports"] });
+      qc.invalidateQueries({ queryKey: ["admin-audit"] });
+      setConfirmDeleteEpisode(null);
+    },
+    onError: (err) => {
+      toast.error(apiErrorMessage(err, "Gagal menghapus episode permanen"));
+    },
+  });
+
   const series = data?.data ?? [];
 
   return (
     <div className="space-y-4">
       <h1 className="text-2xl font-bold">Content Moderation</h1>
+      <ExternalLinkReviewPanel />
 
       <div className="flex flex-wrap gap-3">
         <div className="relative flex-1 min-w-48">
@@ -309,6 +368,16 @@ export default function ContentPage() {
                                 <EyeOff size={13} /> Takedown
                               </Button>
                             )}
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              className="gap-1 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                              onClick={() => setConfirmDeleteSeries(s)}
+                              disabled={pendingId === s.id}
+                              title="Delete series and all episodes permanently"
+                            >
+                              <Trash2 size={13} /> Delete
+                            </Button>
                           </div>
                         </td>
                       </tr>
@@ -432,6 +501,7 @@ export default function ContentPage() {
                           <th className="px-3 py-2">Harga</th>
                           <th className="px-3 py-2">Halaman</th>
                           <th className="px-3 py-2">Views</th>
+                          <th className="px-3 py-2 text-right">Aksi</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -451,6 +521,23 @@ export default function ContentPage() {
                             </td>
                             <td className="px-3 py-2 font-mono">{ep.pages_count}</td>
                             <td className="px-3 py-2 font-mono">{ep.total_views.toLocaleString()}</td>
+                            <td className="px-3 py-2 text-right">
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="h-7 px-2 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                                onClick={() =>
+                                  setConfirmDeleteEpisode({
+                                    id: ep.id,
+                                    title: ep.title,
+                                    episode_number: ep.episode_number,
+                                  })
+                                }
+                                title={`Hapus Episode #${ep.episode_number}`}
+                              >
+                                <Trash2 size={12} />
+                              </Button>
+                            </td>
                           </tr>
                         ))}
                       </tbody>
@@ -460,13 +547,62 @@ export default function ContentPage() {
               </div>
             </div>
           )}
-          <DialogFooter>
+          <DialogFooter className="flex items-center justify-between sm:justify-between">
+            {detailQ.data?.series ? (
+              <Button
+                variant="destructive"
+                size="sm"
+                className="gap-1.5"
+                onClick={() => setConfirmDeleteSeries(detailQ.data.series)}
+              >
+                <Trash2 size={13} /> Hapus Series Permanen
+              </Button>
+            ) : (
+              <span />
+            )}
             <Button variant="ghost" size="sm" onClick={() => setDetailSeriesId(null)}>
               Tutup
             </Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {confirmDeleteSeries && (
+        <ConfirmDeleteDialog
+          key={`delete-series-${confirmDeleteSeries.id}`}
+          title="Hapus Series Permanen?"
+          targetLabel={`"${confirmDeleteSeries.title}" oleh ${confirmDeleteSeries.author_name}`}
+          consequences={[
+            "Data series beserta seluruh episode, halaman, panel AU Classic, dan script AU Modern.",
+            "Aset media terkait di Cloudflare R2 (cover, banner, halaman, audio, render) yang tidak dipakai karya lain.",
+            "Bookmark, like, komentar, riwayat baca, unlock episode, dan laporan terkait series ini.",
+          ]}
+          confirmLabel="Ya, Hapus Permanen"
+          isPending={deleteSeriesMut.isPending}
+          onClose={() => {
+            if (!deleteSeriesMut.isPending) setConfirmDeleteSeries(null);
+          }}
+          onConfirm={(payload) => deleteSeriesMut.mutateAsync({ id: confirmDeleteSeries.id, ...payload })}
+        />
+      )}
+
+      {confirmDeleteEpisode && (
+        <ConfirmDeleteDialog
+          key={`delete-ep-${confirmDeleteEpisode.id}`}
+          title="Hapus Episode Permanen?"
+          targetLabel={`Episode ${confirmDeleteEpisode.episode_number}: "${confirmDeleteEpisode.title}"`}
+          consequences={[
+            "Data episode beserta halaman/panel, komentar, like, riwayat baca, dan unlock episode ini.",
+            "File media/dokumen AU khusus episode ini di R2.",
+          ]}
+          confirmLabel="Ya, Hapus Episode"
+          isPending={deleteEpisodeMut.isPending}
+          onClose={() => {
+            if (!deleteEpisodeMut.isPending) setConfirmDeleteEpisode(null);
+          }}
+          onConfirm={(payload) => deleteEpisodeMut.mutateAsync({ id: confirmDeleteEpisode.id, ...payload })}
+        />
+      )}
     </div>
   );
 }

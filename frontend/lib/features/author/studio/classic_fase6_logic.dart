@@ -7,6 +7,67 @@ import '../../../core/services/api_service.dart';
 import 'classic_panel_tokens.dart';
 import 'classic_studio_logic.dart';
 
+class ClassicStoryBgPreset {
+  const ClassicStoryBgPreset({
+    required this.id,
+    required this.labelId,
+    required this.labelEn,
+    required this.colors,
+  });
+
+  final String id;
+  final String labelId;
+  final String labelEn;
+  final List<int> colors;
+}
+
+const List<ClassicStoryBgPreset> classicStoryBgPresets = [
+  ClassicStoryBgPreset(
+    id: 'senja',
+    labelId: 'Senja',
+    labelEn: 'Dusk',
+    colors: [0xFF7C2D12, 0xFFD97706, 0xFF1F1221],
+  ),
+  ClassicStoryBgPreset(
+    id: 'fajar',
+    labelId: 'Fajar',
+    labelEn: 'Dawn',
+    colors: [0xFF9A3412, 0xFFEA580C, 0xFFF59E0B],
+  ),
+  ClassicStoryBgPreset(
+    id: 'malam',
+    labelId: 'Malam',
+    labelEn: 'Night',
+    colors: [0xFF0F172A, 0xFF1E293B, 0xFF020617],
+  ),
+  ClassicStoryBgPreset(
+    id: 'laut',
+    labelId: 'Laut',
+    labelEn: 'Ocean',
+    colors: [0xFF0C4A6E, 0xFF0369A1, 0xFF0F172A],
+  ),
+  ClassicStoryBgPreset(
+    id: 'mawar',
+    labelId: 'Mawar',
+    labelEn: 'Rose',
+    colors: [0xFF881337, 0xFFBE123C, 0xFF1F1221],
+  ),
+  ClassicStoryBgPreset(
+    id: 'abu',
+    labelId: 'Abu',
+    labelEn: 'Slate',
+    colors: [0xFF334155, 0xFF1E293B, 0xFF0F172A],
+  ),
+];
+
+ClassicStoryBgPreset resolveClassicStoryBgPreset(dynamic raw) {
+  final norm = (raw ?? '').toString().trim().toLowerCase();
+  for (final p in classicStoryBgPresets) {
+    if (p.id == norm) return p;
+  }
+  return classicStoryBgPresets.first;
+}
+
 class ClassicFase6ModeMeta {
   const ClassicFase6ModeMeta({
     required this.id,
@@ -102,6 +163,7 @@ class ClassicFase6Logic {
     ClassicFase6SkinMeta(id: 'ig_profile', mode: 'profile', label: 'Profil Instagram (Grid & Highlight)', defaultAspectRatio: '4:5'),
     ClassicFase6SkinMeta(id: 'tiktok_profile', mode: 'profile', label: 'Profil TikTok', defaultAspectRatio: '4:5'),
     ClassicFase6SkinMeta(id: 'ig_story', mode: 'story', label: 'Instagram Story + Music Card', defaultAspectRatio: '9:16'),
+    ClassicFase6SkinMeta(id: 'wa_status', mode: 'story', label: 'Status WhatsApp', defaultAspectRatio: '9:16'),
     ClassicFase6SkinMeta(id: 'bereal_dual', mode: 'story', label: 'BeReal Dual Camera', defaultAspectRatio: '9:16'),
     ClassicFase6SkinMeta(id: 'story_views', mode: 'story', label: 'Daftar Penonton Story (Views)', defaultAspectRatio: '9:16'),
     ClassicFase6SkinMeta(id: 'ig_note', mode: 'story_notes', label: 'Instagram Notes Strip', defaultAspectRatio: '4:5'),
@@ -110,6 +172,7 @@ class ClassicFase6Logic {
     ClassicFase6SkinMeta(id: 'ig_live', mode: 'live', label: 'Instagram Live', defaultAspectRatio: '9:16'),
     ClassicFase6SkinMeta(id: 'imessage_inbox', mode: 'inbox', label: 'Kotak Masuk iMessage', defaultAspectRatio: '4:5'),
     ClassicFase6SkinMeta(id: 'ig_inbox', mode: 'inbox', label: 'Kotak Masuk Instagram DM', defaultAspectRatio: '4:5'),
+    ClassicFase6SkinMeta(id: 'x_dm_inbox', mode: 'inbox', label: 'Kotak Masuk DM X', defaultAspectRatio: '4:5'),
     ClassicFase6SkinMeta(id: 'gmail_thread', mode: 'corpo', label: 'Email Thread (Gmail)', defaultAspectRatio: '4:5'),
     ClassicFase6SkinMeta(id: 'teams_work_chat', mode: 'corpo', label: 'Work Chat (Microsoft Teams)', defaultAspectRatio: '4:5'),
   ];
@@ -287,15 +350,22 @@ class ClassicFase6Logic {
             })
         .toList();
 
-    final name = sanitizeText(d['displayName'] ?? 'kaipratama', maxLen: 48);
+    final name = sanitizeText(d['displayName'] ?? d['authorName'] ?? 'kaipratama', maxLen: 48);
+    final rawCaption = d['caption'] ?? d['text'] ?? 'Hujan belum berhenti dari tadi sore.';
+    final rawTime = d['timeAgo'] ?? d['timeText'] ?? '14m';
+    final bgPreset = resolveClassicStoryBgPreset(d['bgPreset']).id;
     return {
       'characterKey': sanitizeText(d['characterKey'], maxLen: 64),
       'displayName': name.isEmpty ? 'kaipratama' : name,
+      'authorName': name.isEmpty ? 'kaipratama' : name,
       'avatarUrl': sanitizeMediaUrl(d['avatarUrl']),
-      'timeAgo': sanitizeText(d['timeAgo'] ?? '14m', maxLen: 24),
+      'timeAgo': sanitizeText(rawTime, maxLen: 24),
+      'timeText': sanitizeText(rawTime, maxLen: 24),
       'mediaUrl': sanitizeMediaUrl(d['mediaUrl']),
       'frontCameraUrl': sanitizeMediaUrl(d['frontCameraUrl']),
-      'caption': sanitizeText(d['caption'] ?? 'Hujan belum berhenti dari tadi sore.', maxLen: 260),
+      'caption': sanitizeText(rawCaption, maxLen: 260),
+      'text': sanitizeText(rawCaption, maxLen: 260),
+      'bgPreset': bgPreset,
       'stickerText': sanitizeText(d['stickerText'], maxLen: 120),
       'musicTitle': sanitizeText(d['musicTitle'] ?? 'Lantas', maxLen: 64),
       'musicArtist': sanitizeText(d['musicArtist'] ?? 'Juicy Luicy', maxLen: 64),
@@ -478,14 +548,23 @@ class ClassicFase6Logic {
         'pinnedText': 'Jangan percaya semua yang kelihatan baik-baik saja di timeline.',
       });
     } else if (mode == 'story') {
+      final isWaStatus = safeSkin == 'wa_status';
+      final defaultCaption = safeSkin == 'bereal_dual'
+          ? 'Terjebak lembur bareng orang yang salah.'
+          : isWaStatus
+              ? 'Kadang yang paling diam justru paling lama nunggu.'
+              : 'Hujan belum berhenti dari tadi sore.';
+      final defaultTime = isWaStatus ? 'Today, 23:12' : '14m';
       doc.addAll({
         'characterKey': first?.charKey ?? '',
         'displayName': p1Name,
+        'authorName': p1Name,
         'avatarUrl': p1Avatar,
-        'timeAgo': '14m',
-        'caption': safeSkin == 'bereal_dual'
-            ? 'Terjebak lembur bareng orang yang salah.'
-            : 'Hujan belum berhenti dari tadi sore.',
+        'timeAgo': defaultTime,
+        'timeText': defaultTime,
+        'caption': defaultCaption,
+        'text': defaultCaption,
+        'bgPreset': isWaStatus ? 'senja' : 'malam',
         'musicTitle': 'Lantas',
         'musicArtist': 'Juicy Luicy',
         'locationTag': 'Sudirman, Jakarta',
@@ -926,6 +1005,8 @@ class ClassicFase6Logic {
     required List<ClassicPromoSlideBytes> slides,
     String watermarkText = ClassicPanelTokens.defaultWatermark,
     List<String> hashtags = const ['AUIndonesia', 'Altverse', 'CeritaFiksi'],
+    bool useCleanFilenames = false,
+    num? episodeNumber,
   }) {
     final archive = Archive();
     final sorted = [...slides]..sort((a, b) => a.index.compareTo(b.index));
@@ -936,7 +1017,15 @@ class ClassicFase6Logic {
           : (s.mimeType.contains('jpeg') || s.mimeType.contains('jpg'))
               ? 'jpg'
               : 'png';
-      final name = 'slide-${s.index.toString().padLeft(2, '0')}.$ext';
+      final name = useCleanFilenames
+          ? buildClassicExportFilename(
+              slideIndex: s.index,
+              episodeNumber: episodeNumber,
+              episodeTitle: episodeTitle,
+              seriesTitle: seriesTitle,
+              ext: ext,
+            )
+          : 'slide-${s.index.toString().padLeft(2, '0')}.$ext';
       archive.addFile(ArchiveFile(name, s.bytes.length, s.bytes));
     }
 

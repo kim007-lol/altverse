@@ -1,3 +1,4 @@
+import 'helpers/test_locale.dart';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,7 +9,13 @@ import 'package:au_reader/features/reader/screens/author_profile_screen.dart';
 import 'package:au_reader/features/reader/screens/following_screen.dart';
 import 'package:au_reader/features/reader/screens/reader_profile_screen.dart';
 import 'package:au_reader/features/reader/screens/series_detail_screen.dart';
+import 'package:au_reader/features/reader/screens/design_theme_screen.dart';
+import 'package:au_reader/features/reader/screens/theme_color_screen.dart';
+import 'package:au_reader/features/shared/screens/settings_screen.dart';
+import 'package:au_reader/features/shared/providers/notification_provider.dart';
+import 'package:au_reader/shared/widgets/master_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -55,15 +62,61 @@ class _StubAuthApi implements AuthApi {
   void connectRealtime() {}
 }
 
+Map<String, dynamic> _flatReaderProfile() => {
+  'id': 21,
+  'name': 'Pembaca Kontrak Flat',
+  'username': null,
+  'avatar_url': null,
+  'banner_url': null,
+  'bio': null,
+  'social_links': null,
+  'level': 1,
+  'xp': 10,
+  'exp_points': 10,
+  'lifetime_xp': 10,
+  'xp_in_level': 10,
+  'xp_needed': 100,
+  'following_count': 0,
+  'bookmarks_count': 0,
+  'unlocked_count': 0,
+  'badges': <dynamic>[],
+  'following_authors': <dynamic>[],
+  'is_self': true,
+  'joined_at': '2026-11-20T09:48:58Z',
+};
+
 void main() {
+  setUp(() {
+    HttpOverrides.global = null;
+    setIndonesianTestPreferences();
+  });
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  setUpAll(() async {
+    for (final font in <String, List<String>>{
+      'PlusJakartaSans': [
+        'PlusJakartaSans-Regular.ttf',
+        'PlusJakartaSans-Bold.ttf',
+      ],
+      'Inter': ['Inter-Regular.ttf', 'Inter-Bold.ttf'],
+      'Fraunces': ['Fraunces-Bold.ttf'],
+      'SpaceGrotesk': ['SpaceGrotesk-Bold.ttf'],
+      'BricolageGrotesque': ['BricolageGrotesque-Bold.ttf'],
+    }.entries) {
+      final loader = FontLoader(font.key);
+      for (final asset in font.value) {
+        loader.addFont(rootBundle.load('assets/fonts/$asset'));
+      }
+      await loader.load();
+    }
+  });
 
   late HttpServer server;
   late Future<void> Function(HttpRequest req, String body) handler;
 
   setUp(() async {
     HttpOverrides.global = null;
-    SharedPreferences.setMockInitialValues({});
+    SharedPreferences.setMockInitialValues({'pref_language_code': 'id', });
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     dotenv.testLoad(
       fileInput: 'API_BASE_URL=http://127.0.0.1:${server.port}/api/v1',
@@ -110,18 +163,25 @@ void main() {
     return auth;
   }
 
-  Widget wrapApp(WidgetTester tester, AuthProvider auth, Widget child) {
-    tester.view.physicalSize = const Size(1000, 1800);
+  Widget wrapApp(
+    WidgetTester tester,
+    AuthProvider auth,
+    Widget child, {
+    AppThemePreset preset = AppThemePreset.popPanel,
+    Brightness brightness = Brightness.light,
+    Size size = const Size(1000, 1800),
+  }) {
+    tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1;
     addTearDown(tester.view.resetPhysicalSize);
     addTearDown(tester.view.resetDevicePixelRatio);
     return ChangeNotifierProvider<AuthProvider>.value(
       value: auth,
       child: MaterialApp(
-        theme: AppTheme.buildTheme(
-          preset: AppThemePreset.popPanel,
-          brightness: Brightness.light,
-        ),
+        locale: indonesianTestLocale,
+        supportedLocales: testSupportedLocales,
+        localizationsDelegates: testLocalizationsDelegates,
+        theme: AppTheme.buildTheme(preset: preset, brightness: brightness),
         home: child,
       ),
     );
@@ -164,9 +224,9 @@ void main() {
     await waitFor(tester, () => find.text('Aria Author').evaluate().isNotEmpty);
 
     expect(find.text('Kreator Diikuti'), findsOneWidget);
-    expect(find.text('Unfollow'), findsOneWidget);
+    expect(find.text('Berhenti Mengikuti'), findsOneWidget);
 
-    await tester.tap(find.text('Unfollow'));
+    await tester.tap(find.text('Berhenti Mengikuti'));
     await waitFor(tester, () => toggledFollow);
     await waitFor(
       tester,
@@ -209,7 +269,10 @@ void main() {
     });
 
     await tester.pumpWidget(wrapApp(tester, auth, const FollowingScreen()));
-    await waitFor(tester, () => find.text('Rina Pembaca').evaluate().isNotEmpty);
+    await waitFor(
+      tester,
+      () => find.text('Rina Pembaca').evaluate().isNotEmpty,
+    );
 
     expect(find.text('Followers Author'), findsOneWidget);
     expect(find.text('Lv.4'), findsOneWidget);
@@ -266,7 +329,7 @@ void main() {
     );
     await waitFor(tester, () => find.text('Kreator Dua').evaluate().isNotEmpty);
 
-    expect(find.text('Follow'), findsNothing);
+    expect(find.text('Ikuti'), findsNothing);
     expect(find.text('Mode Author tidak bisa Follow'), findsOneWidget);
     expect(find.text('Tip'), findsOneWidget);
   });
@@ -310,7 +373,7 @@ void main() {
       () => find.text('Kreator Empat').evaluate().isNotEmpty,
     );
 
-    expect(find.text('Follow'), findsOneWidget);
+    expect(find.text('Ikuti'), findsOneWidget);
     expect(find.text('Mode Author tidak bisa Follow'), findsNothing);
   });
 
@@ -353,9 +416,265 @@ void main() {
       () => find.text('Pen Name Saya').evaluate().isNotEmpty,
     );
 
-    expect(find.text('Edit Profile'), findsOneWidget);
+    expect(find.text('Ubah Profil'), findsOneWidget);
     expect(find.text('Lihat & Kelola Followers (5)'), findsOneWidget);
+    for (final label in ['Pusat Bantuan', 'Laporan Saya']) {
+      final shortcut = find.text(label);
+      expect(shortcut, findsOneWidget);
+      final tile = tester.widget<ListTile>(find.ancestor(of: shortcut, matching: find.byType(ListTile)));
+      tile.onTap!();
+      await tester.pump();
+      if (label == 'Laporan Saya') {
+        await waitFor(tester, () => find.text('Belum ada laporan terkirim').evaluate().isNotEmpty);
+      } else {
+        await tester.pumpAndSettle();
+        expect(find.text('Pusat Bantuan'), findsOneWidget);
+      }
+      Navigator.of(tester.element(find.byType(Scaffold).last)).pop();
+      await tester.pumpAndSettle();
+    }
   });
+
+  testWidgets(
+    'ReaderProfileScreen renders flat numeric XP and nullable profile fields',
+    (tester) async {
+      handler = (req, _) async {
+        await writeJson(req, _flatReaderProfile());
+      };
+      final auth = await buildSignedInProvider({
+        'id': 21,
+        'role': 'reader',
+        'name': 'Pembaca Kontrak Flat',
+        'coins': 0,
+      });
+
+      await tester.pumpWidget(
+        wrapApp(tester, auth, const ReaderProfileScreen(userId: 21)),
+      );
+      await waitFor(
+        tester,
+        () => find.text('Pembaca Kontrak Flat').evaluate().isNotEmpty,
+      );
+
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(find.text('Profil Saya'), findsOneWidget);
+      expect(find.text('Ubah Profil'), findsOneWidget);
+      expect(find.textContaining('10 / 100 XP'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator).first,
+            )
+            .value,
+        closeTo(0.1, 0.0001),
+      );
+    },
+  );
+
+  for (final preset in AppThemePreset.values) {
+    for (final brightness in Brightness.values) {
+      testWidgets(
+        'Profile and related pages render on phone ${preset.name} ${brightness.name}',
+        (tester) async {
+          handler = (req, _) async {
+            await writeJson(
+              req,
+              req.uri.path.endsWith('/reader/profile/21')
+                  ? _flatReaderProfile()
+                  : <String, dynamic>{},
+            );
+          };
+          final auth = await buildSignedInProvider({
+            ..._flatReaderProfile(),
+            'role': 'reader',
+            'coins': 0,
+          });
+          Widget app(Widget screen) => wrapApp(
+            tester,
+            auth,
+            screen,
+            preset: preset,
+            brightness: brightness,
+            size: const Size(390, 844),
+          );
+
+          await tester.pumpWidget(app(const ReaderProfileScreen(userId: 21)));
+          await waitFor(
+            tester,
+            () => find.text('Pembaca Kontrak Flat').evaluate().isNotEmpty,
+          );
+          expect(tester.takeException(), isNull);
+          expect(find.byType(ErrorWidget), findsNothing);
+
+          for (final page in <(Widget, String)>[
+            (const SettingsScreen(), 'Pengaturan'),
+            (const DesignThemeScreen(), 'Tema Desain'),
+            (const ThemeColorScreen(), 'Tema Aplikasi'),
+          ]) {
+            await tester.pumpWidget(app(page.$1));
+            if (page.$1 is SettingsScreen) {
+              await waitFor(tester, () =>
+                  find.text('Preferensi notifikasi belum dapat dimuat.').evaluate().isNotEmpty);
+            }
+            await tester.runAsync(
+              () => Future<void>.delayed(const Duration(milliseconds: 40)),
+            );
+            await tester.pumpAndSettle();
+            expect(tester.takeException(), isNull, reason: page.$2);
+            expect(find.byType(ErrorWidget), findsNothing, reason: page.$2);
+            expect(find.text(page.$2), findsWidgets);
+          }
+        },
+      );
+    }
+  }
+
+  for (final legacy in [false, true]) {
+    testWidgets(
+      'Full-page public profile supports ${legacy ? 'legacy XP object' : 'flat numeric XP'}',
+      (tester) async {
+        handler = (req, _) async {
+          await writeJson(req, {
+            ..._flatReaderProfile(),
+            'is_self': false,
+            if (legacy)
+              'xp': {'level': 3, 'current_xp': 70, 'next_level_xp': 200},
+          });
+        };
+        final auth = await buildSignedInProvider({
+          'id': 1,
+          'role': 'reader',
+          'name': 'Viewer Reader',
+        });
+        await tester.pumpWidget(
+          wrapApp(
+            tester,
+            auth,
+            const ReaderProfileScreen(userId: 21),
+            size: const Size(390, 844),
+          ),
+        );
+        await waitFor(
+          tester,
+          () => find.text('Pembaca Kontrak Flat').evaluate().isNotEmpty,
+        );
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ErrorWidget), findsNothing);
+        expect(find.text('Ubah Profil'), findsNothing);
+        expect(
+          find.textContaining(legacy ? '70 / 200 XP' : '10 / 100 XP'),
+          findsOneWidget,
+        );
+        expect(find.text(legacy ? 'Level 3' : 'Level 1'), findsOneWidget);
+        expect(
+          tester
+              .widget<LinearProgressIndicator>(
+                find.byType(LinearProgressIndicator).first,
+              )
+              .value,
+          closeTo(legacy ? 0.35 : 0.1, 0.0001),
+        );
+      },
+    );
+  }
+
+  testWidgets(
+    'Profile tab and cached return keep content visible in reader shell',
+    (tester) async {
+      handler = (req, _) async {
+        await writeJson(
+          req,
+          req.uri.path.endsWith('/reader/profile/21')
+              ? _flatReaderProfile()
+              : <String, dynamic>{},
+        );
+      };
+      final auth = await buildSignedInProvider({
+        ..._flatReaderProfile(),
+        'role': 'reader',
+        'coins': 0,
+      });
+      await tester.pumpWidget(
+        wrapApp(
+          tester,
+          auth,
+          ChangeNotifierProvider(
+            create: (_) => NotificationProvider(),
+            child: const MasterScreen(role: 'reader'),
+          ),
+          size: const Size(390, 844),
+        ),
+      );
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await waitFor(
+        tester,
+        () => find.text('Profil Saya').evaluate().isNotEmpty,
+      );
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+      expect(find.text('Profil'), findsOneWidget);
+      expect(
+        tester.widget<IndexedStack>(find.byType(IndexedStack).first).index,
+        4,
+      );
+
+      await tester.tap(find.byIcon(Icons.home_outlined));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.person_outline_rounded));
+      await tester.pumpAndSettle();
+      expect(find.text('Profil Saya'), findsOneWidget);
+      expect(find.textContaining('10 / 100 XP'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(find.byType(ErrorWidget), findsNothing);
+    },
+  );
+
+  for (final role in ['reader', 'author']) {
+    for (final socialJson in ['[]', 'null', '123']) {
+      testWidgets('Profile edit accepts $role social JSON $socialJson', (
+        tester,
+      ) async {
+        final user = {
+          ..._flatReaderProfile(),
+          'role': role,
+          'has_author_profile': role == 'author',
+          'social_links': socialJson,
+          'author_social_links': socialJson,
+        };
+        handler = (req, _) async {
+          await writeJson(
+            req,
+            role == 'reader'
+                ? user
+                : {
+                    'author': user,
+                    'is_self': true,
+                    'series': <dynamic>[],
+                    'top_supporters': <dynamic>[],
+                  },
+          );
+        };
+        final auth = await buildSignedInProvider(user);
+        final label = role == 'reader' ? 'Ubah Profil' : 'Ubah Profil';
+        await tester.pumpWidget(
+          wrapApp(
+            tester,
+            auth,
+            role == 'reader'
+                ? const ReaderProfileScreen(userId: 21)
+                : const AuthorProfileScreen(authorId: 21),
+          ),
+        );
+        await waitFor(tester, () => find.text(label).evaluate().isNotEmpty);
+        await tester.tap(find.text(label));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        expect(find.byType(ErrorWidget), findsNothing);
+        expect(find.byType(BottomSheet), findsOneWidget);
+      });
+    }
+  }
 
   testWidgets(
     'Public ReaderProfileScreen hides Follow button and shows reader showcases',
@@ -406,14 +725,14 @@ void main() {
         () => find.text('Kim QC5 Reader').evaluate().isNotEmpty,
       );
 
-      expect(find.text('Follow'), findsNothing);
+      expect(find.text('Ikuti'), findsNothing);
       expect(find.text('3'), findsOneWidget);
       expect(find.text('7'), findsOneWidget);
       expect(find.text('4'), findsOneWidget);
       expect(find.text('Lihat Profil Kreator'), findsOneWidget);
       expect(find.text('Kreator yang Diikuti'), findsOneWidget);
       expect(find.text('Aria Author'), findsOneWidget);
-      expect(find.text('Achievements & Badges'), findsOneWidget);
+      expect(find.text('Pencapaian & Lencana'), findsOneWidget);
     },
   );
 
@@ -465,10 +784,7 @@ void main() {
                 'url': 'https://tiktok.com/@kimreader',
                 'is_visible': true,
               },
-              'twitter': {
-                'url': 'https://x.com/kimreader',
-                'is_visible': true,
-              },
+              'twitter': {'url': 'https://x.com/kimreader', 'is_visible': true},
               'instagram': {
                 'url': 'https://instagram.com/kimreader_hidden',
                 'is_visible': false,
@@ -534,7 +850,8 @@ void main() {
           await writeJson(req, {
             'id': 88,
             'title': 'AU Klasik Referensi Wattpad',
-            'synopsis': 'Sinopsis seri AU Classic dengan tautan ke cerita Wattpad.',
+            'synopsis':
+                'Sinopsis seri AU Classic dengan tautan ke cerita Wattpad.',
             'au_type': 'classic',
             'status': 'ongoing',
             'source_url': 'https://www.wattpad.com/story/88888888-au-klasik',
@@ -558,10 +875,7 @@ void main() {
             'au_type': 'classic',
             'status': 'ongoing',
             'source_url': null,
-            'author': {
-              'id': 12,
-              'name': 'Author Wattpad',
-            },
+            'author': {'id': 12, 'name': 'Author Wattpad'},
             'episodes': <dynamic>[],
           });
           return;

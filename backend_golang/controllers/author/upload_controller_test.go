@@ -244,6 +244,35 @@ func TestDeletePageDoesNotAccessObjectStorage(t *testing.T) {
 	t.Fatal("DeletePage method not found")
 }
 
+func TestLegacyPageMutationsUseNativePanelWriters(t *testing.T) {
+	_, current, _, _ := runtime.Caller(0)
+	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(filepath.Dir(current), "upload_controller.go"), nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || (fn.Name.Name != "DeletePage" && fn.Name.Name != "ReorderPages") {
+			continue
+		}
+		native := false
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if sel, ok := n.(*ast.SelectorExpr); ok {
+				if sel.Sel.Name == "Transaction" {
+					t.Errorf("%s maintains an independent page-first transaction", fn.Name.Name)
+				}
+				if sel.Sel.Name == "DeletePanel" || sel.Sel.Name == "ReorderPanels" {
+					native = true
+				}
+			}
+			return true
+		})
+		if !native {
+			t.Errorf("%s bypasses native parent-first panel writer", fn.Name.Name)
+		}
+	}
+}
+
 // Payload GET limits harus selaras dengan policy yang ditegakkan server:
 // byte ingest = stored cap x IngestFactor, field byte terisi (bukan null),
 // dan field mb mengikuti platformsettings.

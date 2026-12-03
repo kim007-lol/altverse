@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"aureader/backend/pkg/r2"
 	"github.com/gin-gonic/gin"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -165,11 +166,39 @@ func topUpTestDB(t *testing.T, steps ...topUpSQLStep) *gorm.DB {
 func topUpSelectStep(status, order string, coins int64) topUpSQLStep {
 	return topUpSQLStep{
 		kind:    "QUERY",
-		sql:     `SELECT * FROM "trx_top_ups" WHERE id = $1 ORDER BY "trx_top_ups"."id" LIMIT $2`,
+		sql:     `SELECT * FROM "trx_top_ups" WHERE id = $1 ORDER BY "trx_top_ups"."id" LIMIT $2 FOR UPDATE`,
 		args:    []any{int64(17), int64(1)},
-		columns: []string{"id", "user_id", "coins_requested", "amount_idr", "midtrans_order_id", "status"},
-		values:  [][]driver.Value{{int64(17), int64(42), coins, float64(15000), order, status}},
+		columns: []string{"id", "user_id", "coins_requested", "amount_idr", "midtrans_order_id", "status", "payment_url"},
+		values:  [][]driver.Value{{int64(17), int64(42), coins, float64(15000), order, status, "proofs/receipt.webp"}},
 	}
+}
+
+func topUpProofStorage(t *testing.T, missing bool) *r2.Client {
+	status := http.StatusOK
+	if missing {
+		status = http.StatusNotFound
+	}
+	return topUpProofStorageReply(t, status, "image/webp", "100")
+}
+
+func topUpProofStorageReply(t *testing.T, status int, contentType, size string) *r2.Client {
+	t.Helper()
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodHead || req.URL.Path != "/test/proofs/receipt.webp" {
+			t.Errorf("unexpected object verification request: %s %s", req.Method, req.URL.Path)
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Length", size)
+		w.WriteHeader(status)
+	}))
+	t.Cleanup(server.Close)
+	client, err := r2.New(r2.Config{Endpoint: server.URL, AccessKey: "local-test", SecretKey: "local-test", Bucket: "test", PublicURL: "https://cdn.example.test"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return client
 }
 
 func topUpDecisionStep(approved bool) topUpSQLStep {
@@ -197,6 +226,10 @@ func topUpLedgerStep(order string, coins int64, description string) topUpSQLStep
 }
 
 func runTopUpDecision(t *testing.T, db *gorm.DB, approved bool, wantCode int, wantStatus string) {
+	runTopUpDecisionWithStorage(t, db, approved, wantCode, wantStatus, topUpProofStorage(t, false))
+}
+
+func runTopUpDecisionWithStorage(t *testing.T, db *gorm.DB, approved bool, wantCode int, wantStatus string, storage *r2.Client) {
 	t.Helper()
 	gin.SetMode(gin.TestMode)
 	w := httptest.NewRecorder()
@@ -206,7 +239,7 @@ func runTopUpDecision(t *testing.T, db *gorm.DB, approved bool, wantCode int, wa
 	c.Request = httptest.NewRequest(http.MethodPost, "/admin/topups/17/process", strings.NewReader(fmt.Sprintf(`{"approved":%t}`, approved)))
 	c.Request.Header.Set("Content-Type", "application/json")
 	// A nil notification service prevents asynchronous external side effects.
-	NewCoinController(db, nil).ProcessTopUp(c)
+	NewCoinController(db, nil).WithStorage(storage).ProcessTopUp(c)
 	if w.Code != wantCode {
 		t.Fatalf("HTTP %d, want %d: %s", w.Code, wantCode, w.Body.String())
 	}
@@ -228,15 +261,65 @@ func runTopUpDecision(t *testing.T, db *gorm.DB, approved bool, wantCode int, wa
 	}
 }
 
+func TestProcessTopUpRequiresUploadedProofBeforeCoinOrProMutation(t *testing.T) {
+	for _, order := range []string{"COIN-17", "PRO-17"} {
+		for _, proof := range []any{nil, "", "https://checkout.example.test/order/17", "https://untrusted.example.test/proofs/receipt.webp", "r2://proofs/../receipt.webp"} {
+			t.Run(fmt.Sprintf("%s/%v", order, proof), func(t *testing.T) {
+				selected := topUpSelectStep("pending", order, 150)
+				selected.values[0][6] = proof
+				db := topUpTestDB(t, topUpSQLStep{kind: "BEGIN"}, selected, topUpSQLStep{kind: "ROLLBACK"})
+				// Any success transition, coin/Pro mutation, or ledger insert is
+				// unexpected SQL and fails this test before returning success.
+				runTopUpDecision(t, db, true, http.StatusUnprocessableEntity, "")
+			})
+		}
+	}
+}
+
+func TestProcessTopUpRejectionDoesNotRequireProof(t *testing.T) {
+	selected := topUpSelectStep("pending", "COIN-17", 150)
+	selected.values[0][6] = nil
+	db := topUpTestDB(t, topUpSQLStep{kind: "BEGIN"}, selected, topUpDecisionStep(false), topUpSQLStep{kind: "COMMIT"})
+	runTopUpDecision(t, db, false, http.StatusOK, "failed")
+}
+
+func TestProcessTopUpAcceptsTrustedUploadedProofNamespace(t *testing.T) {
+	for _, proof := range []string{"proofs/receipt.webp", "r2://proofs/receipt.webp", "https://cdn.example.test/proofs/receipt.webp"} {
+		t.Run(proof, func(t *testing.T) {
+			selected := topUpSelectStep("pending", "COIN-17", 150)
+			selected.values[0][6] = proof
+			db := topUpTestDB(t, topUpSQLStep{kind: "BEGIN"}, selected, topUpDecisionStep(true), topUpCoinStep(), topUpLedgerStep("COIN-17", 150, "Top-up QRIS disetujui admin (#COIN-17)"), topUpSQLStep{kind: "COMMIT"})
+			runTopUpDecision(t, db, true, http.StatusOK, "success")
+		})
+	}
+}
+
+func TestProcessTopUpRequiresExistingImageProof(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		status            int
+		contentType, size string
+		want              int
+	}{
+		{"missing object", http.StatusNotFound, "image/webp", "0", http.StatusUnprocessableEntity},
+		{"empty image", http.StatusOK, "image/webp", "0", http.StatusUnprocessableEntity},
+		{"not an image", http.StatusOK, "text/html", "100", http.StatusUnprocessableEntity},
+		{"storage unavailable", http.StatusForbidden, "text/plain", "0", http.StatusServiceUnavailable},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			db := topUpTestDB(t, topUpSQLStep{kind: "BEGIN"}, topUpSelectStep("pending", "PRO-17", 30), topUpSQLStep{kind: "ROLLBACK"})
+			runTopUpDecisionWithStorage(t, db, true, tc.want, "", topUpProofStorageReply(t, tc.status, tc.contentType, tc.size))
+		})
+	}
+}
+
 func TestProcessTopUpCoinApprovalAndDuplicate(t *testing.T) {
 	// The scripted second UPDATE affects zero rows. Any second balance update
 	// or ledger insert is unexpected SQL and fails, even if HTTP remains 409.
-	repeated := topUpDecisionStep(true)
-	repeated.affected = 0
 	db := topUpTestDB(t,
 		topUpSQLStep{kind: "BEGIN"}, topUpSelectStep("pending", "COIN-17", 150), topUpDecisionStep(true),
 		topUpCoinStep(), topUpLedgerStep("COIN-17", 150, "Top-up QRIS disetujui admin (#COIN-17)"), topUpSQLStep{kind: "COMMIT"},
-		topUpSQLStep{kind: "BEGIN"}, topUpSelectStep("success", "COIN-17", 150), repeated, topUpSQLStep{kind: "ROLLBACK"})
+		topUpSQLStep{kind: "BEGIN"}, topUpSelectStep("success", "COIN-17", 150), topUpSQLStep{kind: "ROLLBACK"})
 	runTopUpDecision(t, db, true, http.StatusOK, "success")
 	runTopUpDecision(t, db, true, http.StatusConflict, "")
 }

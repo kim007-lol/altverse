@@ -1,4 +1,5 @@
 import 'package:au_reader/core/theme/app_theme.dart';
+import 'package:au_reader/features/author/studio/classic_studio_logic.dart';
 import 'package:au_reader/features/author/widgets/au_reorder.dart';
 import 'package:au_reader/features/reader/widgets/modern_phone_player.dart';
 import 'package:flutter/material.dart';
@@ -92,5 +93,36 @@ void main() {
     expect(find.textContaining('Laras: Hujan lagi malam ini'), findsOneWidget);
     expect(find.textContaining('Hati-hati di jalan!'), findsOneWidget);
     expect(find.text('3 panggilan tak terjawab'), findsOneWidget);
+  });
+
+  test('ClassicStudioLogic.moveChatMessage reorders messages cleanly and preserves bubbleColor', () {
+    final doc = {
+      'messages': [
+        {'id': 'm1', 'text': 'satu', 'isMe': false},
+        {'id': 'm2', 'text': 'dua', 'isMe': true, 'bubbleColor': 'green'},
+        {'id': 'm3', 'text': 'tiga', 'isMe': false},
+      ],
+    };
+    final movedUp = ClassicStudioLogic.moveChatMessage(doc, 1, 0);
+    final msgs = (movedUp['messages'] as List).cast<Map>();
+    expect(msgs.map((m) => m['id']).toList(), ['m2', 'm1', 'm3']);
+    final parsed = ClassicChatMessage.fromMap(msgs[0].cast<String, dynamic>());
+    expect(parsed.bubbleColor, 'green');
+    expect(parsed.toMap()['bubbleColor'], 'green');
+
+    final outOfRange = ClassicStudioLogic.moveChatMessage(doc, 0, 5);
+    expect(
+      ((outOfRange['messages'] as List).cast<Map>()).map((m) => m['id']).toList(),
+      ['m1', 'm2', 'm3'],
+    );
+  });
+
+  test('ClassicStudioLogic.createStarterPostPanel separates date/time and avoids demo 418 count', () {
+    final panel = ClassicStudioLogic.createStarterPostPanel(const []);
+    final doc = (panel['doc_json'] as Map).cast<String, dynamic>();
+    expect(doc['time'], '21:15');
+    expect(doc['date'], 'Hari ini');
+    final metrics = (doc['metrics'] as Map).cast<String, dynamic>();
+    expect(metrics['comments'], 42);
   });
 }

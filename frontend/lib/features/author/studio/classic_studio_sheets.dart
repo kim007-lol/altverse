@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/services/image_service.dart';
+import 'classic_fase6_logic.dart';
 import 'classic_studio_logic.dart';
 
 Future<ClassicCastMember?> showClassicCastEditorSheet(
@@ -28,6 +30,8 @@ class _ClassicCastEditorSheetState extends State<_ClassicCastEditorSheet> {
   late final TextEditingController _handleCtrl;
   late String _colorHex;
   late String _verified;
+  late String _avatarUrl;
+  bool _uploadingAvatar = false;
 
   @override
   void initState() {
@@ -36,6 +40,7 @@ class _ClassicCastEditorSheetState extends State<_ClassicCastEditorSheet> {
     _handleCtrl = TextEditingController(text: widget.existing?.handle ?? '');
     _colorHex = widget.existing?.avatarColor ?? '#6366F1';
     _verified = widget.existing?.verifiedTier ?? 'none';
+    _avatarUrl = widget.existing?.avatarUrl ?? '';
   }
 
   @override
@@ -133,6 +138,60 @@ class _ClassicCastEditorSheetState extends State<_ClassicCastEditorSheet> {
               if (v != null) setState(() => _verified = v);
             },
           ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              if (_avatarUrl.isNotEmpty) ...[
+                ClipOval(
+                  child: Image.network(
+                    ClassicFase6Logic.resolveDisplayMediaUrl(_avatarUrl),
+                    width: 40,
+                    height: 40,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      width: 40,
+                      height: 40,
+                      child: Icon(Icons.person_outline, color: Colors.white54),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+              ],
+              Expanded(
+                child: OutlinedButton.icon(
+                  onPressed: _uploadingAvatar
+                      ? null
+                      : () async {
+                          setState(() => _uploadingAvatar = true);
+                          try {
+                            final url = await ImageService.pickAndUploadToR2();
+                            if (url != null && url.isNotEmpty && mounted) {
+                              setState(() => _avatarUrl = url);
+                            }
+                          } finally {
+                            if (mounted) setState(() => _uploadingAvatar = false);
+                          }
+                        },
+                  icon: Icon(
+                    _uploadingAvatar ? Icons.hourglass_top : Icons.photo_camera_outlined,
+                    size: 16,
+                  ),
+                  label: Text(
+                    _uploadingAvatar
+                        ? 'Mengunggah...'
+                        : (_avatarUrl.isEmpty ? 'Unggah Foto Profil' : 'Ganti Foto'),
+                  ),
+                ),
+              ),
+              if (_avatarUrl.isNotEmpty) ...[
+                const SizedBox(width: 6),
+                TextButton(
+                  onPressed: () => setState(() => _avatarUrl = ''),
+                  child: const Text('Hapus Foto', style: TextStyle(color: Colors.redAccent)),
+                ),
+              ],
+            ],
+          ),
           const SizedBox(height: 14),
           FilledButton(
             onPressed: () {
@@ -153,7 +212,7 @@ class _ClassicCastEditorSheetState extends State<_ClassicCastEditorSheet> {
                   avatarColor: _colorHex,
                   roleColor: _colorHex,
                   verifiedTier: _verified,
-                  avatarUrl: widget.existing?.avatarUrl ?? '',
+                  avatarUrl: _avatarUrl,
                 ),
               );
             },
@@ -298,18 +357,47 @@ class _ClassicOutlinePasteSheetState extends State<_ClassicOutlinePasteSheet> {
   }
 }
 
+class ClassicMessageEditResult {
+  const ClassicMessageEditResult({
+    required this.text,
+    required this.bubbleColor,
+    required this.time,
+  });
+
+  final String text;
+  final String bubbleColor;
+  final String time;
+}
+
 Future<String?> showClassicEditMessageSheet(
   BuildContext context, {
   required int blockNumber,
   required String initialText,
+}) async {
+  final res = await showClassicEditMessageWithOptionsSheet(
+    context,
+    blockNumber: blockNumber,
+    initialText: initialText,
+  );
+  return res?.text;
+}
+
+Future<ClassicMessageEditResult?> showClassicEditMessageWithOptionsSheet(
+  BuildContext context, {
+  required int blockNumber,
+  required String initialText,
+  String initialBubbleColor = 'auto',
+  String initialTime = '21:15',
 }) {
-  return showModalBottomSheet<String>(
+  return showModalBottomSheet<ClassicMessageEditResult>(
     context: context,
     isScrollControlled: true,
     backgroundColor: const Color(0xFF151822),
     builder: (ctx) => _ClassicEditMessageSheet(
       blockNumber: blockNumber,
       initialText: initialText,
+      initialBubbleColor: initialBubbleColor,
+      initialTime: initialTime,
     ),
   );
 }
@@ -318,10 +406,14 @@ class _ClassicEditMessageSheet extends StatefulWidget {
   const _ClassicEditMessageSheet({
     required this.blockNumber,
     required this.initialText,
+    required this.initialBubbleColor,
+    required this.initialTime,
   });
 
   final int blockNumber;
   final String initialText;
+  final String initialBubbleColor;
+  final String initialTime;
 
   @override
   State<_ClassicEditMessageSheet> createState() =>
@@ -330,16 +422,21 @@ class _ClassicEditMessageSheet extends StatefulWidget {
 
 class _ClassicEditMessageSheetState extends State<_ClassicEditMessageSheet> {
   late final TextEditingController _editCtrl;
+  late final TextEditingController _timeCtrl;
+  late String _bubbleColor;
 
   @override
   void initState() {
     super.initState();
     _editCtrl = TextEditingController(text: widget.initialText);
+    _timeCtrl = TextEditingController(text: widget.initialTime);
+    _bubbleColor = widget.initialBubbleColor;
   }
 
   @override
   void dispose() {
     _editCtrl.dispose();
+    _timeCtrl.dispose();
     super.dispose();
   }
 
@@ -369,11 +466,65 @@ class _ClassicEditMessageSheetState extends State<_ClassicEditMessageSheet> {
             controller: _editCtrl,
             maxLines: 3,
             style: const TextStyle(color: Colors.white),
-            decoration: const InputDecoration(border: OutlineInputBorder()),
+            decoration: const InputDecoration(
+              labelText: 'Isi Pesan',
+              labelStyle: TextStyle(color: Colors.white70),
+              border: OutlineInputBorder(),
+            ),
+          ),
+          const SizedBox(height: 10),
+          Row(
+            children: [
+              Expanded(
+                child: DropdownButtonFormField<String>(
+                  initialValue: _bubbleColor,
+                  dropdownColor: const Color(0xFF1C202B),
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: const InputDecoration(
+                    labelText: 'Warna Bubble',
+                    labelStyle: TextStyle(color: Colors.white70),
+                    border: OutlineInputBorder(),
+                  ),
+                  items: const [
+                    DropdownMenuItem(value: 'auto', child: Text('Auto')),
+                    DropdownMenuItem(value: 'blue', child: Text('Biru (iMessage)')),
+                    DropdownMenuItem(value: 'green', child: Text('Hijau (SMS/WA)')),
+                    DropdownMenuItem(value: 'gray', child: Text('Abu-abu (Terima)')),
+                  ],
+                  onChanged: (v) {
+                    if (v != null) setState(() => _bubbleColor = v);
+                  },
+                ),
+              ),
+              const SizedBox(width: 8),
+              SizedBox(
+                width: 96,
+                child: TextField(
+                  controller: _timeCtrl,
+                  style: const TextStyle(color: Colors.white, fontSize: 13),
+                  decoration: const InputDecoration(
+                    labelText: 'Jam',
+                    labelStyle: TextStyle(color: Colors.white70),
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+              ),
+            ],
           ),
           const SizedBox(height: 12),
           FilledButton(
-            onPressed: () => Navigator.pop(context, _editCtrl.text.trim()),
+            onPressed: () {
+              final txt = _editCtrl.text.trim();
+              if (txt.isEmpty) return;
+              Navigator.pop(
+                context,
+                ClassicMessageEditResult(
+                  text: txt,
+                  bubbleColor: _bubbleColor,
+                  time: _timeCtrl.text.trim().isEmpty ? '21:15' : _timeCtrl.text.trim(),
+                ),
+              );
+            },
             child: const Text('Simpan Perubahan Blok'),
           ),
         ],

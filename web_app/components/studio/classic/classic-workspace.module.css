@@ -1,0 +1,349 @@
+.workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  gap: 24px;
+  max-width: 1180px;
+  margin: auto;
+  padding: 18px 18px 100px;
+  align-items: start;
+}
+.workspace > * {
+  min-width: 0;
+}
+.workspaceToolbar {
+  grid-column: 1/-1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  padding: 10px;
+  border: 1px solid var(--cs-border);
+  border-radius: 14px;
+}
+.toolbarButton {
+  background: var(--cs-surface-elevated);
+  border: 1px solid var(--cs-border-strong);
+  min-height: 44px;
+  padding: 10px 14px;
+  border-radius: 11px;
+  color: var(--cs-text);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+.toolbarButton:hover:not(:disabled) {
+  background: var(--cs-hover);
+  border-color: var(--cs-accent-border);
+}
+.toolbarButton:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.toolbarButton[aria-pressed="true"] {
+  background: var(--cs-accent);
+  border-color: var(--cs-accent);
+  color: #ffffff;
+}
+.previewArea {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: sticky;
+  top: 90px;
+  width: 100%;
+  gap: 14px;
+}
+.composerArea {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+.drawer {
+  position: fixed;
+  inset: 80px auto 20px 16px;
+  width: min(380px, calc(100vw - 32px));
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 18px;
+  padding: 18px;
+  overflow: auto;
+  z-index: 45;
+  box-shadow: var(--cs-shadow);
+}
+.drawer[hidden] {
+  display: none;
+}
+.drawerHead {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  position: sticky;
+  top: -18px;
+  padding: 12px 0;
+  background: var(--cs-surface);
+  z-index: 2;
+  color: var(--cs-text-strong);
+  font-size: 14px;
+  font-weight: 700;
+}
+.settingsDrawer {
+  left: auto;
+  right: 16px;
+  width: min(440px, calc(100vw - 32px));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.messageDrawer {
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(760px, calc(100vw - 32px));
+}
+.backdrop {
+  position: fixed;
+  inset: 0;
+  background: var(--cs-backdrop);
+  border: 0;
+  z-index: 40;
+  cursor: default;
+}
+.recovery {
+  padding: 18px;
+  margin: 16px;
+  border: 1px solid var(--cs-warn-border);
+  background: var(--cs-warn-bg);
+  color: var(--cs-warn-text);
+  border-radius: 14px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+.recovery button {
+  min-height: 44px;
+  margin: 8px 8px 0 0;
+  padding: 10px 14px;
+  background: var(--cs-surface);
+  border: 1px solid var(--cs-border-strong);
+  border-radius: 10px;
+  color: var(--cs-text);
+  cursor: pointer;
+}
+.messageTools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.composerForm {
+  scroll-margin-top: 90px;
+}
+.composerForm textarea {
+  min-height: 70px;
+  font-size: 14px !important;
+}
+.composerForm button,
+.composerArea select {
+  min-height: 38px;
+}
+.compactCast {
+  max-height: 140px;
+  overflow: auto;
+}
+.settingsDrawer section {
+  flex: none;
+}
+.progressError {
+  font-size: 12px;
+  color: var(--cs-danger-text);
+  margin: 8px 18px;
+}
+.previewCaption {
+  color: var(--cs-text-muted);
+  font-size: 11px;
+  text-align: center;
+}
+.workspaceToolbar strong {
+  margin-right: auto;
+  font-size: 12px;
+}
+.pending {
+  border: 1px solid var(--cs-warn-border);
+  background: var(--cs-warn-bg);
+  padding: 12px;
+  border-radius: 10px;
+  font-size: 12px;
+  color: var(--cs-warn-text);
+}
+@media (max-width: 800px) {
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+    padding: 10px 10px 100px;
+  }
+  .previewArea {
+    position: static;
+  }
+  .composerArea {
+    position: static;
+    z-index: auto;
+    background: var(--cs-surface);
+    border: 1px solid var(--cs-border-strong);
+    border-radius: 18px;
+    padding: 10px;
+    box-shadow: var(--cs-shadow);
+  }
+  .composerArea > section {
+    padding: 10px !important;
+  }
+  .composerArea > section > div:first-child {
+    margin-bottom: 6px;
+  }
+  .composerArea > section > div:nth-child(2) {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 5px;
+  }
+  .composerArea > section > div:nth-child(2) > * {
+    flex: none;
+  }
+  .composerArea > section > div:nth-child(3) {
+    display: none;
+  }
+  .composerForm {
+    padding: 10px !important;
+  }
+  .composerForm textarea {
+    min-height: 58px;
+  }
+  .workspaceToolbar {
+    top: 0;
+    gap: 6px;
+  }
+  .toolbarButton {
+    padding: 9px 12px;
+  }
+  .drawer {
+    inset: 60px 10px 70px 10px;
+    width: auto;
+    transform: none;
+  }
+  .settingsDrawer {
+    left: 10px;
+    right: 10px;
+  }
+  .messageDrawer {
+    left: 10px;
+  }
+  .compactCast {
+    max-height: 95px;
+  }
+  .previewArea > div {
+    padding: 8px !important;
+  }
+  .composerArea:has(> div[data-nonchat="true"]) {
+    position: static;
+  }
+  .workspaceToolbar strong {
+    width: 100%;
+    margin: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .workspace *,
+  .workspaceToolbar *,
+  .headerActions * {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.previewArea:has(.messageDrawer),
+.composerArea:has(.settingsDrawer) {
+  z-index: 45;
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.moreTools {
+  position: relative;
+}
+.moreTools summary {
+  list-style: none;
+  cursor: pointer;
+}
+.moreTools > div {
+  position: absolute;
+  right: 0;
+  top: 50px;
+  width: 260px;
+  padding: 12px;
+  border: 1px solid var(--cs-border-strong);
+  background: var(--cs-surface);
+  color: var(--cs-text);
+  border-radius: 14px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  box-shadow: var(--cs-shadow);
+  z-index: 50;
+}
+@media (max-width: 800px) {
+  .headerActions {
+    gap: 6px;
+  }
+  .headerActions > button {
+    padding: 8px 10px !important;
+    min-height: 44px;
+    font-size: 11px !important;
+  }
+  .headerActions summary {
+    padding: 8px 12px;
+    font-size: 11px;
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  .workspaceToolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+  }
+  .workspaceToolbar > * {
+    flex: none;
+  }
+  .workspaceToolbar strong {
+    width: auto;
+    flex: none;
+  }
+  .workspaceToolbar button {
+    flex: none;
+    min-height: 44px;
+    font-size: 11px;
+  }
+  .composerArea {
+    gap: 8px;
+  }
+  .composerArea > section {
+    max-height: none;
+    overflow: visible;
+  }
+  .composerForm textarea {
+    height: 68px;
+    font-size: 16px !important;
+  }
+  .composerForm {
+    max-height: none;
+    overflow: visible;
+  }
+}

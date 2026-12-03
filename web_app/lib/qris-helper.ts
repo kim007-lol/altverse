@@ -7,9 +7,22 @@
  */
 
 /**
- * Payload EMVCo merchant. NMID di dalam payload adalah bagian tak terpisahkan
- * dari standar QRIS dan tidak ditampilkan sebagai teks di UI.
+ * Identitas merchant sama dengan payload dan kartu QRIS di Flutter.
  */
+export const QRIS_MERCHANT_NAME = "himstore";
+export const QRIS_NMID = "ID1026562324149";
+
+export function paymentRemainingSeconds(expiresAt: string | null | undefined, now: number): number | null {
+  if (!expiresAt) return null;
+  const deadline = Date.parse(expiresAt);
+  if (!Number.isFinite(deadline) || deadline <= 0) return null;
+  return Math.max(0, Math.ceil((deadline - now) / 1000));
+}
+
+export function formatPaymentCountdown(seconds: number): string {
+  return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+    .map((part) => String(part).padStart(2, "0")).join(":");
+}
 export const STATIC_QRIS_PAYLOAD =
   "00020101021126570011ID.DANA.WWW011893600915303371141402090337114140303UMI" +
   "51440014ID.CO.QRIS.WWW0215ID10265623241490303UMI" +
@@ -76,5 +89,17 @@ export function formatRupiah(value: number): string {
   return Math.round(value)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+}
+
+/** A stored receipt belongs to proofs/, never to a legacy checkout URL. */
+export function isUploadedProofUrl(value: unknown): boolean {
+  if (typeof value !== "string" || !value.trim()) return false;
+  const raw = value.trim();
+  try {
+    const path = /^https?:\/\//i.test(raw) ? new URL(raw).pathname : raw;
+    return !path.includes("..") && /^\/?proofs\//.test(path);
+  } catch {
+    return false;
+  }
 }
 

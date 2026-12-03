@@ -1,14 +1,21 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../../core/services/api_service.dart';
+import '../../../core/constants/api_constants.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
 import '../../../core/utils/money_rules.dart';
 import '../../../core/utils/user_message.dart';
+import '../studio/classic_backup_restore_sheet.dart';
+import '../studio/classic_export_helpers.dart';
 import 'author_pro_screen.dart';
 import 'classic_studio_screen.dart';
 import 'modern_studio_screen.dart';
 import 'page_editor_screen.dart';
+import 'modern_external_episode_screen.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 
 class EpisodeManagementScreen extends StatefulWidget {
   final int seriesId;
@@ -54,6 +61,8 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   bool _metadataReady = false;
   String _seriesStatus = 'draft';
   String _sourceUrl = '';
+  String _seriesSynopsis = '';
+  String _seriesSlug = '';
 
   void _applySeriesMeta(dynamic payload) {
     final items = payload is Map ? [payload] : payload;
@@ -65,10 +74,75 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         _characters = item['characters'];
         _seriesStatus = (item['status'] ?? 'draft').toString();
         _sourceUrl = (item['source_url'] ?? '').toString().trim();
+        _seriesSynopsis =
+            (item['synopsis'] ?? item['description'] ?? '').toString().trim();
+        _seriesSlug = (item['slug'] ?? '').toString().trim();
         _metadataReady = true;
         break;
       }
     }
+  }
+
+  String _shareUrlForEpisode(_EpisodeDraft episode) {
+    return ApiConstants.episodeShareUrl(
+      _seriesSlug.isNotEmpty ? _seriesSlug : widget.seriesId,
+      episode.episodeNumber,
+      fallbackSeriesId: widget.seriesId,
+      fallbackEpisodeId: episode.id,
+    );
+  }
+
+  Future<void> _quickBackupEpisodeJson(_EpisodeDraft episode) async {
+    final epId = episode.id;
+    if (epId == null) return;
+    final s = context.strings;
+    final feedback = await ClassicBackupRestoreSheet.quickExportAndShare(
+      context,
+      episodeId: epId,
+    );
+    if (!mounted) return;
+    if (feedback != null && feedback.isNotEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(feedback)),
+      );
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.tr(
+              'Episode JSON backup ready to save or share.',
+              'Cadangan JSON episode siap disimpan atau dibagikan.',
+            ),
+          ),
+          backgroundColor: const Color(0xFF10B981),
+        ),
+      );
+    }
+  }
+
+  Future<void> _copyEpisodePromo(_EpisodeDraft episode) async {
+    final s = context.strings;
+    final copy = buildEpisodePromoCopy(
+      seriesTitle: widget.seriesTitle,
+      episodeNumber: episode.episodeNumber,
+      episodeTitle: episode.title,
+      synopsis: _seriesSynopsis,
+      url: _shareUrlForEpisode(episode),
+      isIndonesian: s.code == 'id',
+    );
+    await Clipboard.setData(ClipboardData(text: copy));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(
+          s.tr(
+            'Title, synopsis, and link copied to clipboard.',
+            'Judul, sinopsis, dan tautan episode disalin.',
+          ),
+        ),
+        backgroundColor: const Color(0xFF10B981),
+      ),
+    );
   }
 
   void _applyEpisodesPayload(dynamic payload) {
@@ -79,7 +153,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
       _episodes.add(
         _EpisodeDraft(
           id: (item['id'] as num?)?.toInt() ?? 0,
-          title: (item['title'] ?? 'Untitled').toString(),
+          title: (item['title'] ?? AppStrings.current.tr('Untitled', 'Tanpa Judul')).toString(),
           episodeNumber: (item['episode_number'] as num?) ?? 1,
           status: (item['status'] ?? 'draft').toString(),
           pagesCount: (item['pages_count'] as num?)?.toInt() ?? 0,
@@ -88,6 +162,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           isPremium: item['is_premium'] == true,
           coinPrice: (item['coin_price'] as num?)?.toInt() ?? 0,
           auScript: item['au_script']?.toString(),
+          modernSourceType: '${item['modern_source_type'] ?? 'studio'}',
+          externalUrl: '${item['external_url'] ?? ''}',
+          externalReviewStatus:
+              '${item['external_review_status'] ?? 'pending_review'}',
         ),
       );
     }
@@ -125,8 +203,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     if (!mounted) return;
     if (!_metadataReady) {
       setState(() {
-        _errorMessage =
-            'Gagal memuat data seri. Coba lagi sebelum membuka editor.';
+        _errorMessage = AppStrings.current.tr(
+          'Failed to load series data. Please try again before opening the editor.',
+          'Gagal memuat data seri. Coba lagi sebelum membuka editor.',
+        );
         _isLoading = false;
       });
       return;
@@ -145,7 +225,12 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         if (existingDraft != null) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text('Melanjutkan draft: ${existingDraft.title}'),
+              content: Text(
+                AppStrings.current.tr(
+                  'Continuing draft: ${existingDraft.title}',
+                  'Melanjutkan draft: ${existingDraft.title}',
+                ),
+              ),
               duration: const Duration(seconds: 2),
             ),
           );
@@ -188,8 +273,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         });
       } else if (_episodes.isEmpty) {
         setState(() {
-          _errorMessage =
-              'Gagal mengambil data episode (${response.statusCode})';
+          _errorMessage = AppStrings.current.tr(
+            'Failed to load episodes (${response.statusCode})',
+            'Gagal mengambil data episode (${response.statusCode})',
+          );
           _isLoading = false;
         });
       } else {
@@ -199,7 +286,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
       if (!mounted) return;
       if (_episodes.isEmpty) {
         setState(() {
-          _errorMessage = 'Gagal terhubung ke server. Periksa koneksi Anda.';
+          _errorMessage = AppStrings.current.networkOfflineMessage;
           _isLoading = false;
         });
       } else {
@@ -211,6 +298,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -223,7 +311,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Manajemen Episode',
+              s.episodeManagementTitle,
               style: TextStyle(
                 fontFamily: tokens.displayFamily,
                 fontWeight: FontWeight.w700,
@@ -246,6 +334,15 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         surfaceTintColor: Colors.transparent,
         actions: [
           IconButton(
+            tooltip: s.tr('Series memory', 'Ingatan seri'),
+            onPressed: () => AiStoryPartnerSheet.show(
+              context,
+              seriesId: widget.seriesId,
+              initialTab: 2,
+            ),
+            icon: const Icon(Icons.psychology_outlined),
+          ),
+          IconButton(
             icon: Icon(
               Icons.auto_stories_rounded,
               color: _sourceUrl.isNotEmpty
@@ -253,12 +350,15 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                   : tokens.textSecondary,
             ),
             onPressed: _editSourceUrlDialog,
-            tooltip: 'Atur Link Wattpad / Referensi',
+            tooltip: s.tr(
+              'Set Wattpad / Reference Link',
+              'Atur Link Wattpad / Referensi',
+            ),
           ),
           IconButton(
             icon: Icon(Icons.add_box_rounded, color: tokens.accent),
             onPressed: () => _addEpisode(),
-            tooltip: 'Tambah Episode',
+            tooltip: s.tr('Add Episode', 'Tambah Episode'),
           ),
         ],
       ),
@@ -289,7 +389,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       ),
                       const SizedBox(height: 16),
                       PopButton(
-                        label: 'Coba Lagi',
+                        label: s.retry,
                         isPrimary: true,
                         onPressed: () {
                           setState(() {
@@ -338,7 +438,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       ),
                       const SizedBox(height: 16),
                       Text(
-                        'Belum Ada Episode',
+                        s.tr('No Episodes Yet', 'Belum Ada Episode'),
                         style: TextStyle(
                           fontFamily: tokens.displayFamily,
                           fontSize: 16,
@@ -348,7 +448,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        'Buat episode pertamamu dan upload halaman cerita sekarang!',
+                        s.tr(
+                          'Create your first episode and upload story pages now!',
+                          'Buat episode pertamamu dan upload halaman cerita sekarang!',
+                        ),
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
@@ -357,7 +460,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       ),
                       const SizedBox(height: 20),
                       PopButton(
-                        label: 'Buat Episode Pertama',
+                        label: s.tr('Create First Episode', 'Buat Episode Pertama'),
                         icon: Icons.add_rounded,
                         isPrimary: true,
                         onPressed: () => _addEpisode(),
@@ -380,10 +483,26 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                     tokens: tokens,
                     onTap: () => _openPreview(episode),
                     onEdit: () => _openPageEditor(episode),
+                    onCopyPromo: () => _copyEpisodePromo(episode),
+                    onBackupJson: _auType == 'classic'
+                        ? () => _quickBackupEpisodeJson(episode)
+                        : null,
                     onSettings: () => _openSettings(episode),
+                    onAi: () => AiStoryPartnerSheet.show(
+                      context,
+                      seriesId: widget.seriesId,
+                      episodeId: episode.id,
+                      onDraftChanged: (_) async {
+                        await _fetchSeriesMetaAndEpisodes();
+                        return mounted;
+                      },
+                    ),
                     onPublish:
                         episode.status == 'draft' &&
                             (episode.pagesCount > 0 ||
+                                (episode.modernSourceType == 'external_link' &&
+                                    episode.externalReviewStatus ==
+                                        'approved') ||
                                 (episode.auScript != null &&
                                     episode.auScript!.isNotEmpty))
                         ? () => _publishEpisode(episode)
@@ -399,6 +518,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   Future<void> _editSourceUrlDialog() async {
     final ctrl = TextEditingController(text: _sourceUrl);
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
     final nextUrl = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -417,7 +537,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                'Link Wattpad / Referensi',
+                s.tr('Wattpad / Reference Link', 'Link Wattpad / Referensi'),
                 style: TextStyle(
                   fontFamily: tokens.displayFamily,
                   fontSize: 16,
@@ -433,7 +553,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              'Tempelkan URL cerita Wattpad atau referensi karyamu. Pembaca akan melihat penanda & tombol khusus di halaman series.',
+              s.tr(
+                'Paste the URL of your Wattpad story or reference work. Readers will see a special badge & button on the series page.',
+                'Tempelkan URL cerita Wattpad atau referensi karyamu. Pembaca akan melihat penanda & tombol khusus di halaman series.',
+              ),
               style: TextStyle(
                 fontFamily: tokens.fontFamily,
                 fontSize: 12,
@@ -468,14 +591,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           if (_sourceUrl.isNotEmpty)
             TextButton(
               onPressed: () => Navigator.pop(ctx, ''),
-              child: const Text(
-                'Hapus Link',
-                style: TextStyle(color: Colors.redAccent),
+              child: Text(
+                s.tr('Remove Link', 'Hapus Link'),
+                style: const TextStyle(color: Colors.redAccent),
               ),
             ),
           TextButton(
             onPressed: () => Navigator.pop(ctx),
-            child: Text('Batal', style: TextStyle(color: tokens.textSecondary)),
+            child: Text(s.cancel, style: TextStyle(color: tokens.textSecondary)),
           ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(
@@ -483,7 +606,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
               foregroundColor: Colors.white,
             ),
             onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('Simpan'),
+            child: Text(s.save),
           ),
         ],
       ),
@@ -508,15 +631,28 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         SnackBar(
           content: Text(
             nextUrl.isEmpty
-                ? 'Link Wattpad / referensi dihapus.'
-                : 'Link Wattpad / referensi berhasil disimpan.',
+                ? s.tr(
+                    'Wattpad / reference link removed.',
+                    'Link Wattpad / referensi dihapus.',
+                  )
+                : s.tr(
+                    'Wattpad / reference link saved.',
+                    'Link Wattpad / referensi berhasil disimpan.',
+                  ),
           ),
         ),
       );
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(res.message.isNotEmpty ? res.message : 'Gagal menyimpan link referensi.'),
+          content: Text(
+            res.message.isNotEmpty
+                ? res.message
+                : s.tr(
+                    'Failed to save reference link.',
+                    'Gagal menyimpan link referensi.',
+                  ),
+          ),
           backgroundColor: Colors.red,
         ),
       );
@@ -524,15 +660,34 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   }
 
   Future<void> _addEpisode() async {
+    final s = context.strings;
     if (_auType == 'modern' &&
         !MoneyRules.current.isAuthorPro &&
         _episodes.length >= 3) {
       await AuthorProPaywall.showGate(
         context,
-        featureTitle: 'Kuota Episode AU Modern Penuh (3/3)',
-        description:
-            'Akun Free Author dibatasi maksimal 3 episode untuk seri AU Modern Interaktif. Upgrade ke Author Pro untuk membuat episode AU Modern tanpa batas.',
+        featureTitle: s.tr(
+          'AU Modern Episode Quota Full (3/3)',
+          'Kuota Episode AU Modern Penuh (3/3)',
+        ),
+        description: s.tr(
+          'Free Author accounts are limited to 3 episodes for Interactive AU Modern series. Upgrade to Author Pro to create unlimited AU Modern episodes.',
+          'Akun Free Author dibatasi maksimal 3 episode untuk seri AU Modern Interaktif. Upgrade ke Author Pro untuk membuat episode AU Modern tanpa batas.',
+        ),
       );
+      return;
+    }
+    final modernMode = _auType == 'modern' ? await _pickModernMode() : null;
+    if (_auType == 'modern' && (modernMode == null || !mounted)) return;
+    if (modernMode == 'external_link') {
+      await Navigator.push(
+        context,
+        MaterialPageRoute(
+          builder: (_) =>
+              ModernExternalEpisodeScreen(seriesId: widget.seriesId),
+        ),
+      );
+      if (mounted) _fetchSeriesMetaAndEpisodes();
       return;
     }
     final titleCtrl = TextEditingController();
@@ -556,8 +711,11 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             PopSectionTitle(
-              title: 'New Episode',
-              subtitle: 'Beri judul untuk episode terbarumu',
+              title: s.tr('New Episode', 'Episode Baru'),
+              subtitle: s.tr(
+                'Give your new episode a title',
+                'Beri judul untuk episode terbarumu',
+              ),
             ),
             const SizedBox(height: 14),
             PopPanel(
@@ -573,7 +731,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                   color: tokens.textPrimary,
                 ),
                 decoration: InputDecoration(
-                  hintText: 'mis. Episode 1: Awal Mula Petualangan',
+                  hintText: s.tr(
+                    'e.g. Episode 1: The Beginning',
+                    'mis. Episode 1: Awal Mula Petualangan',
+                  ),
                   hintStyle: TextStyle(
                     fontFamily: tokens.fontFamily,
                     color: tokens.textSecondary,
@@ -587,7 +748,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             ),
             const SizedBox(height: 20),
             PopButton(
-              label: 'Tambah Episode',
+              label: s.tr('Add Episode', 'Tambah Episode'),
               icon: Icons.add_circle_outline_rounded,
               isPrimary: true,
               onPressed: () {
@@ -605,13 +766,19 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     try {
       final response = await ApiService.post(
         ApiEndpoints.authorEpisodes(widget.seriesId),
-        body: {'title': title},
+        body: {
+          'title': title,
+          if (_auType == 'modern') 'modern_source_type': 'studio',
+        },
       );
       if (response.success) {
         final payload = response.payload;
         if (payload is! Map || payload['id'] is! num) {
-          throw const FormatException(
-            'Respons episode tidak valid. Muat ulang daftar episode.',
+          throw FormatException(
+            s.tr(
+              'Invalid episode response. Reload the episode list.',
+              'Respons episode tidak valid. Muat ulang daftar episode.',
+            ),
           );
         }
         final newEp = _EpisodeDraft(
@@ -622,7 +789,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
           auScript: payload['au_script']?.toString(),
         );
         await _fetchEpisodes();
-        if (mounted) _openPageEditor(newEp);
+        if (mounted) _openPageEditor(newEp, preferredMode: modernMode);
       } else {
         if (mounted) setState(() => _isLoading = false);
         if (mounted) {
@@ -636,7 +803,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
       setState(() => _isLoading = false);
       final message = e is FormatException
           ? e.message
-          : 'Gagal membuat episode. Periksa koneksi Anda.';
+          : s.tr(
+              'Failed to create episode. Check your connection.',
+              'Gagal membuat episode. Periksa koneksi Anda.',
+            );
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(message)));
@@ -644,6 +814,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   }
 
   void _openPreview(_EpisodeDraft episode) async {
+    final s = context.strings;
     if (_auType == 'modern' ||
         (episode.auScript != null &&
             episode.auScript!.trim().isNotEmpty &&
@@ -653,7 +824,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     }
     if (episode.id == null || episode.pagesCount == 0) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Belum ada halaman untuk di-preview')),
+        SnackBar(
+          content: Text(
+            s.tr(
+              'No pages to preview yet',
+              'Belum ada halaman untuk di-preview',
+            ),
+          ),
+        ),
       );
       return;
     }
@@ -679,7 +857,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Gagal memuat halaman preview')),
+            SnackBar(
+              content: Text(
+                s.tr(
+                  'Failed to load preview pages',
+                  'Gagal memuat halaman preview',
+                ),
+              ),
+            ),
           );
         }
       }
@@ -688,19 +873,129 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
     }
   }
 
-  void _openPageEditor(_EpisodeDraft episode) async {
+  Future<String?> _pickModernMode() {
+    final s = context.strings;
+    return showModalBottomSheet<String>(
+      context: context,
+      builder: (sheet) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                s.tr('How to create AU Modern', 'Cara membuat AU Modern'),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 8),
+              ListTile(
+                leading: const Icon(Icons.phone_iphone),
+                title: Text(
+                  s.tr('Build in Modern Studio', 'Bangun di Modern Studio'),
+                ),
+                subtitle: Text(
+                  s.tr(
+                    'Create characters, phone apps, and storylines inside AltVerse.',
+                    'Buat karakter, aplikasi ponsel, dan alur cerita di AltVerse.',
+                  ),
+                ),
+                onTap: () => Navigator.pop(sheet, 'studio'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.link),
+                title: Text(
+                  s.tr('Paste AU Modern Link', 'Tempel tautan AU Modern'),
+                ),
+                subtitle: Text(
+                  s.tr(
+                    'Display your public story with AltVerse episode interactions.',
+                    'Tampilkan cerita publik milikmu dengan interaksi episode AltVerse.',
+                  ),
+                ),
+                onTap: () => Navigator.pop(sheet, 'external_link'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _openPageEditor(_EpisodeDraft episode, {String? preferredMode}) async {
+    final s = context.strings;
     if (episode.id == null || !mounted) return;
     if (!_metadataReady) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
+        SnackBar(
           content: Text(
-            'Data seri belum siap. Muat ulang sebelum membuka editor.',
+            s.tr(
+              'Series data is not ready. Reload before opening the editor.',
+              'Data seri belum siap. Muat ulang sebelum membuka editor.',
+            ),
           ),
         ),
       );
       return;
     }
     if (_auType == 'modern') {
+      final mode = preferredMode ?? await _pickModernMode();
+      if (!mounted || mode == null) return;
+      if (mode == 'external_link') {
+        await Navigator.push(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ModernExternalEpisodeScreen(
+              seriesId: widget.seriesId,
+              episodeId: episode.id,
+              initialTitle: episode.title,
+              initialUrl: episode.externalUrl,
+              initialReviewStatus: episode.externalReviewStatus,
+              initialCoinPrice: episode.coinPrice,
+            ),
+          ),
+        );
+        if (mounted) _fetchSeriesMetaAndEpisodes();
+        return;
+      }
+      if (episode.modernSourceType == 'external_link') {
+        final confirmed = await showDialog<bool>(
+          context: context,
+          builder: (dialog) => AlertDialog(
+            title: Text(
+              s.tr('Switch to Modern Studio?', 'Beralih ke Modern Studio?'),
+            ),
+            content: Text(
+              s.tr(
+                'This episode will use the story from AltVerse Studio. The external link will no longer be shown to readers.',
+                'Episode ini akan memakai cerita dari Studio Altverse. Tautan eksternal tidak lagi menjadi sumber pembaca.',
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialog, false),
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialog, true),
+                child: Text(s.tr('Switch to Studio', 'Beralih ke Studio')),
+              ),
+            ],
+          ),
+        );
+        if (confirmed != true || !mounted) return;
+        final result = await ApiService.patch(
+          ApiEndpoints.authorEpisodeUpdate(episode.id!),
+          body: {'modern_source_type': 'studio'},
+        );
+        if (!mounted) return;
+        if (!result.success) {
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(SnackBar(content: Text(userMessage(result))));
+          return;
+        }
+      }
       await Navigator.push(
         context,
         MaterialPageRoute(
@@ -709,6 +1004,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             episodeId: episode.id!,
             episodeTitle: episode.title,
             initialPhoneConfig: _phoneConfig,
+            initialCharacters: _characters,
             initialAuScript: episode.auScript,
             isAuthorPro: MoneyRules.current.isAuthorPro,
           ),
@@ -733,7 +1029,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PopSectionTitle(
-                title: 'Pilih Mode Editor AU Classic',
+                title: s.tr(
+                  'Choose AU Classic Editor Mode',
+                  'Pilih Mode Editor AU Classic',
+                ),
                 subtitle: 'Episode: ${episode.title}',
               ),
               const SizedBox(height: 14),
@@ -747,21 +1046,27 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                   children: [
                     Icon(Icons.forum_outlined, color: tokens.accent, size: 24),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Kanvas AU Classic (In-App Builder)',
-                            style: TextStyle(
+                            s.tr(
+                              'AU Classic Canvas (In-App Builder)',
+                              'Kanvas AU Classic (In-App Builder)',
+                            ),
+                            style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 13.5,
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
-                            'Susun bubble chat WA, tweet X, narasi novel & bank karakter',
-                            style: TextStyle(fontSize: 11.5),
+                            s.tr(
+                              'Compose WA chat bubbles, X tweets, novel narration & character bank',
+                              'Susun bubble chat WA, tweet X, narasi novel & bank karakter',
+                            ),
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                         ],
                       ),
@@ -784,21 +1089,27 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       size: 24,
                     ),
                     const SizedBox(width: 12),
-                    const Expanded(
+                    Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            'Upload Gambar Cepat (Quick Upload)',
-                            style: TextStyle(
+                            s.tr(
+                              'Quick Image Upload',
+                              'Upload Gambar Cepat (Quick Upload)',
+                            ),
+                            style: const TextStyle(
                               fontWeight: FontWeight.w800,
                               fontSize: 13.5,
                             ),
                           ),
-                          SizedBox(height: 2),
+                          const SizedBox(height: 2),
                           Text(
-                            'Unggah gambar screenshot chat atau halaman yang sudah jadi',
-                            style: TextStyle(fontSize: 11.5),
+                            s.tr(
+                              'Upload ready-made chat screenshots or story pages',
+                              'Unggah gambar screenshot chat atau halaman yang sudah jadi',
+                            ),
+                            style: const TextStyle(fontSize: 11.5),
                           ),
                         ],
                       ),
@@ -821,6 +1132,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             seriesId: widget.seriesId,
             episodeId: episode.id!,
             episodeTitle: episode.title,
+            seriesTitle: widget.seriesTitle,
+            episodeNumber: episode.episodeNumber,
+            seriesSynopsis: _seriesSynopsis,
+            shareUrl: _shareUrlForEpisode(episode),
             initialAuScript: episode.auScript,
             initialCharacters: _characters,
           ),
@@ -844,6 +1159,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
 
   void _openSettings(_EpisodeDraft episode) async {
     if (episode.id == null) return;
+    final s = context.strings;
 
     bool isPremium = episode.isPremium;
     bool isScheduled = episode.status == 'scheduled';
@@ -872,13 +1188,13 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               PopSectionTitle(
-                title: 'Pengaturan Episode',
+                title: s.tr('Episode Settings', 'Pengaturan Episode'),
                 subtitle:
                     'Status: ${isScheduled
-                        ? 'Scheduled'
+                        ? s.tr('Scheduled', 'Terjadwal')
                         : episode.status == 'published'
-                        ? 'Published'
-                        : 'Draft'}',
+                        ? s.seriesFilterPublished
+                        : s.tr('Draft', 'Draf')}',
               ),
               const SizedBox(height: 14),
               PopPanel(
@@ -891,8 +1207,8 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                 backgroundColor: tokens.surface,
                 child: TextField(
                   controller: titleCtrl,
-                  decoration: const InputDecoration(
-                    labelText: 'Judul Episode',
+                  decoration: InputDecoration(
+                    labelText: s.tr('Episode Title', 'Judul Episode'),
                     border: InputBorder.none,
                     isDense: true,
                   ),
@@ -908,16 +1224,19 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                     : tokens.surface,
                 child: SwitchListTile(
                   title: Text(
-                    'Episode Premium',
+                    s.tr('Premium Episode', 'Episode Premium'),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontWeight: FontWeight.w700,
                       fontSize: 14,
                     ),
                   ),
-                  subtitle: const Text(
-                    'Pembaca harus membeli dengan koin untuk membaca episode ini.',
-                    style: TextStyle(fontSize: 12),
+                  subtitle: Text(
+                    s.tr(
+                      'Readers must unlock this episode with coins to read it.',
+                      'Pembaca harus membeli dengan koin untuk membaca episode ini.',
+                    ),
+                    style: const TextStyle(fontSize: 12),
                   ),
                   value: isPremium,
                   activeTrackColor: tokens.accent,
@@ -934,7 +1253,10 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                     : tokens.surface,
                 child: SwitchListTile(
                   title: Text(
-                    'Jadwalkan Rilis Otomatis [PRO]',
+                    s.tr(
+                      'Auto-Schedule Release [PRO]',
+                      'Jadwalkan Rilis Otomatis [PRO]',
+                    ),
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontWeight: FontWeight.w700,
@@ -943,8 +1265,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                   ),
                   subtitle: Text(
                     MoneyRules.current.isAuthorPro
-                        ? 'Tandai episode sebagai terjadwal (Scheduled).'
-                        : 'Khusus pelanggan Author Pro. Ketuk untuk membuka.',
+                        ? s.tr(
+                            'Mark this episode as Scheduled.',
+                            'Tandai episode sebagai terjadwal (Scheduled).',
+                          )
+                        : s.tr(
+                            'Author Pro subscribers only. Tap to unlock.',
+                            'Khusus pelanggan Author Pro. Ketuk untuk membuka.',
+                          ),
                     style: const TextStyle(fontSize: 12),
                   ),
                   value: isScheduled,
@@ -954,9 +1282,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       Navigator.pop(ctx);
                       AuthorProPaywall.showGate(
                         context,
-                        featureTitle: 'Penjadwalan Rilis Episode Otomatis',
-                        description:
-                            'Fitur penjadwalan rilis episode otomatis hanya tersedia untuk pelanggan Author Pro.',
+                        featureTitle: s.tr(
+                          'Automatic Episode Release Scheduling',
+                          'Penjadwalan Rilis Episode Otomatis',
+                        ),
+                        description: s.tr(
+                          'Automatic episode release scheduling is exclusively available for Author Pro subscribers.',
+                          'Fitur penjadwalan rilis episode otomatis hanya tersedia untuk pelanggan Author Pro.',
+                        ),
                       );
                       return;
                     }
@@ -977,9 +1310,9 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                   child: TextField(
                     controller: priceCtrl,
                     keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(
-                      labelText: 'Harga (Koin)',
-                      prefixIcon: Icon(
+                    decoration: InputDecoration(
+                      labelText: s.tr('Price (Coins)', 'Harga (Koin)'),
+                      prefixIcon: const Icon(
                         Icons.monetization_on,
                         color: Colors.amber,
                         size: 20,
@@ -992,7 +1325,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
               ],
               const SizedBox(height: 20),
               PopButton(
-                label: 'Simpan Pengaturan',
+                label: s.tr('Save Settings', 'Simpan Pengaturan'),
                 icon: Icons.save_rounded,
                 isPrimary: true,
                 onPressed: () async {
@@ -1024,8 +1357,13 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
                       _fetchEpisodes();
                       if (mounted) {
                         ScaffoldMessenger.of(context).showSnackBar(
-                          const SnackBar(
-                            content: Text('Pengaturan episode disimpan!'),
+                          SnackBar(
+                            content: Text(
+                              s.tr(
+                                'Episode settings saved!',
+                                'Pengaturan episode disimpan!',
+                              ),
+                            ),
                             backgroundColor: Colors.green,
                           ),
                         );
@@ -1055,6 +1393,7 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
 
   Future<void> _publishEpisode(_EpisodeDraft episode) async {
     if (episode.id == null) return;
+    final s = AppStrings.current;
     setState(() => _isLoading = true);
     try {
       final response = await ApiService.post(
@@ -1067,8 +1406,14 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
             SnackBar(
               content: Text(
                 _seriesStatus == 'draft'
-                    ? 'Episode diterbitkan. Terbitkan juga serinya agar terlihat oleh pembaca.'
-                    : 'Episode berhasil diterbitkan.',
+                    ? s.tr(
+                        'Episode published. Publish the series too so readers can see it.',
+                        'Episode diterbitkan. Terbitkan juga serinya agar terlihat oleh pembaca.',
+                      )
+                    : s.tr(
+                        'Episode published successfully.',
+                        'Episode berhasil diterbitkan.',
+                      ),
               ),
               backgroundColor: Colors.green,
             ),
@@ -1080,7 +1425,11 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         final body = response.data;
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(body['message'] ?? 'Gagal publish')),
+            SnackBar(
+              content: Text(
+                body['message'] ?? s.tr('Failed to publish', 'Gagal publish'),
+              ),
+            ),
           );
         }
       }
@@ -1090,22 +1439,26 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
   }
 
   Future<void> _deleteEpisode(_EpisodeDraft episode, int index) async {
+    final s = context.strings;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (_) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
-        title: const Text('Hapus Episode?'),
+        title: Text(s.tr('Delete Episode?', 'Hapus Episode?')),
         content: Text(
-          'Apakah kamu yakin ingin menghapus "${episode.title}"? Semua halaman akan ikut terhapus.',
+          s.tr(
+            'Are you sure you want to delete "${episode.title}"? All pages will also be deleted.',
+            'Apakah kamu yakin ingin menghapus "${episode.title}"? Semua halaman akan ikut terhapus.',
+          ),
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
-            child: const Text('Batal'),
+            child: Text(s.cancel),
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Hapus', style: TextStyle(color: Colors.red)),
+            child: Text(s.delete, style: const TextStyle(color: Colors.red)),
           ),
         ],
       ),
@@ -1124,7 +1477,11 @@ class _EpisodeManagementScreenState extends State<EpisodeManagementScreen> {
         if (mounted) setState(() => _isLoading = false);
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(content: Text('Gagal menghapus episode')),
+            SnackBar(
+              content: Text(
+                s.tr('Failed to delete episode', 'Gagal menghapus episode'),
+              ),
+            ),
           );
         }
       }
@@ -1146,6 +1503,7 @@ class _EpisodeDraft {
   bool isPremium;
   int coinPrice;
   String? auScript;
+  String modernSourceType, externalUrl, externalReviewStatus;
 
   _EpisodeDraft({
     this.id,
@@ -1158,6 +1516,9 @@ class _EpisodeDraft {
     this.isPremium = false,
     this.coinPrice = 0,
     this.auScript,
+    this.modernSourceType = 'studio',
+    this.externalUrl = '',
+    this.externalReviewStatus = 'pending_review',
   });
 }
 
@@ -1167,7 +1528,10 @@ class _EpisodeTile extends StatelessWidget {
   final AppThemeTokens tokens;
   final VoidCallback onTap;
   final VoidCallback onEdit;
+  final VoidCallback onCopyPromo;
+  final VoidCallback? onBackupJson;
   final VoidCallback onSettings;
+  final VoidCallback onAi;
   final VoidCallback? onPublish;
   final VoidCallback onDelete;
 
@@ -1176,27 +1540,31 @@ class _EpisodeTile extends StatelessWidget {
     required this.tokens,
     required this.onTap,
     required this.onEdit,
+    required this.onCopyPromo,
+    this.onBackupJson,
     required this.onSettings,
+    required this.onAi,
     required this.onPublish,
     required this.onDelete,
   });
 
   @override
   Widget build(BuildContext context) {
+    final s = context.strings;
     Color statusColor;
     String statusText;
     switch (episode.status) {
       case 'published':
         statusColor = Colors.green[700]!;
-        statusText = 'Published';
+        statusText = s.seriesFilterPublished;
         break;
       case 'scheduled':
         statusColor = Colors.orange[800]!;
-        statusText = 'Scheduled';
+        statusText = s.tr('Scheduled', 'Terjadwal');
         break;
       default:
         statusColor = Colors.grey[600]!;
-        statusText = 'Draft';
+        statusText = s.tr('Draft', 'Draf');
     }
 
     return Padding(
@@ -1208,8 +1576,12 @@ class _EpisodeTile extends StatelessWidget {
         shadowOffset: const Offset(2.5, 2.5),
         borderWidth: tokens.borderWidth,
         backgroundColor: tokens.surface,
-        child: Row(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            Row(
+              children: [
             // Episode Number Badge
             Container(
               width: 44,
@@ -1254,7 +1626,16 @@ class _EpisodeTile extends StatelessWidget {
                     runSpacing: 4,
                     children: [
                       Text(
-                        '${episode.pagesCount} halaman',
+                        episode.modernSourceType == 'external_link'
+                            ? '${s.tr('External link', 'Tautan eksternal')} | ${episode.externalReviewStatus == 'approved'
+                                  ? s.tr('Approved', 'Disetujui')
+                                  : episode.externalReviewStatus == 'rejected'
+                                  ? s.tr('Needs revision', 'Perlu perbaikan')
+                                  : s.tr('Pending review', 'Menunggu peninjauan')}'
+                            : s.tr(
+                                '${episode.pagesCount} pages',
+                                '${episode.pagesCount} halaman',
+                              ),
                         style: TextStyle(
                           fontSize: 11,
                           color: tokens.textSecondary,
@@ -1263,7 +1644,7 @@ class _EpisodeTile extends StatelessWidget {
                       ),
                       if (episode.isPremium)
                         PopTag(
-                          label: '${episode.coinPrice} Coins',
+                          label: '${episode.coinPrice} ${s.tr('Coins', 'Koin')}',
                           isAccent: true,
                           fontSize: 9,
                         ),
@@ -1294,17 +1675,43 @@ class _EpisodeTile extends StatelessWidget {
             IconButton(
               icon: Icon(Icons.edit_note, size: 20, color: tokens.accent),
               onPressed: onEdit,
-              tooltip: 'Edit Pages',
+              tooltip: s.tr('Edit Pages', 'Edit Halaman'),
             ),
             // Settings button
-            IconButton(
-              icon: Icon(
-                Icons.settings_outlined,
-                size: 18,
-                color: tokens.textSecondary,
-              ),
-              onPressed: onSettings,
-              tooltip: 'Episode Settings',
+            PopupMenuButton<String>(
+              tooltip: s.tr('Episode actions', 'Aksi episode'),
+              icon: Icon(Icons.more_horiz, color: tokens.textSecondary),
+              onSelected: (action) {
+                if (action == 'ai') {
+                  onAi();
+                } else if (action == 'backup_json') {
+                  onBackupJson?.call();
+                } else {
+                  onSettings();
+                }
+              },
+              itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'ai',
+                  child: Text(
+                    s.tr(
+                      'Episode discussion & memory',
+                      'Diskusi dan ingatan episode',
+                    ),
+                  ),
+                ),
+                if (onBackupJson != null)
+                  PopupMenuItem(
+                    value: 'backup_json',
+                    child: Text(
+                      s.tr('Backup JSON', 'Cadangkan JSON'),
+                    ),
+                  ),
+                PopupMenuItem(
+                  value: 'settings',
+                  child: Text(s.tr('Episode settings', 'Pengaturan episode')),
+                ),
+              ],
             ),
             // Publish button (only for drafts with pages)
             if (onPublish != null)
@@ -1315,7 +1722,7 @@ class _EpisodeTile extends StatelessWidget {
                   color: Colors.green[700],
                 ),
                 onPressed: onPublish,
-                tooltip: 'Publish',
+                tooltip: s.tr('Publish', 'Terbitkan'),
               ),
             // Delete button
             IconButton(
@@ -1324,7 +1731,42 @@ class _EpisodeTile extends StatelessWidget {
                 size: 18,
                 color: Colors.red[400],
               ),
-              onPressed: onDelete,
+                onPressed: onDelete,
+              ),
+            ],
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: tokens.accent,
+                  backgroundColor: tokens.surfaceSecondary,
+                  minimumSize: const Size(48, 48),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(10),
+                    side: BorderSide(
+                      color: tokens.border.withValues(alpha: 0.6),
+                    ),
+                  ),
+                ),
+                onPressed: onCopyPromo,
+                icon: const Icon(Icons.content_copy_rounded, size: 16),
+                label: Text(
+                  s.tr(
+                    'Copy Title + Synopsis + Link',
+                    'Salin Judul + Sinopsis + Tautan',
+                  ),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
             ),
           ],
         ),

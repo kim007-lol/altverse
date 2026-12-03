@@ -9,9 +9,9 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: "AltVerse (Alternative Universe) - Platform Baca & Studio AU Interaktif",
+  title: "AltVerse (Alternative Universe) - Interactive AU Fiction & Studio Platform",
   description:
-    "Baca cerita Alternative Universe (AU) Classic & Modern Phone interaktif, atau bangun karyamu di Altverse Studio.",
+    "Read interactive Alternative Universe (AU) Classic & Modern Phone stories, or build your own series in AltVerse Studio.",
   icons: {
     icon: [
       { url: "/favicon.ico" },
@@ -31,11 +31,10 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="id" suppressHydrationWarning>
+    <html lang="en" suppressHydrationWarning>
       <body>
         <AppProviders>{children}</AppProviders>
       </body>
     </html>
   );
 }
-

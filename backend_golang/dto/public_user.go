@@ -36,7 +36,7 @@ type PublicUser struct {
 
 func NewPublicUser(u models.User) PublicUser {
 	nameplate := u.NameplateID
-	if nameplate == "" {
+	if nameplate == "" || (nameplate == "pro_author" && !u.IsAuthorPro()) {
 		nameplate = "default"
 	}
 	var specialBadge *string

@@ -5,6 +5,7 @@ import (
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/models"
+	"aureader/backend/pkg/moderation"
 	"aureader/backend/repositories"
 
 	"gorm.io/gorm"
@@ -376,6 +377,9 @@ func (s *socialService) GetComments(episodeID uint64, page, perPage int, viewerI
 }
 
 func (s *socialService) CreateComment(userID uint64, input CreateCommentInput) (*models.Comment, error) {
+	if err := moderation.CheckUGC(input.Content); err != nil {
+		return nil, errorhandler.NewValidation(err.Error())
+	}
 	if input.ParentID != nil {
 		parent, err := s.socialRepo.FindCommentByID(*input.ParentID)
 		if err != nil {

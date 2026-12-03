@@ -45,7 +45,26 @@ func NewSeriesController(seriesSvc services.SeriesService, storage *r2.Client) *
 func (h *SeriesController) ListMySeries(c *gin.Context) {
 	authorID := uint64(middleware.GetUserID(c))
 	page, perPage := controllers.PaginationParams(c)
-	series, total, err := h.seriesSvc.ListByAuthor(authorID, page, perPage)
+
+	var (
+		series []models.Series
+		total  int64
+		err    error
+	)
+	if rawUID := strings.TrimSpace(c.Query("universe_id")); rawUID != "" {
+		uid, parseErr := strconv.ParseUint(rawUID, 10, 64)
+		if parseErr != nil || uid == 0 {
+			helper.BadRequest(c, "universe_id tidak valid.", nil)
+			return
+		}
+		if lister, ok := h.seriesSvc.(services.SeriesUniverseLister); ok {
+			series, total, err = lister.ListByAuthorInUniverse(authorID, &uid, page, perPage)
+		} else {
+			series, total, err = h.seriesSvc.ListByAuthor(authorID, page, perPage)
+		}
+	} else {
+		series, total, err = h.seriesSvc.ListByAuthor(authorID, page, perPage)
+	}
 	if err != nil {
 		controllers.HandleErr(c, err)
 		return
@@ -89,6 +108,15 @@ func (h *SeriesController) CreateSeries(c *gin.Context) {
 			helper.UnprocessableEntity(c, gin.H{"title": "Judul series wajib diisi."})
 			return
 		}
+		var ageRating string
+		if req.AgeRating != nil {
+			norm, ok := dto.NormalizeAgeRating(*req.AgeRating)
+			if !ok {
+				helper.UnprocessableEntity(c, errorhandler.NewValidation("Rating usia tidak valid. Pilih all, 13+, 17+, atau 18+."))
+				return
+			}
+			ageRating = norm
+		}
 
 		authorID := uint64(middleware.GetUserID(c))
 		series, err := h.seriesSvc.Create(authorID, services.CreateSeriesInput{
@@ -98,6 +126,9 @@ func (h *SeriesController) CreateSeries(c *gin.Context) {
 			SourceURL:       req.EffectiveSourceURL(),
 			Type:            req.Type,
 			AuType:          req.AuType,
+			AgeRating:       ageRating,
+			UniverseID:      req.UniverseID,
+			PenName:         req.PenName,
 			PhoneConfig:     req.PhoneConfig,
 			Characters:      req.Characters,
 			AuPublishedSlug: req.AuPublishedSlug,
@@ -158,6 +189,8 @@ func (h *SeriesController) createInput(c *gin.Context) (services.CreateSeriesInp
 			Type:            req.Type,
 			AuType:          req.AuType,
 			AgeRating:       ageRating,
+			UniverseID:      req.UniverseID,
+			PenName:         req.PenName,
 			PhoneConfig:     req.PhoneConfig,
 			Characters:      req.Characters,
 			AuPublishedSlug: req.AuPublishedSlug,
@@ -181,6 +214,16 @@ func (h *SeriesController) createInput(c *gin.Context) (services.CreateSeriesInp
 			return input, errorhandler.NewValidation("Rating usia tidak valid. Pilih all, 13+, 17+, atau 18+.")
 		}
 		input.AgeRating = norm
+	}
+	if rawUID := strings.TrimSpace(c.PostForm("universe_id")); rawUID != "" {
+		uid, err := strconv.ParseUint(rawUID, 10, 64)
+		if err != nil || uid == 0 {
+			return input, errorhandler.NewValidation("universe_id tidak valid.")
+		}
+		input.UniverseID = &uid
+	}
+	if pn := strings.TrimSpace(c.PostForm("pen_name")); pn != "" {
+		input.PenName = &pn
 	}
 	if pc := strings.TrimSpace(c.PostForm("phone_config")); pc != "" {
 		input.PhoneConfig = &pc
@@ -349,6 +392,9 @@ func (h *SeriesController) UpdateSeries(c *gin.Context) {
 		Type:            req.Type,
 		AuType:          req.AuType,
 		AgeRating:       req.AgeRating,
+		UniverseIDSet:   req.UniverseID.Set,
+		UniverseID:      req.UniverseID.Value,
+		PenName:         req.PenName,
 		PhoneConfig:     req.PhoneConfig,
 		Characters:      req.Characters,
 		AuPublishedSlug: req.AuPublishedSlug,

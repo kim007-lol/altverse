@@ -60,10 +60,18 @@ func (r *roleProfileRepository) Upsert(userID uint64, role string, values map[st
 		updates = append(updates, k)
 	}
 
-	return r.db.Clauses(clause.OnConflict{
-		Columns:   []clause.Column{{Name: "user_id"}, {Name: "role"}},
-		DoUpdates: clause.AssignmentColumns(updates),
-	}).Model(&models.UserRoleProfile{}).Create(cols).Error
+	return r.db.Transaction(func(tx *gorm.DB) error {
+		// An in-flight profile edit must not repopulate an erased account.
+		var owner models.User
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("id = ? AND deleted_at IS NULL", userID).Take(&owner).Error; err != nil {
+			return err
+		}
+		return tx.Clauses(clause.OnConflict{
+			Columns:   []clause.Column{{Name: "user_id"}, {Name: "role"}},
+			DoUpdates: clause.AssignmentColumns(updates),
+		}).Model(&models.UserRoleProfile{}).Create(cols).Error
+	})
 }
 
 func (r *roleProfileRepository) HasAuthorProfile(userID uint64) (bool, error) {

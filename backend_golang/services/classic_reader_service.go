@@ -15,6 +15,7 @@ import (
 	"aureader/backend/errorhandler"
 	"aureader/backend/models"
 	pkgcache "aureader/backend/pkg/cache"
+	"aureader/backend/pkg/moderation"
 	"aureader/backend/repositories"
 )
 
@@ -341,6 +342,9 @@ func (s *ClassicReaderService) CreatePanelComment(
 	}
 
 	cleaned := SanitizePanelCommentText(rawBody)
+	if err := moderation.CheckUGC(cleaned); err != nil {
+		return nil, errorhandler.NewValidation(err.Error())
+	}
 	if cleaned == "" {
 		return nil, errorhandler.NewValidation("Komentar tidak boleh kosong.")
 	}

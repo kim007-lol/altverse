@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useRef } from "react";
+import { useLanguageStore } from "@/lib/language-store";
 import {
   Lock,
   Unlock,
@@ -53,6 +54,7 @@ import {
   safeCssUrl,
 } from "@/lib/api-client";
 import { createFlowRuntime } from "@/lib/au-schema";
+import { ModernStoryPlayer } from "./modern-story-player";
 import {
   AppIcon,
   WhatsAppBackground,
@@ -191,7 +193,16 @@ export function IosRealIcon({
   );
 }
 
-export function ModernPhonePlayer({
+type LegacyStoryPayload = { phone: Record<string, unknown>; script: Record<string, unknown>; characters: unknown };
+
+export function ModernPhonePlayer(props: { seriesId?: number; episodeId?: number; phoneConfig: any; auScript: any; episodeTitle?: string; fullScreen?: boolean; isTestRig?: boolean; modernPasscodeRequired?: boolean; legacyPasscodeRequired?: boolean; onBack?: () => void; onReaderDocumentLoaded?: (doc: any) => void; onLegacyStoryLoaded?: (story: LegacyStoryPayload) => void }) {
+  const phone = parseJsonSafe<Record<string, any>>(props.phoneConfig, {});
+  const script = parseJsonSafe<Record<string, any>>(props.auScript, {});
+  if (!props.legacyPasscodeRequired && (props.modernPasscodeRequired || phone.format_version === 2 || script.flow?.scenes?.length)) return <ModernStoryPlayer {...props} phoneConfig={phone} auScript={script} />;
+  return <LegacyModernPhonePlayer {...props} />;
+}
+
+export function LegacyModernPhonePlayer({
   seriesId,
   episodeId = 0,
   phoneConfig: rawConfig,
@@ -199,6 +210,9 @@ export function ModernPhonePlayer({
   fullScreen = false,
   isTestRig = false,
   onBack,
+  onReaderDocumentLoaded,
+  legacyPasscodeRequired = false,
+  onLegacyStoryLoaded,
 }: {
   seriesId?: number;
   episodeId?: number;
@@ -207,6 +221,9 @@ export function ModernPhonePlayer({
   fullScreen?: boolean;
   isTestRig?: boolean;
   onBack?: () => void;
+  onReaderDocumentLoaded?: (doc: any) => void;
+  legacyPasscodeRequired?: boolean;
+  onLegacyStoryLoaded?: (story: LegacyStoryPayload) => void;
 }) {
   const cfg = parseJsonSafe<Record<string, any>>(rawConfig, {});
   const script = parseJsonSafe<Record<string, any>>(rawScript, {});
@@ -225,7 +242,7 @@ export function ModernPhonePlayer({
   const rawWallpaper = (Array.isArray(dev.wallpapers) && dev.wallpapers[0]) || cfg.wallpaper_url || dev.wallpaper_url || "";
   const wallpaperUrl = resolveMediaUrl(rawWallpaper);
   const passcode = String(dev.passcode || cfg.passcode || "").trim();
-  const hasPasscode = Boolean(cfg.has_passcode || passcode.length > 0);
+  const hasPasscode = legacyPasscodeRequired || Boolean(cfg.has_passcode || passcode.length > 0);
   const passcodeLength = Math.max(
     4,
     Number(cfg.passcode_length || passcode.length || 4)
@@ -311,6 +328,7 @@ export function ModernPhonePlayer({
 
   const storageKey = `au_modern_state_${seriesId || 0}_${episodeId || 0}`;
 
+  const isId = useLanguageStore((s) => s.locale) === "id";
   const [screen, setScreen] = useState<PhoneScreenState>("lockscreen");
   const [enteredPin, setEnteredPin] = useState("");
   const [unlockedPin, setUnlockedPin] = useState(!hasPasscode);
@@ -419,8 +437,8 @@ export function ModernPhonePlayer({
       const raw = window.localStorage.getItem(storageKey);
       if (raw) {
         const parsed = JSON.parse(raw);
-        if (parsed.screen) setScreen(parsed.screen as PhoneScreenState);
-        if (typeof parsed.unlockedPin === "boolean") {
+        if (!legacyPasscodeRequired && parsed.screen) setScreen(parsed.screen as PhoneScreenState);
+        if (!legacyPasscodeRequired && typeof parsed.unlockedPin === "boolean") {
           setUnlockedPin(parsed.unlockedPin);
         }
         if (typeof parsed.activeCheckpointIdx === "number") {
@@ -441,17 +459,17 @@ export function ModernPhonePlayer({
       } else if (seriesId && episodeId) {
         try {
           if (!seriesId || !episodeId) return;
-    const req = apiGet(`reader/series/${seriesId}/episodes/${episodeId}/au-progress`);
+    const req = apiGet(`reader/series/${seriesId}/episodes/${episodeId}/au-progress?by=id`);
           if (req && typeof req.then === "function") {
             req
               .then((res: any) => {
                 const st = res?.data?.au_state;
                 if (!st || typeof st !== "object") return;
                 const savedScreen = st.phone_screen || st.active_app;
-                if (typeof savedScreen === "string" && savedScreen) {
+                if (!legacyPasscodeRequired && typeof savedScreen === "string" && savedScreen) {
                   setScreen(savedScreen as PhoneScreenState);
                 }
-                if (typeof st.pin_unlocked === "boolean") {
+                if (!legacyPasscodeRequired && typeof st.pin_unlocked === "boolean") {
                   setUnlockedPin(st.pin_unlocked);
                 }
                 if (typeof st.checkpoint_idx === "number") {
@@ -474,11 +492,11 @@ export function ModernPhonePlayer({
       // ignore
     }
     setHydrated(true);
-  }, [storageKey, isTestRig, seriesId, episodeId]);
+  }, [storageKey, isTestRig, legacyPasscodeRequired, seriesId, episodeId]);
 
   // Persist reader state automatically
   useEffect(() => {
-    if (!hydrated || isTestRig || typeof window === "undefined") return;
+    if (!hydrated || isTestRig || (legacyPasscodeRequired && !unlockedPin) || typeof window === "undefined") return;
     try {
       window.localStorage.setItem(
         storageKey,
@@ -498,6 +516,7 @@ export function ModernPhonePlayer({
   }, [
     hydrated,
     isTestRig,
+    legacyPasscodeRequired,
     storageKey,
     screen,
     unlockedPin,
@@ -513,10 +532,10 @@ export function ModernPhonePlayer({
   // supaya membaca tidak pernah tersendat jaringan, jadi efek ini sengaja
   // diberi jeda dan menelan galat.
   useEffect(() => {
-    if (!hydrated || isTestRig || typeof window === "undefined") return;
+    if (!hydrated || isTestRig || (legacyPasscodeRequired && !unlockedPin) || typeof window === "undefined") return;
     if (!seriesId) return;
     const timer = window.setTimeout(() => {
-      void apiPut(`reader/series/${seriesId}/episodes/${episodeId ?? 0}/au-progress`, {
+      void apiPut(`reader/series/${seriesId}/episodes/${episodeId ?? 0}/au-progress?by=id`, {
         mode: "modern",
         checkpoint_idx: activeCheckpointIdx,
         revealed_messages: revealedCount,
@@ -532,6 +551,7 @@ export function ModernPhonePlayer({
   }, [
     hydrated,
     isTestRig,
+    legacyPasscodeRequired,
     seriesId,
     episodeId,
     activeCheckpointIdx,
@@ -554,7 +574,7 @@ export function ModernPhonePlayer({
     if (!isTestRig && typeof window !== "undefined") {
       window.localStorage.removeItem(storageKey);
     }
-    toast.success("Simulasi HP diulang dari awal.");
+    toast.success(isId ? "Simulasi HP diulang dari awal." : "Phone simulation restarted from the beginning.");
   };
 
   const handleUnlockAttempt = async (candidate: string) => {
@@ -563,24 +583,42 @@ export function ModernPhonePlayer({
       setScreen("homescreen");
       return;
     }
-    if (passcode && candidate === passcode) {
+    if (isTestRig && passcode && candidate === passcode) {
       setUnlockedPin(true);
       setScreen("homescreen");
-      toast.success("PIN Benar! Layar HP terbuka.");
+      toast.success(isId ? "PIN Benar! Layar HP terbuka." : "Correct PIN! Phone unlocked.");
       return;
     }
     if (seriesId) {
-      const res = await apiPost(`reader/series/${seriesId}/verify-passcode`, {
-        passcode: candidate,
-      });
-      if (res.success && res.data?.valid) {
-        setUnlockedPin(true);
-        setScreen("homescreen");
-        toast.success("PIN Benar! Layar HP terbuka.");
-        return;
+      try {
+        const res = await apiPost(`reader/series/${seriesId}/verify-passcode`, {
+          passcode: candidate,
+          episode_id: episodeId,
+        });
+        if (res.success && res.data?.valid) {
+          if (legacyPasscodeRequired) {
+            const phone = parseJsonSafe<LegacyStoryPayload["phone"] | null>(res.data.phone_config, null);
+            const story = parseJsonSafe<LegacyStoryPayload["script"] | null>(res.data.au_script, null);
+            if (!phone || !story || !onLegacyStoryLoaded) {
+              setEnteredPin("");
+              toast.error(isId ? "Cerita belum berhasil dimuat. Coba lagi." : "Unable to load story yet. Please try again.");
+              return;
+            }
+            onLegacyStoryLoaded({ phone, script: story, characters: res.data.characters });
+          } else if (res.data.reader_document) {
+            onReaderDocumentLoaded?.(res.data.reader_document);
+          }
+          setUnlockedPin(true);
+          setScreen("homescreen");
+          toast.success(isId ? "PIN benar. Cerita berhasil dibuka." : "Correct PIN. Story unlocked.");
+          return;
+        }
+        toast.error(isId ? "PIN belum cocok. Periksa petunjuk lalu coba lagi." : "Incorrect PIN. Check the hint and try again.");
+      } catch {
+        toast.error(isId ? "Cerita belum berhasil dimuat. Periksa koneksi lalu coba lagi." : "Unable to load story. Check your connection and try again.");
       }
     }
-    toast.error("PIN salah! Cek kembali petunjuk cerita.");
+    if (!seriesId) toast.error(isId ? "Episode belum siap diverifikasi." : "Episode is not ready for verification yet.");
     setEnteredPin("");
   };
 
@@ -594,7 +632,7 @@ export function ModernPhonePlayer({
 
   const openApp = (app: PhoneScreenState, key: string) => {
     if (appStatus[key] === "locked" && !unlockedPin) {
-      toast.info("Aplikasi ini dikunci dengan PIN!");
+      toast.info(isId ? "Aplikasi ini dikunci dengan PIN!" : "This app is locked with a PIN!");
       setScreen("passcode");
       return;
     }
@@ -642,7 +680,7 @@ export function ModernPhonePlayer({
     }
 
     // 3. Screen Switch for Dedicated Scene Types
-    const st = String(sceneObj.type || "chat").toLowerCase();
+    const st = String(sceneObj.type || sceneObj.scene_type || "chat").toLowerCase();
     if (st === "call" || st === "incoming_call") {
       setCallAccepted(false);
       setScreen("call");
@@ -1739,7 +1777,7 @@ export function ModernPhonePlayer({
                     </div>
                   ) : (
                     visibleScenes.map((sc: any, idx: number) => {
-                      const stype = String(sc.type || "chat").toLowerCase();
+                      const stype = String(sc.type || sc.scene_type || "chat").toLowerCase();
                       if (stype === "narasi" || stype === "narrative") {
                         return (
                           <div

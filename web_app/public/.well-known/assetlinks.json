@@ -1,0 +1,12 @@
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.altverse.app",
+      "sha256_cert_fingerprints": [
+        "BF:99:F3:00:15:65:82:C7:26:3E:EE:95:53:59:98:03:7B:26:87:97:E0:65:E8:39:A4:FD:AB:90:70:38:A0:62"
+      ]
+    }
+  }
+]

@@ -12,13 +12,16 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useAuthStore } from '@/lib/auth-store';
-import { useThemeStore, THEME_PRESETS } from '@/lib/theme-store';
+import { useThemeStore, getThemePresets } from '@/lib/theme-store';
 import { apiGet } from '@/lib/api-client';
+import { useTranslation } from '@/lib/use-translation';
+import { LanguageSwitcher } from '@/components/shared/language-switcher';
 
 export default function OnboardingPage() {
   const router = useRouter();
   const { user, activeMode, switchRole, setActiveMode } = useAuthStore();
   const { preset, setPreset, tokens } = useThemeStore();
+  const { locale, t } = useTranslation();
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [selectedRole, setSelectedRole] = useState<'reader' | 'author'>(
@@ -27,6 +30,8 @@ export default function OnboardingPage() {
   const [genres, setGenres] = useState<any[]>([]);
   const [selectedGenres, setSelectedGenres] = useState<number[]>([]);
   const [isSaving, setIsSaving] = useState(false);
+
+  const themePresets = getThemePresets(locale);
 
   useEffect(() => {
     apiGet('public/genres').then((res) => {
@@ -56,7 +61,7 @@ export default function OnboardingPage() {
           JSON.stringify(selectedGenres),
         );
       }
-      toast.success('Preferensi berhasil disimpan!');
+      toast.success(t.onboarding.prefsSavedToast);
       router.push(selectedRole === 'author' ? '/author/dashboard' : '/');
     } finally {
       setIsSaving(false);
@@ -67,19 +72,24 @@ export default function OnboardingPage() {
     <div className="min-h-dvh flex items-center justify-center px-4 py-10">
       <div className="w-full max-w-2xl pop-card p-6 sm:p-8 space-y-6 shadow-xl">
         {/* Progress Indicator */}
-        <div className="flex items-center justify-between text-xs font-bold">
-          <span style={{ color: tokens.accent }}>Langkah {step} dari 3</span>
-          <div className="flex gap-1.5">
-            {[1, 2, 3].map((s) => (
-              <div
-                key={s}
-                style={{
-                  backgroundColor:
-                    s <= step ? tokens.accent : tokens.surfaceAlt,
-                }}
-                className="w-8 h-2 rounded-full transition-all"
-              />
-            ))}
+        <div className="flex items-center justify-between gap-3 text-xs font-bold">
+          <span style={{ color: tokens.accent }}>
+            {t.onboarding.stepIndicator(step)}
+          </span>
+          <div className="flex items-center gap-3">
+            <LanguageSwitcher variant="compact" />
+            <div className="flex gap-1.5">
+              {[1, 2, 3].map((s) => (
+                <div
+                  key={s}
+                  style={{
+                    backgroundColor:
+                      s <= step ? tokens.accent : tokens.surfaceAlt,
+                  }}
+                  className="w-8 h-2 rounded-full transition-all"
+                />
+              ))}
+            </div>
           </div>
         </div>
 
@@ -87,14 +97,13 @@ export default function OnboardingPage() {
           <div className="space-y-5">
             <div>
               <h1 className="font-display text-2xl font-extrabold">
-                Pilih Pengalaman Utamamu
+                {t.onboarding.step1Title}
               </h1>
               <p
                 style={{ color: tokens.textSecondary }}
                 className="text-xs mt-1"
               >
-                Kamu bisa berpindah antara Mode Reader dan Mode Author Studio
-                kapan saja dengan 1 klik di navigasi.
+                {t.onboarding.step1Subtitle}
               </p>
             </div>
 
@@ -119,12 +128,10 @@ export default function OnboardingPage() {
                   <BookOpen className="w-5 h-5" />
                 </div>
                 <div className="font-display font-extrabold text-base">
-                  Mode Reader
+                  {t.onboarding.readerModeTitle}
                 </div>
                 <p style={{ color: tokens.textSecondary }} className="text-xs">
-                  Jelajahi FYP, baca cerita AU Classic & interaktif (chat WA, X,
-                  dan simulasi HP Modern), kumpulkan XP, badge, dan koleksi
-                  favoritmu.
+                  {t.onboarding.readerModeDesc}
                 </p>
               </button>
 
@@ -148,12 +155,10 @@ export default function OnboardingPage() {
                   <Wand2 className="w-5 h-5" />
                 </div>
                 <div className="font-display font-extrabold text-base">
-                  Mode Author Studio
+                  {t.onboarding.authorModeTitle}
                 </div>
                 <p style={{ color: tokens.textSecondary }} className="text-xs">
-                  Bangun karya di Classic AU Studio, Modern Phone Studio
-                  (4-tab), atau Visual Page Editor, pantau analitik, dan tarik
-                  pendapatan koin.
+                  {t.onboarding.authorModeDesc}
                 </p>
               </button>
             </div>
@@ -163,7 +168,7 @@ export default function OnboardingPage() {
                 onClick={() => setStep(2)}
                 className="pop-btn-primary px-6 py-2.5 text-xs flex items-center gap-2 cursor-pointer"
               >
-                <span>Lanjut Pilih Genre</span>
+                <span>{t.onboarding.nextChooseGenresBtn}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -174,13 +179,13 @@ export default function OnboardingPage() {
           <div className="space-y-5">
             <div>
               <h1 className="font-display text-2xl font-extrabold">
-                Pilih Genre Favoritmu
+                {t.onboarding.step2Title}
               </h1>
               <p
                 style={{ color: tokens.textSecondary }}
                 className="text-xs mt-1"
               >
-                Rekomendasi FYP akan disesuaikan dengan genre pilihanmu.
+                {t.onboarding.step2Subtitle}
               </p>
             </div>
 
@@ -217,13 +222,13 @@ export default function OnboardingPage() {
                 }}
                 className="px-4 py-2.5 rounded-xl border text-xs font-bold cursor-pointer"
               >
-                Kembali
+                {t.onboarding.backBtn}
               </button>
               <button
                 onClick={() => setStep(3)}
                 className="pop-btn-primary px-6 py-2.5 text-xs flex items-center gap-2 cursor-pointer"
               >
-                <span>Lanjut Pilih Tema Visual</span>
+                <span>{t.onboarding.nextChooseThemeBtn}</span>
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>
@@ -236,16 +241,16 @@ export default function OnboardingPage() {
               <Palette style={{ color: tokens.accent }} className="w-5 h-5" />
               <div>
                 <h1 className="font-display text-2xl font-extrabold">
-                  Pilih Karakter Visual (Tema)
+                  {t.onboarding.step3Title}
                 </h1>
                 <p style={{ color: tokens.textSecondary }} className="text-xs">
-                  Sama persis dengan 3 preset ikonik aplikasi mobile Altverse.
+                  {t.onboarding.step3Subtitle}
                 </p>
               </div>
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {THEME_PRESETS.map((p) => {
+              {themePresets.map((p) => {
                 const active = preset === p.id;
                 return (
                   <button
@@ -295,7 +300,7 @@ export default function OnboardingPage() {
                 }}
                 className="px-4 py-2.5 rounded-xl border text-xs font-bold cursor-pointer"
               >
-                Kembali
+                {t.onboarding.backBtn}
               </button>
               <button
                 onClick={handleFinish}
@@ -304,7 +309,9 @@ export default function OnboardingPage() {
               >
                 <Sparkles className="w-4 h-4" />
                 <span>
-                  {isSaving ? 'Menyimpan...' : 'Mulai Jelajahi Altverse'}
+                  {isSaving
+                    ? t.onboarding.saving
+                    : t.onboarding.startExploringBtn}
                 </span>
               </button>
             </div>

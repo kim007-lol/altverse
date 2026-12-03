@@ -4,6 +4,8 @@
 **Cakupan:** `backend_golang/` (~12k LOC Go), `frontend/` (~26k LOC Dart, 66 file), `web_admin/` (~3k LOC TS/TSX), migrasi SQL, dan dokumentasi repo.
 **Metode:** pembacaan statis seluruh jalur inti + verifikasi silang klaim + `go build ./...` dan `go test ./...` (lulus). Backend tidak dijalankan runtime karena butuh Postgres/Redis/R2.
 
+> Snapshot audit awal, 29 Oktober sampai 3 November 2026. Sejumlah temuan logout, gamifikasi, dan Google Auth telah ditangani sejak audit ini. [Stage rilis, perubahan, dan bukti QC 21 November](QC_ALTVERSE_2026-11-21.md)
+
 ---
 
 ## 0. Ringkasan eksekutif

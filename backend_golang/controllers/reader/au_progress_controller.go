@@ -2,6 +2,7 @@ package reader
 
 import (
 	"encoding/json"
+	"errors"
 	"math"
 	"strings"
 
@@ -10,6 +11,7 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/repositories"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -39,17 +41,19 @@ func NewAuProgressController(db *gorm.DB, unlockSvc services.UnlockService, epis
 // Mode "modern" memakai checkpoint, scene, dan state ponsel.
 // Mode "classic" memakai posisi blok dan offset gulir.
 type AuProgressState struct {
-	Mode             string   `json:"mode"` // modern | classic
-	CheckpointIdx    int      `json:"checkpoint_idx,omitempty"`
-	SceneIdx         int      `json:"scene_idx,omitempty"`
-	RevealedMessages int      `json:"revealed_messages,omitempty"`
-	PinUnlocked      bool     `json:"pin_unlocked,omitempty"`
-	ActiveApp        string   `json:"active_app,omitempty"`
-	PhoneScreen      string   `json:"phone_screen,omitempty"`
-	UnlockedNotes    []string `json:"unlocked_notes,omitempty"`
-	LastReadBlock    int      `json:"last_read_block,omitempty"`
-	ScrollOffset     float64  `json:"scroll_offset,omitempty"`
-	ProgressPercent  float64  `json:"progress_percent,omitempty"`
+	FlowState        json.RawMessage `json:"flow_state,omitempty"`
+	Revision         int64           `json:"revision,omitempty"`
+	Mode             string          `json:"mode"` // modern | classic
+	CheckpointIdx    int             `json:"checkpoint_idx,omitempty"`
+	SceneIdx         int             `json:"scene_idx,omitempty"`
+	RevealedMessages int             `json:"revealed_messages,omitempty"`
+	PinUnlocked      bool            `json:"pin_unlocked,omitempty"`
+	ActiveApp        string          `json:"active_app,omitempty"`
+	PhoneScreen      string          `json:"phone_screen,omitempty"`
+	UnlockedNotes    []string        `json:"unlocked_notes,omitempty"`
+	LastReadBlock    int             `json:"last_read_block,omitempty"`
+	ScrollOffset     float64         `json:"scroll_offset,omitempty"`
+	ProgressPercent  float64         `json:"progress_percent,omitempty"`
 }
 
 // validateAuProgressMode memastikan mode hanya salah satu dari yang didukung.
@@ -67,6 +71,15 @@ func validateAuProgressMode(mode string) error {
 func validateAuProgressState(state *AuProgressState) error {
 	if state == nil {
 		return errorhandler.NewValidation("Data progres bacaan tidak boleh kosong.")
+	}
+	if state.Revision < 0 || len(state.FlowState) > 1<<20 {
+		return errorhandler.NewValidation("Ukuran atau revisi progres alur tidak valid.")
+	}
+	if len(state.FlowState) > 0 {
+		var flow map[string]any
+		if json.Unmarshal(state.FlowState, &flow) != nil || flow == nil {
+			return errorhandler.NewValidation("Progres alur harus berupa objek JSON.")
+		}
 	}
 	if err := validateAuProgressMode(state.Mode); err != nil {
 		return err
@@ -112,6 +125,12 @@ func (h *AuProgressController) resolveTargets(c *gin.Context) (uint64, uint64, e
 	}
 
 	epParam := c.Param("episodeId")
+	// Canonical players pass a database id. A number-first shared URL such as
+	// episode 12 can point elsewhere, so callers state this intent explicitly.
+	if c.Query("by") == "id" {
+		episodeID, err := parsePositiveUint(epParam)
+		return seriesID, episodeID, err
+	}
 	if h.episodeSvc != nil {
 		if ep, epErr := h.episodeSvc.GetBySeriesAndIdentifier(seriesID, epParam); epErr == nil && ep != nil {
 			return seriesID, ep.ID, nil
@@ -169,6 +188,16 @@ func (h *AuProgressController) Get(c *gin.Context) {
 		helper.OK(c, "Progres bacaan tersimpan tidak terbaca", gin.H{"au_state": nil})
 		return
 	}
+	var episode models.Episode
+	if err := h.db.Select("id", "modern_published", "modern_published_revision").
+		Where("id = ? AND series_id = ? AND deleted_at IS NULL", episodeID, seriesID).First(&episode).Error; err != nil {
+		controllers.HandleErr(c, errorhandler.NewInternalError("Versi bacaan tidak bisa diperiksa."))
+		return
+	}
+	if episode.ModernPublished != nil && (state.Mode != "modern" || state.Revision != episode.ModernPublishedRevision) {
+		helper.OK(c, "Cerita telah diperbarui. Mulai dari versi bacaan terbaru.", gin.H{"au_state": nil, "revision": episode.ModernPublishedRevision})
+		return
+	}
 	helper.OK(c, "Progres bacaan dimuat", gin.H{
 		"au_state":   state,
 		"updated_at": row.UpdatedAt,
@@ -200,21 +229,11 @@ func (h *AuProgressController) Save(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
+	state.Mode = strings.TrimSpace(state.Mode)
 
-	if _, err := checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, userID, seriesID, episodeID); err != nil {
+	access, err := checkEpisodeReadableAccess(c, h.unlockSvc, h.episodeSvc, userID, seriesID, episodeID)
+	if err != nil {
 		controllers.HandleErr(c, err)
-		return
-	}
-
-	// Episode harus ada. Tanpa cek ini, ID asal-asalan bisa membuat baris
-	// progres yatim yang tidak pernah bisa dibuka.
-	var exists int64
-	if err := h.db.Model(&models.Episode{}).Where("id = ?", episodeID).Count(&exists).Error; err != nil {
-		controllers.HandleErr(c, errorhandler.NewInternalError("Episode tidak bisa diperiksa."))
-		return
-	}
-	if exists == 0 {
-		controllers.HandleErr(c, errorhandler.NewNotFound("Episode tidak ditemukan."))
 		return
 	}
 
@@ -235,34 +254,16 @@ func (h *AuProgressController) Save(c *gin.Context) {
 		row.ProgressPercentage = state.ProgressPercent
 	}
 
-	// Upsert manual: cari dulu, baru Create atau Update kolom tertentu.
-	// Sengaja tidak memakai OnConflict agar tidak menimpa kolom progres
-	// halaman AU Classic yang dikelola jalur lain.
-	var existing models.ReadingHistory
-	err = h.db.Where("user_id = ? AND episode_id = ?", userID, episodeID).First(&existing).Error
-	if err != nil {
-		if err != gorm.ErrRecordNotFound {
-			controllers.HandleErr(c, errorhandler.NewInternalError("Progres bacaan tidak bisa disimpan."))
+	allowDraft := access.IsOwn || middleware.GetUserRole(c) == "admin"
+	if err := repositories.SaveAUProgress(h.db, &row, seriesID, strings.TrimSpace(state.Mode), state.Revision, allowDraft); err != nil {
+		if errors.Is(err, repositories.ErrAUProgressRevision) {
+			controllers.HandleErr(c, errorhandler.NewConflict("Cerita telah diperbarui. Muat ulang bacaan sebelum menyinkronkan progres."))
 			return
 		}
-		if err := h.db.Create(&row).Error; err != nil {
-			controllers.HandleErr(c, errorhandler.NewInternalError("Progres bacaan tidak bisa disimpan."))
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			controllers.HandleErr(c, errorhandler.NewNotFound("Episode tidak ditemukan."))
 			return
 		}
-		helper.OK(c, "Progres bacaan tersimpan", gin.H{"saved": true})
-		return
-	}
-
-	updates := map[string]any{
-		"au_state":       payload,
-		"last_read_page": row.LastReadPage,
-	}
-	if state.ProgressPercent > 0 {
-		updates["progress_percentage"] = state.ProgressPercent
-	}
-	if err := h.db.Model(&models.ReadingHistory{}).
-		Where("user_id = ? AND episode_id = ?", userID, episodeID).
-		Updates(updates).Error; err != nil {
 		controllers.HandleErr(c, errorhandler.NewInternalError("Progres bacaan tidak bisa disimpan."))
 		return
 	}

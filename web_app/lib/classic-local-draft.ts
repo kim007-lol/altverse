@@ -7,6 +7,11 @@ import {
 
 export const CLASSIC_LOCAL_DRAFT_STORAGE_KEY =
   "altverse_classic_playground_draft_v2";
+export const CLASSIC_LOCAL_DRAFT_CHANGED = "altverse:classic-draft-changed";
+
+function notifyDraftChanged(customStorage?: StorageLike) {
+  if (!customStorage && typeof window !== "undefined") window.dispatchEvent(new Event(CLASSIC_LOCAL_DRAFT_CHANGED));
+}
 
 export interface StorageLike {
   getItem(key: string): string | null;
@@ -40,6 +45,7 @@ export interface LocalClassicDraft {
   characters: LocalClassicCharacter[];
   panels: LocalClassicPanel[];
   updatedAt: string;
+  cloudTarget?: { accountId?: string; seriesId: number; episodeId: number; ready?: boolean; episodeNumber?: number };
 }
 
 export interface CloudSyncPlan {
@@ -116,10 +122,12 @@ export function saveLocalClassicDraft(
           .slice(0, 100)
       : [],
     updatedAt: new Date().toISOString(),
+    ...(draft.cloudTarget ? { cloudTarget: draft.cloudTarget } : {}),
   };
 
   try {
     storage.setItem(CLASSIC_LOCAL_DRAFT_STORAGE_KEY, JSON.stringify(sanitized));
+    notifyDraftChanged(customStorage);
     return true;
   } catch {
     return false;
@@ -154,6 +162,7 @@ export function loadLocalClassicDraft(
       panels: Array.isArray(parsed.panels)
         ? parsed.panels.filter((p) => p && !isBannedClassicSkin(p.skin))
         : [],
+      ...(parsed.cloudTarget && Number.isFinite(parsed.cloudTarget.seriesId) && Number.isFinite(parsed.cloudTarget.episodeId) ? {cloudTarget:parsed.cloudTarget} : {}),
       updatedAt:
         typeof parsed.updatedAt === "string"
           ? parsed.updatedAt
@@ -167,6 +176,45 @@ export function loadLocalClassicDraft(
 export function clearLocalClassicDraft(customStorage?: StorageLike): void {
   const storage = resolveStorage(customStorage);
   storage?.removeItem(CLASSIC_LOCAL_DRAFT_STORAGE_KEY);
+  notifyDraftChanged(customStorage);
+}
+
+export function playgroundTargetsEpisode(
+  draft: LocalClassicDraft,
+  accountId: string | number,
+  seriesId: number,
+  episodeId: number,
+): boolean {
+  const target = draft.cloudTarget;
+  return target?.ready === true && target.accountId === String(accountId) &&
+    target.seriesId === seriesId &&
+    target.episodeId === episodeId &&
+    seriesId > 0 && episodeId > 0;
+}
+
+/** Older playground drafts kept raw rows even when previewing a post or note. */
+function playgroundPanelDoc(panel: LocalClassicPanel, title: string) {
+  const doc = panel.doc_json;
+  const lines = (Array.isArray(doc.messages) ? doc.messages : [])
+    .filter((line) => line && typeof line.text === "string");
+  if (panel.mode === "narration") {
+    return { ...doc, title: doc.title ?? title, paragraphs: doc.paragraphs ?? lines.map((line) => line.text) };
+  }
+  if (panel.mode === "post") {
+    return {
+      ...doc,
+      postText: doc.postText ?? lines[0]?.text ?? "",
+      time: doc.time ?? lines[0]?.time ?? "21:15",
+      replies: doc.replies ?? lines.slice(1).map((line, index) => ({
+        id: "playground_reply_" + (index + 1),
+        authorId: line.senderId || doc.contactId || "c_lead",
+        authorName: line.sender,
+        text: line.text,
+        time: line.time,
+      })),
+    };
+  }
+  return doc;
 }
 
 export function buildCloudSyncPlan(draft: LocalClassicDraft): CloudSyncPlan {
@@ -194,7 +242,7 @@ export function buildCloudSyncPlan(draft: LocalClassicDraft): CloudSyncPlan {
         skin: p.skin,
         theme: p.theme ?? "light",
         aspect_ratio: p.aspect_ratio ?? draft.aspectRatio,
-        doc_json: p.doc_json,
+        doc_json: playgroundPanelDoc(p, draft.title),
       })),
   };
 }

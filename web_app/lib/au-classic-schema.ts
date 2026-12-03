@@ -6,7 +6,7 @@
  *    sehingga perubahan nama, @handle, avatar, role Discord, atau centang
  *    verified otomatis memperbarui seluruh panel di semua episode, ditambah
  *    dukungan `participantNameOverrides` (nama kontak khusus per panel).
- * 2. 11 Kategori & 25+ Skin Panel Modern (iOS Terbaru / Liquid Glass) dengan
+ * 2. 11 kategori dan katalog skin yang diuji terhadap kontrak bersama dengan
  *    Non-Destructive Skin Switching (ganti skin tidak menghapus isi pesan/post).
  * 3. Universal Top Notification Banner, Visual Effect Overlay (Flashback Sepia,
  *    Film Grain, Cold Memory), dan Watermark penulis.
@@ -41,6 +41,8 @@ export type ClassicCategoryId =
   | "live"
   | "inbox"
   | "corpo"
+  | "dating"
+  | "search"
   | "image";
 
 export interface ClassicSkinDefinition {
@@ -67,20 +69,26 @@ export const CLASSIC_PANEL_CATEGORIES: {
   { id: "live", label: "Live Stream", description: "TikTok Live (Solo / PK Co-Host + Gift) & Instagram Live" },
   { id: "inbox", label: "Daftar Inbox", description: "Daftar Pesan Masuk iMessage, IG DM Ring, TikTok Inbox" },
   { id: "corpo", label: "Kantor / Corpo", description: "Thread Email Gmail & Obrolan Kerja Microsoft Teams" },
+  { id: "dating", label: "Kencan / Bumble", description: "Bumble Kartu Swipe & Match" },
+  { id: "search", label: "Pencarian Web", description: "Halaman Pencarian Google & Autocomplete" },
 ];
 
 export const CLASSIC_SKINS: ClassicSkinDefinition[] = [
-  // 1. Chat (8 skins)
+  // 1. Chat
   { id: "imessage_glass", label: "iMessage (iOS Liquid Glass)", category: "chat", legacyType: "chat", badge: "iOS 26 Glass" },
   { id: "imessage", label: "iMessage (iOS Classic)", category: "chat", legacyType: "chat", badge: "iOS" },
   { id: "whatsapp", label: "WhatsApp iOS", category: "chat", legacyType: "chat", badge: "WA" },
   { id: "ig_dm", label: "Instagram DM", category: "chat", legacyType: "chat", badge: "IG DM" },
   { id: "line", label: "LINE Messenger", category: "chat", legacyType: "chat", badge: "LINE" },
+  { id: "telegram", label: "Telegram", category: "chat", legacyType: "chat", badge: "Telegram" },
+  { id: "messenger", label: "Messenger", category: "chat", legacyType: "chat", badge: "Messenger" },
+  { id: "kakao", label: "KakaoTalk", category: "chat", legacyType: "chat", badge: "KakaoTalk" },
   { id: "discord", label: "Discord Channel", category: "chat", legacyType: "chat", badge: "Discord" },
   { id: "tiktok_dm", label: "TikTok DM (Streak)", category: "chat", legacyType: "chat", badge: "TikTok" },
   { id: "creative_collage", label: "Creative Photo Collage Chat", category: "chat", legacyType: "chat", badge: "Collage" },
-  // 2. Post (4 skins)
+  // 2. Post
   { id: "twitter", label: "X / Twitter Post & Thread", category: "post", legacyType: "tweet", badge: "X" },
+  { id: "threads_post", label: "Threads Post", category: "post", legacyType: "tweet", badge: "Threads" },
   { id: "instagram", label: "Instagram Feed Carousel", category: "post", legacyType: "tweet", badge: "IG Post" },
   { id: "facebook", label: "Facebook Wall Post", category: "post", legacyType: "tweet", badge: "FB" },
   { id: "tiktok_post", label: "TikTok Video Post", category: "post", legacyType: "tweet", badge: "TikTok" },
@@ -120,6 +128,18 @@ export const CLASSIC_SKINS: ClassicSkinDefinition[] = [
   // 11. Corpo (2 skins)
   { id: "gmail_thread", label: "Email Thread (Gmail)", category: "corpo", legacyType: "narasi", badge: "Email" },
   { id: "teams_work_chat", label: "Work Chat (Microsoft Teams)", category: "corpo", legacyType: "chat", badge: "Teams" },
+  { id: "upload_image", label: "Upload Foto Langsung", category: "narration", legacyType: "image", badge: "Foto" },
+  { id: "photo_collage", label: "Kolase Foto (2-4 Grid)", category: "narration", legacyType: "image", badge: "Kolase" },
+  { id: "cover_title", label: "Kartu Judul / Cover Part", category: "narration", legacyType: "image", badge: "Cover" },
+  // 12. Phase 7 skins (WhatsApp Status, Bumble suite, X suite, Google Search)
+  { id: "wa_status", label: "Status WhatsApp", category: "story", legacyType: "tweet", badge: "WA Status" },
+  { id: "bumble_swipe", label: "Bumble Kartu Swipe", category: "dating", legacyType: "tweet", badge: "Bumble" },
+  { id: "bumble_match", label: "Bumble It's a Match", category: "dating", legacyType: "tweet", badge: "Match" },
+  { id: "bumble_chat", label: "Bumble Chat", category: "chat", legacyType: "chat", badge: "Bumble" },
+  { id: "x_dm", label: "X / Twitter DM", category: "chat", legacyType: "chat", badge: "X DM" },
+  { id: "x_dm_inbox", label: "Kotak Masuk DM X", category: "inbox", legacyType: "chat", badge: "X Inbox" },
+  { id: "x_home", label: "Beranda X (Multi-Post)", category: "post", legacyType: "tweet", badge: "X Home" },
+  { id: "google_search", label: "Pencarian Google", category: "search", legacyType: "narasi", badge: "Google" },
 ];
 
 export interface ClassicNotificationBanner {

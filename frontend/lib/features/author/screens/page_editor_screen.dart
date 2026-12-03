@@ -1,13 +1,16 @@
 // page_editor_screen.dart
-import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
-import 'package:file_picker/file_picker.dart';
+import 'package:provider/provider.dart';
+import '../../../core/services/auth_provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/image_service.dart';
 import '../../../core/services/upload_limits.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/utils/user_message.dart';
 import 'classic_studio_screen.dart';
+import '../widgets/episode_music_picker.dart';
+import '../widgets/ai_story_partner_sheet.dart';
 
 class PageEditorScreen extends StatefulWidget {
   final int episodeId;
@@ -32,6 +35,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   bool _isLoading = true;
   bool _isUploading = false;
   bool _isSaving = false;
+  String? _syncedPageSnapshot;
+  Future<bool>? _reorderInFlight;
   String? _errorMessage;
   int? _resolvedSeriesId;
   late bool _isClassicSeries;
@@ -40,7 +45,6 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   String? _existingMusicPath;
   String? _existingMusicTitle;
   final TextEditingController _musicTitleCtrl = TextEditingController();
-  bool _isUploadingMusic = false;
 
   @override
   void initState() {
@@ -58,9 +62,20 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   }
 
   Future<void> _fetchPages() async {
+    if (!mounted) return;
     setState(() => _isLoading = true);
     try {
-      final response = await ApiService.get(ApiEndpoints.authorPages(widget.episodeId));
+      final response = await ApiService.get(
+        ApiEndpoints.authorPages(widget.episodeId),
+      );
+      if (!mounted) return;
+      if (!response.success || response.payload is! List) {
+        setState(() {
+          _errorMessage = userMessage(response, fallback: 'Gagal memuat halaman. Coba lagi ya.');
+          _isLoading = false;
+        });
+        return;
+      }
       if (response.success) {
         final data = response.payload;
         if (data is List) {
@@ -77,6 +92,7 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                 ),
               );
             }
+            _syncedPageSnapshot = _aiSnapshot();
           });
         }
       }
@@ -85,8 +101,12 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
         _errorMessage = null;
       });
     } catch (e) {
+      if (!mounted) return;
       setState(() {
-        _errorMessage = errorMessage(e, fallback: 'Gagal memuat halaman. Coba lagi ya.');
+        _errorMessage = errorMessage(
+          e,
+          fallback: 'Gagal memuat halaman. Coba lagi ya.',
+        );
         _isLoading = false;
       });
     }
@@ -107,7 +127,9 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
-            content: Text('Maksimal ${limits.maxPagesPerEpisode} halaman per episode'),
+            content: Text(
+              'Maksimal ${limits.maxPagesPerEpisode} halaman per episode',
+            ),
             backgroundColor: Colors.orange,
           ),
         );
@@ -145,14 +167,20 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
             failCount++;
             continue;
           }
-          final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
-          final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
+          final stored = media is Map
+              ? (media['stored_bytes'] as num?)?.toInt()
+              : null;
+          final original = media is Map
+              ? (media['original_bytes'] as num?)?.toInt()
+              : null;
           final size = stored ?? file.lengthSync();
           originalBytes += original ?? size;
           storedBytes += size;
           uploadedItems.add({
             'r2_key': path,
-            'mime_type': (media is Map ? media['mime']?.toString() : null) ?? 'image/webp',
+            'mime_type':
+                (media is Map ? media['mime']?.toString() : null) ??
+                'image/webp',
           });
         } catch (e) {
           lastError = errorMessage(e, fallback: 'Halaman gagal diunggah.');
@@ -199,8 +227,12 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
             continue;
           }
 
-          final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
-          final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
+          final stored = media is Map
+              ? (media['stored_bytes'] as num?)?.toInt()
+              : null;
+          final original = media is Map
+              ? (media['original_bytes'] as num?)?.toInt()
+              : null;
           final size = stored ?? file.lengthSync();
           originalBytes += original ?? size;
           storedBytes += size;
@@ -219,7 +251,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           final payload = pageResponse.payload;
           final page = payload is Map ? payload['page'] : null;
           if (page is! Map) {
-            lastError = 'Halaman tersimpan tapi datanya tidak terbaca. Muat ulang editor ya.';
+            lastError =
+                'Halaman tersimpan tapi datanya tidak terbaca. Muat ulang editor ya.';
             failCount++;
             continue;
           }
@@ -250,9 +283,13 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     if (mounted) {
       final total = successCount + failCount;
       final String detail;
-      if (successCount > 0 && originalBytes > storedBytes && originalBytes > 0) {
-        final saved = (100 * (originalBytes - storedBytes) / originalBytes).round();
-        detail = ' · dikompresi $saved% (${ImageService.formatFileSize(originalBytes)} → '
+      if (successCount > 0 &&
+          originalBytes > storedBytes &&
+          originalBytes > 0) {
+        final saved = (100 * (originalBytes - storedBytes) / originalBytes)
+            .round();
+        detail =
+            ' · dikompresi $saved% (${ImageService.formatFileSize(originalBytes)} → '
             '${ImageService.formatFileSize(storedBytes)})';
       } else {
         detail = '';
@@ -263,7 +300,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           content: Text(
             successCount > 0
                 ? '$successCount/$total halaman terunggah$detail'
-                : (lastError ?? 'Gagal mengunggah halaman. Periksa koneksi lalu coba lagi.'),
+                : (lastError ??
+                      'Gagal mengunggah halaman. Periksa koneksi lalu coba lagi.'),
           ),
           backgroundColor: successCount > 0 ? Colors.green : Colors.red,
           duration: const Duration(seconds: 4),
@@ -280,9 +318,14 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         title: const Text('Hapus Halaman?'),
-        content: const Text('Halaman ini dan file gambarnya ikut dihapus dari penyimpanan.'),
+        content: const Text(
+          'Halaman ini dan file gambarnya ikut dihapus dari penyimpanan.',
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Batal'),
+          ),
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: const Text('Hapus', style: TextStyle(color: Colors.red)),
@@ -294,7 +337,9 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
     if (confirmed != true) return;
 
     try {
-      final response = await ApiService.delete(ApiEndpoints.authorPageDelete(page.id!));
+      final response = await ApiService.delete(
+        ApiEndpoints.authorPageDelete(page.id!),
+      );
       if (!mounted) return;
       if (response.success) {
         setState(() {
@@ -308,7 +353,9 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(
             content: Text(
-              response.message.isNotEmpty ? response.message : 'Gagal menghapus halaman',
+              response.message.isNotEmpty
+                  ? response.message
+                  : 'Gagal menghapus halaman',
             ),
             backgroundColor: Colors.red,
           ),
@@ -324,6 +371,100 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
         );
       }
     }
+  }
+
+  String _aiAccount() {
+    try {
+      return context.read<AuthProvider>().user?['id']?.toString() ?? 'guest';
+    } catch (_) {
+      return 'preview';
+    }
+  }
+
+  String _aiSnapshot() => jsonEncode([
+    for (final page in _pages)
+      {'id': page.id, 'path': page.imagePath, 'order': page.pageOrder},
+  ]);
+  Future<void> _openAi() async {
+    if (_isLoading ||
+        _isUploading ||
+        _isSaving ||
+        (_resolvedSeriesId ?? 0) <= 0) {
+      return;
+    }
+    final account = _aiAccount();
+    var snapshot = _aiSnapshot();
+    setState(() => _isSaving = true);
+    final saved = await _syncReorder();
+    if (!mounted) return;
+    setState(() => _isSaving = false);
+    bool current() =>
+        mounted &&
+        _aiAccount() == account &&
+        _aiSnapshot() == snapshot &&
+        !_isUploading &&
+        !_isSaving;
+    if (!saved) {
+      if (_aiAccount() == account) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text(
+              'Urutan halaman belum tersimpan. Coba simpan lagi sebelum membuka AI.',
+            ),
+          ),
+        );
+      }
+      return;
+    }
+    if (!current()) return;
+    await AiStoryPartnerSheet.show(
+      context,
+      seriesId: _resolvedSeriesId!,
+      episodeId: widget.episodeId,
+      isCanvasCurrent: current,
+      sourceOnly: true,
+      onOpenStudio: () {
+        if (!mounted || !current()) return;
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => ClassicStudioScreen(
+              seriesId: _resolvedSeriesId!,
+              episodeId: widget.episodeId,
+              episodeTitle: widget.episodeTitle,
+            ),
+          ),
+        );
+      },
+      onDraftChanged: (_) async {
+        if (!current()) return false;
+        final response = await ApiService.get(
+          ApiEndpoints.authorPages(widget.episodeId),
+          forceRefresh: true,
+        );
+        if (!current() || !response.success || response.payload is! List) {
+          return false;
+        }
+        setState(() {
+          _pages.clear();
+          for (final raw in response.payload as List) {
+            if (raw is! Map) continue;
+            _pages.add(
+              _PageItem(
+                id: raw['id'],
+                imagePath: '${raw['image_path'] ?? ''}',
+                publicUrl: ApiService.getImageUrl(raw['image_path']),
+                pageOrder: raw['page_order'] ?? _pages.length + 1,
+                fileSize: raw['file_size'] ?? 0,
+              ),
+            );
+          }
+          snapshot = _aiSnapshot();
+          _syncedPageSnapshot = snapshot;
+        });
+        return true;
+      },
+    );
   }
 
   @override
@@ -342,24 +483,42 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
           children: [
             Text(
               'Page Editor',
-              style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: theme.textTheme.titleLarge?.color),
+              style: TextStyle(
+                fontWeight: FontWeight.bold,
+                fontSize: 18,
+                color: theme.textTheme.titleLarge?.color,
+              ),
             ),
             Text(
               widget.episodeTitle,
-              style: TextStyle(fontSize: 12, color: Colors.grey[400], fontWeight: FontWeight.normal),
+              style: TextStyle(
+                fontSize: 12,
+                color: Colors.grey[400],
+                fontWeight: FontWeight.normal,
+              ),
             ),
           ],
         ),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         actions: [
+          IconButton(
+            tooltip: 'Pelajari episode foto dengan AI',
+            onPressed: _isLoading || _isUploading || _isSaving ? null : _openAi,
+            icon: const Icon(Icons.psychology_outlined),
+          ),
           if (_isUploading)
             const Padding(
               padding: EdgeInsets.all(16),
-              child: SizedBox(width: 20, height: 20, child: CircularProgressIndicator(strokeWidth: 2)),
+              child: SizedBox(
+                width: 20,
+                height: 20,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
             )
           else ...[
-            if (_isClassicSeries && (_resolvedSeriesId ?? widget.seriesId ?? 0) > 0)
+            if (_isClassicSeries &&
+                (_resolvedSeriesId ?? widget.seriesId ?? 0) > 0)
               IconButton(
                 icon: const Icon(Icons.auto_awesome_outlined),
                 tooltip: 'Buka Studio Classic',
@@ -393,9 +552,15 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                 children: [
                   Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
                   const SizedBox(height: 16),
-                  Text(_errorMessage!, style: TextStyle(color: Colors.grey[700])),
+                  Text(
+                    _errorMessage!,
+                    style: TextStyle(color: Colors.grey[700]),
+                  ),
                   const SizedBox(height: 16),
-                  ElevatedButton(onPressed: _fetchPages, child: const Text('Coba Lagi')),
+                  ElevatedButton(
+                    onPressed: _fetchPages,
+                    child: const Text('Coba lagi'),
+                  ),
                 ],
               ),
             )
@@ -417,7 +582,10 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                     onPressed: _addPages,
                     icon: const Icon(Icons.add),
                     label: const Text('Upload Halaman'),
-                    style: ElevatedButton.styleFrom(backgroundColor: theme.primaryColor, foregroundColor: Colors.white),
+                    style: ElevatedButton.styleFrom(
+                      backgroundColor: theme.primaryColor,
+                      foregroundColor: Colors.white,
+                    ),
                   ),
                 ],
               ),
@@ -431,7 +599,9 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                 return Card(
                   key: ValueKey('page_${page.id ?? i}'),
                   margin: const EdgeInsets.only(bottom: 8),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   child: ListTile(
                     leading: ClipRRect(
                       borderRadius: BorderRadius.circular(8),
@@ -450,7 +620,10 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                     ),
                     title: Text(
                       'Halaman ${page.pageOrder}',
-                      style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 14),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w600,
+                        fontSize: 14,
+                      ),
                     ),
                     subtitle: Text(
                       ImageService.formatFileSize(page.fileSize),
@@ -459,9 +632,17 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(Icons.drag_handle, color: Colors.grey[400], size: 20),
+                        Icon(
+                          Icons.drag_handle,
+                          color: Colors.grey[400],
+                          size: 20,
+                        ),
                         IconButton(
-                          icon: Icon(Icons.delete_outline, size: 18, color: Colors.red[400]),
+                          icon: Icon(
+                            Icons.delete_outline,
+                            size: 18,
+                            color: Colors.red[400],
+                          ),
                           onPressed: () => _deletePage(i),
                         ),
                       ],
@@ -485,16 +666,24 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
                     ? const SizedBox(
                         width: 18,
                         height: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
                       )
                     : const Icon(Icons.check_circle_outline),
                 label: Text(
                   _isSaving ? 'Menyimpan...' : 'Selesai & Simpan',
-                  style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16),
+                  style: const TextStyle(
+                    fontWeight: FontWeight.bold,
+                    fontSize: 16,
+                  ),
                 ),
                 style: ElevatedButton.styleFrom(
                   minimumSize: const Size(double.infinity, 52),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
                   elevation: 0,
                 ),
                 onPressed: _isSaving ? null : _saveAll,
@@ -517,8 +706,11 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
       }
 
       final musicTitle = _musicTitleCtrl.text.trim();
-      final hasMusic = _existingMusicPath != null && _existingMusicPath!.isNotEmpty;
-      if (hasMusic && musicTitle.isNotEmpty && musicTitle != _existingMusicTitle) {
+      final hasMusic =
+          _existingMusicPath != null && _existingMusicPath!.isNotEmpty;
+      if (hasMusic &&
+          musicTitle.isNotEmpty &&
+          musicTitle != _existingMusicTitle) {
         final response = await ApiService.patch(
           ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
           body: {'music_title': musicTitle},
@@ -531,13 +723,24 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
 
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Perubahan berhasil disimpan'), backgroundColor: Colors.green),
+        const SnackBar(
+          content: Text('Perubahan berhasil disimpan'),
+          backgroundColor: Colors.green,
+        ),
       );
       Navigator.pop(context);
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(errorMessage(e, fallback: 'Gagal menyimpan perubahan. Coba lagi ya.')), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text(
+              errorMessage(
+                e,
+                fallback: 'Gagal menyimpan perubahan. Coba lagi ya.',
+              ),
+            ),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     } finally {
@@ -562,15 +765,39 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   }
 
   Future<bool> _syncReorder() async {
-    if (_pages.isEmpty) return true;
+    while (_reorderInFlight != null) {
+      if (!await _reorderInFlight!) return false;
+    }
+    final snapshot = _aiSnapshot();
+    if (_pages.isEmpty || snapshot == _syncedPageSnapshot) return true;
+    final request = _sendPageOrder(
+      _pages.map((p) => {'id': p.id, 'order': p.pageOrder}).toList(),
+      snapshot,
+      _aiAccount(),
+    );
+    _reorderInFlight = request;
+    try {
+      return await request;
+    } finally {
+      if (identical(_reorderInFlight, request)) _reorderInFlight = null;
+    }
+  }
+
+  Future<bool> _sendPageOrder(
+    List<Map<String, dynamic>> pages,
+    String snapshot,
+    String account,
+  ) async {
     try {
       final response = await ApiService.patch(
         ApiEndpoints.authorPageReorder(widget.episodeId),
-        body: {
-          'pages': _pages.map((p) => {'id': p.id, 'order': p.pageOrder}).toList(),
-        },
+        body: {'pages': pages},
       );
-      if (!response.success) debugPrint('Reorder sync failed: ${response.message}');
+      if (!response.success) {
+        debugPrint('Reorder sync failed: ${response.message}');
+      } else if (mounted && _aiAccount() == account) {
+        _syncedPageSnapshot = snapshot;
+      }
       return response.success;
     } catch (e) {
       debugPrint('Reorder sync error: $e');
@@ -582,7 +809,9 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
 
   Future<void> _fetchEpisodeData() async {
     try {
-      final response = await ApiService.get(ApiEndpoints.authorEpisodeUpdate(widget.episodeId));
+      final response = await ApiService.get(
+        ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
+      );
       if (response.success && response.payload != null) {
         final ep = response.payload;
         if (mounted) {
@@ -594,7 +823,8 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
               _resolvedSeriesId ??= (ep['series_id'] as num).toInt();
             }
             if (ep['au_type'] != null) {
-              _isClassicSeries = ep['au_type'].toString().toLowerCase() == 'classic';
+              _isClassicSeries =
+                  ep['au_type'].toString().toLowerCase() == 'classic';
             }
           });
         }
@@ -603,234 +833,18 @@ class _PageEditorScreenState extends State<PageEditorScreen> {
   }
 
   /// Copy batas musik, memakai angka live dari /uploads/limits.
-  String _musicLimitHint(UploadLimits limits) {
-    final parts = <String>[
-      'Maks ${ImageService.formatFileSize(limits.maxAudioBytes)}',
-      limits.audioFormats.map((ext) => '.$ext').join(', '),
-    ];
-    if (limits.audioTranscodeReady) {
-      parts.add('server mengecilkan ke ${limits.audioBitrateKbps} kbps, durasi maks ${limits.audioMaxSeconds}s');
-    } else {
-      parts.add('server tidak men-transcode, siapkan file yang sudah kecil');
-    }
-    return parts.join(' · ');
-  }
-
-  Future<void> _uploadMusic() async {
-    final limits = await UploadLimits.refresh();
-
-    final result = await FilePicker.platform.pickFiles(
-      type: FileType.custom,
-      allowedExtensions: limits.acceptedExtensions(audio: true),
-    );
-    if (result == null || result.files.isEmpty) return;
-
-    final pickedFile = result.files.first;
-    if (pickedFile.path == null) return;
-
-    final file = File(pickedFile.path!);
-    final fileSize = file.lengthSync();
-
-    // Batas angka-angkanya milik admin dan dibaca dari server, bukan
-    // konstanta "10MB" yang dulu dobel di dua tempat.
-    if (!limits.canSend(true, fileSize)) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'File terlalu besar. Maks ${ImageService.formatFileSize(limits.ingestAudioBytes)} '
-              '(hasil akhir ${ImageService.formatFileSize(limits.maxAudioBytes)} setelah dikompresi).',
-            ),
-            backgroundColor: Colors.red,
-          ),
-        );
-      }
-      return;
-    }
-
-    setState(() => _isUploadingMusic = true);
-
-    try {
-      final fileName = pickedFile.name;
-      debugPrint('Uploading music: $fileName');
-
-      // 1. Backend sniff + batasi + transcode, lalu tulis ke R2.
-      final upload = await ApiService.uploadMedia(file);
-      if (!upload.success) {
-        throw Exception(upload.message);
-      }
-
-      final media = upload.payload;
-      final path = media is Map ? media['path'] as String? : null;
-      if (path == null || path.isEmpty) {
-        throw Exception('Server belum mengembalikan path musik. Coba lagi ya.');
-      }
-
-      final stored = media is Map ? (media['stored_bytes'] as num?)?.toInt() : null;
-      final original = media is Map ? (media['original_bytes'] as num?)?.toInt() : null;
-      if (stored != null && original != null && stored < original) {
-        final saved = (100 * (original - stored) / original).round();
-        debugPrint('Musik dikompresi $saved% (${ImageService.formatFileSize(original)} → '
-            '${ImageService.formatFileSize(stored)})');
-      }
-
-      // 2. Update episode dengan musik metadata
-      final title = _musicTitleCtrl.text.isNotEmpty ? _musicTitleCtrl.text : fileName.replaceAll(RegExp(r'\.[A-Za-z0-9]+$'), '');
-
-      final updateResponse = await ApiService.patch(
-        ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
-        body: {'music_path': path, 'music_title': title},
-      );
-
-      if (updateResponse.success) {
-        setState(() {
-          _existingMusicPath = path;
-          _existingMusicTitle = title;
-          _musicTitleCtrl.text = title;
-        });
-
-        debugPrint('Music metadata saved');
-
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Musik berhasil diupload!'), backgroundColor: Colors.green));
-        }
-      } else {
-        throw Exception(updateResponse.message);
-      }
-    } catch (e) {
-      debugPrint('Music upload error: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text(errorMessage(e, fallback: 'Gagal mengunggah musik. Coba lagi ya.')), backgroundColor: Colors.red));
-      }
-    } finally {
-      if (mounted) setState(() => _isUploadingMusic = false);
-    }
-  }
-
-  Future<void> _deleteMusic() async {
-    try {
-      final response = await ApiService.patch(
-        ApiEndpoints.authorEpisodeUpdate(widget.episodeId),
-        body: {'music_path': '', 'music_title': ''},
-      );
-      if (response.success) {
-        setState(() {
-          _existingMusicPath = null;
-          _existingMusicTitle = null;
-          _musicTitleCtrl.clear();
-        });
-        if (mounted) {
-          ScaffoldMessenger.of(
-            context,
-          ).showSnackBar(const SnackBar(content: Text('Musik berhasil dihapus'), backgroundColor: Colors.orange));
-        }
-      }
-    } catch (_) {}
-  }
-
-  Widget _buildMusicSection(ThemeData theme) {
-    final hasMusic = _existingMusicPath != null && _existingMusicPath!.isNotEmpty;
-
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: theme.cardColor,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: Colors.grey.withAlpha(30)),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(
-                Icons.music_note_rounded,
-                size: 18,
-                color: theme.primaryColor,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                'Background Music',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: theme.textTheme.bodyLarge?.color),
-              ),
-              const Spacer(),
-              Text('Opsional', style: TextStyle(fontSize: 11, color: Colors.grey[500])),
-            ],
-          ),
-          const SizedBox(height: 10),
-          if (hasMusic) ...[
-            // Existing music display
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-              decoration: BoxDecoration(color: Colors.green.withAlpha(20), borderRadius: BorderRadius.circular(8)),
-              child: Row(
-                children: [
-                  const Icon(Icons.audiotrack, size: 16, color: Colors.green),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      _existingMusicTitle ?? 'Music',
-                      style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  GestureDetector(
-                    onTap: _deleteMusic,
-                    child: Icon(Icons.delete_outline, size: 18, color: Colors.red[400]),
-                  ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 8),
-            // Title edit field
-            TextField(
-              controller: _musicTitleCtrl,
-              style: const TextStyle(fontSize: 13),
-              decoration: InputDecoration(
-                hintText: 'Judul musik (opsional)',
-                hintStyle: TextStyle(fontSize: 13, color: Colors.grey[500]),
-                isDense: true,
-                contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: Colors.grey.withAlpha(50)),
-                ),
-              ),
-              onSubmitted: (val) {
-                if (val.isNotEmpty) {
-                  ApiService.patch(ApiEndpoints.authorEpisodeUpdate(widget.episodeId), body: {'music_title': val});
-                }
-              },
-            ),
-          ] else ...[
-            // Upload button
-            SizedBox(
-              width: double.infinity,
-              child: OutlinedButton.icon(
-                onPressed: _isUploadingMusic ? null : _uploadMusic,
-                icon: _isUploadingMusic
-                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
-                    : const Icon(Icons.upload_file, size: 18),
-                label: Text(_isUploadingMusic ? 'Uploading...' : 'Upload Musik', style: const TextStyle(fontSize: 13)),
-                style: OutlinedButton.styleFrom(
-                  padding: const EdgeInsets.symmetric(vertical: 10),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-                ),
-              ),
-            ),
-            const SizedBox(height: 4),
-            // Batas + format ditampilkan apa adanya dari server supaya penulis
-            // tidak ditebus angka yang ternyata berbeda dengan validasi backend.
-            Text(_musicLimitHint(UploadLimits.current), style: TextStyle(fontSize: 10, color: Colors.grey[500])),
-          ],
-        ],
-      ),
-    );
-  }
+  Widget _buildMusicSection(ThemeData theme) => EpisodeMusicPicker(
+    episodeId: widget.episodeId,
+    initialPath: _existingMusicPath,
+    initialTitle: _existingMusicTitle,
+    onSaved: (path, title) {
+      setState(() {
+        _existingMusicPath = path;
+        _existingMusicTitle = title;
+        _musicTitleCtrl.text = title;
+      });
+    },
+  );
 }
 
 // ─── Data Model ───
@@ -841,7 +855,13 @@ class _PageItem {
   int pageOrder;
   int fileSize;
 
-  _PageItem({this.id, required this.imagePath, required this.publicUrl, required this.pageOrder, this.fileSize = 0});
+  _PageItem({
+    this.id,
+    required this.imagePath,
+    required this.publicUrl,
+    required this.pageOrder,
+    this.fileSize = 0,
+  });
 }
 
 // ─── Preview Screen (horizontal swipe) ───
@@ -887,7 +907,8 @@ class PreviewScreenState extends State<PreviewScreen> {
                       return Center(
                         child: CircularProgressIndicator(
                           value: progress.expectedTotalBytes != null
-                              ? progress.cumulativeBytesLoaded / progress.expectedTotalBytes!
+                              ? progress.cumulativeBytesLoaded /
+                                    progress.expectedTotalBytes!
                               : null,
                           color: Colors.white54,
                         ),
@@ -896,9 +917,16 @@ class PreviewScreenState extends State<PreviewScreen> {
                     errorBuilder: (_, e, st) => Column(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        const Icon(Icons.broken_image, color: Colors.white54, size: 48),
+                        const Icon(
+                          Icons.broken_image,
+                          color: Colors.white54,
+                          size: 48,
+                        ),
                         const SizedBox(height: 8),
-                        Text('Gagal memuat gambar', style: TextStyle(color: Colors.grey[500])),
+                        Text(
+                          'Gagal memuat gambar',
+                          style: TextStyle(color: Colors.grey[500]),
+                        ),
                       ],
                     ),
                   ),
@@ -913,7 +941,10 @@ class PreviewScreenState extends State<PreviewScreen> {
               right: 0,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 6,
+                  ),
                   decoration: BoxDecoration(
                     color: Colors.orange.withAlpha(180),
                     borderRadius: BorderRadius.circular(20),
@@ -948,11 +979,21 @@ class PreviewScreenState extends State<PreviewScreen> {
               right: 0,
               child: Center(
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  decoration: BoxDecoration(color: Colors.black54, borderRadius: BorderRadius.circular(20)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black54,
+                    borderRadius: BorderRadius.circular(20),
+                  ),
                   child: Text(
                     '${_currentPage + 1} / ${widget.pages.length}',
-                    style: const TextStyle(color: Colors.white, fontSize: 13, fontWeight: FontWeight.w600),
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),

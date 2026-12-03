@@ -25,9 +25,10 @@ type AuSchemaController struct{}
 // Server tetap menegakkan aturan sebenarnya saat simpan.
 func (h *AuSchemaController) Get(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
-		"format_version": modernau.CurrentFormatVersion,
-		"scene_types":    modernau.SceneTypes,
-		"apps":           modernau.KnownApps,
+		"format_version":     modernau.CurrentFormatVersion,
+		"scene_types":        modernau.SceneTypes,
+		"author_scene_types": modernau.AuthorSceneTypes,
+		"apps":               modernau.KnownApps,
 		"limits": gin.H{
 			"free": gin.H{
 				"max_checkpoints":    3,

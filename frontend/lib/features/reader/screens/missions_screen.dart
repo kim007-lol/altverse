@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 
@@ -56,7 +57,10 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
       debugPrint('=== MISSIONS DEBUG START ===');
       debugPrint('Fetching missions from: ${ApiEndpoints.missions}');
 
-      final res = await ApiService.get(ApiEndpoints.missions);
+      final res = await ApiService.get(
+        ApiEndpoints.missions,
+        forceRefresh: true,
+      );
 
       debugPrint('Response success: ${res.success}');
       debugPrint('Response statusCode: ${res.statusCode}');
@@ -132,19 +136,45 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
   Future<void> _claimReward(int missionId) async {
     if (_claimingMissions.contains(missionId)) return; // ignore re-taps mid-claim
     _claimingMissions.add(missionId);
+    final s = AppStrings.current;
     try {
       final res = await ApiService.post(ApiEndpoints.claimMission(missionId.toString()), body: {});
 
       if (res.success && mounted) {
+        setState(() {
+          for (final list in [_dailyMissions, _weeklyMissions, _onceMissions]) {
+            for (final m in list) {
+              if (m is Map && m['id'] == missionId) {
+                m['is_claimed'] = true;
+                m['can_claim'] = false;
+              }
+            }
+          }
+        });
+        final rawMsg = res.data is Map ? res.data['message']?.toString() : null;
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.data['message'] ?? 'Reward claimed!'), backgroundColor: Colors.green),
+          SnackBar(
+            content: Text(
+              rawMsg != null && rawMsg.isNotEmpty
+                  ? AppStrings.translateServerMessage(
+                      rawMsg,
+                      ApiService.languageCode,
+                    )
+                  : s.tr('Reward claimed!', 'Hadiah diklaim!'),
+            ),
+            backgroundColor: Colors.green,
+          ),
         );
-        _fetchMissions(); // Refresh missions
+        await _fetchMissions(); // Refresh missions
       } else {
         if (mounted) {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(res.message.isNotEmpty ? res.message : 'Failed to claim reward'),
+              content: Text(
+                res.message.isNotEmpty
+                    ? res.message
+                    : s.tr('Failed to claim reward', 'Gagal mengklaim hadiah'),
+              ),
               backgroundColor: Colors.red,
             ),
           );
@@ -152,9 +182,12 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(const SnackBar(content: Text('Failed to claim reward'), backgroundColor: Colors.red));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(s.tr('Failed to claim reward', 'Gagal mengklaim hadiah')),
+            backgroundColor: Colors.red,
+          ),
+        );
       }
     } finally {
       _claimingMissions.remove(missionId);
@@ -164,11 +197,12 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     if (_isLoading) {
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(title: const Text('Missions'), centerTitle: false),
+        appBar: AppBar(title: Text(s.missionsTitle), centerTitle: false),
         body: const Center(child: CircularProgressIndicator()),
       );
     }
@@ -176,7 +210,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
     if (_hasError) {
       return Scaffold(
         backgroundColor: theme.scaffoldBackgroundColor,
-        appBar: AppBar(title: const Text('Missions'), centerTitle: false),
+        appBar: AppBar(title: Text(s.missionsTitle), centerTitle: false),
         body: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),
@@ -185,14 +219,17 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
               children: [
                 Icon(Icons.error_outline, size: 64, color: Colors.grey[400]),
                 const SizedBox(height: 24),
-                const Text(
-                  'Failed to Load Missions',
-                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                Text(
+                  s.tr('Failed to Load Missions', 'Gagal Memuat Misi'),
+                  style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
                   textAlign: TextAlign.center,
                 ),
                 const SizedBox(height: 12),
                 Text(
-                  'Please check:\n• You are logged in as Reader\n• Backend server is running\n• Internet connection is stable',
+                  s.tr(
+                    'Please check:\n• You are logged in as a Reader\n• The server is reachable\n• Your internet connection is stable',
+                    'Pastikan:\n• Kamu login sebagai Pembaca\n• Server dapat dijangkau\n• Koneksi internet kamu stabil',
+                  ),
                   style: TextStyle(fontSize: 14, color: Colors.grey[600]),
                   textAlign: TextAlign.center,
                 ),
@@ -200,7 +237,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
                 ElevatedButton.icon(
                   onPressed: _fetchMissions,
                   icon: const Icon(Icons.refresh),
-                  label: const Text('Retry'),
+                  label: Text(s.retry),
                   style: ElevatedButton.styleFrom(
                     backgroundColor: theme.primaryColor,
                     foregroundColor: Colors.white,
@@ -217,17 +254,21 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Missions'),
+        title: Text(s.missionsTitle),
         centerTitle: false,
         actions: [
-          IconButton(icon: const Icon(Icons.help_outline), onPressed: _showHowItWorks, tooltip: 'How it works'),
+          IconButton(
+            icon: const Icon(Icons.help_outline),
+            onPressed: _showHowItWorks,
+            tooltip: s.tr('How it works', 'Cara kerja'),
+          ),
         ],
         bottom: TabBar(
           controller: _tabController,
-          tabs: const [
-            Tab(text: 'Daily'),
-            Tab(text: 'Weekly'),
-            Tab(text: 'Achievements'),
+          tabs: [
+            Tab(text: s.tr('Daily', 'Harian')),
+            Tab(text: s.tr('Weekly', 'Mingguan')),
+            Tab(text: s.missionsAchievementsTab),
           ],
         ),
       ),
@@ -236,16 +277,16 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
         child: TabBarView(
           controller: _tabController,
           children: [
-            _buildMissionList(_dailyMissions, 'daily'),
-            _buildMissionList(_weeklyMissions, 'weekly'),
-            _buildMissionList(_onceMissions, 'onetime'),
+            _buildMissionList(_dailyMissions, 'daily', s),
+            _buildMissionList(_weeklyMissions, 'weekly', s),
+            _buildMissionList(_onceMissions, 'onetime', s),
           ],
         ),
       ),
     );
   }
 
-  Widget _buildMissionList(List<dynamic> missions, String type) {
+  Widget _buildMissionList(List<dynamic> missions, String type, AppStrings s) {
     if (missions.isEmpty) {
       return Center(
         child: Column(
@@ -253,7 +294,10 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
           children: [
             Icon(Icons.check_circle_outline, size: 64, color: Colors.grey[300]),
             const SizedBox(height: 16),
-            Text('No missions available', style: TextStyle(fontSize: 16, color: Colors.grey[600])),
+            Text(
+              s.tr('No missions available', 'Belum ada misi tersedia'),
+              style: TextStyle(fontSize: 16, color: Colors.grey[600]),
+            ),
           ],
         ),
       );
@@ -265,12 +309,12 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
       separatorBuilder: (context, index) => const SizedBox(height: 12),
       itemBuilder: (context, index) {
         final mission = missions[index];
-        return _buildMissionCard(mission, type);
+        return _buildMissionCard(mission, type, s);
       },
     );
   }
 
-  Widget _buildMissionCard(Map<String, dynamic> mission, String type) {
+  Widget _buildMissionCard(Map<String, dynamic> mission, String type, AppStrings s) {
     final theme = Theme.of(context);
     final name = mission['title'] ?? mission['name'] ?? '';
     final description = mission['description'] ?? '';
@@ -290,19 +334,19 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
 
     if (isClaimed) {
       statusColor = Colors.grey;
-      statusText = 'Claimed';
+      statusText = s.missionsClaimedStatus;
       statusIcon = Icons.check_circle;
     } else if (canClaim) {
       statusColor = Colors.green;
-      statusText = 'Claim';
+      statusText = s.missionsClaimAction;
       statusIcon = Icons.card_giftcard;
     } else if (isCompleted) {
       statusColor = theme.primaryColor;
-      statusText = 'Complete';
+      statusText = s.tr('Complete', 'Selesai');
       statusIcon = Icons.check_circle_outline;
     } else {
       statusColor = Colors.grey;
-      statusText = 'In Progress';
+      statusText = s.tr('In Progress', 'Berjalan');
       statusIcon = Icons.hourglass_empty;
     }
 
@@ -404,7 +448,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
                         const Icon(Icons.monetization_on, size: 14, color: Colors.orange),
                         const SizedBox(width: 4),
                         Text(
-                          '+$coinReward Coins',
+                          s.tr('+$coinReward Coins', '+$coinReward Koin'),
                           style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Colors.orange),
                         ),
                       ],
@@ -471,6 +515,7 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
       backgroundColor: Colors.transparent,
       builder: (context) {
         final theme = Theme.of(context);
+        final s = context.strings;
         return Container(
           padding: const EdgeInsets.all(24),
           decoration: BoxDecoration(
@@ -493,31 +538,43 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
 
               Row(
                 children: [
-                  Icon(Icons.star, color: Colors.amber, size: 28),
+                  const Icon(Icons.star, color: Colors.amber, size: 28),
                   const SizedBox(width: 12),
-                  const Text('How Missions Work', style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+                  Text(
+                    s.tr('How Missions Work', 'Cara Kerja Misi'),
+                    style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+                  ),
                 ],
               ),
               const SizedBox(height: 16),
 
               _buildInfoRow(
                 Icons.today,
-                'Daily Missions',
-                'Reset every day at midnight. Complete them daily for consistent rewards!',
+                s.missionsDailyTab,
+                s.tr(
+                  'Resets every day at midnight. Complete them daily for consistent rewards!',
+                  'Direset setiap hari pukul 00:00. Selesaikan tiap hari untuk hadiah rutin!',
+                ),
               ),
               const SizedBox(height: 12),
 
               _buildInfoRow(
                 Icons.calendar_month,
-                'Weekly Missions',
-                'Reset every Monday. Bigger challenges with better rewards!',
+                s.tr('Weekly Missions', 'Misi Mingguan'),
+                s.tr(
+                  'Resets every Monday. Bigger challenges with better rewards!',
+                  'Direset setiap hari Senin. Tantangan lebih besar dengan hadiah lebih menarik!',
+                ),
               ),
               const SizedBox(height: 12),
 
               _buildInfoRow(
                 Icons.emoji_events,
-                'Achievements',
-                'One-time missions. Complete them once and claim permanent rewards!',
+                s.missionsAchievementsTab,
+                s.tr(
+                  'One-time missions. Complete them once and claim permanent rewards!',
+                  'Misi sekali selesai. Selesaikan sekali dan klaim hadiah permanen!',
+                ),
               ),
               const SizedBox(height: 16),
 
@@ -530,7 +587,10 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
                     const SizedBox(width: 12),
                     Expanded(
                       child: Text(
-                        'Complete missions to earn XP and Coins. Don\'t forget to claim your rewards!',
+                        s.tr(
+                          'Complete missions to earn XP and Coins. Do not forget to claim your rewards!',
+                          'Selesaikan misi untuk mendapatkan XP dan Koin. Jangan lupa klaim hadiahmu!',
+                        ),
                         style: TextStyle(fontSize: 13, color: Colors.grey[700]),
                       ),
                     ),
@@ -549,7 +609,10 @@ class _MissionsScreenState extends State<MissionsScreen> with SingleTickerProvid
                     padding: const EdgeInsets.symmetric(vertical: 14),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
                   ),
-                  child: const Text('Got it!', style: TextStyle(fontSize: 15, fontWeight: FontWeight.w600)),
+                  child: Text(
+                    s.tr('Got it!', 'Mengerti!'),
+                    style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+                  ),
                 ),
               ),
             ],

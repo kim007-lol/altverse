@@ -6,4 +6,6 @@ bin/
 tmp/
 *.log
 scratch/
+firebase-service-account*.json
+
 

@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 
 class RankingInfoScreen extends StatelessWidget {
   const RankingInfoScreen({super.key});
@@ -6,11 +7,12 @@ class RankingInfoScreen extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Ranking & Badge System'),
+        title: Text(s.rankingInfoTitle),
         backgroundColor: Colors.transparent,
         elevation: 0,
         foregroundColor: theme.textTheme.bodyLarge?.color,
@@ -22,7 +24,7 @@ class RankingInfoScreen extends StatelessWidget {
           children: [
             // ─── Intro ───
             Text(
-              'How the ranking system works',
+              s.tr('How the ranking system works', 'Cara kerja sistem peringkat'),
               style: TextStyle(
                 fontSize: 20,
                 fontWeight: FontWeight.bold,
@@ -31,7 +33,10 @@ class RankingInfoScreen extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              'Support your favorite authors and earn prestige. The more you interact, the higher your rank.',
+              s.tr(
+                'Support your favorite creators and earn prestige. The more you interact, the higher your rank.',
+                'Dukung kreator favoritmu dan raih prestise. Semakin aktif kamu berinteraksi, semakin tinggi peringkatmu.',
+              ),
               style: TextStyle(
                 fontSize: 13,
                 color: Colors.grey[600],
@@ -45,21 +50,27 @@ class RankingInfoScreen extends StatelessWidget {
               theme,
               icon: Icons.trending_up_rounded,
               color: Colors.blue,
-              title: 'XP System',
+              title: s.tr('XP System', 'Sistem XP'),
               children: [
-                _infoTile('Comment on episodes', '+2 XP'),
-                _infoTile('Unlock premium episode', '+5 XP'),
-                _infoTile('Send tip/gift', '+20 XP'),
-                _infoTile('Daily login', '+1 XP'),
-                _infoTile('Read 5 episodes', '+3 XP'),
+                _infoTile(s.tr('Comment on episodes', 'Komentar di episode'), '+2 XP'),
+                _infoTile(s.tr('Unlock premium episode', 'Buka episode premium'), '+5 XP'),
+                _infoTile(s.tr('Send tip/gift', 'Kirim tip/hadiah'), '+20 XP'),
+                _infoTile(s.tr('Daily login', 'Login harian'), '+1 XP'),
+                _infoTile(s.tr('Read 5 episodes', 'Baca 5 episode'), '+3 XP'),
                 const SizedBox(height: 12),
                 _descText(
-                  'Your level is based on total lifetime XP. Higher level = comment priority boost.',
+                  s.tr(
+                    'Your level is based on total lifetime XP. Higher level = comment priority boost.',
+                    'Level kamu dihitung dari total XP seumur hidup. Semakin tinggi level, semakin tinggi prioritas komentarmu.',
+                  ),
                 ),
                 const SizedBox(height: 8),
                 _formulaBox(
-                  'Level Formula',
-                  'XP needed = 100 × current level\nLevel 1 → 100 XP\nLevel 5 → 500 XP\nLevel 10 → 1,000 XP',
+                  s.tr('Level Formula', 'Rumus Level'),
+                  s.tr(
+                    'XP needed = 100 x current level\nLevel 1 -> 100 XP\nLevel 5 -> 500 XP\nLevel 10 -> 1,000 XP',
+                    'XP dibutuhkan = 100 x level saat ini\nLevel 1 -> 100 XP\nLevel 5 -> 500 XP\nLevel 10 -> 1.000 XP',
+                  ),
                 ),
               ],
             ),
@@ -70,16 +81,19 @@ class RankingInfoScreen extends StatelessWidget {
               theme,
               icon: Icons.shield_rounded,
               color: Colors.amber[700]!,
-              title: 'Supporter Tiers (Permanent)',
+              title: s.tr('Supporter Tiers (Permanent)', 'Tier Supporter (Permanen)'),
               children: [
-                _tierRow('Supporter', '10+ coins', Colors.grey),
-                _tierRow('Bronze', '100+ coins', const Color(0xFFCD7F32)),
-                _tierRow('Silver', '500+ coins', const Color(0xFFC0C0C0)),
-                _tierRow('Gold', '2,000+ coins', const Color(0xFFFFD700)),
-                _tierRow('Diamond', '5,000+ coins', const Color(0xFF00E5FF)),
+                _tierRow('Supporter', s.tr('10+ coins', '10+ koin'), Colors.grey),
+                _tierRow('Bronze', s.tr('100+ coins', '100+ koin'), const Color(0xFFCD7F32)),
+                _tierRow('Silver', s.tr('500+ coins', '500+ koin'), const Color(0xFFC0C0C0)),
+                _tierRow('Gold', s.tr('2,000+ coins', '2.000+ koin'), const Color(0xFFFFD700)),
+                _tierRow('Diamond', s.tr('5,000+ coins', '5.000+ koin'), const Color(0xFF00E5FF)),
                 const SizedBox(height: 12),
                 _descText(
-                  'Supporter badges are permanent and based on your total lifetime spending. They never reset.',
+                  s.tr(
+                    'Supporter badges are permanent and based on your total lifetime spending. They never reset.',
+                    'Badge supporter bersifat permanen dan dihitung dari total dukungan seumur hidupmu. Tidak pernah direset.',
+                  ),
                 ),
               ],
             ),
@@ -90,29 +104,45 @@ class RankingInfoScreen extends StatelessWidget {
               theme,
               icon: Icons.emoji_events_rounded,
               color: theme.primaryColor,
-              title: 'Season System (90 Days)',
+              title: s.tr('Season System (90 Days)', 'Sistem Musim (90 Hari)'),
               children: [
                 _descText(
-                  'Every 90 days, seasonal rankings reset and a new season begins. '
-                  'Earn season XP through all activities. Only the Top 1–5 receive exclusive rewards.',
+                  s.tr(
+                    'Every 90 days, seasonal rankings reset and a new season begins. '
+                    'Earn season XP through all activities. Only the Top 1-5 receive exclusive rewards.',
+                    'Setiap 90 hari, peringkat musim direset dan musim baru dimulai. '
+                    'Kumpulkan XP musim dari semua aktivitas. Hanya peringkat 1-5 yang mendapat hadiah eksklusif.',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _rewardRow(
                   '#1',
-                  '100 coins + Exclusive Frame + 7-day Early Access',
+                  s.tr(
+                    '100 coins + Exclusive Frame + 7-day Early Access',
+                    '100 koin + Bingkai Eksklusif + Akses Awal 7 hari',
+                  ),
                 ),
                 _rewardRow(
                   '#2',
-                  '75 coins + Premium Frame + 5-day Early Access',
+                  s.tr(
+                    '75 coins + Premium Frame + 5-day Early Access',
+                    '75 koin + Bingkai Premium + Akses Awal 5 hari',
+                  ),
                 ),
                 _rewardRow(
                   '#3',
-                  '50 coins + Premium Frame + 3-day Early Access',
+                  s.tr(
+                    '50 coins + Premium Frame + 3-day Early Access',
+                    '50 koin + Bingkai Premium + Akses Awal 3 hari',
+                  ),
                 ),
-                _rewardRow('#4–5', '25 coins + Season Badge'),
+                _rewardRow('#4-5', s.tr('25 coins + Season Badge', '25 koin + Badge Musim')),
                 const SizedBox(height: 12),
                 _descText(
-                  'Per-Author rankings also exist. Support a specific author to rank higher on their supporter leaderboard.',
+                  s.tr(
+                    'Per-Creator rankings also exist. Support a specific creator to rank higher on their supporter leaderboard.',
+                    'Tersedia juga peringkat per kreator. Dukung kreator tertentu agar peringkatmu naik di leaderboard supporter mereka.',
+                  ),
                 ),
               ],
             ),
@@ -123,22 +153,34 @@ class RankingInfoScreen extends StatelessWidget {
               theme,
               icon: Icons.forum_rounded,
               color: Colors.teal,
-              title: 'Comment Priority System',
+              title: s.tr('Comment Priority System', 'Sistem Prioritas Komentar'),
               children: [
                 _descText(
-                  'Comments are sorted by a priority score so that the most engaged readers\' comments appear first.',
+                  s.tr(
+                    'Comments are sorted by a priority score so that the most engaged readers\' comments appear first.',
+                    'Komentar diurutkan berdasarkan skor prioritas agar komentar dari pembaca paling aktif tampil lebih dulu.',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _formulaBox(
-                  'Priority Score Formula',
-                  'Score = (likes × 2)\n'
-                      '      + (reader level × 1.5)\n'
-                      '      + (supporter weight)\n'
-                      '      + (season rank bonus)',
+                  s.tr('Priority Score Formula', 'Rumus Skor Prioritas'),
+                  s.tr(
+                    'Score = (likes x 2)\n'
+                        '      + (reader level x 1.5)\n'
+                        '      + (supporter weight)\n'
+                        '      + (season rank bonus)',
+                    'Skor = (suka x 2)\n'
+                        '     + (level pembaca x 1,5)\n'
+                        '     + (bobot supporter)\n'
+                        '     + (bonus peringkat musim)',
+                  ),
                 ),
                 const SizedBox(height: 12),
                 _descText(
-                  'This means quality and consistency matter more than spending alone.',
+                  s.tr(
+                    'This means quality and consistency matter more than spending alone.',
+                    'Artinya kualitas dan konsistensi lebih berpengaruh daripada pengeluaran semata.',
+                  ),
                 ),
               ],
             ),
@@ -149,15 +191,18 @@ class RankingInfoScreen extends StatelessWidget {
               theme,
               icon: Icons.verified_user_rounded,
               color: Colors.green,
-              title: 'Fair Play',
+              title: s.tr('Fair Play', 'Bermain Adil'),
               children: [
-                _bulletItem('Anti-spam detection on comments'),
-                _bulletItem('Donation fraud protection'),
-                _bulletItem('No XP farming allowed'),
-                _bulletItem('Season rewards only for Top 1–5'),
+                _bulletItem(s.tr('Anti-spam detection on comments', 'Deteksi anti-spam pada komentar')),
+                _bulletItem(s.tr('Donation fraud protection', 'Perlindungan dari penipuan donasi')),
+                _bulletItem(s.tr('No XP farming allowed', 'Dilarang melakukan farming XP')),
+                _bulletItem(s.tr('Season rewards only for Top 1-5', 'Hadiah musim hanya untuk Top 1-5')),
                 const SizedBox(height: 12),
                 _descText(
-                  'We keep the economy healthy and competition fair. Only genuine engagement is rewarded.',
+                  s.tr(
+                    'We keep the economy healthy and competition fair. Only genuine engagement is rewarded.',
+                    'Kami menjaga ekonomi tetap sehat dan kompetisi tetap adil. Hanya interaksi asli yang mendapat hadiah.',
+                  ),
                 ),
               ],
             ),

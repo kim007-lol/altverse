@@ -59,6 +59,14 @@
       "light": { "bg": "#BACEE0", "headerBg": "#A9BDCE", "meBubble": "#FEE500", "meText": "#191919", "otherBubble": "#FFFFFF", "otherText": "#191919", "subText": "#475569" },
       "dark": { "bg": "#1A1D21", "headerBg": "#22262B", "meBubble": "#FEE500", "meText": "#191919", "otherBubble": "#2C3035", "otherText": "#F1F5F9", "subText": "#9CA3AF" }
     },
+    "bumble_chat": {
+      "light": { "bg": "#FFFFFF", "headerBg": "#FFFFFF", "meBubble": "#FFC629", "meText": "#1A1A1A", "otherBubble": "#F3F4F6", "otherText": "#111827", "subText": "#6B7280" },
+      "dark": { "bg": "#121212", "headerBg": "#1A1A1A", "meBubble": "#FFC629", "meText": "#1A1A1A", "otherBubble": "#262626", "otherText": "#F3F4F6", "subText": "#9CA3AF" }
+    },
+    "x_dm": {
+      "light": { "bg": "#FFFFFF", "headerBg": "#FFFFFF", "meBubble": "#1D9BF0", "meText": "#FFFFFF", "otherBubble": "#EFF3F4", "otherText": "#0F1419", "subText": "#536471" },
+      "dark": { "bg": "#000000", "headerBg": "#000000", "meBubble": "#1D9BF0", "meText": "#FFFFFF", "otherBubble": "#2F3336", "otherText": "#E7E9EA", "subText": "#71767B" }
+    },
     "twitter": {
       "light": { "bg": "#FFFFFF", "cardBg": "#FFFFFF", "text": "#0F1419", "subText": "#536471", "accent": "#1D9BF0", "border": "#EFF3F4" },
       "dark": { "bg": "#000000", "cardBg": "#16181C", "text": "#E7E9EA", "subText": "#71767B", "accent": "#1D9BF0", "border": "#2F3336" }

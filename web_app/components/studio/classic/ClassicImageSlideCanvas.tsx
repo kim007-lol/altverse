@@ -134,6 +134,7 @@ export const ClassicImageSlideCanvas: React.FC<
             <ClassicSlideWatermark
               watermarkText={rawWatermark}
               slideNumber={slideNumber}
+              hideWatermark={docJson?.showWatermark === false}
             />
           </div>
         </div>
@@ -145,9 +146,12 @@ export const ClassicImageSlideCanvas: React.FC<
         doc.collageLayout === "4_grid"
           ? 4
           : doc.collageLayout === "3_grid"
-          ? 3
-          : 2;
-      const slots = Array.from({ length: slotCount }, (_, i) => doc.photos[i] || "");
+            ? 3
+            : 2;
+      const slots = Array.from(
+        { length: slotCount },
+        (_, i) => doc.photos[i] || "",
+      );
 
       return (
         <div
@@ -181,8 +185,8 @@ export const ClassicImageSlideCanvas: React.FC<
                   doc.collageLayout === "2_h"
                     ? "row-span-2"
                     : doc.collageLayout === "3_grid" && i === 0
-                    ? "row-span-2"
-                    : "";
+                      ? "row-span-2"
+                      : "";
                 return (
                   <div
                     key={i}
@@ -214,6 +218,7 @@ export const ClassicImageSlideCanvas: React.FC<
           <ClassicSlideWatermark
             watermarkText={rawWatermark}
             slideNumber={slideNumber}
+            hideWatermark={docJson?.showWatermark === false}
           />
         </div>
       );
@@ -274,6 +279,7 @@ export const ClassicImageSlideCanvas: React.FC<
           <ClassicSlideWatermark
             watermarkText={rawWatermark}
             slideNumber={slideNumber}
+            hideWatermark={docJson?.showWatermark === false}
           />
         </div>
       </div>
@@ -290,4 +296,3 @@ export const ClassicImageSlideCanvas: React.FC<
     </ScaledSlideWrapper>
   );
 };
-

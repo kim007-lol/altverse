@@ -21,6 +21,26 @@
     "youtube",
     "shopee",
     "note_unlock",
+    "blackout",
+    "mail"
+  ],
+  "author_scene_types": [
+    "chat",
+    "choice",
+    "send_photo",
+    "call",
+    "facetime",
+    "post_on_x",
+    "write_note",
+    "note_unlock",
+    "open_instagram",
+    "mail",
+    "photo",
+    "narasi",
+    "ending",
+    "youtube",
+    "shopee",
+    "bank",
     "blackout"
   ],
   "apps": {
@@ -47,7 +67,9 @@
     "shopee": "Shopee",
     "bank": "Bank / E-Wallet",
     "facetime": "FaceTime",
-    "wallet": "Dompet"
+    "wallet": "Dompet",
+    "voice": "Voice Memos",
+    "journal": "Journal"
   },
   "document_limits": {
     "max_checkpoints": 3,
@@ -63,5 +85,40 @@
     "passcode_max": 8,
     "homescreen_max": 12,
     "dock_max": 4
+  },
+  "scene_aliases": {
+    "linear": "chat",
+    "x": "post_on_x",
+    "note": "write_note",
+    "instagram": "open_instagram"
+  },
+  "studio": {
+    "format_version": 2,
+    "endpoint": "/api/v1/author/episodes/:id/modern-studio",
+    "save_method": "PUT",
+    "expected_revision": true,
+    "document_fields": [
+      "format_version",
+      "phone",
+      "script"
+    ],
+    "episode_scoped": true,
+    "published_snapshot": true,
+    "publish": {
+      "endpoint": "/api/v1/author/episodes/:id/publish",
+      "method": "POST",
+      "body": { "expected_revision": "optional nonnegative integer; canonical clients send the last confirmed revision" },
+      "conflict_status": 409,
+      "legacy_empty_body": true
+    },
+    "reader_progress": {
+      "endpoint": "/api/v1/reader/series/:seriesId/episodes/:episodeId/au-progress?by=id",
+      "methods": ["GET", "PUT"],
+      "canonical_episode_identifier": "database id",
+      "legacy_default_identifier": "episode number with id fallback",
+      "revision": "published revision",
+      "stale_save_status": 409,
+      "same_revision_conflict_policy": "last write wins"
+    }
   }
 }

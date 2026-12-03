@@ -1,5 +1,7 @@
 # DEPLOY.md, Panduan Deploy Altverse (AU Reader V2)
 
+**Stage 21 November 2026:** LIVE API/Web/Admin `2026.11.21.5` dari `377a118` (17.43.40 WIB), API 60/60 dan smoke 15/15 lulus. APK/AAB lama `1.0.2+3` juga dari `377a118`. Baseline patch auth mobile `c9b2226` serta source lintas stack `working-tree 2026-11-21T20:31:00+07:00` (basis `c9b2226`) masih lokal; migrasi `000033` (moderasi) dan `000034` (i18n paralel) belum diterapkan. **Build APK/AAB, build image dan deploy ditahan atas instruksi owner sampai ada izin baru.** [Status, bukti dan panduan QC](../docs/QC_ALTVERSE_2026-11-21.md)
+
 Dokumen ini adalah sumber kebenaran cara deploy Altverse ke server-kimm.
 Dokumen ini dipakai setiap kali deploy pertama, update, maupun rollback.
 Kalau ada langkah di dokumen ini yang bertabrakan dengan perintah langsung
@@ -9,10 +11,7 @@ diperbarui di commit yang sama.
 Pembaca utama dokumen ini: AI agent yang mengeksekusi deploy.
 Pemilik sistem: Ngabdullah Hakim.
 
-Terakhir diperbarui: 10 November 2026, revisi akurasi mengikuti
-README repo Altverse versi 10 November 2026 (nama folder `web_app`,
-port default web app 3001 dan admin 3000, perintah QA resmi repo,
-seri migrasi yang sudah mencapai 000022).
+Status rilis, alur pembayaran, dan seri migrasi diselaraskan per 21 November 2026. Port default Web User adalah 3001 dan Admin 3000.
 
 ---
 
@@ -29,7 +28,7 @@ dengan sistem coin, gamifikasi, aplikasi Flutter, dan panel admin Next.js.
 | Mobile | Flutter | Konsumen API, tidak dideploy ke server ini |
 | Database | PostgreSQL (saat ini Supabase) | Lihat Bab 9 |
 | Storage file | Cloudflare R2 | Bukan disk server |
-| Pembayaran | Midtrans Snap + webhook | Webhook masuk lewat API |
+| Pembayaran | QRIS manual untuk top-up koin dan Author Pro | Unggah bukti dan verifikasi. [Alur dan QC pembayaran](../docs/QC_ALTVERSE_2026-11-21.md#qris-manual-pengelolaan-seri-dan-author-pro) |
 
 Domain dan rute publik:
 
@@ -231,7 +230,7 @@ CMD ["./api"]
 
 Catatan:
 
-- `ca-certificates` wajib ada, API memanggil Midtrans dan R2 lewat HTTPS.
+- `ca-certificates` wajib ada untuk koneksi HTTPS API ke R2, Google, FCM, dan provider AI yang dikonfigurasi.
 - Folder `migrations` ikut disalin karena migrasi dijalankan dari
   container one-off memakai image yang sama (Bab 8).
 - Binary seed tidak masuk image produksi. Seed hanya untuk deploy
@@ -413,7 +412,7 @@ File `/opt/altverse/.env`, izin 600, tidak pernah masuk git atau image.
 | `DATABASE_URL` | Sekarang: connection string Supabase mode session atau direct, port 5432. Dilarang mode transaction port 6543 karena driver pgx bentrok dengan prepared statement. Nanti: connection string ke service `db` |
 | `JWT_SECRET` dan secret refresh token | Acak panjang, digenerate di server |
 | `R2_*` | Kredensial Cloudflare R2. Kosong berarti fitur upload membalas 503, itu perilaku yang benar |
-| `MIDTRANS_SERVER_KEY` | Kosong berarti endpoint top-up membalas 503 dan webhook ditolak, itu perilaku yang benar |
+| `MIDTRANS_SERVER_KEY` | Khusus webhook Midtrans lama. Nilai kosong membuat webhook lama ditolak. Top-up QRIS manual memakai jalur checkout tersendiri. |
 | `LOCAL_DB_PASSWORD` | Diisi hanya saat mode database lokal diaktifkan |
 | `ADMIN_NAME`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` | Hanya untuk seed deploy pertama. Password default seed di README repo WAJIB ditimpa dan diganti lagi sesudah login pertama |
 
@@ -481,9 +480,8 @@ Jalankan berurutan. Setiap langkah punya syarat lanjut.
 
 7. **Jalankan migrasi database** mengikuti Bab 8, karena ini deploy
    pertama maka semua file `migrations/*.up.sql` dijalankan berurutan
-   (saat dokumen ini diperbarui, seri migrasi repo sudah mencapai
-   000022 dan bisa terus bertambah, selalu jalankan sampai nomor
-   terakhir yang ada di repo)
+   (seri migrasi mencapai `000031` pada 21 November 2026, ikuti nomor
+   terakhir yang ada di checkout rilis)
    ke database yang ditunjuk `DATABASE_URL` (saat ini Supabase).
 
 8. **Seed data awal, hanya sekali.** Jalankan seeder dari PC dev
@@ -651,9 +649,9 @@ dan Bab 8.1 menjadi pertimbangan pertama.
 - [ ] `https://altverse.web.id` terbuka, daftar cerita tampil.
 - [ ] Dari aplikasi Flutter atau REST client: login reader berhasil,
       `GET /wallet` membalas angka yang masuk akal.
-- [ ] Webhook Midtrans terjangkau: request tanpa signature ke path
-      webhook ditolak (bukan 404 dan bukan 200 sukses), artinya rute
-      hidup dan verifikasi tanda tangan bekerja.
+- [ ] Dalam staging, katalog paket QRIS manual dapat dibuka, order dapat
+      dibuat, bukti dapat diunggah, dan verifikasi memperbarui saldo atau Pro
+      satu kali. [QC pembayaran](../docs/QC_ALTVERSE_2026-11-21.md#qris-manual-pengelolaan-seri-dan-author-pro)
 - [ ] Sistem tetangga tidak tersentuh: sekilas `docker ps` umum
       menunjukkan container `tracker` dan `bangunkode` tetap Up
       seperti sebelum deploy. Cukup lihat, jangan diubah.

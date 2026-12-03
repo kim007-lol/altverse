@@ -8,12 +8,15 @@ import { toast } from "sonner";
 import { AppShell } from "@/components/layout/app-shell";
 import { apiGet, apiPost, getCached } from "@/lib/api-client";
 import { useAuthStore } from "@/lib/auth-store";
+import { translateServerMessage } from "@/lib/i18n";
 import { useThemeStore } from "@/lib/theme-store";
+import { useTranslation } from "@/lib/use-translation";
 
 export default function MissionsPage() {
   const router = useRouter();
   const { user, isInitialized, refreshProfile } = useAuthStore();
   const tokens = useThemeStore((s) => s.tokens);
+  const { t, locale } = useTranslation();
 
   const extractMissions = (d: any): any[] => {
     if (!d) return [];
@@ -42,29 +45,29 @@ export default function MissionsPage() {
   };
 
   useEffect(() => {
-    loadMissions(Boolean(user));
-  }, [user?.id]);
+    loadMissions(true);
+  }, [user?.id, locale]);
 
   const handleClaim = async (m: any) => {
     if (!user) {
-      toast.info("Masuk terlebih dahulu untuk mengklaim hadiah misi");
+      toast.info(t.missions.loginToClaimToast);
       router.push("/login");
       return;
     }
     const idOrCode = m.code || m.id;
     const res = await apiPost(`missions/${idOrCode}/claim`, {});
     if (res.success) {
-      toast.success(res.message || "Hadiah misi berhasil diklaim!");
+      toast.success(res.message || t.missions.rewardClaimedToast);
       await loadMissions(true);
       await refreshProfile();
     } else {
-      toast.error(res.message || "Belum memenuhi syarat klaim");
+      toast.error(res.message || t.missions.notEligibleToast);
     }
   };
 
   const handleClaimAll = async () => {
     if (!user) {
-      toast.info("Masuk terlebih dahulu untuk mengklaim hadiah misi");
+      toast.info(t.missions.loginToClaimToast);
       router.push("/login");
       return;
     }
@@ -72,11 +75,11 @@ export default function MissionsPage() {
     try {
       const res = await apiPost("missions/claim-all", {});
       if (res.success) {
-        toast.success(res.message || "Semua misi selesai berhasil diklaim!");
+        toast.success(res.message || t.missions.allClaimedToast);
         await loadMissions(true);
         await refreshProfile();
       } else {
-        toast.info(res.message || "Tidak ada misi yang siap diklaim");
+        toast.info(res.message || t.missions.noMissionsToClaimToast);
       }
     } finally {
       setIsClaimingAll(false);
@@ -90,10 +93,10 @@ export default function MissionsPage() {
           <div>
             <h1 className="font-display text-2xl font-extrabold flex items-center gap-2">
               <Target style={{ color: tokens.accent }} className="w-6 h-6" />
-              <span>Misi Harian & Pencapaian XP</span>
+              <span>{t.missions.title}</span>
             </h1>
             <p style={{ color: tokens.textSecondary }} className="text-xs">
-              Selesaikan misi baca dan interaksi untuk mengumpulkan XP, menaikkan level, dan memuncaki Leaderboard
+              {t.missions.subtitle}
             </p>
           </div>
 
@@ -104,7 +107,7 @@ export default function MissionsPage() {
           >
             <Gift className="w-4 h-4" />
             <span>
-              {isClaimingAll ? "Mengklaim..." : "Klaim Semua Hadiah"}
+              {isClaimingAll ? t.missions.claiming : t.missions.claimAllRewards}
             </span>
           </button>
         </div>
@@ -120,10 +123,10 @@ export default function MissionsPage() {
             <div className="space-y-1">
               <div className="font-display font-extrabold text-sm flex items-center gap-2">
                 <Sparkles style={{ color: tokens.accent }} className="w-4 h-4" />
-                <span>Masuk untuk Mulai Menyelesaikan Misi</span>
+                <span>{t.missions.guestTitle}</span>
               </div>
               <p style={{ color: tokens.textSecondary }} className="text-xs">
-                Kumpulkan XP harian, naikkan peringkat level profil, dan raih badge pencapaian eksklusif!
+                {t.missions.guestSubtitle}
               </p>
             </div>
             <Link
@@ -131,7 +134,7 @@ export default function MissionsPage() {
               className="pop-btn-primary px-4 py-2 text-xs font-bold shrink-0 flex items-center gap-1.5"
             >
               <LogIn className="w-4 h-4" />
-              <span>Masuk Sekarang</span>
+              <span>{t.missions.signInNow}</span>
             </Link>
           </div>
         )}
@@ -148,7 +151,7 @@ export default function MissionsPage() {
           </div>
         ) : missions.length === 0 ? (
           <div className="pop-card p-8 text-center text-xs">
-            Belum ada misi aktif saat ini.
+            {t.missions.emptyMissions}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -168,28 +171,30 @@ export default function MissionsPage() {
                   <div className="space-y-1.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-display font-extrabold text-sm">
-                        {m.title || m.name || "Misi Altverse"}
+                        {translateServerMessage(m.title || m.name, locale) || t.missions.defaultMissionTitle}
                       </span>
                       <span
                         style={{ color: tokens.accent }}
                         className="text-xs font-extrabold flex items-center gap-1 shrink-0"
                       >
                         <Sparkles className="w-3.5 h-3.5" />
-                        <span>+{m.xp_reward ?? m.reward_xp ?? 20} XP</span>
+                        <span>
+                          +{m.xp_reward ?? m.reward_xp ?? 20} {t.common.xp}
+                        </span>
                       </span>
                     </div>
                     <p
                       style={{ color: tokens.textSecondary }}
                       className="text-xs"
                     >
-                      {m.description || "Selesaikan aktivitas ini untuk klaim hadiah."}
+                      {translateServerMessage(m.description, locale) || t.missions.defaultMissionDesc}
                     </p>
                   </div>
 
                   <div className="space-y-2">
                     <div className="flex items-center justify-between text-[11px] font-bold">
                       <span>
-                        Progress: {progress} / {target}
+                        {t.missions.progressLabel} {progress} / {target}
                       </span>
                       <span>{pct}%</span>
                     </div>
@@ -210,14 +215,14 @@ export default function MissionsPage() {
                       {isClaimed ? (
                         <span className="text-xs font-bold text-emerald-400 flex items-center gap-1">
                           <CheckCircle2 className="w-4 h-4" />
-                          <span>Sudah Diklaim</span>
+                          <span>{t.missions.claimed}</span>
                         </span>
                       ) : !user ? (
                         <button
                           onClick={() => handleClaim(m)}
                           className="pop-btn-primary px-4 py-1.5 text-xs cursor-pointer"
                         >
-                          Masuk untuk Klaim
+                          {t.missions.signInToClaim}
                         </button>
                       ) : (
                         <button
@@ -225,7 +230,9 @@ export default function MissionsPage() {
                           disabled={!canClaim}
                           className="pop-btn-primary px-4 py-1.5 text-xs cursor-pointer"
                         >
-                          {canClaim ? "Klaim Hadiah" : "Belum Selesai"}
+                          {canClaim
+                            ? t.missions.claimReward
+                            : t.missions.inProgress}
                         </button>
                       )}
                     </div>
@@ -239,4 +246,3 @@ export default function MissionsPage() {
     </AppShell>
   );
 }
-

@@ -1,7 +1,8 @@
 import '../constants/api_constants.dart';
+import '../l10n/app_strings.dart';
 import '../services/api_service.dart';
 
-/// Aturan uang platform - kurs coin→IDR, minimum penarikan, dan fee platform.
+/// Aturan uang platform - kurs coin->IDR, minimum penarikan, dan fee platform.
 ///
 /// Sumber kebenaran adalah settings di backend (sys_settings) yang dikirim lewat
 /// GET /wallet. Angka di sini hanya untuk tampilan; server tetap memvalidasi
@@ -41,12 +42,7 @@ class MoneyRules {
 
   String get formattedProExpiry {
     if (authorProUntil == null) return '-';
-    final d = authorProUntil!.toLocal();
-    const months = [
-      'Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun',
-      'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des',
-    ];
-    return '${d.day} ${months[d.month - 1]} ${d.year}';
+    return AppStrings.current.formatDate(authorProUntil!.toLocal());
   }
 
   static MoneyRules _current = const MoneyRules();

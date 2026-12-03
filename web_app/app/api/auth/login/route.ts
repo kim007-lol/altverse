@@ -6,13 +6,23 @@ import {
 } from "@/lib/bff-cookies";
 
 export async function POST(req: NextRequest) {
+  const acceptLanguage =
+    req.headers.get("accept-language") ||
+    req.cookies.get("altverse_lang")?.value ||
+    "en";
+  const isId = /^id\b|^in\b/i.test(acceptLanguage.trim());
   try {
     const body = await req.json();
 
     // Anti-bot Honeypot check: if hidden _hp field is filled, reject silently
     if (body?._hp && String(body._hp).trim().length > 0) {
       return NextResponse.json(
-        { success: false, message: "Permintaan ditolak oleh filter anti-bot" },
+        {
+          success: false,
+          message: isId
+            ? "Permintaan ditolak oleh filter anti-bot"
+            : "Request rejected by anti-bot filter",
+        },
         { status: 400 }
       );
     }
@@ -20,6 +30,18 @@ export async function POST(req: NextRequest) {
     const email = String(body?.email ?? "").trim();
     const password = String(body?.password ?? "");
     const googleIdToken = body?.id_token ? String(body.id_token) : undefined;
+    const googleSignup = Boolean(googleIdToken) && body?.signup === true;
+    if (googleSignup && (body?.tos_accepted !== true || body?.age_confirmed !== true)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: isId
+            ? "Konfirmasi usia minimal 13 tahun dan setujui Syarat Layanan serta EULA untuk mendaftar."
+            : "Confirm that you are at least 13 years old and accept the Terms of Service and EULA to sign up.",
+        },
+        { status: 422 },
+      );
+    }
 
     const backendUrl = getBackendBaseUrl();
     const targetEndpoint = googleIdToken
@@ -27,11 +49,16 @@ export async function POST(req: NextRequest) {
       : `${backendUrl}/api/v1/auth/login`;
 
     const payload = googleIdToken
-      ? { id_token: googleIdToken }
+      ? {
+          id_token: googleIdToken,
+          signup: googleSignup,
+          ...(googleSignup && { tos_accepted: true, age_confirmed: true }),
+        }
       : { email, password };
 
     const forwardHeaders: Record<string, string> = {
       "Content-Type": "application/json",
+      "Accept-Language": acceptLanguage,
     };
     forwardClientIpHeaders(req, forwardHeaders);
 
@@ -44,7 +71,7 @@ export async function POST(req: NextRequest) {
 
     const data = await resp.json().catch(() => ({
       success: false,
-      message: "Respons server tidak valid",
+      message: isId ? "Respons server tidak valid" : "Invalid server response",
     }));
 
     if (!resp.ok || data?.success === false) {
@@ -67,7 +94,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json(
         {
           success: false,
-          message: "Akun administrator hanya dapat masuk melalui portal Web Admin.",
+          message: isId
+            ? "Akun administrator hanya dapat masuk melalui portal Web Admin."
+            : "Administrator accounts can only sign in through the Web Admin portal.",
         },
         { status: 403 }
       );
@@ -75,7 +104,12 @@ export async function POST(req: NextRequest) {
 
     if (!accessToken) {
       return NextResponse.json(
-        { success: false, message: "Token sesi tidak ditemukan dari server" },
+        {
+          success: false,
+          message: isId
+            ? "Token sesi tidak ditemukan dari server"
+            : "Session token was not returned by the server",
+        },
         { status: 500 }
       );
     }
@@ -83,7 +117,7 @@ export async function POST(req: NextRequest) {
     // Strip tokens from client response so tokens exist ONLY in HttpOnly cookies
     const safeResponse = NextResponse.json({
       success: true,
-      message: data?.message ?? "Login berhasil",
+      message: data?.message ?? (isId ? "Login berhasil" : "Sign-in successful"),
       data: {
         user,
         new_account: Boolean(inner?.new_account),
@@ -94,7 +128,12 @@ export async function POST(req: NextRequest) {
     return safeResponse;
   } catch {
     return NextResponse.json(
-      { success: false, message: "Gagal menghubungi server autentikasi" },
+      {
+        success: false,
+        message: isId
+          ? "Gagal menghubungi server autentikasi"
+          : "Failed to reach the authentication server",
+      },
       { status: 502 }
     );
   }

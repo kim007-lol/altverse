@@ -30,12 +30,23 @@ type ActivityService interface {
 }
 
 type activityService struct {
-	missionSvc MissionService
-	xpSvc      XPService
-	badgeSvc   BadgeService
-	gamRepo    repositories.GamificationRepository
-	notifSvc   NotificationService
-	queue      *activityQueue
+	missionSvc     MissionService
+	xpSvc          XPService
+	badgeSvc       BadgeService
+	gamRepo        repositories.GamificationRepository
+	notifSvc       NotificationService
+	syncAuthorTier func(userID uint64)
+	queue          *activityQueue
+}
+
+// AuthorTierSyncWirer attaches an author tier evaluation hook to ActivityService
+// so follower gains and publishing milestones automatically upgrade author_tier.
+type AuthorTierSyncWirer interface {
+	SetAuthorTierSync(fn func(userID uint64))
+}
+
+func (s *activityService) SetAuthorTierSync(fn func(userID uint64)) {
+	s.syncAuthorTier = fn
 }
 
 // NewActivityService memasang facade gamifikasi. notifSvc opsional (argumen
@@ -147,11 +158,13 @@ func (s *activityService) record(userID uint64, activity string) {
 //     request user.
 //   - BadgeService tetap murni evaluator dan tidak membawa urusan notifikasi.
 func (s *activityService) refreshBadges(userID uint64) {
-	if s.badgeSvc == nil {
-		return
+	if s.badgeSvc != nil {
+		newlyAwarded := s.badgeSvc.CheckAndAwardBadges(userID)
+		s.notifyBadges(userID, newlyAwarded)
 	}
-	newlyAwarded := s.badgeSvc.CheckAndAwardBadges(userID)
-	s.notifyBadges(userID, newlyAwarded)
+	if s.syncAuthorTier != nil {
+		s.syncAuthorTier(userID)
+	}
 }
 
 // notifyBadges menaikkan satu notifikasi per badge yang BARU diberikan. Slice

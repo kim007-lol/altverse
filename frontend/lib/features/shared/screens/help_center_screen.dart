@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:url_launcher/url_launcher.dart';
+import '../../../core/l10n/app_strings.dart';
 
 class HelpCenterScreen extends StatefulWidget {
   const HelpCenterScreen({super.key});
@@ -12,41 +13,55 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
   static const String _websiteUrl = 'https://altverse.web.id';
   static const String _emailContact = 'support@altverse.web.id';
 
-  static const List<_FaqItem> _faqs = [
+  List<_FaqItem> _faqs(AppStrings s) => [
     _FaqItem(
-      question: 'How do I unlock a locked episode?',
-      answer:
-          'Locked episodes require coins to unlock. Top up your coin balance via the Wallet screen, then tap the locked episode to purchase access. Coins are non-expiring; any episode you unlock stays accessible forever on your account.',
+      question: s.tr('How do I unlock a locked episode?', 'Bagaimana cara membuka episode terkunci?'),
+      answer: s.tr(
+        'Locked episodes require coins to unlock. Top up your coin balance via the Wallet screen, then tap the locked episode to purchase access. Coins do not expire; any episode you unlock stays accessible forever on your account.',
+        'Episode terkunci membutuhkan koin untuk dibuka. Isi ulang saldo koin melalui halaman Dompet, lalu ketuk episode terkunci untuk membeli akses. Koin tidak kedaluwarsa dan episode yang sudah dibuka tetap bisa dibaca selamanya di akunmu.',
+      ),
     ),
     _FaqItem(
-      question: 'How does the XP and leveling system work?',
-      answer:
-          'You earn XP by reading episodes, completing daily missions, and engaging with content (likes, comments). Each season resets the leaderboard. Your total level (shown on your profile) never resets; only the seasonal rank does.',
+      question: s.tr('How does the XP and leveling system work?', 'Bagaimana sistem XP dan level bekerja?'),
+      answer: s.tr(
+        'You earn XP by reading episodes, completing daily missions, and engaging with content (likes, comments). Each season resets the leaderboard. Your total level (shown on your profile) never resets; only the seasonal rank does.',
+        'Kamu mendapatkan XP dengan membaca episode, menyelesaikan misi harian, dan berinteraksi dengan konten (suka, komentar). Setiap musim papan peringkat direset. Level totalmu di profil tidak pernah direset, hanya peringkat musim saja.',
+      ),
     ),
     _FaqItem(
-      question: 'What are Supporter tiers?',
-      answer:
-          'Supporter tiers (Bronze → Silver → Gold → Diamond) are determined by how many coins you have spent on authors in the current season. Higher tiers unlock a badge displayed next to your name on leaderboards and author supporter lists.',
+      question: s.tr('What are Supporter tiers?', 'Apa itu tier Supporter?'),
+      answer: s.tr(
+        'Supporter tiers (Bronze -> Silver -> Gold -> Diamond) are determined by how many coins you have spent on authors in the current season. Higher tiers unlock a badge displayed next to your name on leaderboards and author supporter lists.',
+        'Tier Supporter (Bronze -> Silver -> Gold -> Diamond) ditentukan dari jumlah koin yang kamu gunakan untuk mendukung author di musim berjalan. Tier lebih tinggi membuka lencana di samping namamu pada papan peringkat dan daftar pendukung author.',
+      ),
     ),
     _FaqItem(
-      question: 'How do I complete missions?',
-      answer:
-          'Open the Missions screen from the bottom navigation. Active missions show your progress automatically as you use the app. Once a mission is at 100%, tap "Claim" to collect your XP and coin rewards. Some missions reset daily.',
+      question: s.tr('How do I complete missions?', 'Bagaimana cara menyelesaikan misi?'),
+      answer: s.tr(
+        'Open Missions from the mission shortcut in the app. Active missions track your progress automatically as you use the app. Once a mission reaches 100%, tap "Claim" to collect your XP and coin rewards. Some missions reset daily.',
+        'Buka Misi dari pintasan misi di aplikasi. Misi aktif otomatis mencatat progresmu saat menggunakan aplikasi. Setelah mencapai 100%, ketuk "Klaim" untuk mengambil hadiah XP dan koin. Sebagian misi direset setiap hari.',
+      ),
     ),
     _FaqItem(
-      question: 'Can I withdraw my author earnings?',
-      answer:
-          'Authors can request a withdrawal from the Author Dashboard → Wallet section once their balance meets the minimum threshold. Withdrawals are processed manually by the admin team within 1–3 business days.',
+      question: s.tr('Can I withdraw my author earnings?', 'Apakah pendapatan kreator bisa ditarik?'),
+      answer: s.tr(
+        'Authors can request a withdrawal from the Author Dashboard -> Wallet section once their balance meets the minimum threshold. Withdrawals are processed manually by the admin team within 1-3 business days.',
+        'Kreator dapat mengajukan penarikan dari Dasbor Kreator -> Dompet setelah saldo memenuhi batas minimum. Penarikan diproses secara manual oleh tim admin dalam 1-3 hari kerja.',
+      ),
     ),
     _FaqItem(
-      question: 'Why is my coin balance not updating?',
-      answer:
-          'After a top-up, pull to refresh the Wallet screen. If the balance still does not update after 60 seconds, contact support, as Midtrans payment webhooks occasionally have delays during peak hours.',
+      question: s.tr('Why is my coin balance not updating?', 'Mengapa saldo koin belum bertambah?'),
+      answer: s.tr(
+        'Top-ups use manual QRIS. After paying, upload your payment screenshot, then use the WhatsApp Admin button to confirm. Your balance updates after verification; pull to refresh Wallet. Do not pay the same order again while verification is pending.',
+        'Isi ulang menggunakan QRIS manual. Setelah membayar, unggah bukti pembayaran lalu gunakan tombol WhatsApp Admin untuk konfirmasi. Saldo bertambah setelah verifikasi; tarik ke bawah untuk memuat ulang Dompet. Jangan bayar ulang pesanan yang masih diverifikasi.',
+      ),
     ),
     _FaqItem(
-      question: 'How do I report inappropriate content?',
-      answer:
-          'On any series or episode page, tap the three-dot menu (⋮) and select "Report". Submitted reports are reviewed by moderators within 24 hours. You can track your submitted reports under Profile → My Reports.',
+      question: s.tr('How do I report inappropriate content?', 'Bagaimana cara melaporkan konten tidak pantas?'),
+      answer: s.tr(
+        'On any series or episode page, tap the three-dot menu and select "Report". Submitted reports are reviewed by moderators within 24 hours. You can track your submitted reports under Profile -> My Reports.',
+        'Pada halaman series atau episode mana pun, ketuk menu titik tiga lalu pilih "Laporkan". Laporan yang masuk ditinjau moderator dalam 24 jam. Kamu dapat memantau laporanmu di Profil -> Laporan Saya.',
+      ),
     ),
   ];
 
@@ -57,7 +72,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     if (!await launchUrl(uri, mode: LaunchMode.externalApplication)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Could not open website')),
+          SnackBar(content: Text(context.strings.tr('Could not open website', 'Tidak dapat membuka situs web'))),
         );
       }
     }
@@ -70,7 +85,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
     if (!await launchUrl(uri)) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Send email to $_emailContact')),
+          SnackBar(content: Text(context.strings.tr('Send email to $_emailContact', 'Kirim email ke $_emailContact'))),
         );
       }
     }
@@ -79,11 +94,13 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
+    final faqs = _faqs(s);
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Help Center',),
+        title: Text(s.helpCenterTitle),
         centerTitle: false,
         elevation: 0,
         backgroundColor: theme.scaffoldBackgroundColor,
@@ -109,10 +126,16 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text('How can we help?', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
+                      Text(
+                        s.tr('How can we help?', 'Ada yang bisa kami bantu?'),
+                        style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
+                      ),
                       const SizedBox(height: 4),
                       Text(
-                        'Browse the FAQ below or reach us via our official website or email.',
+                        s.tr(
+                          'Browse the FAQ below or reach us via our official website or email.',
+                          'Jelajahi FAQ di bawah atau hubungi kami melalui situs web resmi atau email.',
+                        ),
                         style: TextStyle(fontSize: 12, color: Colors.grey[600]),
                       ),
                     ],
@@ -126,13 +149,13 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8, left: 4),
             child: Text(
-              'FREQUENTLY ASKED QUESTIONS',
+              s.tr('FREQUENTLY ASKED QUESTIONS', 'PERTANYAAN YANG SERING DIAJUKAN'),
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: theme.primaryColor),
             ),
           ),
-          ...List.generate(_faqs.length, (i) {
+          ...List.generate(faqs.length, (i) {
             final isOpen = _expanded[i] ?? false;
-            final faq = _faqs[i];
+            final faq = faqs[i];
             return Card(
               margin: const EdgeInsets.only(bottom: 8),
               elevation: 0,
@@ -187,7 +210,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
           Padding(
             padding: const EdgeInsets.only(bottom: 8, left: 4),
             child: Text(
-              'CONTACT US',
+              s.tr('CONTACT US', 'HUBUNGI KAMI'),
               style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, letterSpacing: 1.2, color: theme.primaryColor),
             ),
           ),
@@ -195,7 +218,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
             theme: theme,
             icon: Icons.language_rounded,
             iconColor: Colors.orange[400]!,
-            title: 'Website Resmi',
+            title: s.tr('Official Website', 'Website Resmi'),
             subtitle: 'altverse.web.id',
             onTap: _openWebsite,
           ),
@@ -203,7 +226,7 @@ class _HelpCenterScreenState extends State<HelpCenterScreen> {
             theme: theme,
             icon: Icons.email_outlined,
             iconColor: Colors.blue[400]!,
-            title: 'Email Support',
+            title: s.tr('Email Support', 'Dukungan Email'),
             subtitle: _emailContact,
             onTap: _sendEmail,
           ),

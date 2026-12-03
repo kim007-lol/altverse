@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm/clause"
 
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
 
 	"gorm.io/gorm"
 )
@@ -37,7 +38,7 @@ func NewEpisodeRepository(db *gorm.DB) EpisodeRepository {
 
 func (r *episodeRepository) FindByID(id uint64) (*models.Episode, error) {
 	var ep models.Episode
-	err := r.db.Where("id = ? AND deleted_at IS NULL", id).First(&ep).Error
+	err := r.db.Where("id = ? AND deleted_at IS NULL", id).Where(accountstate.EpisodeParentSQL("cnt_episodes")).First(&ep).Error
 	if err != nil {
 		return &ep, err
 	}
@@ -52,14 +53,14 @@ func (r *episodeRepository) FindBySeriesAndIdentifier(seriesID uint64, identifie
 	// 1. Prioritaskan episode_number (contoh: "1", "2.5") agar URL /series/:id/:episode
 	// tidak tertukar dengan ID episode lain di seri yang sama.
 	if num, err := strconv.ParseFloat(identifier, 64); err == nil {
-		if err := r.db.Where("series_id = ? AND episode_number = ? AND deleted_at IS NULL", seriesID, num).First(&ep).Error; err == nil {
+		if err := r.db.Where("series_id = ? AND episode_number = ? AND deleted_at IS NULL", seriesID, num).Where(accountstate.EpisodeParentSQL("cnt_episodes")).First(&ep).Error; err == nil {
 			found = true
 		}
 	}
 	// 2. Fallback cocokkan sebagai ID numerik episode.
 	if !found {
 		if id, err := strconv.ParseUint(identifier, 10, 64); err == nil {
-			if err := r.db.Where("series_id = ? AND id = ? AND deleted_at IS NULL", seriesID, id).First(&ep).Error; err == nil {
+			if err := r.db.Where("series_id = ? AND id = ? AND deleted_at IS NULL", seriesID, id).Where(accountstate.EpisodeParentSQL("cnt_episodes")).First(&ep).Error; err == nil {
 				found = true
 			}
 		}
@@ -80,7 +81,7 @@ func (r *episodeRepository) FindBySeriesID(seriesID uint64, page, perPage int) (
 		perPage = 20
 	}
 	var eps []models.Episode
-	q := r.db.Model(&models.Episode{}).Where("series_id = ? AND deleted_at IS NULL", seriesID)
+	q := r.db.Model(&models.Episode{}).Where("series_id = ? AND deleted_at IS NULL", seriesID).Where(accountstate.EpisodeParentSQL("cnt_episodes"))
 	offset := (page - 1) * perPage
 	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
 		return nil, 0, err
@@ -114,6 +115,8 @@ func (r *episodeRepository) FindPublishedBySeriesID(seriesID uint64, page, perPa
 	var eps []models.Episode
 	q := r.db.Model(&models.Episode{}).
 		Where("series_id = ? AND status = 'published' AND deleted_at IS NULL", seriesID)
+	q = q.Where(accountstate.EpisodeParentSQL("cnt_episodes"))
+	q = q.Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')")
 	offset := (page - 1) * perPage
 	if err := q.Session(&gorm.Session{}).Order("episode_number ASC").Offset(offset).Limit(perPage).Find(&eps).Error; err != nil {
 		return nil, 0, err
@@ -289,11 +292,27 @@ func (r *episodeRepository) UpdateFields(id, seriesID uint64, fields map[string]
 		if fields["status"] == "published" {
 			fields["published_at"] = gorm.Expr("CASE WHEN status <> 'published' OR published_at IS NULL THEN NOW() ELSE published_at END")
 		}
-		result := tx.Model(&models.Episode{}).Where("id = ? AND series_id = ? AND deleted_at IS NULL", id, seriesID).Updates(fields)
+		query := tx.Model(&models.Episode{}).Where("id = ? AND series_id = ? AND deleted_at IS NULL", id, seriesID)
+		_, externalWrite := fields["_external_expected_revision"]
+		if expected, ok := fields["_external_expected_revision"]; ok {
+			query = query.Where("external_revision = ?", expected)
+			delete(fields, "_external_expected_revision")
+			// A source round-trip back to native must also invalidate native
+			// editors opened before the switch. Increment the current DB value
+			// so a concurrent native save cannot be overwritten with a stale one.
+			fields["modern_revision"] = gorm.Expr("modern_revision + 1")
+		}
+		if fields["status"] == "published" {
+			query = query.Where("(modern_source_type <> 'external_link' OR external_review_status = 'approved')")
+		}
+		result := query.Updates(fields)
 		if result.Error != nil {
 			return result.Error
 		}
 		if result.RowsAffected == 0 {
+			if externalWrite {
+				return ErrExternalRevisionConflict
+			}
 			return gorm.ErrRecordNotFound
 		}
 		if pages != nil {

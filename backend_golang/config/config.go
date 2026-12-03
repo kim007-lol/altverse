@@ -16,9 +16,15 @@ import (
 // Config holds all application configuration loaded from environment variables.
 type Config struct {
 	// App
-	AppEnv  string
-	AppPort string
-	AppURL  string
+	AppEnv                     string
+	AppPort                    string
+	AppURL                     string
+	AIStudioAPIKey             string
+	AIStudioModel              string
+	AIStudioEndpoint           string
+	AIStudioEncryptionKey      string
+	AIStudioAllowLocalEndpoint bool
+	AIStudioTimeoutSeconds     int
 
 	// Database
 	DBHost     string
@@ -200,9 +206,12 @@ func Load() *Config {
 
 	App = &Config{
 		// App
-		AppEnv:  getEnv("APP_ENV", "development"),
-		AppPort: getEnv("APP_PORT", "8080"),
-		AppURL:  getEnv("APP_URL", "http://localhost:8080"),
+		AppEnv:         getEnv("APP_ENV", "development"),
+		AppPort:        getEnv("APP_PORT", "8080"),
+		AppURL:         getEnv("APP_URL", "http://localhost:8080"),
+		AIStudioAPIKey: getEnv("AI_STUDIO_API_KEY", ""), AIStudioModel: getEnv("AI_STUDIO_MODEL", ""),
+		AIStudioEndpoint: getEnv("AI_STUDIO_ENDPOINT", ""), AIStudioEncryptionKey: getEnv("AI_STUDIO_ENCRYPTION_KEY", ""),
+		AIStudioAllowLocalEndpoint: getEnvBool("AI_STUDIO_ALLOW_LOCAL_ENDPOINT", false), AIStudioTimeoutSeconds: getEnvInt("AI_STUDIO_TIMEOUT_SECONDS", 90),
 
 		// Database
 		DBHost:     dbHost,
@@ -268,7 +277,7 @@ func Load() *Config {
 		PasswordResetTTLMinutes: getEnvInt("PASSWORD_RESET_TTL_MINUTES", 30),
 
 		// Rate Limiting
-		RateLimitRequests: getEnvInt("RATE_LIMIT_REQUESTS", 60),
+		RateLimitRequests: getEnvInt("RATE_LIMIT_REQUESTS", 600),
 		RateLimitPeriod:   getEnv("RATE_LIMIT_PERIOD", "M"),
 
 		// Image proxy cache (MB in-process untuk halaman komik)
@@ -290,9 +299,24 @@ func Load() *Config {
 		if err := productionJWTSecretError(App.JWTSecret); err != nil {
 			log.Fatalf("[CONFIG] %v", err)
 		}
+		if err := productionAllowedOriginsError(App.AllowedOrigins); err != nil {
+			log.Fatalf("[CONFIG] %v", err)
+		}
 	}
 
 	return App
+}
+
+func productionAllowedOriginsError(value string) error {
+	for _, part := range strings.Split(value, ",") {
+		origin := strings.TrimSpace(part)
+		u, err := url.Parse(origin)
+		if err != nil || u.Scheme != "https" || u.Hostname() == "" ||
+			u.User != nil || u.Path != "" || strings.ContainsAny(origin, "*?#") {
+			return errors.New("ALLOWED_ORIGINS production harus berisi daftar origin HTTPS tanpa wildcard atau path")
+		}
+	}
+	return nil
 }
 
 // productionJWTSecretError menolak secret yang tidak layak untuk production:
@@ -338,16 +362,22 @@ func (c *Config) AllowedOriginsList() []string {
 // menghasilkan token dengan aud = client id WEB serverClientId-nya, bukan
 // client id platform; ketiganya tetap diterima supaya konfigurasi apa pun
 // (web saja, platform saja, atau campuran) lolos verifikasi yang sah.
-func (c *Config) GoogleAudiences() []string {
-	seen := make(map[string]bool, 3)
-	out := make([]string, 0, 3)
-	for _, id := range []string{c.GoogleClientID, c.GoogleAndroidClientID, c.GoogleIOSClientID} {
-		if id = strings.TrimSpace(id); id != "" && !seen[id] {
-			seen[id] = true
-			out = append(out, id)
+func splitGoogleClientIDs(fields ...string) []string {
+	seen := make(map[string]bool, len(fields))
+	out := make([]string, 0, len(fields))
+	for _, raw := range fields {
+		for _, part := range strings.Split(raw, ",") {
+			if id := strings.TrimSpace(part); id != "" && !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
 		}
 	}
 	return out
+}
+
+func (c *Config) GoogleAudiences() []string {
+	return splitGoogleClientIDs(c.GoogleClientID, c.GoogleAndroidClientID, c.GoogleIOSClientID)
 }
 
 // GoogleEnabled true bila minimal satu client id terisi. Sama artinya dengan
@@ -358,10 +388,9 @@ func (c *Config) GoogleEnabled() bool { return len(c.GoogleAudiences()) > 0 }
 // GET /auth/google/config. Urutan pilihannya web → Android → iOS supaya aplikasi
 // yang hanya mengonfigurasi satu client id tetap mendapat nilai yang benar.
 func (c *Config) GooglePublicClientID() string {
-	for _, id := range []string{c.GoogleClientID, c.GoogleAndroidClientID, c.GoogleIOSClientID} {
-		if id = strings.TrimSpace(id); id != "" {
-			return id
-		}
+	ids := c.GoogleAudiences()
+	if len(ids) > 0 {
+		return ids[0]
 	}
 	return ""
 }

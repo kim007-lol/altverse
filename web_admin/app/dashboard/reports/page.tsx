@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
@@ -12,12 +13,18 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { apiErrorMessage } from "@/lib/utils";
+import { safeReviewUrl } from "@/lib/external-link-policy";
 import { Check, X, Trash2, ShieldOff, AlertTriangle, Info } from "lucide-react";
 
 interface ReportDetail extends Report {
   reporter_email?: string;
   target_user_email?: string;
   updated_at?: string;
+  modern_source_type?: string;
+  external_url?: string;
+  external_domain?: string;
+  external_review_status?: string;
+  external_revision?: number;
 }
 
 interface Report {
@@ -76,7 +83,7 @@ export default function ReportsPage() {
   const resolveMut = useMutation({
     mutationFn: ({ id, status, action }: { id: number; status: string; action: string }) =>
       api.post(`/admin/reports/${id}/resolve`, { status, action }),
-    onSuccess: (_, { status: s, action }) => {
+    onSuccess: (_, { id, status: s, action }) => {
       if (action === "ban_user") {
         toast.success("Pelaku telah di-ban, konten dihapus/takedown, dan laporan diselesaikan!");
       } else if (action === "delete_target") {
@@ -84,7 +91,12 @@ export default function ReportsPage() {
       } else {
         toast.success(`Laporan ditandai sebagai ${s}`);
       }
+      qc.setQueriesData<{ data: Report[]; meta: PageMeta }>({ queryKey: ["admin-reports"] }, (old) => old ? {
+        ...old, data: old.data.map((report) => report.id === id ? { ...report, status: s } : report),
+      } : old);
+      qc.setQueryData<ReportDetail>(["admin-report-detail", id], (old) => old ? { ...old, status: s } : old);
       qc.invalidateQueries({ queryKey: ["admin-reports"] });
+      qc.invalidateQueries({ queryKey: ["admin-report-detail", id] });
       qc.invalidateQueries({ queryKey: ["admin-overview"] });
       qc.invalidateQueries({ queryKey: ["admin-content"] });
       qc.invalidateQueries({ queryKey: ["admin-users"] });
@@ -102,6 +114,7 @@ export default function ReportsPage() {
   const targetActionLabel = (type: string) => {
     switch (type) {
       case "comment":
+      case "panel_comment":
         return "Hapus Komentar";
       case "series":
         return "Takedown Series";
@@ -391,6 +404,17 @@ export default function ReportsPage() {
                 <p className="font-semibold">Alasan Pelapor</p>
                 <p className="text-muted-foreground whitespace-pre-wrap break-words">{detailQ.data.reason}</p>
               </div>
+              {detailQ.data.modern_source_type === "external_link" && <div className="space-y-2 rounded-lg border p-3">
+                <p className="font-semibold">Sumber AU Modern eksternal</p>
+                <p className="break-all font-mono">{detailQ.data.external_url || "Tautan tidak tersedia"}</p>
+                <p className="text-muted-foreground">Status: {detailQ.data.external_review_status} | Revisi {detailQ.data.external_revision}</p>
+                <div className="flex flex-wrap gap-3">
+                  {detailQ.data.external_url && safeReviewUrl(detailQ.data.external_url) && <a className="underline" href={safeReviewUrl(detailQ.data.external_url)!} target="_blank" rel="noopener noreferrer">Periksa sumber di tab terpisah</a>}
+                  <Link className="underline" href="/dashboard/content#external-links">Tinjau / hentikan sumber</Link>
+                  <Link className="underline" href="/dashboard/settings">Kelola blokir domain</Link>
+                </div>
+                <p className="text-muted-foreground">Periksa sumber dan hak penayangan sebelum mengambil tindakan. Laporan tidak otomatis memblokir penulis.</p>
+              </div>}
             </div>
           )}
           <DialogFooter>
@@ -418,10 +442,12 @@ export default function ReportsPage() {
         description={
           confirmAction
             ? confirmAction.action === "ban_user"
-              ? `Akun ${confirmAction.report.target_user_name || `#${confirmAction.report.target_user_id}`} akan langsung di-BAN (sesi dicabut), konten ${confirmAction.report.target_type} #${confirmAction.report.target_id} (${confirmAction.report.target_preview}) dihapus/takedown, dan laporan ditutup sebagai Resolved.`
+              ? `Akun ${confirmAction.report.target_user_name || `#${confirmAction.report.target_user_id}`} diblokir permanen dan sesinya dicabut. Seluruh karyanya disembunyikan dari pembaca; konten yang dilaporkan juga diturunkan. Laporan ditutup sebagai Resolved. Untuk ban sementara, gunakan Manajemen Pengguna.`
               : confirmAction.action === "delete_target"
-              ? `Konten ${confirmAction.report.target_type} #${confirmAction.report.target_id} (${confirmAction.report.target_preview}) akan dihapus/takedown dari platform dan laporan ditutup sebagai Resolved.`
-              : `Laporan #${confirmAction.report.id} untuk ${confirmAction.report.target_type} #${confirmAction.report.target_id} dengan alasan "${confirmAction.report.reason}" akan ditandai sebagai ${confirmAction.status}.`
+              ? confirmAction.report.target_type === "user"
+                ? `Akun ini diblokir permanen, sesinya dicabut, dan seluruh karyanya disembunyikan dari pembaca. Untuk ban sementara, gunakan Manajemen Pengguna. Laporan ditutup sebagai Resolved.`
+                : `Konten ${confirmAction.report.target_type} #${confirmAction.report.target_id} (${confirmAction.report.target_preview}) akan dihapus/takedown dari platform dan laporan ditutup sebagai Resolved.`
+              : `Laporan #${confirmAction.report.id} ditandai sebagai ${confirmAction.status}. Aksi ini tidak menghapus konten atau memblokir akun. Pilih tindakan hapus atau ban bila pelanggaran memerlukan pembatasan akses.`
             : ""
         }
         confirmLabel={

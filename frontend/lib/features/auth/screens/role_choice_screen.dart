@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:go_router/go_router.dart';
 import 'package:provider/provider.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/widgets/pop_panel.dart';
@@ -40,6 +42,7 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
   Future<void> _continue() async {
     if (_selected == null) return;
     final auth = Provider.of<AuthProvider>(context, listen: false);
+    final route = GoRouterState.of(context).uri;
 
     if (_selected == 'reader') {
       setState(() => _isLoading = true);
@@ -47,34 +50,48 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
       if (mounted) {
         setState(() => _isLoading = false);
         if (ok) {
-          context.go('/home');
+          context.go(
+            returnsToClassicPlayground(route) ? classicPlaygroundPath : '/home',
+          );
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
             SnackBar(
-              content: Text(auth.errorMessage ?? 'Gagal menyimpan pilihan peran'),
+              content: Text(
+                auth.errorMessage ??
+                    context.strings.tr(
+                      'Failed to save role selection',
+                      'Gagal menyimpan pilihan peran',
+                    ),
+              ),
               backgroundColor: AppTheme.errorColor,
             ),
           );
         }
       }
     } else {
-      // Author → masuk ke layar onboarding author
-      if (mounted) context.go('/author-onboarding');
+      // Author -> enter author onboarding screen
+      if (mounted) {
+        context.go(keepClassicPlaygroundReturn('/author-onboarding', route));
+      }
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
       body: SafeArea(
         child: FadeTransition(
           opacity: _fadeAnim,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 24),
-            child: Column(
+          child: LayoutBuilder(builder: (context, constraints) => SingleChildScrollView(
+            child: ConstrainedBox(
+              constraints: BoxConstraints(minHeight: constraints.maxHeight),
+              child: IntrinsicHeight(child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Column(
               children: [
                 const Spacer(flex: 2),
 
@@ -95,7 +112,7 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
                 const SizedBox(height: 20),
 
                 Text(
-                  'Pilih Petualanganmu',
+                  s.tr('Choose Your Adventure', 'Pilih Petualanganmu'),
                   style: TextStyle(
                     fontFamily: tokens.displayFamily,
                     fontWeight: FontWeight.w800,
@@ -107,7 +124,7 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
                 ),
                 const SizedBox(height: 8),
                 Text(
-                  'Kamu bebas beralih antara Reader dan Author kapan saja lewat menu Profil.',
+                  s.roleChoiceSubtitle,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     fontFamily: AppTheme.bodyFontFamily,
@@ -122,9 +139,11 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
                 // Reader Card
                 _RoleChoiceTile(
                   icon: Icons.menu_book_rounded,
-                  title: 'Reader (Pembaca)',
-                  subtitle:
-                      'Jelajahi ribuan kisah AU favorit, dukung kreator, kumpulkan koin & badge dari misi harian.',
+                  title: s.tr('Reader', 'Reader (Pembaca)'),
+                  subtitle: s.tr(
+                    'Explore thousands of interactive AU stories, support creators, and earn coins & badges from daily missions.',
+                    'Jelajahi ribuan kisah AU favorit, dukung kreator, kumpulkan koin & badge dari misi harian.',
+                  ),
                   isSelected: _selected == 'reader',
                   tokens: tokens,
                   onTap: () => setState(() => _selected = 'reader'),
@@ -135,9 +154,11 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
                 // Author Card
                 _RoleChoiceTile(
                   icon: Icons.draw_rounded,
-                  title: 'Author (Kreator)',
-                  subtitle:
-                      'Publikasikan karya AU Classic atau Modern Phone milikmu, bangun komunitas pembaca setia, dan raih apresiasi serta dukungan dari setiap pembaca setia.',
+                  title: s.tr('Author (Creator)', 'Author (Kreator)'),
+                  subtitle: s.tr(
+                    'Publish your AU Classic or Modern Phone stories, grow a loyal reader community, and earn direct reader support.',
+                    'Publikasikan karya AU Classic atau Modern Phone milikmu, bangun komunitas pembaca setia, dan raih apresiasi serta dukungan dari setiap pembaca setia.',
+                  ),
                   isSelected: _selected == 'author',
                   tokens: tokens,
                   onTap: () => setState(() => _selected = 'author'),
@@ -149,15 +170,17 @@ class _RoleChoiceScreenState extends State<RoleChoiceScreen>
                 PopButton(
                   onPressed: _selected != null && !_isLoading ? _continue : null,
                   isLoading: _isLoading,
-                  text: 'Lanjutkan Sekarang',
+                  text: s.tr('Continue Now', 'Lanjutkan Sekarang'),
                   icon: Icons.arrow_forward_rounded,
                   height: 52,
                 ),
 
                 const SizedBox(height: 28),
               ],
+                ),
+              )),
             ),
-          ),
+          )),
         ),
       ),
     );

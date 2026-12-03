@@ -1,3 +1,4 @@
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -94,8 +95,8 @@ void main() {
       expect(auth.isLoggedIn, isFalse);
       expect(auth.token, isNull);
       expect(ApiService().token, isNull);
-      expect(prefs.getString('refresh_token'), isNull);
-      expect(prefs.getString('auth_user'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'auth_user'), isNull);
     },
   );
 
@@ -111,8 +112,8 @@ void main() {
         );
         expect(await auth.checkToken(), isTrue);
         expect(auth.isLoggedIn, isTrue);
-        expect(prefs.getString('auth_token'), 'test-access');
-        expect(prefs.getString('refresh_token'), 'test-refresh');
+        expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'test-access');
+        expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'test-refresh');
       },
     );
   }
@@ -127,7 +128,7 @@ void main() {
       };
       expect(await auth.checkToken(), isTrue);
       expect(auth.token, 'rotated-access');
-      expect(prefs.getString('auth_token'), 'rotated-access');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'rotated-access');
     },
   );
 
@@ -139,7 +140,7 @@ void main() {
     };
     expect(await auth.refreshProfile(), isTrue);
     expect(auth.token, 'rotated-access');
-    expect(prefs.getString('auth_token'), 'rotated-access');
+    expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'rotated-access');
   });
 
   test('late profile response cannot restore a cleared user', () async {
@@ -152,7 +153,7 @@ void main() {
     me.complete(ok(user));
     expect(await refresh, isFalse);
     expect(auth.user, isNull);
-    expect(prefs.getString('auth_user'), isNull);
+    expect(await const FlutterSecureStorage().read(key: 'auth_user'), isNull);
   });
 
   test('old logout cannot clear a replacement login', () async {
@@ -163,7 +164,7 @@ void main() {
     await logout;
     expect(auth.isLoggedIn, isTrue);
     expect(ApiService().token, 'test-access');
-    expect(prefs.getString('auth_token'), 'test-access');
+    expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'test-access');
   });
 
   test('unauthorized restore clears memory and both saved tokens', () async {
@@ -174,7 +175,7 @@ void main() {
     expect(auth.token, isNull);
     expect(auth.user, isNull);
     expect(ApiService().token, isNull);
-    expect(prefs.getString('refresh_token'), isNull);
+    expect(await const FlutterSecureStorage().read(key: 'refresh_token'), isNull);
   });
 
   test('late restore response cannot resurrect a forced-out session', () async {
@@ -192,6 +193,6 @@ void main() {
     me.complete(ok(user));
     expect(await restore, isFalse);
     expect(auth.isLoggedIn, isFalse);
-    expect(prefs.getString('auth_token'), isNull);
+    expect(await const FlutterSecureStorage().read(key: 'auth_token'), isNull);
   });
 }

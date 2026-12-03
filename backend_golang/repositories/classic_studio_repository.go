@@ -17,27 +17,41 @@ import (
 )
 
 var (
-	ErrClassicNotFound         = errors.New("classic resource not found")
-	ErrClassicHashMismatch     = errors.New("doc_hash panel sudah berubah; render ulang versi terbaru sebelum upload")
-	ErrClassicPanelLimit       = errors.New("maksimal 100 panel per episode")
-	ErrClassicCharacterLimit   = errors.New("maksimal 40 karakter per seri")
-	ErrClassicAssetLimit       = errors.New("maksimal 200 aset per seri")
-	ErrClassicInvalidReorder   = errors.New("daftar urutan panel tidak cocok dengan seluruh panel di episode ini")
+	ErrClassicNotFound       = errors.New("classic resource not found")
+	ErrClassicHashMismatch   = errors.New("doc_hash panel sudah berubah; render ulang versi terbaru sebelum upload")
+	ErrClassicPanelLimit     = errors.New("maksimal 100 panel per episode")
+	ErrClassicCharacterLimit = errors.New("maksimal 40 karakter per seri")
+	ErrClassicAssetLimit     = errors.New("maksimal 200 aset per seri")
+	ErrClassicInvalidReorder = errors.New("daftar urutan panel tidak cocok dengan seluruh panel di episode ini")
 )
 
 type UploadSlideCreateSpec struct {
-	R2Key    string
-	MIME     string
-	Width    int
-	Height   int
-	DocJSON  json.RawMessage
-	DocHash  string
+	R2Key   string
+	MIME    string
+	Width   int
+	Height  int
+	DocJSON json.RawMessage
+	DocHash string
 }
 
 type UnrenderedPanelInfo struct {
 	PanelUID     string `json:"panel_uid"`
 	Position     int    `json:"position"`
 	RenderStatus string `json:"render_status"`
+}
+
+type ClassicRestoreSpec struct {
+	Mode        string
+	AspectRatio string
+	Settings    json.RawMessage
+	Characters  []models.ClassicCharacter
+	Panels      []models.ClassicPanel
+}
+
+type ClassicRestoreRepoResult struct {
+	Panels     []models.ClassicPanel
+	Characters []models.ClassicCharacter
+	OldR2Keys  []string
 }
 
 // ClassicPanelChecker provides EpisodeService publish-readiness checks without
@@ -64,6 +78,7 @@ type ClassicStudioRepository interface {
 	DuplicatePanel(ctx context.Context, panelUID string, episodeID uint64) (*models.ClassicPanel, error)
 	DeletePanel(ctx context.Context, panelUID string, episodeID uint64) (oldR2Key string, err error)
 	ReorderPanels(ctx context.Context, episodeID uint64, orderedUIDs []string) ([]models.ClassicPanel, error)
+	MovePanelsToEpisode(ctx context.Context, srcEpisodeID, dstEpisodeID uint64, panelUIDs []string, prepend bool) ([]models.ClassicPanel, int, error)
 
 	CommitPanelRender(ctx context.Context, episodeID uint64, panelUID, renderedDocHash, newR2Key, checksum, mime string, width, height int) (oldR2Key string, updated *models.ClassicPanel, err error)
 
@@ -72,6 +87,7 @@ type ClassicStudioRepository interface {
 	DeleteSeriesAsset(ctx context.Context, seriesID, assetID uint64) (r2Key string, err error)
 	CreateUploadSlides(ctx context.Context, episodeID uint64, items []UploadSlideCreateSpec) ([]models.ClassicPanel, error)
 	CountActiveMediaRefs(ctx context.Context, r2Key string) (int64, error)
+	RestorePanelsAtomic(ctx context.Context, seriesID, episodeID uint64, spec ClassicRestoreSpec) (*ClassicRestoreRepoResult, error)
 }
 
 type gormClassicStudioRepository struct {
@@ -98,6 +114,9 @@ func (r *gormClassicStudioRepository) UpsertCharacter(ctx context.Context, char 
 	var out models.ClassicCharacter
 	var staleUIDs []string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockClassicSeriesTx(tx, char.SeriesID); err != nil {
+			return err
+		}
 		var existing models.ClassicCharacter
 		lookupErr := tx.Where("series_id = ? AND char_key = ?", char.SeriesID, char.CharKey).First(&existing).Error
 		if lookupErr != nil && !errors.Is(lookupErr, gorm.ErrRecordNotFound) {
@@ -126,10 +145,13 @@ func (r *gormClassicStudioRepository) UpsertCharacter(ctx context.Context, char 
 				"avatar_color":   char.AvatarColor,
 				"role_color":     char.RoleColor,
 				"role_tag":       char.RoleTag,
-				"verified_tier":  char.VerifiedTier,
-				"is_protagonist": char.IsProtagonist,
-				"sort_order":     char.SortOrder,
-				"updated_at":     time.Now().UTC(),
+				"verified_tier":   char.VerifiedTier,
+				"is_protagonist":  char.IsProtagonist,
+				"gender":          char.Gender,
+				"default_theme":   char.DefaultTheme,
+				"contact_aliases": char.ContactAliases,
+				"sort_order":      char.SortOrder,
+				"updated_at":      time.Now().UTC(),
 			}),
 		}).Create(&toSave).Error; err != nil {
 			return err
@@ -150,6 +172,9 @@ func (r *gormClassicStudioRepository) UpdateCharacterAndMarkStale(ctx context.Co
 	var out models.ClassicCharacter
 	var staleUIDs []string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockClassicSeriesTx(tx, seriesID); err != nil {
+			return err
+		}
 		updates["updated_at"] = time.Now().UTC()
 		res := tx.Model(&models.ClassicCharacter{}).
 			Where("series_id = ? AND char_key = ?", seriesID, charKey).
@@ -173,6 +198,9 @@ func (r *gormClassicStudioRepository) UpdateCharacterAndMarkStale(ctx context.Co
 func (r *gormClassicStudioRepository) DeleteCharacter(ctx context.Context, seriesID uint64, charKey string) ([]string, error) {
 	var staleUIDs []string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := lockClassicSeriesTx(tx, seriesID); err != nil {
+			return err
+		}
 		res := tx.Where("series_id = ? AND char_key = ?", seriesID, charKey).Delete(&models.ClassicCharacter{})
 		if res.Error != nil {
 			return res.Error
@@ -225,6 +253,9 @@ func (r *gormClassicStudioRepository) GetEpisodeClassicMeta(ctx context.Context,
 
 func (r *gormClassicStudioRepository) UpdateEpisodeClassicSettings(ctx context.Context, episodeID uint64, aspectRatio string, settingsJSON json.RawMessage, markStale bool) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		updates := map[string]interface{}{
 			"updated_at": time.Now().UTC(),
 		}
@@ -255,10 +286,12 @@ func (r *gormClassicStudioRepository) UpdateEpisodeClassicSettings(ctx context.C
 
 func (r *gormClassicStudioRepository) ListPanels(ctx context.Context, episodeID uint64) ([]models.ClassicPanel, error) {
 	var panels []models.ClassicPanel
-	err := r.db.WithContext(ctx).
-		Where("episode_id = ?", episodeID).
-		Order("position ASC, id ASC").
-		Find(&panels).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
+		return tx.Where("episode_id = ?", episodeID).Order("position ASC, id ASC").Find(&panels).Error
+	})
 	return panels, err
 }
 
@@ -280,6 +313,18 @@ func (r *gormClassicStudioRepository) CreatePanel(ctx context.Context, panel *mo
 	}
 	var out models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, panel.EpisodeID); err != nil {
+			return err
+		}
+		if panel.ClientUID != nil && *panel.ClientUID != "" {
+			err := tx.Where("episode_id = ? AND client_uid = ?", panel.EpisodeID, *panel.ClientUID).First(&out).Error
+			if err == nil {
+				return nil
+			}
+			if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return err
+			}
+		}
 		var count int64
 		if err := tx.Model(&models.ClassicPanel{}).Where("episode_id = ?", panel.EpisodeID).Count(&count).Error; err != nil {
 			return err
@@ -314,6 +359,9 @@ func (r *gormClassicStudioRepository) CreatePanel(ctx context.Context, panel *mo
 func (r *gormClassicStudioRepository) UpdatePanel(ctx context.Context, panelUID string, episodeID uint64, updates *models.ClassicPanel) (*models.ClassicPanel, error) {
 	var out models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
 			First(&out).Error; err != nil {
@@ -352,6 +400,9 @@ func (r *gormClassicStudioRepository) UpdatePanel(ctx context.Context, panelUID 
 func (r *gormClassicStudioRepository) DuplicatePanel(ctx context.Context, panelUID string, episodeID uint64) (*models.ClassicPanel, error) {
 	var copyPanel models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var orig models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
@@ -413,6 +464,9 @@ func (r *gormClassicStudioRepository) DuplicatePanel(ctx context.Context, panelU
 func (r *gormClassicStudioRepository) DeletePanel(ctx context.Context, panelUID string, episodeID uint64) (string, error) {
 	var oldKey string
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var p models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
@@ -466,6 +520,9 @@ func (r *gormClassicStudioRepository) ReorderPanels(ctx context.Context, episode
 
 	var out []models.ClassicPanel
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var panels []models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("episode_id = ?", episodeID).
@@ -515,6 +572,132 @@ func (r *gormClassicStudioRepository) ReorderPanels(ctx context.Context, episode
 	return out, err
 }
 
+func (r *gormClassicStudioRepository) MovePanelsToEpisode(ctx context.Context, srcEpisodeID, dstEpisodeID uint64, panelUIDs []string, prepend bool) ([]models.ClassicPanel, int, error) {
+	if srcEpisodeID == 0 || dstEpisodeID == 0 || srcEpisodeID == dstEpisodeID || len(panelUIDs) == 0 {
+		return nil, 0, ErrClassicInvalidReorder
+	}
+	wantSet := make(map[string]bool, len(panelUIDs))
+	for _, uid := range panelUIDs {
+		if uid == "" || wantSet[uid] {
+			return nil, 0, ErrClassicInvalidReorder
+		}
+		wantSet[uid] = true
+	}
+
+	var remaining []models.ClassicPanel
+	var movedCount int
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Lock episodes in ascending ID order to avoid deadlocks.
+		firstID, secondID := srcEpisodeID, dstEpisodeID
+		if firstID > secondID {
+			firstID, secondID = secondID, firstID
+		}
+		if err := prepareClassicEpisodeTx(tx, firstID); err != nil {
+			return err
+		}
+		if err := prepareClassicEpisodeTx(tx, secondID); err != nil {
+			return err
+		}
+
+		var srcPanels []models.ClassicPanel
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("episode_id = ?", srcEpisodeID).
+			Order("position ASC, id ASC").
+			Find(&srcPanels).Error; err != nil {
+			return err
+		}
+		var dstPanels []models.ClassicPanel
+		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("episode_id = ?", dstEpisodeID).
+			Order("position ASC, id ASC").
+			Find(&dstPanels).Error; err != nil {
+			return err
+		}
+
+		var moving []models.ClassicPanel
+		var kept []models.ClassicPanel
+		for _, p := range srcPanels {
+			if wantSet[p.PanelUID] {
+				moving = append(moving, p)
+			} else {
+				kept = append(kept, p)
+			}
+		}
+		if len(moving) == 0 {
+			return ErrClassicNotFound
+		}
+		if len(dstPanels)+len(moving) > classic.Limits.MaxPanelsPerEpisode {
+			return ErrClassicPanelLimit
+		}
+
+		const offset = 100000
+		for _, epID := range []uint64{srcEpisodeID, dstEpisodeID} {
+			if err := tx.Exec(`UPDATE classic_panels SET position = position + ? WHERE episode_id = ?`, offset, epID).Error; err != nil {
+				return err
+			}
+			if err := tx.Exec(`UPDATE cnt_pages SET page_number = page_number + ? WHERE episode_id = ?`, offset, epID).Error; err != nil {
+				return err
+			}
+		}
+
+		var orderedDst []models.ClassicPanel
+		if prepend {
+			orderedDst = append(orderedDst, moving...)
+			orderedDst = append(orderedDst, dstPanels...)
+		} else {
+			orderedDst = append(orderedDst, dstPanels...)
+			orderedDst = append(orderedDst, moving...)
+		}
+
+		now := time.Now().UTC()
+		for idx, p := range orderedDst {
+			newPos := idx + 1
+			if err := tx.Model(&models.ClassicPanel{}).
+				Where("id = ?", p.ID).
+				Updates(map[string]interface{}{
+					"episode_id": dstEpisodeID,
+					"position":   newPos,
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+			if p.PageID != nil {
+				if err := tx.Table("cnt_pages").
+					Where("id = ?", *p.PageID).
+					Updates(map[string]interface{}{
+						"episode_id":  dstEpisodeID,
+						"page_number": newPos,
+					}).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		for idx, p := range kept {
+			newPos := idx + 1
+			if err := tx.Model(&models.ClassicPanel{}).
+				Where("id = ?", p.ID).
+				Updates(map[string]interface{}{
+					"position":   newPos,
+					"updated_at": now,
+				}).Error; err != nil {
+				return err
+			}
+			if p.PageID != nil {
+				if err := tx.Table("cnt_pages").
+					Where("id = ?", *p.PageID).
+					Update("page_number", newPos).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		movedCount = len(moving)
+		return tx.Where("episode_id = ?", srcEpisodeID).Order("position ASC, id ASC").Find(&remaining).Error
+	})
+	return remaining, movedCount, err
+}
+
 func (r *gormClassicStudioRepository) CommitPanelRender(
 	ctx context.Context,
 	episodeID uint64,
@@ -525,6 +708,9 @@ func (r *gormClassicStudioRepository) CommitPanelRender(
 	var updated models.ClassicPanel
 
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var p models.ClassicPanel
 		if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
 			Where("panel_uid = ? AND episode_id = ?", panelUID, episodeID).
@@ -634,6 +820,16 @@ func (r *gormClassicStudioRepository) CreateSeriesAsset(ctx context.Context, ass
 	}
 	var out models.ClassicSeriesAsset
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var series models.Series
+		if err := tx.Select("id", "author_id").Where("id = ? AND deleted_at IS NULL", asset.SeriesID).Take(&series).Error; err != nil {
+			return err
+		}
+		if err := lockActiveSeriesAuthor(tx, series.AuthorID); err != nil {
+			return err
+		}
+		if err := tx.Select("id").Clauses(clause.Locking{Strength: "UPDATE"}).Where("id = ? AND deleted_at IS NULL", asset.SeriesID).Take(&series).Error; err != nil {
+			return err
+		}
 		var count int64
 		if err := tx.Model(&models.ClassicSeriesAsset{}).Where("series_id = ?", asset.SeriesID).Count(&count).Error; err != nil {
 			return err
@@ -670,6 +866,9 @@ func (r *gormClassicStudioRepository) DeleteSeriesAsset(ctx context.Context, ser
 func (r *gormClassicStudioRepository) CreateUploadSlides(ctx context.Context, episodeID uint64, items []UploadSlideCreateSpec) ([]models.ClassicPanel, error) {
 	created := make([]models.ClassicPanel, 0, len(items))
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
 		var existing int64
 		if err := tx.Model(&models.ClassicPanel{}).Where("episode_id = ?", episodeID).Count(&existing).Error; err != nil {
 			return err
@@ -764,20 +963,172 @@ func (r *gormClassicStudioRepository) CountActiveMediaRefs(ctx context.Context, 
 	return total, err
 }
 
+func (r *gormClassicStudioRepository) RestorePanelsAtomic(ctx context.Context, seriesID, episodeID uint64, spec ClassicRestoreSpec) (*ClassicRestoreRepoResult, error) {
+	var result ClassicRestoreRepoResult
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := prepareClassicEpisodeTx(tx, episodeID); err != nil {
+			return err
+		}
+
+		// 1. Non-destructive upsert of characters (never deletes existing series cast; enforces max 40).
+		if len(spec.Characters) > 0 {
+			var existingChars []models.ClassicCharacter
+			if err := tx.Where("series_id = ?", seriesID).Find(&existingChars).Error; err != nil {
+				return err
+			}
+			existingKeys := make(map[string]bool, len(existingChars))
+			for _, ec := range existingChars {
+				existingKeys[ec.CharKey] = true
+			}
+			newCount := 0
+			for _, c := range spec.Characters {
+				if !existingKeys[c.CharKey] {
+					existingKeys[c.CharKey] = true
+					newCount++
+				}
+			}
+			if len(existingChars)+newCount > classic.Limits.MaxCharactersPerSeries {
+				return ErrClassicCharacterLimit
+			}
+			now := time.Now().UTC()
+			for _, char := range spec.Characters {
+				toSave := char
+				toSave.ID = 0
+				toSave.SeriesID = seriesID
+				if err := tx.Clauses(clause.OnConflict{
+					Columns: []clause.Column{{Name: "series_id"}, {Name: "char_key"}},
+					DoUpdates: clause.Assignments(map[string]interface{}{
+						"display_name":    toSave.DisplayName,
+						"full_name":       toSave.FullName,
+						"handle":          toSave.Handle,
+						"avatar_r2_key":   toSave.AvatarR2Key,
+						"avatar_crop":     toSave.AvatarCrop,
+						"avatar_color":    toSave.AvatarColor,
+						"role_color":      toSave.RoleColor,
+						"role_tag":        toSave.RoleTag,
+						"verified_tier":   toSave.VerifiedTier,
+						"is_protagonist":  toSave.IsProtagonist,
+						"gender":          toSave.Gender,
+						"default_theme":   toSave.DefaultTheme,
+						"contact_aliases": toSave.ContactAliases,
+						"sort_order":      toSave.SortOrder,
+						"updated_at":      now,
+					}),
+				}).Create(&toSave).Error; err != nil {
+					return err
+				}
+			}
+		}
+
+		// 2. Replace or Append panels atomically.
+		startPos := 0
+		if spec.Mode == "replace" {
+			var oldPanels []models.ClassicPanel
+			if err := tx.Clauses(clause.Locking{Strength: "UPDATE"}).
+				Where("episode_id = ?", episodeID).
+				Find(&oldPanels).Error; err != nil {
+				return err
+			}
+			for _, op := range oldPanels {
+				if op.RenderR2Key != nil && *op.RenderR2Key != "" {
+					result.OldR2Keys = append(result.OldR2Keys, *op.RenderR2Key)
+				}
+			}
+			if err := tx.Table("cnt_pages").
+				Where("episode_id = ? AND panel_id IS NOT NULL", episodeID).
+				Delete(nil).Error; err != nil {
+				return err
+			}
+			if err := tx.Where("episode_id = ?", episodeID).Delete(&models.ClassicPanel{}).Error; err != nil {
+				return err
+			}
+
+			epUpdates := map[string]interface{}{"updated_at": time.Now().UTC()}
+			if spec.AspectRatio != "" {
+				epUpdates["classic_aspect_ratio"] = spec.AspectRatio
+			}
+			if len(spec.Settings) > 0 {
+				epUpdates["classic_settings"] = spec.Settings
+			}
+			if len(epUpdates) > 1 {
+				if err := tx.Table("cnt_episodes").Where("id = ? AND deleted_at IS NULL", episodeID).Updates(epUpdates).Error; err != nil {
+					return err
+				}
+			}
+		} else {
+			var existingCount int64
+			if err := tx.Model(&models.ClassicPanel{}).Where("episode_id = ?", episodeID).Count(&existingCount).Error; err != nil {
+				return err
+			}
+			if existingCount+int64(len(spec.Panels)) > int64(classic.Limits.MaxPanelsPerEpisode) {
+				return ErrClassicPanelLimit
+			}
+			if err := tx.Model(&models.ClassicPanel{}).
+				Select("COALESCE(MAX(position), 0)").
+				Where("episode_id = ?", episodeID).
+				Scan(&startPos).Error; err != nil {
+				return err
+			}
+		}
+
+		for idx, p := range spec.Panels {
+			toCreate := models.ClassicPanel{
+				PanelUID:        p.PanelUID,
+				EpisodeID:       episodeID,
+				Position:        startPos + idx + 1,
+				SourceKind:      p.SourceKind,
+				Mode:            p.Mode,
+				Skin:            p.Skin,
+				SchemaVersion:   p.SchemaVersion,
+				DocJSON:         p.DocJSON,
+				DocHash:         p.DocHash,
+				RenderedDocHash: "",
+				RenderR2Key:     nil,
+				RenderChecksum:  nil,
+				RenderWidth:     0,
+				RenderHeight:    0,
+				RenderStatus:    models.RenderStatusPending,
+				RenderError:     nil,
+				CastRefs:        p.CastRefs,
+				PageID:          nil,
+			}
+			if toCreate.PanelUID == "" {
+				toCreate.PanelUID = uuid.NewString()
+			}
+			if err := tx.Create(&toCreate).Error; err != nil {
+				return err
+			}
+		}
+
+		if err := tx.Where("episode_id = ?", episodeID).Order("position ASC, id ASC").Find(&result.Panels).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("series_id = ?", seriesID).Order("sort_order ASC, id ASC").Find(&result.Characters).Error; err != nil {
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
 // ─── In-Memory Reference Store (for unit & E2E tests) ───────────────────────
 
 type InMemoryClassicStudioRepository struct {
-	mu           sync.Mutex
-	charSeq      uint64
-	assetSeq     uint64
-	panelSeq     uint64
-	pageSeq      uint64
-	chars        map[uint64]map[string]*models.ClassicCharacter
-	assets       map[uint64][]*models.ClassicSeriesAsset
-	epRatio      map[uint64]string
-	epSettings   map[uint64]json.RawMessage
-	panelsByUID  map[string]*models.ClassicPanel
-	pagesByID    map[uint64]*models.Page
+	mu              sync.Mutex
+	charSeq         uint64
+	assetSeq        uint64
+	panelSeq        uint64
+	pageSeq         uint64
+	chars           map[uint64]map[string]*models.ClassicCharacter
+	assets          map[uint64][]*models.ClassicSeriesAsset
+	epRatio         map[uint64]string
+	epSettings      map[uint64]json.RawMessage
+	panelsByUID     map[string]*models.ClassicPanel
+	pagesByID       map[uint64]*models.Page
+	RestoreFailHook func() error
 }
 
 func NewInMemoryClassicStudioRepository() *InMemoryClassicStudioRepository {
@@ -848,6 +1199,15 @@ func (m *InMemoryClassicStudioRepository) UpdateCharacterAndMarkStale(_ context.
 	}
 	if v, ok := updates["avatar_r2_key"].(*string); ok {
 		c.AvatarR2Key = v
+	}
+	if v, ok := updates["gender"].(string); ok {
+		c.Gender = v
+	}
+	if v, ok := updates["default_theme"].(string); ok {
+		c.DefaultTheme = v
+	}
+	if v, ok := updates["contact_aliases"].(json.RawMessage); ok {
+		c.ContactAliases = v
 	}
 	stale := m.markStaleLocked(charKey)
 	out := *c
@@ -948,6 +1308,17 @@ func (m *InMemoryClassicStudioRepository) GetPanelByUID(_ context.Context, panel
 func (m *InMemoryClassicStudioRepository) CreatePanel(_ context.Context, panel *models.ClassicPanel) (*models.ClassicPanel, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if panel == nil {
+		return nil, ErrClassicNotFound
+	}
+	if panel.ClientUID != nil && *panel.ClientUID != "" {
+		for _, existing := range m.panelsByUID {
+			if existing.EpisodeID == panel.EpisodeID && existing.ClientUID != nil && *existing.ClientUID == *panel.ClientUID {
+				copy := *existing
+				return &copy, nil
+			}
+		}
+	}
 	existing := m.listPanelsLocked(panel.EpisodeID)
 	if len(existing) >= classic.Limits.MaxPanelsPerEpisode {
 		return nil, ErrClassicPanelLimit
@@ -1281,4 +1652,224 @@ func (m *InMemoryClassicStudioRepository) CountActiveMediaRefs(_ context.Context
 		}
 	}
 	return total, nil
+}
+
+func (m *InMemoryClassicStudioRepository) MovePanelsToEpisode(_ context.Context, srcEpisodeID, dstEpisodeID uint64, panelUIDs []string, prepend bool) ([]models.ClassicPanel, int, error) {
+	if srcEpisodeID == 0 || dstEpisodeID == 0 || srcEpisodeID == dstEpisodeID || len(panelUIDs) == 0 {
+		return nil, 0, ErrClassicInvalidReorder
+	}
+	wantSet := make(map[string]bool, len(panelUIDs))
+	for _, uid := range panelUIDs {
+		if uid == "" || wantSet[uid] {
+			return nil, 0, ErrClassicInvalidReorder
+		}
+		wantSet[uid] = true
+	}
+
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var srcPanels, dstPanels []*models.ClassicPanel
+	for _, p := range m.panelsByUID {
+		if p.EpisodeID == srcEpisodeID {
+			srcPanels = append(srcPanels, p)
+		} else if p.EpisodeID == dstEpisodeID {
+			dstPanels = append(dstPanels, p)
+		}
+	}
+	sort.Slice(srcPanels, func(i, j int) bool { return srcPanels[i].Position < srcPanels[j].Position })
+	sort.Slice(dstPanels, func(i, j int) bool { return dstPanels[i].Position < dstPanels[j].Position })
+
+	var moving, kept []*models.ClassicPanel
+	for _, p := range srcPanels {
+		if wantSet[p.PanelUID] {
+			moving = append(moving, p)
+		} else {
+			kept = append(kept, p)
+		}
+	}
+	if len(moving) == 0 {
+		return nil, 0, ErrClassicNotFound
+	}
+	if len(dstPanels)+len(moving) > classic.Limits.MaxPanelsPerEpisode {
+		return nil, 0, ErrClassicPanelLimit
+	}
+
+	var orderedDst []*models.ClassicPanel
+	if prepend {
+		orderedDst = append(orderedDst, moving...)
+		orderedDst = append(orderedDst, dstPanels...)
+	} else {
+		orderedDst = append(orderedDst, dstPanels...)
+		orderedDst = append(orderedDst, moving...)
+	}
+	for idx, p := range orderedDst {
+		p.EpisodeID = dstEpisodeID
+		p.Position = idx + 1
+		if p.PageID != nil {
+			if pg, ok := m.pagesByID[*p.PageID]; ok {
+				pg.EpisodeID = dstEpisodeID
+				pg.PageNumber = idx + 1
+			}
+		}
+	}
+	remaining := make([]models.ClassicPanel, 0, len(kept))
+	for idx, p := range kept {
+		p.Position = idx + 1
+		if p.PageID != nil {
+			if pg, ok := m.pagesByID[*p.PageID]; ok {
+				pg.PageNumber = idx + 1
+			}
+		}
+		remaining = append(remaining, *p)
+	}
+	return remaining, len(moving), nil
+}
+
+func (m *InMemoryClassicStudioRepository) RestorePanelsAtomic(_ context.Context, seriesID, episodeID uint64, spec ClassicRestoreSpec) (*ClassicRestoreRepoResult, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	// Snapshot full state for atomic rollback on any error.
+	snapCharSeq := m.charSeq
+	snapPanelSeq := m.panelSeq
+	snapChars := make(map[string]*models.ClassicCharacter, len(m.chars[seriesID]))
+	for k, v := range m.chars[seriesID] {
+		cp := *v
+		snapChars[k] = &cp
+	}
+	snapPanels := make(map[string]*models.ClassicPanel, len(m.panelsByUID))
+	for k, v := range m.panelsByUID {
+		cp := *v
+		snapPanels[k] = &cp
+	}
+	snapPages := make(map[uint64]*models.Page, len(m.pagesByID))
+	for k, v := range m.pagesByID {
+		cp := *v
+		snapPages[k] = &cp
+	}
+	snapRatio, hadRatio := m.epRatio[episodeID]
+	snapSettings, hadSettings := m.epSettings[episodeID]
+
+	rollback := func(err error) (*ClassicRestoreRepoResult, error) {
+		m.charSeq = snapCharSeq
+		m.panelSeq = snapPanelSeq
+		m.chars[seriesID] = snapChars
+		m.panelsByUID = snapPanels
+		m.pagesByID = snapPages
+		if hadRatio {
+			m.epRatio[episodeID] = snapRatio
+		} else {
+			delete(m.epRatio, episodeID)
+		}
+		if hadSettings {
+			m.epSettings[episodeID] = snapSettings
+		} else {
+			delete(m.epSettings, episodeID)
+		}
+		return nil, err
+	}
+
+	if m.chars[seriesID] == nil {
+		m.chars[seriesID] = make(map[string]*models.ClassicCharacter)
+	}
+	for _, c := range spec.Characters {
+		existing, exists := m.chars[seriesID][c.CharKey]
+		if !exists && len(m.chars[seriesID]) >= classic.Limits.MaxCharactersPerSeries {
+			return rollback(ErrClassicCharacterLimit)
+		}
+		cp := c
+		cp.SeriesID = seriesID
+		if !exists {
+			m.charSeq++
+			cp.ID = m.charSeq
+		} else {
+			cp.ID = existing.ID
+		}
+		m.chars[seriesID][cp.CharKey] = &cp
+	}
+
+	var oldR2Keys []string
+	startPos := 0
+	if spec.Mode == "replace" {
+		for uid, p := range m.panelsByUID {
+			if p.EpisodeID == episodeID {
+				if p.RenderR2Key != nil && *p.RenderR2Key != "" {
+					oldR2Keys = append(oldR2Keys, *p.RenderR2Key)
+				}
+				if p.PageID != nil {
+					delete(m.pagesByID, *p.PageID)
+				}
+				delete(m.panelsByUID, uid)
+			}
+		}
+		if spec.AspectRatio != "" {
+			m.epRatio[episodeID] = spec.AspectRatio
+		}
+		if len(spec.Settings) > 0 {
+			m.epSettings[episodeID] = spec.Settings
+		}
+	} else {
+		existing := m.listPanelsLocked(episodeID)
+		if len(existing)+len(spec.Panels) > classic.Limits.MaxPanelsPerEpisode {
+			return rollback(ErrClassicPanelLimit)
+		}
+		for _, p := range existing {
+			if p.Position > startPos {
+				startPos = p.Position
+			}
+		}
+	}
+
+	for idx, p := range spec.Panels {
+		m.panelSeq++
+		uid := p.PanelUID
+		if uid == "" {
+			uid = uuid.NewString()
+		}
+		cp := models.ClassicPanel{
+			ID:              m.panelSeq,
+			PanelUID:        uid,
+			EpisodeID:       episodeID,
+			Position:        startPos + idx + 1,
+			SourceKind:      p.SourceKind,
+			Mode:            p.Mode,
+			Skin:            p.Skin,
+			SchemaVersion:   p.SchemaVersion,
+			DocJSON:         p.DocJSON,
+			DocHash:         p.DocHash,
+			RenderedDocHash: "",
+			RenderR2Key:     nil,
+			RenderChecksum:  nil,
+			RenderWidth:     0,
+			RenderHeight:    0,
+			RenderStatus:    models.RenderStatusPending,
+			RenderError:     nil,
+			CastRefs:        p.CastRefs,
+			PageID:          nil,
+		}
+		m.panelsByUID[uid] = &cp
+	}
+
+	if m.RestoreFailHook != nil {
+		if err := m.RestoreFailHook(); err != nil {
+			return rollback(err)
+		}
+	}
+
+	charsOut := make([]models.ClassicCharacter, 0, len(m.chars[seriesID]))
+	for _, c := range m.chars[seriesID] {
+		charsOut = append(charsOut, *c)
+	}
+	sort.Slice(charsOut, func(i, j int) bool {
+		if charsOut[i].SortOrder != charsOut[j].SortOrder {
+			return charsOut[i].SortOrder < charsOut[j].SortOrder
+		}
+		return charsOut[i].ID < charsOut[j].ID
+	})
+
+	return &ClassicRestoreRepoResult{
+		Panels:     m.listPanelsLocked(episodeID),
+		Characters: charsOut,
+		OldR2Keys:  oldR2Keys,
+	}, nil
 }

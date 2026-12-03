@@ -1,0 +1,17 @@
+{
+  "version": 1,
+  "series": {"id": 10, "title": "Catatan Laras", "au_type": "modern"},
+  "episode": {"id": 103, "episode_number": 3, "title": "Panggilan berikutnya", "modern_source_type": "studio"},
+  "capabilities": {"enabled": true, "configured": true, "can_generate": true, "can_digest": true, "can_apply": true, "max_prompt_chars": 1500, "reason": ""},
+  "canvas": {"fingerprint": "fixture-canvas-v1", "source_hash": "fixture-canvas-v1", "revision": 2, "is_empty": true, "anchors": [], "character_names": {"laras":"Laras", "me":"Laras"}, "max_new_units": 12},
+  "memory": {
+    "revision": 4,
+    "story_bible": {"premise": "Laras menemukan catatan lama", "tone": "santai", "world_rules": "Semua transaksi adalah fiksi", "pinned_notes": "Identitas penelepon belum diketahui", "character_notes": "Laras selalu mengetik huruf kecil", "open_threads": "Siapa penelepon Laras?"},
+    "episodes": [{"episode_id": 102, "episode_number": 2, "title": "Notes terkunci", "source_kind": "author_manual_recap", "source_hash": "fixture-source-v1", "summary": "Laras membuka Notes lalu menerima panggilan.", "tail_text": "Telepon Laras berdering.", "quality": "manual", "confirmed": true, "stale": false}]
+  },
+  "session": {"revision": 1, "stage": "brainstorm", "messages": [], "blueprint": null, "proposal": null, "last_apply": null, "active_job": null},
+  "context": {"greeting": "Episode sebelumnya berhenti saat telepon Laras berdering.", "previous_episode_id": 102, "previous_summary": "Laras membuka Notes lalu menerima panggilan.", "previous_tail": "Telepon Laras berdering.", "needs_recap": false, "missing_episodes": [], "current_source": {"episode_id": 103, "episode_number": 3, "title": "Panggilan berikutnya", "source_hash": "fixture-canvas-v1", "source_kind": "studio_native", "quality": "native", "confirmed": true, "stale": false, "needs_recap": false, "summary": "", "tail_text": "", "has_images": false, "reason": ""}, "warnings": [], "branches": []},
+  "quota": {"reset_at": "2026-11-20T00:00:00+07:00", "chat": {"limit": 25, "used": 0, "remaining": 25}, "apply": {"limit": 3, "used": 0, "remaining": 3}, "digest": {"limit": 5, "used": 0, "remaining": 5}},
+  "blueprint": {"revision": 2, "title": "Penelepon", "summary": "Laras memutuskan menjawab.", "approved": true, "beats": [{"id": "b1", "title": "Telepon masuk", "description": "Panggilan datang saat Laras membaca catatan.", "type": "narasi", "character_keys": ["laras"]}]},
+  "job": {"id": "fixture-job", "action": "chat", "status": "succeeded", "error_code": "", "message": "", "result": {"reply_text": "Kita dapat melanjutkan dari panggilan itu.", "quick_chips": ["Jawab panggilan", "Tunda sampai pagi"]}}
+}

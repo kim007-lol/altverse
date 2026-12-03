@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { adminSessionUsable } from "./session-policy";
 
 interface AdminUser {
   id: number;
@@ -27,10 +28,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   setAuth: (user, token, refreshToken) => {
     localStorage.setItem("admin_token", token);
     localStorage.setItem("admin_user", JSON.stringify(user));
-    // Refresh token dipakai interceptor untuk memperpanjang sesi 15 menit.
+    // Server refreshes access within an absolute eight-hour Admin session.
     if (refreshToken) {
       localStorage.setItem("admin_refresh_token", refreshToken);
-    }
+    } else localStorage.removeItem("admin_refresh_token");
     set({ user, token });
   },
 
@@ -54,9 +55,15 @@ export function rehydrateAuth() {
   if (token && raw) {
     try {
       const user = JSON.parse(raw) as AdminUser;
+      const refreshToken = localStorage.getItem("admin_refresh_token") || "";
+      if (user.role !== "admin" || (!adminSessionUsable(token) && !adminSessionUsable(refreshToken))) {
+        useAuthStore.getState().clearAuth();
+        useAuthStore.setState({ hydrated: true });
+        return;
+      }
       useAuthStore.setState({ user, token });
     } catch {
-      // stale data - ignore
+      useAuthStore.getState().clearAuth();
     }
   }
   useAuthStore.setState({ hydrated: true });

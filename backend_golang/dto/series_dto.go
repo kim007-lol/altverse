@@ -1,6 +1,35 @@
 package dto
 
-import "strings"
+import (
+	"bytes"
+	"encoding/json"
+	"strings"
+)
+
+// NullableUint64 distinguishes an omitted JSON field from an explicit null/0 clear or positive ID.
+type NullableUint64 struct {
+	Set   bool
+	Value *uint64
+}
+
+func (n *NullableUint64) UnmarshalJSON(data []byte) error {
+	n.Set = true
+	trimmed := bytes.TrimSpace(data)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		n.Value = nil
+		return nil
+	}
+	var v uint64
+	if err := json.Unmarshal(trimmed, &v); err != nil {
+		return err
+	}
+	if v == 0 {
+		n.Value = nil
+		return nil
+	}
+	n.Value = &v
+	return nil
+}
 
 type CreateSeriesRequest struct {
 	Title           string   `json:"title"        binding:"required,min=1,max=512"`
@@ -14,6 +43,8 @@ type CreateSeriesRequest struct {
 	Type            string   `json:"type"         binding:"omitempty,oneof=manga manhwa manhua webtoon novel"`
 	AuType          string   `json:"au_type"      binding:"omitempty,oneof=classic modern"`
 	AgeRating       *string  `json:"age_rating"`
+	UniverseID      *uint64  `json:"universe_id"`
+	PenName         *string  `json:"pen_name"`
 	PhoneConfig     *string  `json:"phone_config"`
 	Characters      *string  `json:"characters"`
 	AuPublishedSlug *string  `json:"au_published_slug"`
@@ -40,9 +71,11 @@ type UpdateSeriesRequest struct {
 	// (published/archived) bisa diterima tanpa membuat Postgres menolak enum.
 	Status          *string  `json:"status"       binding:"omitempty"`
 	Type            *string  `json:"type"         binding:"omitempty,oneof=manga manhwa manhua webtoon novel"`
-	AuType          *string  `json:"au_type"      binding:"omitempty,oneof=classic modern"`
-	AgeRating       *string  `json:"age_rating"`
-	PhoneConfig     *string  `json:"phone_config"`
+	AuType          *string        `json:"au_type"      binding:"omitempty,oneof=classic modern"`
+	AgeRating       *string        `json:"age_rating"`
+	UniverseID      NullableUint64 `json:"universe_id"`
+	PenName         *string        `json:"pen_name"`
+	PhoneConfig     *string        `json:"phone_config"`
 	Characters      *string  `json:"characters"`
 	AuPublishedSlug *string  `json:"au_published_slug"`
 	GenreIDs        []uint64 `json:"genre_ids"`
@@ -52,7 +85,7 @@ type UpdateSeriesRequest struct {
 func NormalizeAgeRating(raw string) (string, bool) {
 	v := strings.ToLower(strings.TrimSpace(raw))
 	switch v {
-	case "", "all", "0+", "semua", "semuanya", "semuanya (0+)", "general":
+	case "", "all", "0+", "su", "semua", "semua umur", "semua umur (su)", "semuanya", "semuanya (0+)", "general":
 		return "all", true
 	case "13+", "remaja", "remaja (13+)", "teen":
 		return "13+", true

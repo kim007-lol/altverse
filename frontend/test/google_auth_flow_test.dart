@@ -1,3 +1,5 @@
+import 'helpers/test_locale.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -16,7 +18,7 @@ import 'package:au_reader/core/services/push_token_service.dart';
 import 'package:au_reader/features/auth/screens/login_screen.dart';
 import 'package:au_reader/features/auth/screens/register_screen.dart';
 
-/// ─── Fakes ──────────────────────────────────────────────────────────────────
+/// â”€â”€â”€ Fakes â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 /// Tidak ada satu pun request sungguhan: [AuthProvider] diberi [AuthApi] palsu
 /// lewat seam-nya, dan device token push lewat callback palsu.
 
@@ -204,17 +206,19 @@ Map<String, dynamic> _session({String prefix = 'sess'}) => {
     };
 
 void main() {
+  setUp(setIndonesianTestPreferences);
   TestWidgetsFlutterBinding.ensureInitialized();
 
   late SharedPreferences prefs;
 
   setUp(() async {
-    SharedPreferences.setMockInitialValues(<String, Object>{});
+    SharedPreferences.setMockInitialValues(<String, Object>{'pref_language_code': 'id', });
     prefs = await SharedPreferences.getInstance();
     // ApiService singleton menyimpan token in-memory + di prefs; reset supaya
     // tiap test mulai bersih (sama seperti app yang baru dibuka).
     await ApiService().clearToken();
     await prefs.clear();
+    await prefs.setString('pref_language_code', 'id');
   });
 
   // dotenv berskala global; test override debug tidak boleh bocor ke test lain.
@@ -222,10 +226,10 @@ void main() {
 
   /// Snapshot bagian sesi dari storage - persis kunci yang dibaca ulang oleh
   /// `AuthProvider.checkToken()` saat app dibuka kembali.
-  Map<String, String?> sessionSnapshot() => {
-        'auth_token': prefs.getString('auth_token'),
-        'refresh_token': prefs.getString('refresh_token'),
-        'auth_user': prefs.getString('auth_user'),
+  Future<Map<String, String?>> sessionSnapshot() async => {
+        'auth_token': await const FlutterSecureStorage().read(key: 'auth_token'),
+        'refresh_token': await const FlutterSecureStorage().read(key: 'refresh_token'),
+        'auth_user': await const FlutterSecureStorage().read(key: 'auth_user'),
       };
 
   group('ApiEndpoints (gaya relative, tanpa leading slash)', () {
@@ -264,7 +268,7 @@ void main() {
   });
 
   group('AuthProvider.googleSignIn()', () {
-    test('client tanpa token => false senyap, TANPA sesi, TANPA POST', () async {
+    test('client tidak tersedia => pesan perangkat, TANPA sesi, TANPA POST', () async {
       final api = _FakeAuthApi(
         googleConfig: _ok({'enabled': true, 'client_id': 'cid.apps.googleusercontent.com'}),
         googleSignIn: _ok(_session()),
@@ -277,10 +281,10 @@ void main() {
       expect(await provider.googleSignIn(), isFalse);
       expect(provider.isLoggedIn, isFalse);
       expect(provider.token, isNull);
-      expect(provider.errorMessage, isNull,
-          reason: 'tanpa token (batal/tak tersedia) bukan error yang perlu ditampilkan');
+      expect(provider.errorMessage, contains('perangkat'),
+          reason: 'platform tidak tersedia harus dibedakan dari user membatalkan');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': null,
         'refresh_token': null,
         'auth_user': null,
@@ -302,7 +306,7 @@ void main() {
       expect(client.requestCount, 0, reason: 'token tidak boleh diminta kalau server menolak');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
       expect(provider.isLoggedIn, isFalse);
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': null,
         'refresh_token': null,
         'auth_user': null,
@@ -378,14 +382,14 @@ void main() {
       expect(provider.userEmail, 'reader@example.com');
       expect(provider.errorMessage, isNull);
       expect(api.realtimeConnects, 1, reason: 'WebSocket disambungkan lewat jalur yang sama');
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': 'google_access',
         'refresh_token': 'google_refresh',
         'auth_user': jsonEncode(session['user']),
       });
       // token juga masuk ke ApiService (header Bearer request berikutnya).
       expect(ApiService().token, 'google_access');
-      expect(prefs.getString('refresh_token'), 'google_refresh');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'google_refresh');
 
       // Bandingkan dengan jalur email/password memakai payload yang identik.
       await prefs.clear();
@@ -397,7 +401,7 @@ void main() {
       final passwordProvider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: passwordApi);
       expect(await passwordProvider.login(email: 'reader@example.com', password: 'rahasia'), isTrue);
 
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': 'google_access',
         'refresh_token': 'google_refresh',
         'auth_user': jsonEncode(session['user']),
@@ -418,7 +422,7 @@ void main() {
       expect(provider.isLoggedIn, isFalse);
       expect(provider.token, isNull);
       expect(api.realtimeConnects, 0);
-      expect(sessionSnapshot(), {
+      expect(await sessionSnapshot(), {
         'auth_token': null,
         'refresh_token': null,
         'auth_user': null,
@@ -426,20 +430,25 @@ void main() {
       expect(provider.isLoading, isFalse);
     });
 
-    test('user membatalkan (token null) => false tanpa POST dan tanpa pesan error', () async {
-      final api = _FakeAuthApi(
-        googleConfig: _ok({'enabled': true}),
-        googleSignIn: _ok(_session()),
-      );
-      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(token: null), http: api);
+    test(
+      'selection not completed gives visible guidance without POST',
+      () async {
+        final api = _FakeAuthApi(
+          googleConfig: _ok({'enabled': true}),
+          googleSignIn: _ok(_session()),
+        );
+        final provider = AuthProvider(
+          googleAuthClient: _FakeGoogleClient(token: null),
+          http: api,
+        );
 
-      expect(await provider.googleSignIn(), isFalse);
-      expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
-      expect(provider.isLoggedIn, isFalse);
-      expect(provider.errorMessage, isNull,
-          reason: 'membatalkan pilihan akun bukan error; layar tidak boleh menampilkan snackbar');
-      expect(provider.isLoading, isFalse);
-    });
+        expect(await provider.googleSignIn(), isFalse);
+        expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
+        expect(provider.isLoggedIn, isFalse);
+        expect(provider.errorMessage, contains('belum diselesaikan'));
+        expect(provider.isLoading, isFalse);
+      },
+    );
 
     test('server tidak terjangkau saat POST => false, tidak melempar exception', () async {
       final api = _FakeAuthApi(
@@ -451,7 +460,7 @@ void main() {
       expect(await provider.googleSignIn(), isFalse);
       expect(provider.errorMessage, isNotNull);
       expect(provider.isLoggedIn, isFalse);
-      expect(prefs.getString('auth_token'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), isNull);
     });
 
     test('login password tetap bekerja lewat seam yang sama (regression)', () async {
@@ -463,7 +472,7 @@ void main() {
         'email': 'a@b.co',
         'password': 'x',
       });
-      expect(prefs.getString('auth_token'), 'pw_access');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'pw_access');
       expect(provider.role, 'reader');
       expect(api.realtimeConnects, 1);
     });
@@ -474,6 +483,7 @@ void main() {
 
       expect(
         await provider.register(
+          acceptedTerms: true,
           name: 'Budi',
           username: 'budi',
           email: 'budi@example.com',
@@ -483,8 +493,8 @@ void main() {
         ),
         isTrue,
       );
-      expect(prefs.getString('auth_token'), 'reg_access');
-      expect(prefs.getString('refresh_token'), 'reg_refresh');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'reg_access');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'reg_refresh');
       expect(api.realtimeConnects, 1);
     });
 
@@ -505,6 +515,47 @@ void main() {
       provider.clearGoogleNewAccount();
       expect(provider.lastGoogleNewAccount, isFalse);
     });
+    test(
+      'unchecked Google registration never opens the SDK or submits consent',
+      () async {
+        final api = _FakeAuthApi(googleConfig: _ok({'enabled': true}));
+        final client = _FakeGoogleClient();
+        final provider = AuthProvider(googleAuthClient: client, http: api);
+        await provider.setLanguage('id', syncServer: false);
+        expect(await provider.googleSignIn(signup: true), isFalse);
+        expect(client.requestCount, 0);
+        expect(api.calls, isEmpty);
+        expect(provider.errorMessage, contains('Centang persetujuan'));
+        expect(provider.isLoading, isFalse);
+      },
+    );
+
+    test(
+      'late Google completion after timeout cannot restore a session',
+      () async {
+        final api = _FakeAuthApi(
+          googleConfig: _ok({'enabled': true}),
+          googleSignIn: _ok(_session()),
+        );
+        final client = _ControllableGoogleClient();
+        final provider = AuthProvider(
+          googleAuthClient: client,
+          http: api,
+          googleRequestTimeout: const Duration(milliseconds: 10),
+        );
+        final first = provider.googleSignIn(signup: false);
+        expect(await provider.googleSignIn(signup: false), isFalse);
+        expect(await first, isFalse);
+        expect(provider.isLoading, isFalse);
+        expect(provider.googleSignInProgress, isNull);
+        expect(provider.errorMessage, contains('belum selesai'));
+        expect(client.requestCount, 1);
+        client.finish('late-google-token');
+        await Future<void>.delayed(Duration.zero);
+        expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
+        expect(provider.isLoggedIn, isFalse);
+      },
+    );
   });
 
   group('PushTokenService', () {
@@ -581,6 +632,9 @@ void main() {
         ChangeNotifierProvider.value(
           value: provider,
           child: MaterialApp(
+            locale: indonesianTestLocale,
+            supportedLocales: testSupportedLocales,
+            localizationsDelegates: testLocalizationsDelegates,
             home: Scaffold(
               body: Center(
                 child: ConstrainedBox(
@@ -608,8 +662,27 @@ void main() {
       expect(api.called('GET', ApiEndpoints.googleConfig), isTrue);
       expect(provider.googleSignInEnabled, isFalse);
       expect(find.byType(OutlinedButton), findsNothing);
-      expect(find.text('Continue with Google'), findsNothing);
-      expect(find.text('or'), findsNothing);
+      expect(find.text('Lanjutkan dengan Google'), findsNothing);
+      expect(find.text('atau lanjutkan dengan'), findsNothing);
+    });
+
+    testWidgets('backend aktif tetapi client lokal tidak tersedia => tombol tersembunyi', (tester) async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+      );
+      final provider = AuthProvider(
+        googleAuthClient: const UnconfiguredGoogleAuthClient(),
+        http: api,
+      );
+      await provider.refreshGoogleAuthConfig();
+
+      await tester.pumpWidget(section(provider));
+      await tester.pumpAndSettle();
+
+      expect(provider.googleAuthEnabledOnServer, isTrue);
+      expect(provider.googleSignInEnabled, isFalse);
+      expect(find.byType(OutlinedButton), findsNothing);
+      expect(find.text('Lanjutkan dengan Google'), findsNothing);
     });
 
     testWidgets('backend 404 (route belum ada) => tetap tersembunyi, tanpa exception', (tester) async {
@@ -639,9 +712,9 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      expect(find.widgetWithText(OutlinedButton, 'Continue with Google'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'), findsOneWidget);
 
-      await tester.tap(find.text('Continue with Google'));
+      await tester.tap(find.text('Lanjutkan dengan Google'));
       await tester.pump();
 
       // Spinner memakai `isLoading` yang sama dengan tombol utama, dan tombol
@@ -657,8 +730,8 @@ void main() {
         'id_token': 'id-token-dari-google',
       });
       expect(provider.isLoggedIn, isTrue);
-      expect(prefs.getString('auth_token'), 'google_access');
-      expect(prefs.getString('refresh_token'), 'google_refresh');
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), 'google_access');
+      expect(await const FlutterSecureStorage().read(key: 'refresh_token'), 'google_refresh');
       expect(api.realtimeConnects, 1);
       // Proses selesai => tombol aktif lagi (tidak ada loading nyasar).
       expect(tester.widget<OutlinedButton>(find.byType(OutlinedButton)).onPressed, isNotNull);
@@ -684,19 +757,19 @@ void main() {
 
       expect(googleAuthButtonDebugOverride, isTrue);
       expect(provider.googleAuthEnabledOnServer, isFalse);
-      expect(find.widgetWithText(OutlinedButton, 'Continue with Google'), findsOneWidget);
+      expect(find.widgetWithText(OutlinedButton, 'Lanjutkan dengan Google'), findsOneWidget);
 
-      await tester.tap(find.text('Continue with Google'));
+      await tester.tap(find.text('Lanjutkan dengan Google'));
       await tester.pumpAndSettle();
 
       expect(client.requestCount, 0, reason: 'server masih menolak, token tidak diminta');
       expect(api.called('POST', ApiEndpoints.googleSignIn), isFalse);
       expect(provider.isLoggedIn, isFalse);
-      expect(prefs.getString('auth_token'), isNull);
+      expect(await const FlutterSecureStorage().read(key: 'auth_token'), isNull);
       expect(provider.errorMessage, contains('belum diaktifkan'));
     });
 
-    // ─── Integrasi layar ───
+    // â”€â”€â”€ Integrasi layar â”€â”€â”€
     // LoginScreen di-pump utuh dengan textScaler kecil: tanpa scaler, baris
     // "Don't have an account? Register" milik layar lama overflow karena font
     // test (Ahem) jauh lebih lebar dari Roboto - bukan regresi Google.
@@ -709,6 +782,9 @@ void main() {
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: provider,
         child: MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: MediaQuery.withClampedTextScaling(
             minScaleFactor: 0.5,
             maxScaleFactor: 0.5,
@@ -722,15 +798,15 @@ void main() {
           reason: 'layar bertanya sekali waktu dibuka, tanpa dialog error');
       expect(provider.errorMessage, isNull);
 
-      final loginButton = find.text('Login');
-      final googleButton = find.text('Continue with Google');
+      final loginButton = find.text('Masuk');
+      final googleButton = find.text('Lanjutkan dengan Google');
       expect(loginButton, findsOneWidget);
       expect(googleButton, findsOneWidget);
       // Urutan visual: Google setelah tombol Login, sebelum link Register.
       expect(tester.getTopLeft(googleButton).dy, greaterThan(tester.getTopLeft(loginButton).dy));
       expect(
         tester.getTopLeft(googleButton).dy,
-        lessThan(tester.getTopLeft(find.text('Register')).dy),
+        lessThan(tester.getTopLeft(find.text('Daftar')).dy),
       );
     });
 
@@ -741,6 +817,9 @@ void main() {
       await tester.pumpWidget(ChangeNotifierProvider.value(
         value: provider,
         child: MaterialApp(
+          locale: indonesianTestLocale,
+          supportedLocales: testSupportedLocales,
+          localizationsDelegates: testLocalizationsDelegates,
           home: MediaQuery.withClampedTextScaling(
             minScaleFactor: 0.5,
             maxScaleFactor: 0.5,
@@ -750,13 +829,29 @@ void main() {
       ));
       await tester.pumpAndSettle();
 
-      expect(find.text('Confirm Password'), findsOneWidget);
-      expect(find.text('Continue with Google'), findsNothing);
+      expect(find.text('Konfirmasi Kata Sandi'), findsOneWidget);
+      expect(find.text('Lanjutkan dengan Google'), findsNothing);
       expect(find.byType(OutlinedButton), findsNothing);
     });
   });
 
   group('GoogleAuthFailure & account linking', () {
+    test('client tautan Google tidak tersedia => pesan perangkat tanpa POST', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+      );
+      final provider = AuthProvider(
+        googleAuthClient: const UnconfiguredGoogleAuthClient(),
+        http: api,
+      );
+
+      expect(await provider.linkGoogleAccount(), isFalse);
+      expect(provider.errorMessage, contains('perangkat'));
+      expect(api.called('POST', ApiEndpoints.googleLink), isFalse);
+      expect(provider.googleLinked, isFalse);
+      expect(provider.isLoading, isFalse);
+    });
+
     test('GoogleAuthFailure memunculkan errorMessage yang jelas dan menjaga sesi tetap kosong', () async {
       final api = _FakeAuthApi(
         googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
@@ -802,6 +897,27 @@ void main() {
       expect(provider.googleLinked, isTrue);
       expect(provider.googleLinkedEmail, 'linked@gmail.com');
       expect(api.bodyFor('POST', ApiEndpoints.googleLink), {'id_token': 'link-tok'});
+    });
+
+    test('403 signup_required marks lastGoogleSignupRequired so LoginScreen offers register CTA', () async {
+      final api = _FakeAuthApi(
+        googleConfig: _ok({'enabled': true, 'client_id': 'cid'}),
+        googleSignIn: ApiResponse(
+          success: false,
+          message: 'Akun Google ini belum terdaftar. Buat akun melalui halaman daftar.',
+          data: {
+            'success': false,
+            'code': 'signup_required',
+            'message': 'Akun Google ini belum terdaftar. Buat akun melalui halaman daftar.',
+          },
+          statusCode: 403,
+        ),
+      );
+      final provider = AuthProvider(googleAuthClient: _FakeGoogleClient(), http: api);
+
+      expect(await provider.googleSignIn(signup: false), isFalse);
+      expect(provider.lastGoogleSignupRequired, isTrue);
+      expect(provider.errorMessage, isNotNull);
     });
   });
 }

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 
 import {
   STATUS_BAR_PRESETS,
+  clampClassicFontScale,
   computeGroupedBubbleShapes,
   createClassicUndoHistory,
   duplicateClassicPanel,
@@ -10,6 +11,7 @@ import {
   parseOutlineDialogueLines,
   resolvePanelParticipant,
   splitMessagesToNewSlide,
+  syncAllChatPanelsToPov,
   type ClassicCastMember,
   type ClassicPanelRecord,
 } from "./classic-studio-logic.ts";
@@ -196,6 +198,116 @@ describe("Fase 1: Chat Studio logic & iFake-grade composer rules", () => {
     assert.notEqual(dup.client_uid, panels[0].client_uid);
     assert.equal(dup.needs_rerender, true);
     assert.equal(dup.rendered_image_url, undefined);
+  });
+
+  test("clampClassicFontScale clamps to [0.80, 1.35] and defaults safely to 1.0", () => {
+    assert.equal(clampClassicFontScale(undefined), 1.0);
+    assert.equal(clampClassicFontScale(null), 1.0);
+    assert.equal(clampClassicFontScale(NaN), 1.0);
+    assert.equal(clampClassicFontScale("invalid"), 1.0);
+    assert.equal(clampClassicFontScale(0.4), 0.8);
+    assert.equal(clampClassicFontScale(0.8), 0.8);
+    assert.equal(clampClassicFontScale(1.05000001), 1.05);
+    assert.equal(clampClassicFontScale(1.35), 1.35);
+    assert.equal(clampClassicFontScale(2.5), 1.35);
+  });
+
+  test("syncAllChatPanelsToPov updates chat bubbles, aliases, theme, 1:1 contact, preserves groups, and marks only changed panels", () => {
+    const cast: ClassicCastMember[] = [
+      {
+        char_key: "c_kalu",
+        display_name: "Kalu",
+        default_theme: "dark",
+        contact_aliases: { c_aru: "Mas Aru" },
+      },
+      {
+        char_key: "c_aru",
+        display_name: "Aru",
+        default_theme: "light",
+        contact_aliases: { c_kalu: "Kalu (Kampus)" },
+      },
+    ];
+
+    const panels: ClassicPanelRecord[] = [
+      {
+        panel_uid: "p_chat_1",
+        client_uid: "p_chat_1",
+        sort_order: 1,
+        mode: "chat",
+        skin: "whatsapp",
+        theme: "light",
+        aspect_ratio: "4:5",
+        needs_rerender: false,
+        doc_json: {
+          contactId: "c_kalu",
+          isGroup: false,
+          messages: [
+            { id: "m1", senderId: "c_kalu", text: "Halo", isMe: false },
+            { id: "m2", senderId: "c_aru", text: "Hai", isMe: true },
+          ],
+        },
+      },
+      {
+        panel_uid: "p_group_1",
+        client_uid: "p_group_1",
+        sort_order: 2,
+        mode: "chat",
+        skin: "whatsapp",
+        theme: "light",
+        aspect_ratio: "4:5",
+        needs_rerender: false,
+        doc_json: {
+          isGroup: true,
+          groupName: "Grup Kampus",
+          messages: [
+            { id: "m3", senderId: "c_kalu", text: "Otw", isMe: false },
+            { id: "m4", senderId: "c_aru", text: "Sip", isMe: false },
+          ],
+        },
+      },
+      {
+        panel_uid: "p_nar_1",
+        client_uid: "p_nar_1",
+        sort_order: 3,
+        mode: "narration",
+        skin: "paper",
+        theme: "light",
+        aspect_ratio: "4:5",
+        needs_rerender: false,
+        doc_json: { text: "Hujan sore itu." },
+      },
+    ];
+
+    const res = syncAllChatPanelsToPov(panels, cast, "c_kalu", "c_aru");
+    assert.equal(res.changedCount, 2);
+    assert.deepEqual(res.changedPanelUids, ["p_chat_1", "p_group_1"]);
+
+    // Chat 1: Kalu isMe=true, Aru isMe=false, theme=dark, contact switched to Aru with alias "Mas Aru"
+    assert.equal(res.panels[0].needs_rerender, true);
+    assert.equal(res.panels[0].theme, "dark");
+    assert.equal(res.panels[0].doc_json.theme, "dark");
+    assert.equal(res.panels[0].doc_json.contactId, "c_aru");
+    assert.equal(res.panels[0].doc_json.contactName, "Mas Aru");
+    assert.equal(res.panels[0].doc_json.participantNameOverrides?.c_aru, "Mas Aru");
+    assert.equal(res.panels[0].doc_json.messages?.[0].isMe, true);
+    assert.equal(res.panels[0].doc_json.messages?.[1].isMe, false);
+
+    // Group chat preserved groupName
+    assert.equal(res.panels[1].needs_rerender, true);
+    assert.equal(res.panels[1].doc_json.isGroup, true);
+    assert.equal(res.panels[1].doc_json.groupName, "Grup Kampus");
+    assert.equal(res.panels[1].doc_json.messages?.[0].isMe, true);
+    assert.equal(res.panels[1].doc_json.messages?.[1].isMe, false);
+
+    // Non-chat panel untouched
+    assert.equal(res.panels[2].needs_rerender, false);
+    assert.equal(res.panels[2].theme, "light");
+
+    // Second run with same POV must be idempotent (0 changed panels)
+    const cleanSynced = res.panels.map((p) => ({ ...p, needs_rerender: false }));
+    const secondRun = syncAllChatPanelsToPov(cleanSynced, cast, "c_kalu", "c_aru");
+    assert.equal(secondRun.changedCount, 0);
+    assert.equal(secondRun.panels[0].needs_rerender, false);
   });
 });
 

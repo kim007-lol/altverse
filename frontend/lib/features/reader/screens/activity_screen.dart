@@ -4,8 +4,10 @@ import 'package:provider/provider.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/websocket_service.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../shared/providers/notification_provider.dart';
 import '../../shared/utils/notification_navigator.dart';
+import '../widgets/reader_load_error.dart';
 
 /// Reader Activity tab: shows reader-specific notifications.
 class ActivityScreen extends StatefulWidget {
@@ -18,6 +20,7 @@ class ActivityScreen extends StatefulWidget {
 class _ActivityScreenState extends State<ActivityScreen> {
   List<dynamic> _notifications = [];
   bool _isLoading = true;
+  bool _hasError = false;
   int _unreadCount = 0;
   StreamSubscription<Map<String, dynamic>>? _wsSubscription;
 
@@ -49,10 +52,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
   }
 
   Future<void> _fetch() async {
+    if (mounted) setState(() => _hasError = false);
     try {
-      final res = await ApiService.get('${ApiEndpoints.notifications}?role=reader');
+      final res = await ApiService.get('${ApiEndpoints.notifications}?role=reader', forceRefresh: true);
       if (!mounted) return;
-      if (res.success) {
+      if (res.success && res.payload is Map && res.payload['data'] is List) {
         final json = res.payload ?? {};
         setState(() {
           _notifications = (json['data'] ?? []) as List;
@@ -60,16 +64,17 @@ class _ActivityScreenState extends State<ActivityScreen> {
           _isLoading = false;
         });
       } else {
-        setState(() => _isLoading = false);
+        setState(() { _isLoading = false; _hasError = true; });
       }
     } catch (_) {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) setState(() { _isLoading = false; _hasError = true; });
     }
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
@@ -87,7 +92,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     IconButton(
                       onPressed: () => Navigator.maybePop(context),
                       icon: const Icon(Icons.arrow_back_rounded),
-                      tooltip: 'Kembali',
+                      tooltip: s.back,
                       padding: EdgeInsets.zero,
                       constraints: const BoxConstraints(minWidth: 36, minHeight: 36),
                       color: theme.textTheme.bodyLarge?.color,
@@ -98,16 +103,19 @@ class _ActivityScreenState extends State<ActivityScreen> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        const Text('Activity', style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
+                        Text(s.activityTitle, style: const TextStyle(fontSize: 24, fontWeight: FontWeight.bold)),
                         if (_unreadCount > 0)
-                          Text('$_unreadCount belum dibaca', style: TextStyle(fontSize: 12, color: Colors.grey[500])),
+                          Text(
+                            s.tr('$_unreadCount unread', '$_unreadCount belum dibaca'),
+                            style: TextStyle(fontSize: 12, color: Colors.grey[500]),
+                          ),
                       ],
                     ),
                   ),
                   TextButton(
                     onPressed: _unreadCount > 0 ? _markAllRead : null,
                     child: Text(
-                      'Tandai semua',
+                      s.notificationsMarkAllRead,
                       style: TextStyle(fontSize: 12, color: _unreadCount > 0 ? theme.primaryColor : Colors.grey[400]),
                     ),
                   ),
@@ -117,6 +125,11 @@ class _ActivityScreenState extends State<ActivityScreen> {
             Expanded(
               child: _isLoading
                   ? const Center(child: CircularProgressIndicator())
+                  : _hasError
+                    ? ReaderLoadError(
+                        message: s.tr('Unable to load activity.', 'Aktivitas belum dapat dimuat.'),
+                        onRetry: _fetch,
+                      )
                   : RefreshIndicator(
                       onRefresh: _fetch,
                       child: _notifications.isEmpty
@@ -129,12 +142,15 @@ class _ActivityScreenState extends State<ActivityScreen> {
                                       Icon(Icons.notifications_none, size: 64, color: Colors.grey[300]),
                                       const SizedBox(height: 12),
                                       Text(
-                                        'Belum ada aktivitas',
+                                        s.tr('No activity yet', 'Belum ada aktivitas'),
                                         style: TextStyle(color: Colors.grey[500], fontSize: 14),
                                       ),
                                       const SizedBox(height: 6),
                                       Text(
-                                        'Notifikasi seperti balasan komentar,\nseries baru, dan pembelian akan muncul di sini.',
+                                        s.tr(
+                                          'Notifications such as comment replies,\nnew series, and purchases will appear here.',
+                                          'Notifikasi seperti balasan komentar,\nseries baru, dan pembelian akan muncul di sini.',
+                                        ),
                                         textAlign: TextAlign.center,
                                         style: TextStyle(color: Colors.grey[400], fontSize: 12),
                                       ),
@@ -150,6 +166,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                                 _notifications[i],
                                 i,
                                 theme,
+                                s,
                               ),
                             ),
                     ),
@@ -192,7 +209,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
     await navigateFromNotification(context, notif, currentRole: 'reader');
   }
 
-  Widget _buildNotifTile(dynamic rawNotif, int index, ThemeData theme) {
+  Widget _buildNotifTile(dynamic rawNotif, int index, ThemeData theme, AppStrings s) {
     final notif = rawNotif is Map
         ? Map<String, dynamic>.from(rawNotif)
         : <String, dynamic>{};
@@ -251,7 +268,7 @@ class _ActivityScreenState extends State<ActivityScreen> {
                       const SizedBox(height: 6),
                       Row(
                         children: [
-                          Text(_timeAgo(notif['created_at']), style: TextStyle(fontSize: 10, color: Colors.grey[400])),
+                          Text(_timeAgo(notif['created_at'], s), style: TextStyle(fontSize: 10, color: Colors.grey[400])),
                           if (target != null) ...[
                             const Spacer(),
                             NotificationActionBadge(
@@ -333,16 +350,16 @@ class _ActivityScreenState extends State<ActivityScreen> {
     _ => Colors.blueGrey,
   };
 
-  String _timeAgo(String? dateStr) {
+  String _timeAgo(String? dateStr, AppStrings s) {
     if (dateStr == null) return '';
     try {
       final dt = DateTime.parse(dateStr);
       final diff = DateTime.now().difference(dt);
-      if (diff.inMinutes < 1) return 'Baru saja';
-      if (diff.inMinutes < 60) return '${diff.inMinutes} menit lalu';
-      if (diff.inHours < 24) return '${diff.inHours} jam lalu';
-      if (diff.inDays < 7) return '${diff.inDays} hari lalu';
-      return '${dt.day}/${dt.month}/${dt.year}';
+      if (diff.inMinutes < 1) return s.tr('Just now', 'Baru saja');
+      if (diff.inMinutes < 60) return s.tr('${diff.inMinutes}m ago', '${diff.inMinutes} menit lalu');
+      if (diff.inHours < 24) return s.tr('${diff.inHours}h ago', '${diff.inHours} jam lalu');
+      if (diff.inDays < 7) return s.tr('${diff.inDays}d ago', '${diff.inDays} hari lalu');
+      return s.formatDate(dt);
     } catch (_) {
       return '';
     }

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'classic_canvas_chrome.dart';
+import 'classic_emoji_text.dart';
 import 'classic_fase6_logic.dart';
 import 'classic_panel_tokens.dart';
 import 'classic_studio_logic.dart';
@@ -15,6 +16,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     this.aspectRatio = '4:5',
     this.watermarkText,
     this.slideNumber,
+    this.emojiStyle = 'native',
   });
 
   final String skin;
@@ -22,6 +24,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
   final String aspectRatio;
   final String? watermarkText;
   final int? slideNumber;
+  final String emojiStyle;
   final List<ClassicCastMember> cast;
   final Map<String, dynamic> docJson;
 
@@ -51,7 +54,11 @@ class ClassicPostSlideCanvas extends StatelessWidget {
         .take(6)
         .toList();
     final postText = (docJson['postText'] ?? docJson['text'] ?? '').toString();
-    final timeStr = (docJson['time'] ?? '21:15 · Hari ini').toString();
+    final rawTime = (docJson['time'] ?? '21:15').toString().trim();
+    final rawDate = (docJson['date'] ?? '').toString().trim();
+    final timeStr = rawDate.isNotEmpty
+        ? (rawTime.isNotEmpty ? '$rawTime · $rawDate' : rawDate)
+        : (rawTime.isNotEmpty ? rawTime : '21:15 · Hari ini');
     final location = (docJson['location'] ?? '').toString();
     final musicTitle =
         (docJson['musicTitle'] ?? docJson['songTitle'] ?? '').toString();
@@ -82,9 +89,82 @@ class ClassicPostSlideCanvas extends StatelessWidget {
           )
         : null;
     final repliesOnly = docJson['repliesOnly'] == true;
+    final fontScale = clampClassicFontScale(docJson['fontScale'] as num?);
+    final resolvedEmojiStyle = normalizeClassicEmojiStyle(
+      docJson['emojiStyle'] ?? emojiStyle,
+    );
     final wm =
         (docJson['watermarkText'] ?? watermarkText ?? ClassicPanelTokens.defaultWatermark)
             .toString();
+
+    final Widget postBody = switch (skinKey) {
+      'x_home' => _buildXHome(
+          palette,
+          author,
+          overrides,
+          resolvedEmojiStyle,
+        ),
+      'tiktok_post' => _buildTikTok(
+          palette,
+          author,
+          postText,
+          musicTitle,
+          photos,
+          likes,
+          comments,
+          bookmarks,
+          reposts,
+          replies,
+          overrides,
+          resolvedEmojiStyle,
+        ),
+      'instagram' => _buildInstagram(
+          palette,
+          dark,
+          author,
+          location,
+          postText,
+          photos,
+          likes,
+          replies,
+          overrides,
+          resolvedEmojiStyle,
+        ),
+      'facebook' => _buildFacebook(
+          palette,
+          dark,
+          author,
+          timeStr,
+          postText,
+          photos,
+          likes,
+          comments,
+          reposts,
+          quoteRaw,
+          quoteAuthor,
+          replies,
+          overrides,
+          resolvedEmojiStyle,
+        ),
+      _ => _buildTwitterOrThreads(
+          palette,
+          isThreads: skinKey == 'threads_post',
+          author: author,
+          timeStr: timeStr,
+          postText: postText,
+          photos: photos,
+          likes: likes,
+          reposts: reposts,
+          comments: comments,
+          views: views,
+          repliesOnly: repliesOnly,
+          quoteRaw: quoteRaw,
+          quoteAuthor: quoteAuthor,
+          replies: replies,
+          overrides: overrides,
+          resolvedEmojiStyle: resolvedEmojiStyle,
+        ),
+    };
 
     return Container(
       width: spec.logicalWidth.toDouble(),
@@ -108,72 +188,290 @@ class ClassicPostSlideCanvas extends StatelessWidget {
             ),
             const SizedBox(height: 10),
             Expanded(
-              child: switch (skinKey) {
-                'tiktok_post' => _buildTikTok(
-                    palette,
-                    author,
-                    postText,
-                    musicTitle,
-                    photos,
-                    likes,
-                    comments,
-                    bookmarks,
-                    reposts,
-                    replies,
-                    overrides,
-                  ),
-                'instagram' => _buildInstagram(
-                    palette,
-                    dark,
-                    author,
-                    location,
-                    postText,
-                    photos,
-                    likes,
-                    replies,
-                    overrides,
-                  ),
-                'facebook' => _buildFacebook(
-                    palette,
-                    dark,
-                    author,
-                    timeStr,
-                    postText,
-                    photos,
-                    likes,
-                    comments,
-                    reposts,
-                    quoteRaw,
-                    quoteAuthor,
-                    replies,
-                    overrides,
-                  ),
-                _ => _buildTwitterOrThreads(
-                    palette,
-                    isThreads: skinKey == 'threads_post',
-                    author: author,
-                    timeStr: timeStr,
-                    postText: postText,
-                    photos: photos,
-                    likes: likes,
-                    reposts: reposts,
-                    comments: comments,
-                    views: views,
-                    repliesOnly: repliesOnly,
-                    quoteRaw: quoteRaw,
-                    quoteAuthor: quoteAuthor,
-                    replies: replies,
-                    overrides: overrides,
-                  ),
-              },
+              child: ClipRect(
+                child: fontScale == 1.0
+                    ? postBody
+                    : MediaQuery(
+                        data: MediaQuery.of(context).copyWith(
+                          textScaler: TextScaler.linear(fontScale),
+                        ),
+                        child: postBody,
+                      ),
+              ),
             ),
             ClassicSlideWatermarkBar(
               watermarkText: wm,
               textColor: palette.text,
               slideNumber: slideNumber,
+              hideWatermark: docJson['showWatermark'] == false,
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildXHome(
+    ClassicPostPalette palette,
+    ClassicCastMember viewer,
+    Map<String, String> overrides,
+    String resolvedEmojiStyle,
+  ) {
+    final tab = (docJson['tab'] ?? 'for_you').toString() == 'following'
+        ? 'following'
+        : 'for_you';
+    final rawFeed = (docJson['feedPosts'] as List?) ?? const [];
+    final feedPosts = rawFeed
+        .whereType<Map>()
+        .map((e) => e.cast<String, dynamic>())
+        .take(ClassicStudioLogic.maxXHomeFeedPosts)
+        .toList();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        // Top X Home bar
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            ClassicCanvasAvatar(participant: viewer, size: 28),
+            Text(
+              'X',
+              style: TextStyle(
+                fontSize: 18,
+                fontWeight: FontWeight.w900,
+                color: palette.text,
+              ),
+            ),
+            Icon(Icons.settings_outlined, size: 19, color: palette.text),
+          ],
+        ),
+        const SizedBox(height: 8),
+        // For you / Following tab bar
+        Container(
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: palette.border)),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: _xHomeTab(
+                  'For you',
+                  active: tab == 'for_you',
+                  palette: palette,
+                ),
+              ),
+              Expanded(
+                child: _xHomeTab(
+                  'Following',
+                  active: tab == 'following',
+                  palette: palette,
+                ),
+              ),
+            ],
+          ),
+        ),
+        Expanded(
+          child: LayoutBuilder(
+            builder: (context, constraints) => FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.topCenter,
+              child: SizedBox(
+                width: constraints.maxWidth,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    for (var i = 0; i < feedPosts.length; i++) ...[
+                      if (i > 0) Divider(height: 1, color: palette.border),
+                      _buildXHomePostRow(
+                        palette,
+                        feedPosts[i],
+                        overrides: overrides,
+                        resolvedEmojiStyle: resolvedEmojiStyle,
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _xHomeTab(
+    String label, {
+    required bool active,
+    required ClassicPostPalette palette,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+              color: active ? palette.text : palette.subText,
+            ),
+          ),
+        ),
+        Container(
+          width: 64,
+          height: 3,
+          decoration: BoxDecoration(
+            color: active ? palette.accent : Colors.transparent,
+            borderRadius: BorderRadius.circular(99),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildXHomePostRow(
+    ClassicPostPalette palette,
+    Map<String, dynamic> post, {
+    required Map<String, String> overrides,
+    required String resolvedEmojiStyle,
+  }) {
+    final authorId = (post['authorId'] ?? '').toString().trim();
+    final resolvedCast = authorId.isNotEmpty
+        ? ClassicStudioLogic.resolveParticipant(
+            cast,
+            authorId,
+            overrides: overrides,
+          )
+        : null;
+    final authorName = (post['authorName'] ?? '').toString().trim().isNotEmpty
+        ? post['authorName'].toString().trim()
+        : (resolvedCast?.displayName ?? 'Pengguna');
+    final rawHandle = (post['authorHandle'] ?? '').toString().trim().isNotEmpty
+        ? post['authorHandle'].toString().trim()
+        : (resolvedCast?.handle ?? 'user');
+    final cleanHandle = rawHandle.replaceFirst(RegExp(r'^@'), '');
+    final avatarUrl = (post['avatarUrl'] ?? '').toString().trim().isNotEmpty
+        ? post['avatarUrl'].toString().trim()
+        : (resolvedCast?.avatarUrl ?? '');
+    final verifiedTier = (post['verifiedTier'] ?? '').toString().trim().isNotEmpty
+        ? post['verifiedTier'].toString().trim()
+        : (resolvedCast?.verifiedTier ?? 'none');
+    final time = (post['time'] ?? '12m').toString();
+    final text = (post['text'] ?? '').toString();
+    final imageUrl = ClassicFase6Logic.resolveDisplayMediaUrl(post['imageUrl']);
+    final member = ClassicCastMember(
+      charKey: authorId.isEmpty ? cleanHandle : authorId,
+      displayName: authorName,
+      handle: cleanHandle,
+      avatarUrl: avatarUrl,
+      avatarColor: resolvedCast?.avatarColor ?? '#38BDF8',
+      verifiedTier: verifiedTier,
+    );
+
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          ClassicCanvasAvatar(participant: member, size: 36),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        authorName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    if (verifiedTier != 'none') ...[
+                      const SizedBox(width: 3),
+                      ClassicVerifiedBadge(tier: verifiedTier, size: 12),
+                    ],
+                    const SizedBox(width: 4),
+                    Flexible(
+                      child: Text(
+                        '@$cleanHandle · $time',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12, color: palette.subText),
+                      ),
+                    ),
+                  ],
+                ),
+                if (text.isNotEmpty) ...[
+                  const SizedBox(height: 4),
+                  ClassicRichSocialText(
+                    text: text,
+                    baseColor: palette.text,
+                    accentColor: palette.accent,
+                    fontSize: 13.5,
+                    lineHeight: 1.32,
+                    emojiStyle: resolvedEmojiStyle,
+                  ),
+                ],
+                if (imageUrl.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: Image.network(
+                      imageUrl,
+                      height: 118,
+                      width: double.infinity,
+                      fit: BoxFit.cover,
+                      errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    _metricItem(
+                      Icons.chat_bubble_outline_rounded,
+                      ClassicStudioLogic.formatCompactMetric(
+                        post['replies'] ?? 12,
+                      ),
+                      palette.subText,
+                    ),
+                    _metricItem(
+                      Icons.repeat_rounded,
+                      ClassicStudioLogic.formatCompactMetric(
+                        post['reposts'] ?? 34,
+                      ),
+                      palette.subText,
+                    ),
+                    _metricItem(
+                      Icons.favorite_border_rounded,
+                      ClassicStudioLogic.formatCompactMetric(
+                        post['likes'] ?? 240,
+                      ),
+                      palette.subText,
+                    ),
+                    _metricItem(
+                      Icons.bar_chart_rounded,
+                      ClassicStudioLogic.formatCompactMetric(
+                        post['views'] ?? '3.1K',
+                      ),
+                      palette.subText,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -194,6 +492,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     required ClassicCastMember? quoteAuthor,
     required List<Map<String, dynamic>> replies,
     required Map<String, String> overrides,
+    required String resolvedEmojiStyle,
   }) {
     final shownReplies = replies.take(4).toList();
     return Column(
@@ -271,6 +570,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
                           baseColor: palette.text,
                           accentColor: palette.accent,
                           fontSize: 15.5,
+                          emojiStyle: resolvedEmojiStyle,
                         ),
                       ],
                       if (photos.isNotEmpty) ...[
@@ -288,7 +588,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
                       ],
                       if (quoteAuthor != null && quoteRaw != null) ...[
                         const SizedBox(height: 8),
-                        _quoteCard(palette, quoteAuthor, quoteRaw),
+                        _quoteCard(palette, quoteAuthor, quoteRaw, resolvedEmojiStyle),
                       ],
                       const SizedBox(height: 10),
                       Container(
@@ -322,6 +622,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
             shownReplies[i],
             overrides: overrides,
             isLast: i == shownReplies.length - 1,
+            resolvedEmojiStyle: resolvedEmojiStyle,
           ),
       ],
     );
@@ -332,6 +633,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     Map<String, dynamic> rep, {
     required Map<String, String> overrides,
     required bool isLast,
+    required String resolvedEmojiStyle,
   }) {
     final repAuthor = ClassicStudioLogic.resolveParticipant(
       cast,
@@ -387,6 +689,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
                     baseColor: palette.text,
                     accentColor: palette.accent,
                     fontSize: 13.5,
+                    emojiStyle: resolvedEmojiStyle,
                   ),
                 ],
               ),
@@ -407,6 +710,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     String likes,
     List<Map<String, dynamic>> replies,
     Map<String, String> overrides,
+    String resolvedEmojiStyle,
   ) {
     final idx = (docJson['carouselIndex'] as num?)?.toInt() ?? 0;
     final safeIdx = photos.isEmpty ? 0 : idx.clamp(0, photos.length - 1);
@@ -529,6 +833,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
             accentColor: palette.accent,
             fontSize: 13.5,
             prefixBold: author.handle.isEmpty ? author.displayName : author.handle,
+            emojiStyle: resolvedEmojiStyle,
           ),
         ],
         if (replies.isNotEmpty) ...[
@@ -546,6 +851,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
                   rep['authorId']?.toString(),
                   overrides: overrides,
                 ).displayName,
+                emojiStyle: resolvedEmojiStyle,
               ),
             ),
         ],
@@ -567,6 +873,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     ClassicCastMember? quoteAuthor,
     List<Map<String, dynamic>> replies,
     Map<String, String> overrides,
+    String resolvedEmojiStyle,
   ) {
     return Container(
       padding: const EdgeInsets.all(14),
@@ -616,11 +923,12 @@ class ClassicPostSlideCanvas extends StatelessWidget {
               baseColor: palette.text,
               accentColor: palette.accent,
               fontSize: 15,
+              emojiStyle: resolvedEmojiStyle,
             ),
           ],
           if (quoteAuthor != null && quoteRaw != null) ...[
             const SizedBox(height: 10),
-            _quoteCard(palette, quoteAuthor, quoteRaw),
+            _quoteCard(palette, quoteAuthor, quoteRaw, resolvedEmojiStyle),
           ],
           const SizedBox(height: 10),
           Container(
@@ -671,6 +979,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
                           rep['authorId']?.toString(),
                           overrides: overrides,
                         ).displayName,
+                        emojiStyle: resolvedEmojiStyle,
                       ),
                     ),
                   ),
@@ -694,6 +1003,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     String reposts,
     List<Map<String, dynamic>> replies,
     Map<String, String> overrides,
+    String resolvedEmojiStyle,
   ) {
     return ClipRRect(
       borderRadius: BorderRadius.circular(16),
@@ -761,6 +1071,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
                               baseColor: Colors.white,
                               accentColor: const Color(0xFF25F4EE),
                               fontSize: 13.5,
+                              emojiStyle: resolvedEmojiStyle,
                             ),
                           ],
                           if (musicTitle.isNotEmpty) ...[
@@ -815,6 +1126,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
     ClassicPostPalette palette,
     ClassicCastMember quoteAuthor,
     Map<String, dynamic> quoteRaw,
+    String resolvedEmojiStyle,
   ) {
     return Container(
       padding: const EdgeInsets.all(10),
@@ -852,6 +1164,7 @@ class ClassicPostSlideCanvas extends StatelessWidget {
             baseColor: palette.text,
             accentColor: palette.accent,
             fontSize: 13,
+            emojiStyle: resolvedEmojiStyle,
           ),
         ],
       ),

@@ -2,8 +2,9 @@
 
 Platform baca dan kreasi cerita Alternative Universe (AU Classic dan AU Modern Phone interaktif) dengan sistem monetisasi koin berbayar, gamifikasi kompetitif (XP, level, misi, badge koleksi, hadiah turnamen musim), aplikasi mobile Flutter untuk reader dan author, web app Next.js untuk reader dan creator studio, serta panel administrasi Next.js.
 
-> **Status Pembaruan Terakhir**: 10 November 2026 (2026-11-10)  
-> Seluruh sistem backend, web app, web admin, dan mobile flutter telah disinkronkan ke arsitektur terbaru. Dokumen historis lama di root repository berasal dari era prototipe Laravel dan **tidak lagi menjadi acuan**. Sumber kebenaran arsitektur berada pada direktori `backend_golang/`, `frontend/`, `web_app/`, dan `web_admin/`.
+> **Stage 21 November 2026:** LIVE API/Web/Admin `2026.11.21.5` dari `377a118` (17.43.40 WIB), API 60/60 dan smoke 15/15 lulus. APK/AAB lama `1.0.2+3` juga dari `377a118`. Baseline patch auth mobile `c9b2226` serta source lintas stack `working-tree 2026-11-21T20:31:00+07:00` (basis `c9b2226`) masih lokal; migrasi `000033` (moderasi) dan `000034` (i18n paralel) belum diterapkan. **Build APK/AAB, build image dan deploy ditahan atas instruksi owner sampai ada izin baru.** [Panduan QC tunggal dan 111 kasus](docs/QC_ALTVERSE_2026-11-21.md)
+
+Batch ini mencakup Studio Classic/Modern dan Reader, QRIS manual, edit seri, aturan Free/Pro, AI penulisan dengan memori seri, dan panel pengelolaan provider AI. [Indeks dokumentasi](docs/README.md)
 
 ---
 
@@ -24,25 +25,26 @@ Sistem Altverse dibangun di atas 4 pilar arsitektur utama:
 
 ```
 altverse/
+├── contracts/            # Kontrak JSON lintas-runtime (AU Modern v2 & Classic 11 kategori / 46 skin)
 ├── backend_golang/       # Core API Server Go
-│   ├── cmd/              # Entry point aplikasi (main.go) dan seed database (seed/main.go)
-│   ├── controllers/      # HTTP handlers: admin, author, reader, gamification, auth
+│   ├── cmd/              # Entry point aplikasi (main.go), seed DB, dan R2 GC worker (r2gc/main.go)
+│   ├── controllers/      # HTTP handlers: admin, author, reader, gamification, shared
 │   ├── dto/              # Data Transfer Objects & JSON projection filters
-│   ├── internal/database # Inisialisasi DB, indeks performa, dan migrasi auto
-│   ├── migrations/       # Skrip SQL migration berurutan (000001 s/d 000022+)
+│   ├── internal/database # Inisialisasi DB, indeks performa, dan migrasi additive
+│   ├── migrations/       # Skrip migrasi hingga 000032, termasuk AI dan hardening akun/sesi
 │   ├── models/           # Definisi entitas GORM (content, user, tracking, finance, gamification)
-│   ├── pkg/              # Library internal: modernau, cache, r2, midtrans, platformsettings
+│   ├── pkg/              # Library internal: classic, modernau, aiauthor, media, cache, r2, r2gc, midtrans, platformsettings
 │   ├── repositories/     # Abstraksi akses basis data dengan GORM
 │   ├── routes/           # Registrasi routing Gin (API v1, admin, webhooks)
 │   └── services/         # Logika bisnis transaksi uang, unlock episode, gamifikasi, seasons
 ├── frontend/             # Aplikasi Mobile Flutter
 │   ├── lib/core/         # Services (API, Auth, Theme), routing (GoRouter), tema, widgets global
-│   ├── lib/features/     # Fitur modular: auth, reader, author, gamification
+│   ├── lib/features/     # Fitur modular: auth, reader, author (Classic & Modern Studio), gamification
 │   └── test/             # Unit test dan widget test Flutter
-├── web_app/              # Next.js Web Application
-│   ├── app/              # App router: /read, /series, /author, /leaderboard, /wallet, /profile
-│   ├── components/       # Komponen UI: reader (Classic/Modern), shared (UserNameplate, pop-art)
-│   └── lib/              # API client, store Zustand (auth, theme), schema AU Classic & Modern
+├── web_app/              # Next.js Web Application (Reader + Creator Studio)
+│   ├── app/              # App router: /read, /series, /author, /classic-playground, /leaderboard, /wallet, /profile
+│   ├── components/       # Komponen UI: reader (ClassicCarouselReader, ModernPhonePlayer), studio/classic, shared
+│   └── lib/              # API client, store Zustand (auth, theme), schema AU Classic & Modern, render engine
 └── web_admin/            # Next.js Admin Panel
     ├── app/dashboard/    # Manajemen: users, content, finance, seasons, reports, audit, settings
     ├── components/       # Komponen dashboard, dialog konfirmasi, tabel data
@@ -53,14 +55,10 @@ altverse/
 
 ## 3. Fitur Utama yang Berjalan
 
-### A. AU Modern Phone Studio & Player
-* **Engine Simulasi Ponsel Interaktif**: Mendukung alur cerita digital berbasis smartphone virtual:
-  * Lockscreen kustom (jam, tanggal, cuaca, wallpaper, nama pemilik HP).
-  * Aplikasi Chatting (antarmuka mirip WhatsApp & iMessage dengan bubble percakapan dinamis).
-  * Media Sosial Feed (postingan mirip X/Twitter dan foto carousel Instagram).
-  * Galeri Foto, Catatan Karakter (Notes), Rekaman Suara (Voice Note), dan Simulasi Panggilan Suara.
-* **Fitur Nama Kustom Karakter**: Pembaca dapat memasukkan nama mereka sendiri, dan dialog cerita otomatis memanggil nama tersebut (`{{reader_name}}` & `{{name}}`).
-* **AU Classic Studio**: Antarmuka penyusunan cerita bergaya visual card storytelling dengan upload media panel yang efisien.
+### A. AU Modern Phone Studio & AU Classic iFake-Grade Studio
+* **AU Modern (`modern`)**: Simulasi ponsel virtual utuh (Lockscreen, Passcode 4-8 digit + clue, Homescreen 26 `KnownApps`, 21 `SceneTypes` diterima termasuk 17 tipe author canonical, chat app ganda, feed sosial, Bank, YouTube, Shopee, Notes Unlock, Blackout, Atmosphere, draft ketik-lalu-hapus, nama pembaca `{{reader_name}}`, BGM, & Test Rig interaktif).
+* **AU Classic (`classic`)**: Composer 1-layar gaya iFake untuk Web (`ClassicStudioWorkspace`) & Flutter (`ClassicStudioScreen` + paritas QC-9) yang mendukung **11 kategori, 13 mode panel, 46 skin resmi**, Live-Linked Cast (`classic_characters`), Album Aset Serial, 4 rasio kanvas seragam `1080px` (`4:5`, `1:1`, `3:4`, `9:16`), render-upload 1:1 ke Cloudflare R2 + `cnt_pages`, **Horizontal Carousel Reader** (dengan bookmark & komentar per `panel_uid`), export ZIP promo, serta R2 Garbage Collector (`sys_media_objects`, deduplikasi SHA-256).
+* [Matriks QC Studio dan Reader lintas Web dan Flutter](docs/QC_ALTVERSE_2026-11-21.md#studio-classic-modern-dan-reader)
 
 ### B. Sistem Turnamen Musim Leaderboard & Engine Finalize
 Musim kompetisi resmi berlangsung secara periodik per 90 hari:
@@ -89,7 +87,7 @@ Musim kompetisi resmi berlangsung secara periodik per 90 hari:
   * Menggunakan icon bawaan platform: `lucide-react` pada Web (`Crown`, `Gem`, `Sparkles`, `Award`, `ShieldCheck`) dan `Icons.*` bawaan Flutter pada Mobile (`Icons.workspace_premium`, `Icons.diamond`, `Icons.verified`, `Icons.military_tech`, `Icons.shield`).
 
 ### D. Kebijakan Monetisasi Koin
-* **Zero Free Coins for Readers**: Koin di dalam platform hanya diperoleh melalui pembelian resmi (Top Up via Midtrans). Misi harian, streak membaca, dan aktivitas non-transaksi hanya memberikan XP (tidak memberikan koin gratis).
+* **Zero Free Coins for Readers**: Koin di dalam platform hanya diperoleh melalui top-up QRIS manual. Alurnya pilih paket, konfirmasi Bayar, popup QRIS, unggah screenshot bukti, lalu konfirmasi WhatsApp dan verifikasi admin. Order top-up baru tidak memakai Midtrans. Misi harian, streak membaca, dan aktivitas non-transaksi hanya memberikan XP (tidak memberikan koin gratis).
 * **Satu-satunya Pengecualian**: Koin tunai turnamen resmi yang dibagikan pada akhir musim (100, 60, 40, 20 koin) kepada Top 10 Global XP Reader.
 
 ### E. Sistem Desain & Switch Role
@@ -161,8 +159,8 @@ npm install
 # 2. Jalankan development server Next.js pada port 3000
 npm run dev -- -p 3000
 ```
-Akses web admin di: `http://localhost:3000`  
-Akun default admin: `admin@gmail.com` / `hakim123`  
+Akses web admin di: `http://localhost:3000`
+Akun Admin mengikuti konfigurasi lingkungan. Gunakan credential operator yang sah; jangan menaruh password produksi di dokumentasi.
 *(Catatan Keamanan: Akun admin diisolasi secara ketat dan hanya dapat digunakan untuk masuk ke portal Web Admin; login ke Web App atau Mobile ditolak dengan 403 Forbidden, dan akun admin dikecualikan dari Leaderboard)*
 
 ---
@@ -185,19 +183,24 @@ flutter run
 Semua komponen memiliki skrip pengujian untuk memastikan stabilitas kode:
 
 ```bash
-# 1. Verifikasi Backend Go (Unit Test DTO & Services)
+# 1. Verifikasi Backend Go
 cd backend_golang
-go test ./dto/... ./services/...
+go test -count=1 ./dto/... ./pkg/... ./helper/... ./middleware/... ./repositories/... ./controllers/... ./services/... ./routes/...
 
-# 2. Verifikasi Tipe Data Web App
+# 2. Verifikasi Web App (TypeScript, Unit Test, Lint, Build)
 cd web_app
 npx tsc --noEmit
+node --experimental-strip-types --test lib/*.test.ts lib/*.test.cjs components/reader/modern-phone-player.test.cjs
+npm run lint
+npm run build
 
-# 3. Verifikasi Tipe Data Web Admin
+# 3. Verifikasi Web Admin (TypeScript, Lint, Build)
 cd web_admin
 npx tsc --noEmit
+npm run lint
+npm run build
 
-# 4. Verifikasi Statis Flutter
+# 4. Verifikasi Mobile Flutter
 cd frontend
 flutter analyze
 flutter test

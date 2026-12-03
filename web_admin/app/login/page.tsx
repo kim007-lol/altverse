@@ -33,6 +33,11 @@ export default function LoginPage() {
       }
 
       if (user?.role !== "admin") {
+        void api
+          .post("/auth/logout", undefined, {
+            headers: { Authorization: `Bearer ${token}` },
+          })
+          .catch(() => {});
         toast.error("Access denied: admin accounts only.");
         return;
       }
@@ -40,9 +45,19 @@ export default function LoginPage() {
       setAuth(user, token, refreshToken);
       router.push("/dashboard");
     } catch (err: unknown) {
-      const msg =
-        (err as { response?: { data?: { message?: string } } })?.response?.data
-          ?.message ?? "Login failed";
+      const axErr = err as {
+        response?: { status?: number; headers?: Record<string, string>; data?: { message?: string } };
+      };
+      if (axErr?.response?.status === 429) {
+        const retryAfter = axErr.response.headers?.["retry-after"];
+        toast.error(
+          retryAfter
+            ? `Terlalu banyak percobaan login. Coba lagi dalam ${retryAfter} detik.`
+            : "Terlalu banyak percobaan login. Tunggu sebentar sebelum mencoba lagi."
+        );
+        return;
+      }
+      const msg = axErr?.response?.data?.message ?? "Login failed";
       toast.error(msg);
     } finally {
       setLoading(false);
@@ -56,7 +71,7 @@ export default function LoginPage() {
           <div className="mx-auto mb-2 flex h-12 w-12 items-center justify-center rounded-full bg-primary/10">
             <BookOpen className="h-6 w-6 text-primary" />
           </div>
-          <CardTitle className="text-2xl font-bold">AU Reader Admin</CardTitle>
+          <CardTitle className="text-2xl font-bold">AltVerse Admin</CardTitle>
           <p className="text-sm text-muted-foreground">Sign in to your admin account</p>
         </CardHeader>
         <CardContent>

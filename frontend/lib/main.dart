@@ -1,11 +1,16 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_dotenv/flutter_dotenv.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:provider/provider.dart';
+import 'core/l10n/app_strings.dart';
 import 'core/theme/app_theme.dart';
 import 'core/routing/app_router.dart';
 import 'core/services/auth_provider.dart';
 import 'core/services/google_auth_client.dart';
+import 'core/services/firebase_push_service.dart';
+import 'core/services/push_notification_ownership.dart';
 import 'features/gamification/providers/mission_provider.dart';
 import 'features/shared/providers/notification_provider.dart';
 import 'features/shared/utils/notification_navigator.dart';
@@ -15,12 +20,19 @@ Future<void> main() async {
   PaintingBinding.instance.imageCache.maximumSize = 150;
   PaintingBinding.instance.imageCache.maximumSizeBytes = 100 << 20; // 100 MiB ceiling
   await dotenv.load(fileName: '.env');
+  final push = FirebasePushService();
+  await push.initialize();
   runApp(
     MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AuthProvider(googleAuthClient: GoogleSignInAuthClient())),
+        ChangeNotifierProvider.value(value: push),
+        ChangeNotifierProvider(create: (_) => AuthProvider(googleAuthClient: GoogleSignInAuthClient(), pushLifecycle: push)),
         ChangeNotifierProvider(create: (_) => MissionProvider()),
-        ChangeNotifierProvider(create: (_) => NotificationProvider()),
+        ChangeNotifierProvider(create: (_) {
+          final notifications = NotificationProvider();
+          push.onForegroundMessage = () => notifications.syncRealtimeAndCatchup();
+          return notifications;
+        }),
       ],
       child: const MyApp(),
     ),
@@ -32,19 +44,51 @@ class MyApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Consumer<AuthProvider>(
-      builder: (context, auth, _) {
+    return Consumer2<AuthProvider, FirebasePushService>(
+      builder: (context, auth, push, _) {
         final router = AppRouter.routerFor(auth);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (context.mounted) {
             final uid = (auth.user?['id'] as num?)?.toInt();
             context.read<NotificationProvider>().bindSession(isAuthenticated: auth.isLoggedIn, userId: uid);
+            if (auth.isLoggedIn && push.pendingNotification != null) {
+              final notification = push.takePendingNotification()!;
+              final capturedUserId = uid ?? 0;
+              final capturedToken = auth.token;
+              bool isCurrentSession() => context.mounted && auth.isLoggedIn &&
+                  auth.user?['id'] == capturedUserId && auth.token == capturedToken;
+              unawaited(dispatchOwnedPushNotification(
+                notification: notification,
+                userId: capturedUserId,
+                isCurrentSession: isCurrentSession,
+                onOwned: (ownedNotification) {
+                  final target = resolveNotificationTarget(ownedNotification, currentRole: auth.role);
+                  final nav = router.routerDelegate.navigatorKey.currentState;
+                  if (target != null && nav != null && nav.mounted) {
+                    nav.push(MaterialPageRoute(builder: target.buildScreen));
+                  } else {
+                    router.push('/notifications');
+                  }
+                },
+                onRejected: () => router.push('/notifications'),
+              ));
+            }
           }
         });
 
         return MaterialApp.router(
           title: 'AltVerse (Alternative Universe)',
           debugShowCheckedModeBanner: false,
+          locale: auth.locale,
+          supportedLocales: const [
+            Locale('en'),
+            Locale('id'),
+          ],
+          localizationsDelegates: const [
+            GlobalMaterialLocalizations.delegate,
+            GlobalWidgetsLocalizations.delegate,
+            GlobalCupertinoLocalizations.delegate,
+          ],
           theme: AppTheme.buildTheme(
             preset: auth.designPreset,
             brightness: Brightness.light,
@@ -189,7 +233,7 @@ class _GlobalNotificationPopupOverlay extends StatelessWidget {
                     ),
                     IconButton(
                       visualDensity: VisualDensity.compact,
-                      tooltip: 'Tutup',
+                      tooltip: context.strings.close,
                       onPressed: notifProv.dismissPopup,
                       icon: Icon(Icons.close_rounded, size: 18, color: tokens.textSecondary),
                     ),

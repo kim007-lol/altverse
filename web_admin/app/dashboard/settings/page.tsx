@@ -12,6 +12,8 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Badge } from "@/components/ui/badge";
 import { ConfirmDialog } from "@/components/shared/confirm-dialog";
 import { apiErrorMessage } from "@/lib/utils";
+import { externalDomainListError } from "@/lib/external-link-policy";
+import { AIStudioSettingsPanel } from "@/components/shared/ai-studio-settings-panel";
 import { Save, RotateCcw, Plus, Trash2, Coins, Sparkles } from "lucide-react";
 
 interface CoinPackage {
@@ -47,6 +49,10 @@ interface Settings {
   media_compress: boolean;
   coin_packages: CoinPackage[];
   author_pro_packages: AuthorProPackage[];
+  external_trusted_domains: string[];
+  external_blocked_domains: string[];
+  external_shortener_domains: string[];
+  external_allow_custom_domains: boolean;
 }
 
 const DEFAULT_COIN_PACKAGES: CoinPackage[] = [
@@ -111,6 +117,10 @@ const DEFAULTS: Settings = {
   media_compress: true,
   coin_packages: DEFAULT_COIN_PACKAGES,
   author_pro_packages: DEFAULT_PRO_PACKAGES,
+  external_trusted_domains: ["pages.dev", "workers.dev", "vercel.app", "netlify.app", "github.io", "gitlab.io", "web.app", "firebaseapp.com", "au.jeanverseis.com", "carrd.co", "itch.io", "neocities.org"],
+  external_blocked_domains: [],
+  external_shortener_domains: ["bit.ly", "tinyurl.com", "t.co", "s.id", "shorturl.at", "cutt.ly", "rb.gy", "is.gd"],
+  external_allow_custom_domains: true,
 };
 
 function mergeDefaults(raw: Partial<Settings> | undefined): Settings {
@@ -128,6 +138,10 @@ function mergeDefaults(raw: Partial<Settings> | undefined): Settings {
     audio_max_seconds: raw.audio_max_seconds ?? DEFAULTS.audio_max_seconds,
     audio_bitrate_kbps: raw.audio_bitrate_kbps ?? DEFAULTS.audio_bitrate_kbps,
     media_compress: raw.media_compress ?? DEFAULTS.media_compress,
+    external_trusted_domains: raw.external_trusted_domains ?? DEFAULTS.external_trusted_domains,
+    external_blocked_domains: raw.external_blocked_domains ?? DEFAULTS.external_blocked_domains,
+    external_shortener_domains: raw.external_shortener_domains ?? DEFAULTS.external_shortener_domains,
+    external_allow_custom_domains: raw.external_allow_custom_domains ?? DEFAULTS.external_allow_custom_domains,
     coin_packages:
       raw.coin_packages && raw.coin_packages.length > 0
         ? raw.coin_packages
@@ -177,6 +191,10 @@ export default function SettingsPage() {
   const isDirty = draft !== null && JSON.stringify(draft) !== JSON.stringify(saved);
 
   const validationError = (() => {
+    for (const domains of [form.external_trusted_domains, form.external_blocked_domains, form.external_shortener_domains]) {
+      const error = externalDomainListError(domains);
+      if (error) return error;
+    }
     if (form.coin_to_idr_rate <= 0) return "Exchange rate must be greater than 0.";
     if (form.min_withdrawal_idr < 0) return "Minimum withdrawal cannot be negative.";
     if (form.platform_fee_percent < 0 || form.platform_fee_percent > 100)
@@ -344,6 +362,7 @@ export default function SettingsPage() {
         )}
       </div>
 
+      <AIStudioSettingsPanel />
       {/* Custom Author Pro Packages (Including Lifetime) */}
       <Card>
         <CardHeader>
@@ -808,6 +827,30 @@ export default function SettingsPage() {
               <p className="text-xs text-muted-foreground">AAC transcode (128 kbps = jernih & hemat)</p>
             </div>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">Kebijakan tautan AU Modern</CardTitle>
+          <CardDescription>Semua sumber baru tetap membutuhkan peninjauan manual, termasuk dari hosting populer. Domain dalam daftar juga berlaku untuk subdomainnya. Daftar blokir selalu didahulukan.</CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          {([
+            ["external_trusted_domains", "Hosting yang dikenal", "Label hosting membantu pemeriksaan teknis dan tidak menyetujui isi secara otomatis."],
+            ["external_blocked_domains", "Domain yang diblokir", "Pembaca tidak dapat memuat sumber dari domain ini, termasuk sumber yang sebelumnya disetujui."],
+            ["external_shortener_domains", "Pemendek tautan yang ditolak", "Tolak URL pendek agar tujuan sumber tetap dapat diperiksa dengan jelas."],
+          ] as const).map(([key, title, description]) => <div className="space-y-1.5" key={key}>
+            <Label htmlFor={key}>{title}</Label>
+            <textarea id={key} className="min-h-28 w-full rounded-md border bg-background p-3 font-mono text-sm" value={form[key].join("\n")}
+              onChange={(event) => setDraft((previous) => ({ ...(previous ?? saved), [key]: event.target.value.split("\n") }))} />
+            <p className="text-xs text-muted-foreground">{description} Satu domain per baris tanpa https:// atau wildcard.</p>
+          </div>)}
+          <label className="flex items-start gap-3 rounded-lg border p-3 text-sm">
+            <input type="checkbox" className="mt-1 size-4" checked={form.external_allow_custom_domains}
+              onChange={(event) => setDraft((previous) => ({ ...(previous ?? saved), external_allow_custom_domains: event.target.checked }))} />
+            <span>Izinkan domain publik lain untuk diajukan<p className="mt-1 text-xs text-muted-foreground">Sumber tetap diperiksa dan harus disetujui sebelum terbit. Menonaktifkan opsi ini membatasi sumber ke daftar hosting yang dikenal.</p></span>
+          </label>
         </CardContent>
       </Card>
 

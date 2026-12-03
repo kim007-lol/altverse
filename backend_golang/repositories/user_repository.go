@@ -2,6 +2,9 @@ package repositories
 
 import (
 	"aureader/backend/models"
+	"aureader/backend/pkg/accountstate"
+	"context"
+	"strings"
 
 	"gorm.io/gorm"
 )
@@ -47,13 +50,13 @@ func (r *userRepository) FindByID(id uint64) (*models.User, error) {
 
 func (r *userRepository) FindByEmail(email string) (*models.User, error) {
 	var user models.User
-	err := r.db.Where("email = ? AND deleted_at IS NULL", email).First(&user).Error
+	err := r.db.Where("LOWER(email) = LOWER(?) AND deleted_at IS NULL", strings.TrimSpace(email)).Where(accountstate.ActiveSQL("usr_users")).First(&user).Error
 	return &user, err
 }
 
 func (r *userRepository) FindByUsername(username string) (*models.User, error) {
 	var user models.User
-	err := r.db.Where("LOWER(username) = LOWER(?) AND deleted_at IS NULL", username).First(&user).Error
+	err := r.db.Where("LOWER(username) = LOWER(?) AND deleted_at IS NULL", username).Where(accountstate.ActiveSQL("usr_users")).First(&user).Error
 	return &user, err
 }
 
@@ -69,7 +72,7 @@ func (r *userRepository) UpdateColumns(userID uint64, values map[string]any) err
 	if len(values) == 0 {
 		return nil
 	}
-	res := r.db.Model(&models.User{}).Where("id = ?", userID).Updates(values)
+	res := r.db.Model(&models.User{}).Where("id = ? AND deleted_at IS NULL", userID).Updates(values)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -106,7 +109,11 @@ func (r *userRepository) DeductCoins(userID uint64, delta int) (bool, error) {
 
 func (r *userRepository) SoftDelete(id uint64) error {
 	return r.db.Model(&models.User{}).Where("id = ?", id).
-		Update("deleted_at", gorm.Expr("NOW()")).Error
+		Updates(map[string]any{
+			"deleted_at": gorm.Expr("NOW()"),
+			"email":      gorm.Expr("'deleted+' || id::text || '@deleted.altverse.local'"),
+			"username":   nil,
+		}).Error
 }
 
 func (r *userRepository) CreateRefreshToken(token *models.RefreshToken) error {
@@ -127,12 +134,33 @@ func (r *userRepository) DeleteAllRefreshTokens(userID uint64) error {
 	return r.db.Where("user_id = ?", userID).Delete(&models.RefreshToken{}).Error
 }
 
+// ResetAccountPassword sets a new credential and invalidates existing sessions
+// atomically. The deleted_at predicate prevents an erased account from being
+// restored by an already-open password reset flow.
+func (r *userRepository) ResetAccountPassword(ctx context.Context, userID uint64, hash string) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		result := tx.Model(&models.User{}).Where("id = ? AND deleted_at IS NULL", userID).
+			Updates(map[string]any{
+				"password": hash, "password_auth": true,
+				"token_valid_after": gorm.Expr("GREATEST(clock_timestamp(), token_valid_after + interval '1 microsecond')"),
+			})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected != 1 {
+			return gorm.ErrRecordNotFound
+		}
+		return tx.Where("user_id = ?", userID).Delete(&models.RefreshToken{}).Error
+	})
+}
+
 func (r *userRepository) FindPopularAuthors(limit int) ([]models.User, error) {
 	var users []models.User
 	// Subquery: count followers per author, then left join to filter only author-role users.
 	err := r.db.
 		Joins("LEFT JOIN (SELECT followed_id, COUNT(*) AS follower_count FROM soc_follows GROUP BY followed_id) fc ON fc.followed_id = usr_users.id").
 		Where("usr_users.role = 'author' AND usr_users.deleted_at IS NULL").
+		Where(accountstate.ActiveSQL("usr_users")).
 		Order("COALESCE(fc.follower_count, 0) DESC, usr_users.id DESC").
 		Limit(limit).
 		Find(&users).Error

@@ -401,6 +401,9 @@ type e2eSocialStub struct {
 
 func (e2eSocialStub) IsEpisodeLiked(_, _ uint64) (bool, error)  { return false, nil }
 func (e2eSocialStub) CountEpisodeLikes(_ uint64) (int64, error) { return 0, nil }
+func (e2eSocialStub) GetComments(_ uint64, _, _ int, _ uint64) ([]models.Comment, int64, error) {
+	return nil, 0, nil
+}
 
 type e2eUnlockStub struct {
 	services.UnlockService

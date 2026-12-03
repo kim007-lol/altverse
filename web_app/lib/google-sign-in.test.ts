@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
+import { en } from './i18n/en.ts';
 
 // Pola harness sama dengan payment-flow.test.ts: transpile TypeScript lalu
 // jalankan handler komponen asli tanpa DOM dan tanpa dependensi baru.
@@ -99,6 +100,15 @@ function harness(file: string, overrides: Record<string, any> = {}) {
             surfaceAlt: '#EED9C4',
           },
         }),
+    },
+    '@/lib/use-translation': {
+      useTranslation: () => ({
+        locale: 'en',
+        t: en,
+        tr: (enText: string) => enText,
+        isEn: true,
+        isId: false,
+      }),
     },
     ...overrides,
   };
@@ -273,7 +283,7 @@ test('GIS initialize memakai client_id web, popup, tanpa auto_select; renderButt
   assert.equal(options.width, 360);
 });
 
-test('credential dari callback GIS di-POST ke /api/auth/login sebagai {id_token}', async (t) => {
+test('callback GIS pada login mengirim token dengan penanda signup false', async (t) => {
   const fetchCalls: any[] = [];
   const fetchImpl = async (url: string, init: any) => {
     fetchCalls.push({ url, init });
@@ -296,7 +306,24 @@ test('credential dari callback GIS di-POST ke /api/auth/login sebagai {id_token}
   assert.equal(fetchCalls[0].init.headers['Content-Type'], 'application/json');
   assert.deepEqual(JSON.parse(fetchCalls[0].init.body), {
     id_token: 'google-jwt-abc',
+    signup: false,
   });
+});
+
+test('callback GIS lama tidak dapat mendaftar setelah persetujuan dibatalkan', async (t) => {
+  let requests = 0;
+  const { gis } = installBrowser('load', async () => {
+    requests++;
+    return okResponse({ id: 7, role: 'reader' });
+  });
+  t.after(cleanupBrowser);
+  const h = harness(componentFile);
+  attachRefs(h.render({ config: WEB_CONFIG, variant: 'signup', signupConsent: true }));
+  await h.mountEffects();
+  h.render({ config: WEB_CONFIG, variant: 'signup', signupConsent: false });
+  gis.initializeCalls[0].callback({ credential: 'jwt-revoked-consent' });
+  await tick();
+  assert.equal(requests, 0);
 });
 
 test('sukses reader: setUser, setActiveMode, toast, dan redirect ke /', async (t) => {
@@ -312,7 +339,7 @@ test('sukses reader: setUser, setActiveMode, toast, dan redirect ke /', async (t
   assert.deepEqual(h.authCalls.setActiveMode, ['reader']);
   assert.deepEqual(h.routerCalls, ['/']);
   assert.equal(h.toasts.success.length, 1);
-  assert.ok(h.toasts.success[0].includes('Selamat datang kembali, Zeta!'));
+  assert.ok(h.toasts.success[0].includes('Welcome back, Zeta!'));
   assert.equal(h.toasts.error.length, 0);
 });
 
@@ -372,7 +399,7 @@ test('403 tanpa pesan backend: fallback tetap menyuruh login password dulu', asy
   assert.equal(h.toasts.error.length, 1);
   assert.ok(
     h.toasts.error[0].includes(
-      'masuk dengan email dan kata sandi terlebih dahulu',
+      'sign in with your email and password first',
     ),
   );
 });
@@ -390,8 +417,8 @@ test('gagal jaringan: pesan retry generik, tanpa redirect', async (t) => {
   await tick();
   assert.deepEqual(h.routerCalls, []);
   assert.equal(h.toasts.error.length, 1);
-  assert.ok(h.toasts.error[0].includes('Gagal menghubungi server autentikasi'));
-  assert.ok(h.toasts.error[0].includes('coba lagi'));
+  assert.ok(h.toasts.error[0].includes('Could not reach the authentication server'));
+  assert.ok(h.toasts.error[0].includes('try again'));
 });
 
 test('5xx tanpa pesan: pesan retry generik server', async (t) => {
@@ -409,7 +436,7 @@ test('5xx tanpa pesan: pesan retry generik server', async (t) => {
   await tick();
   assert.deepEqual(h.routerCalls, []);
   assert.deepEqual(h.toasts.error, [
-    'Server sedang bermasalah. Coba lagi beberapa saat.',
+    'Server is experiencing issues. Please try again shortly.',
   ]);
 });
 
@@ -500,21 +527,21 @@ test('skrip gagal dimuat: state error tanpa throw, login password tetap ada, ret
   attachRefs(h.render({ config: WEB_CONFIG }));
   await h.mountEffects();
   const tree = h.render({ config: WEB_CONFIG });
-  assert.ok(text(tree).includes('Gagal memuat login Google'));
+  assert.ok(text(tree).includes('Failed to load Google sign-in'));
   assert.ok(
-    text(tree).includes('Login dengan email dan password tetap bisa dipakai'),
+    text(tree).includes('Email and password sign-in remains available'),
   );
   assert.equal(fetchCalls.length, 0);
   assert.equal(gis.initializeCalls.length, 0);
   // Retry: jaringan pulih, skrip berhasil dimuat, tombol GIS muncul.
   state.behavior = 'load';
-  button(tree, 'Coba lagi').onClick();
+  button(tree, 'Try again').onClick();
   await tick();
   assert.equal(appended.length, 2);
   assert.equal(gis.initializeCalls.length, 1);
   assert.equal(gis.renderButtonCalls.length, 1);
   const readyTree = h.render({ config: WEB_CONFIG });
-  assert.ok(!text(readyTree).includes('Gagal memuat login Google'));
+  assert.ok(!text(readyTree).includes('Failed to load Google sign-in'));
 });
 
 test('popup dibatalkan (credential kosong): kembali idle tanpa error dan tanpa fetch', async (t) => {
@@ -535,8 +562,8 @@ test('popup dibatalkan (credential kosong): kembali idle tanpa error dan tanpa f
   assert.equal(h.toasts.error.length, 0);
   assert.equal(h.routerCalls.length, 0);
   const tree = h.render({ config: WEB_CONFIG });
-  assert.ok(!text(tree).includes('Gagal'));
-  assert.ok(!text(tree).includes('Memproses'));
+  assert.ok(!text(tree).includes('Failed'));
+  assert.ok(!text(tree).includes('Processing'));
 });
 
 test('double submit: dua callback saat exchange berjalan hanya menghasilkan satu fetch', async (t) => {
@@ -555,7 +582,7 @@ test('double submit: dua callback saat exchange berjalan hanya menghasilkan satu
   callback({ credential: 'jwt-double' });
   callback({ credential: 'jwt-double' });
   const busyTree = h.render({ config: WEB_CONFIG });
-  assert.ok(text(busyTree).includes('Memproses login Google...'));
+  assert.ok(text(busyTree).includes('Processing Google sign-in...'));
   pending.resolve(okResponse({ id: 3, role: 'reader', name: 'Tiga' }));
   await tick();
   assert.equal(count, 1);
@@ -630,6 +657,7 @@ test('variant signup: renderButton memakai signup_with; akun baru reader ke /onb
     h.render({
       config: WEB_CONFIG,
       variant: 'signup',
+      signupConsent: true,
       preferredRole: 'reader',
     }),
   );
@@ -641,7 +669,7 @@ test('variant signup: renderButton memakai signup_with; akun baru reader ke /onb
   assert.deepEqual(h.authCalls.setActiveMode, ['reader']);
   assert.deepEqual(h.routerCalls, ['/onboarding']);
   assert.equal(h.refreshCalls.length, 1);
-  assert.ok(h.toasts.success[0].includes('Akun Google berhasil dibuat'));
+  assert.ok(h.toasts.success[0].includes('Google account created'));
 });
 
 test('register Google sebagai author (new_account: true): panggil /api/auth/switch-role lalu ke /onboarding', async (t) => {
@@ -672,6 +700,7 @@ test('register Google sebagai author (new_account: true): panggil /api/auth/swit
     h.render({
       config: WEB_CONFIG,
       variant: 'signup',
+      signupConsent: true,
       preferredRole: 'author',
     }),
   );
@@ -680,6 +709,12 @@ test('register Google sebagai author (new_account: true): panggil /api/auth/swit
   await tick();
   assert.equal(fetchCalls.length, 2);
   assert.equal(fetchCalls[0].url, '/api/auth/login');
+  assert.deepEqual(JSON.parse(fetchCalls[0].init.body), {
+    id_token: 'jwt-new-author',
+    signup: true,
+    tos_accepted: true,
+    age_confirmed: true,
+  });
   assert.equal(fetchCalls[1].url, '/api/auth/switch-role');
   assert.deepEqual(JSON.parse(fetchCalls[1].init.body), { role: 'author' });
   assert.deepEqual(h.authCalls.setUser, [promotedUser]);
@@ -701,6 +736,7 @@ test('akun Google lama (new_account: false) lewat halaman /register: tidak memak
     h.render({
       config: WEB_CONFIG,
       variant: 'signup',
+      signupConsent: true,
       preferredRole: 'author',
     }),
   );
@@ -725,6 +761,8 @@ test('?next= valid dipakai untuk redirect dan open redirect berbahaya ditolak', 
   assert.equal(resolveSafeNextPath('//evil.com'), null);
   assert.equal(resolveSafeNextPath('https://evil.com/phish'), null);
   assert.equal(resolveSafeNextPath('/login'), null);
+  assert.equal(resolveSafeNextPath('/login/?tab=1'), null);
+  assert.equal(resolveSafeNextPath('/api'), null);
   assert.equal(resolveSafeNextPath('/register?foo=1'), null);
 
   attachRefs(
@@ -789,4 +827,36 @@ test('mode link mem-POST ke /api/proxy/auth/google/link tanpa redirect auth dan 
   assert.deepEqual(h.routerCalls, []);
   assert.deepEqual(h.authCalls.setUser, []);
   assert.equal(h.toasts.success.length, 1);
+});
+
+test('login Google 403 signup_required menampilkan tombol CTA ke /register sambil mempertahankan ?next=', async (t) => {
+  const { gis } = installBrowser('load', async () => ({
+    ok: false,
+    status: 403,
+    json: async () => ({
+      success: false,
+      code: 'signup_required',
+      message: 'This Google account is not registered yet. Please create an account on the sign-up page.',
+    }),
+  }));
+  t.after(cleanupBrowser);
+  const h = harness(componentFile);
+  attachRefs(h.render({ config: WEB_CONFIG, variant: 'signin', nextPath: '/series/99' }));
+  await h.mountEffects();
+  gis.initializeCalls[0].callback({ credential: 'jwt-unregistered' });
+  await tick();
+  const tree = h.render({ config: WEB_CONFIG, variant: 'signin', nextPath: '/series/99' });
+  const cta = button(tree, en.auth.googleGoToSignupCta);
+  cta.onClick();
+  assert.deepEqual(h.routerCalls, ['/register?next=%2Fseries%2F99']);
+});
+
+test('/register menampilkan gerbang daftar Google sebelum persetujuan dicentang', () => {
+  const registerSource = readFileSync(
+    new URL('../app/register/page.tsx', import.meta.url),
+    'utf8',
+  );
+  assert.ok(registerSource.includes('resolveWebClientId(googleConfig)'));
+  assert.ok(registerSource.includes('googleConsentGateBtn'));
+  assert.ok(registerSource.includes('googleConsentGateHint'));
 });

@@ -8,6 +8,7 @@ import (
 
 	"aureader/backend/controllers"
 	"aureader/backend/helper"
+	"aureader/backend/pkg/r2"
 	"aureader/backend/services"
 
 	"github.com/gin-gonic/gin"
@@ -15,8 +16,10 @@ import (
 )
 
 type ContentController struct {
-	db       *gorm.DB
-	notifSvc services.NotificationService
+	db                    *gorm.DB
+	notifSvc              services.NotificationService
+	storage               *r2.Client
+	masterlistInvalidator func(seriesID uint64)
 }
 
 func NewContentController(db *gorm.DB, notif ...services.NotificationService) *ContentController {
@@ -25,6 +28,17 @@ func NewContentController(db *gorm.DB, notif ...services.NotificationService) *C
 		ns = notif[0]
 	}
 	return &ContentController{db: db, notifSvc: ns}
+}
+
+// WithStorage attaches an optional R2 client for hard-deleting content media assets.
+func (h *ContentController) WithStorage(storage *r2.Client) *ContentController {
+	h.storage = storage
+	return h
+}
+
+// SetMasterlistInvalidator attaches a cache invalidator for deleted series/episodes.
+func (h *ContentController) SetMasterlistInvalidator(fn func(seriesID uint64)) {
+	h.masterlistInvalidator = fn
 }
 
 // ListSeries returns all series for admin review with author info.
@@ -221,4 +235,70 @@ func (h *ContentController) GetSeriesDetail(c *gin.Context) {
 		"series":   series,
 		"episodes": episodes,
 	})
+}
+
+// DeleteSeries permanently removes a series, all child episodes, and unreferenced R2 objects.
+func (h *ContentController) DeleteSeries(c *gin.Context) {
+	seriesID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || seriesID == 0 {
+		helper.BadRequest(c, "ID series tidak valid.", nil)
+		return
+	}
+
+	var body struct {
+		Confirmation string `json:"confirmation" binding:"required"`
+		Reason       string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		helper.UnprocessableEntity(c, err)
+		return
+	}
+	if !services.ParseAdminDeleteConfirmation(body.Confirmation) {
+		helper.BadRequest(c, "Ketik HAPUS atau DELETE untuk mengonfirmasi penghapusan permanen.", nil)
+		return
+	}
+
+	res, err := services.AdminDeleteSeries(c.Request.Context(), h.db, seriesID, body.Confirmation, services.AdminDeleteOptions{
+		Storage:              h.storage,
+		InvalidateMasterlist: h.masterlistInvalidator,
+	})
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+
+	helper.OK(c, "Series permanently deleted", res)
+}
+
+// DeleteEpisode permanently removes a single episode, updates parent totals, and cleans R2 objects.
+func (h *ContentController) DeleteEpisode(c *gin.Context) {
+	episodeID, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil || episodeID == 0 {
+		helper.BadRequest(c, "ID episode tidak valid.", nil)
+		return
+	}
+
+	var body struct {
+		Confirmation string `json:"confirmation" binding:"required"`
+		Reason       string `json:"reason"`
+	}
+	if err := c.ShouldBindJSON(&body); err != nil {
+		helper.UnprocessableEntity(c, err)
+		return
+	}
+	if !services.ParseAdminDeleteConfirmation(body.Confirmation) {
+		helper.BadRequest(c, "Ketik HAPUS atau DELETE untuk mengonfirmasi penghapusan permanen.", nil)
+		return
+	}
+
+	res, err := services.AdminDeleteEpisode(c.Request.Context(), h.db, episodeID, body.Confirmation, services.AdminDeleteOptions{
+		Storage:              h.storage,
+		InvalidateMasterlist: h.masterlistInvalidator,
+	})
+	if err != nil {
+		controllers.HandleErr(c, err)
+		return
+	}
+
+	helper.OK(c, "Episode permanently deleted", res)
 }

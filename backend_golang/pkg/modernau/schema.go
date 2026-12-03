@@ -46,6 +46,7 @@ const (
 	// gagal menyimpan karena ditolak IsKnownSceneType. Sekarang dilengkapi.
 	SceneNoteUnlock = "note_unlock"
 	SceneBlackout   = "blackout"
+	SceneMail       = "mail"
 )
 
 // SceneTypes adalah daftar lengkap tipe adegan yang sah. Urutannya dipakai
@@ -70,6 +71,29 @@ var SceneTypes = []string{
 	SceneYouTube,
 	SceneShopee,
 	SceneNoteUnlock,
+	SceneBlackout,
+	SceneMail,
+}
+
+// AuthorSceneTypes are the canonical scene types offered by current author
+// studios. SceneTypes above also accepts legacy aliases for existing stories.
+var AuthorSceneTypes = []string{
+	SceneChat,
+	SceneChoice,
+	SceneSendPhoto,
+	SceneCall,
+	SceneFaceTime,
+	ScenePostOnX,
+	SceneWriteNote,
+	SceneNoteUnlock,
+	SceneOpenInstagram,
+	SceneMail,
+	ScenePhoto,
+	SceneNarrative,
+	SceneEnding,
+	SceneYouTube,
+	SceneShopee,
+	SceneBank,
 	SceneBlackout,
 }
 
@@ -106,6 +130,8 @@ var KnownApps = map[string]string{
 	"bank":      "Bank / E-Wallet",
 	"facetime":  "FaceTime",
 	"wallet":    "Dompet",
+	"voice":     "Voice Memos",
+	"journal":   "Journal",
 }
 
 // Atmosphere mendefinisikan suasana dan efek suara sebelum adegan dimulai.
@@ -184,9 +210,10 @@ type Characters struct {
 
 // Line adalah satu pesan dalam adegan.
 type Line struct {
-	Text   string   `json:"text"`
-	Sender string   `json:"sender"`
-	Drafts []string `json:"drafts,omitempty"` // pesan ketik-hapus sebelum pesan terkirim
+	Text     string   `json:"text"`
+	Sender   string   `json:"sender"`
+	Drafts   []string `json:"drafts,omitempty"` // pesan ketik-hapus sebelum pesan terkirim
+	MediaURL string   `json:"media_url,omitempty"`
 }
 
 // Choice adalah satu cabang pilihan pembaca. Point disediakan untuk penentuan
@@ -213,6 +240,7 @@ type Scene struct {
 	Photo      string      `json:"photo,omitempty"`
 	Avatar     string      `json:"avatar,omitempty"`
 	AudioURL   string      `json:"audio_url,omitempty"`
+	VideoURL   string      `json:"video_url,omitempty"`
 	ImageURL   string      `json:"image_url,omitempty"`
 	Transcript string      `json:"transcript,omitempty"`
 	TitleText  string      `json:"title_text,omitempty"`
@@ -231,9 +259,9 @@ type Scene struct {
 
 // Ending adalah satu akhir cerita.
 type Ending struct {
-	Title   string     `json:"title,omitempty"`
-	Summary string     `json:"summary,omitempty"`
-	Lines   [][]string `json:"lines,omitempty"`
+	Title   string `json:"title,omitempty"`
+	Summary string `json:"summary,omitempty"`
+	Lines   []any  `json:"lines,omitempty"`
 }
 
 // Flow adalah mesin alur. Start menunjuk id adegan pertama.
@@ -503,6 +531,7 @@ func MinuteToClock(minute int) string {
 // IsKnownSceneType melaporkan apakah tipe adegan didukung. String kosong
 // dianggap sah karena dokumen lama sering tidak mengisi tipe.
 func IsKnownSceneType(t string) bool {
+	t = CanonicalSceneType(t)
 	if strings.TrimSpace(t) == "" {
 		return true
 	}

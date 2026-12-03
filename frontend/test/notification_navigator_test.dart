@@ -121,12 +121,23 @@ void main() {
     expect(popup, isNotNull);
     expect(popup!.serverId, 99);
     expect(popup.type, 'new_follower');
-    expect(popup.title, 'Rina mulai mengikuti kamu!');
+    expect(popup.title, 'Rina started following you!');
     expect(popup.data['follower_id'], 10);
     expect(provider.unreadCount, 1);
   });
 
   test('ClassicFase6Logic.sanitizeText strips em dash characters', () {
     expect(ClassicFase6Logic.sanitizeText('Teks \u2014 bersih'), 'Teks - bersih');
+  });
+
+  test('foreground push catch-up and repeated realtime frames do not count the same alert twice', () {
+    final provider = NotificationProvider();
+    addTearDown(provider.dispose);
+    const frame = '{"type":"notification","data":{"id":99,"type":"new_follower","title":"Fixture","data":{"follower_id":10}}}';
+    provider.handleWebSocketMessageForTest(frame);
+    provider.dismissPopup();
+    provider.handleWebSocketMessageForTest(frame);
+    expect(provider.unreadCount, 1);
+    expect(provider.activePopup, isNull);
   });
 }

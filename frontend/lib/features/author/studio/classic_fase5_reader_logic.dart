@@ -57,6 +57,13 @@ int clampCarouselIndex(int index, int total) {
   return index.clamp(0, total - 1);
 }
 
+/// A shared panel URL is itself a valid resume point on a fresh device.
+bool shouldRestoreClassicPosition({
+  required bool hasSavedState,
+  required bool hasPanelTarget,
+}) =>
+    hasSavedState || hasPanelTarget;
+
 int resolveClassicCarouselStartIndex(
   List<dynamic> pages, {
   String? panelUid,

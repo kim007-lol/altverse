@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../../core/theme/badge_visuals.dart';
@@ -27,24 +28,38 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
       _isLoading = true;
       _error = null;
     });
+    final s = AppStrings.current;
 
     try {
-      final response = await ApiService.get(ApiEndpoints.gamificationDailyStatus);
-      if (response.success && mounted) {
+      final response = await ApiService.get(ApiEndpoints.gamificationDailyStatus, forceRefresh: true);
+      if (response.success && response.payload is Map<String, dynamic> &&
+          response.payload['level'] is num && response.payload['total_xp'] is num &&
+          response.payload['xp_in_level'] is num && response.payload['xp_needed'] is num && mounted) {
         setState(() {
           _data = response.payload is Map<String, dynamic> ? response.payload : null;
           _isLoading = false;
         });
       } else if (mounted) {
         setState(() {
-          _error = userMessage(response, fallback: 'Gagal memuat status gamifikasi. Coba lagi ya.');
+          _error = response.success
+              ? s.tr(
+                  'Unable to load gamification status. Please try again.',
+                  'Status gamifikasi belum dapat dimuat. Coba lagi ya.',
+                )
+              : userMessage(
+                  response,
+                  fallback: s.tr(
+                    'Failed to load gamification status. Please try again.',
+                    'Gagal memuat status gamifikasi. Coba lagi ya.',
+                  ),
+                );
           _isLoading = false;
         });
       }
     } catch (e) {
       if (mounted) {
         setState(() {
-          _error = 'Terjadi kesalahan: $e';
+          _error = s.tr('An error occurred: $e', 'Terjadi kesalahan: $e');
           _isLoading = false;
         });
       }
@@ -54,16 +69,17 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('XP & Gamification',),
+        title: Text(s.gamificationDashboardTitle),
         centerTitle: false,
       ),
       body: _isLoading
           ? const Center(child: CircularProgressIndicator())
           : _error != null
-              ? _buildErrorState()
+              ? _buildErrorState(s)
               : RefreshIndicator(
                   onRefresh: _fetchDailyStatus,
                   child: SingleChildScrollView(
@@ -72,11 +88,15 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        _buildLevelCard(theme),
+                        _buildLevelCard(theme, s),
                         const SizedBox(height: 24),
-                        _buildSectionTitle(theme, 'Daily XP Caps', Icons.track_changes_rounded),
+                        _buildSectionTitle(
+                          theme,
+                          s.tr('Daily XP Caps', 'Batas XP Harian'),
+                          Icons.track_changes_rounded,
+                        ),
                         const SizedBox(height: 12),
-                        _buildDailyCapsList(theme),
+                        _buildDailyCapsList(theme, s),
                       ],
                     ),
                   ),
@@ -84,25 +104,25 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
     );
   }
 
-  Widget _buildErrorState() {
+  Widget _buildErrorState(AppStrings s) {
     return Center(
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Icon(Icons.error_outline, size: 48, color: Colors.red[300]),
           const SizedBox(height: 16),
-          Text(_error ?? 'Unknown error', textAlign: TextAlign.center),
+          Text(_error ?? s.genericErrorMessage, textAlign: TextAlign.center),
           const SizedBox(height: 16),
           ElevatedButton(
             onPressed: _fetchDailyStatus,
-            child: const Text('Coba Lagi'),
+            child: Text(s.retry),
           ),
         ],
       ),
     );
   }
 
-  Widget _buildLevelCard(ThemeData theme) {
+  Widget _buildLevelCard(ThemeData theme, AppStrings s) {
     final level = _data?['level'] ?? 0;
     final totalXp = _data?['total_xp'] ?? 0;
     final xpInLevel = _data?['xp_in_level'] ?? 0;
@@ -134,9 +154,9 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
               Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'Reader Level',
-                    style: TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600),
+                  Text(
+                    s.tr('Reader Level', 'Level Pembaca'),
+                    style: const TextStyle(color: Colors.white70, fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                   Text(
                     'Level $level',
@@ -168,7 +188,7 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                'Progress to Level ${level + 1}',
+                s.tr('Progress to Level ${level + 1}', 'Progres ke Level ${level + 1}'),
                 style: const TextStyle(color: Colors.white, fontSize: 12, fontWeight: FontWeight.w600),
               ),
               Text(
@@ -205,7 +225,7 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
     );
   }
 
-  Widget _buildDailyCapsList(ThemeData theme) {
+  Widget _buildDailyCapsList(ThemeData theme, AppStrings s) {
     final dailyProgress = (_data?['daily_progress'] as List?) ?? [];
     final totalEarned = _data?['total_earned_today'] ?? 0;
     final totalMax = _data?['total_max_today'] ?? 0;
@@ -224,7 +244,7 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
               Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text('Total XP Hari Ini', style: TextStyle(fontWeight: FontWeight.bold)),
+                  Text(s.tr('Total XP Today', 'Total XP Hari Ini'), style: const TextStyle(fontWeight: FontWeight.bold)),
                   Text(
                     '$totalEarned / $totalMax XP',
                     style: TextStyle(fontWeight: FontWeight.bold, color: theme.primaryColor),
@@ -245,12 +265,12 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
           ),
         ),
         const SizedBox(height: 16),
-        ...dailyProgress.map((item) => _buildCapItem(item, theme)),
+        ...dailyProgress.map((item) => _buildCapItem(item, theme, s)),
       ],
     );
   }
 
-  Widget _buildCapItem(dynamic item, ThemeData theme) {
+  Widget _buildCapItem(dynamic item, ThemeData theme, AppStrings s) {
     final label = item['label'] ?? '';
     final visual = xpSourceVisual(item['source']?.toString());
     final earned = item['xp_earned'] ?? 0;
@@ -299,9 +319,9 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
                     color: Colors.green.withAlpha(20),
                     borderRadius: BorderRadius.circular(10),
                   ),
-                  child: const Text(
-                    'MAX',
-                    style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 10),
+                  child: Text(
+                    s.tr('MAX', 'MAKS'),
+                    style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold, fontSize: 10),
                   ),
                 ),
             ],
@@ -311,7 +331,7 @@ class _GamificationDashboardScreenState extends State<GamificationDashboardScree
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
               Text(
-                '$actions / $maxActions actions',
+                s.tr('$actions / $maxActions actions', '$actions / $maxActions aksi'),
                 style: TextStyle(color: Colors.grey[600], fontSize: 12),
               ),
               Text(

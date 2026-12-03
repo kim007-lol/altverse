@@ -1,0 +1,264 @@
+{
+  "format_version": 2,
+  "meta_extension": {
+    "editor": "cross-platform",
+    "preserved": true
+  },
+  "phone": {
+    "format_version": 2,
+    "meta": {
+      "id": "shared-fixture",
+      "title": "Midnight choices"
+    },
+    "device": {
+      "owner": "Mira",
+      "name": "Mira Phone",
+      "start_minute": 0,
+      "start_date": "2026-11-17",
+      "passcode": "1700",
+      "passcode_clue": "Departure time",
+      "appearance": "dark",
+      "chat_app": "imessage",
+      "allow_reader_name": false,
+      "home_screen": {
+        "apps": [
+          "chat",
+          "mail",
+          "notes",
+          "voice",
+          "journal"
+        ],
+        "dock": [
+          "phone",
+          "browser"
+        ],
+        "hidden": [
+          "instagram"
+        ],
+        "widgets": [
+          "weather"
+        ]
+      },
+      "wallpapers": [
+        "https://example.com/wallpaper.png"
+      ]
+    },
+    "characters": {
+      "owner": {
+        "id": "mira",
+        "name": "Mira",
+        "role": "owner"
+      },
+      "companion": {
+        "id": "leo",
+        "name": "Leo",
+        "role": "companion"
+      },
+      "people": [
+        {
+          "id": "nia",
+          "name": "Nia",
+          "role": "person"
+        }
+      ],
+      "display": {
+        "mira": "Mira",
+        "leo": "Leo"
+      },
+      "groups": {}
+    },
+    "app_status": {
+      "notes": "active",
+      "instagram": "hidden",
+      "mail": "locked"
+    },
+    "apps": {
+      "chat": {
+        "app": "imessage",
+        "conversations": {
+          "leo": [
+            {
+              "sender": "leo",
+              "text": "An older message",
+              "delay_ms": 20,
+              "attachment": {
+                "future": true
+              }
+            }
+          ]
+        }
+      },
+      "mail": {
+        "messages": [
+          {
+            "id": "mail1",
+            "from": "leo@example.com",
+            "subject": "Before departure",
+            "body": "Meet at the station"
+          }
+        ]
+      },
+      "notes": [
+        {
+          "id": "note1",
+          "title": "Departure",
+          "body": "Remember the tickets"
+        }
+      ],
+      "photos": {
+        "sections": [
+          {
+            "id": "trip",
+            "items": [
+              {
+                "url": "https://example.com/train.png",
+                "caption": "Platform"
+              }
+            ]
+          }
+        ]
+      },
+      "social": {
+        "self": "Mira",
+        "posts": [
+          {
+            "id": "post1",
+            "text": "On the way"
+          }
+        ]
+      },
+      "instagram": {
+        "posts": [
+          {
+            "id": "ig1",
+            "caption": "Station",
+            "image_url": "https://example.com/station.png"
+          }
+        ]
+      },
+      "voice": {
+        "memos": [
+          {
+            "id": "memo1",
+            "title": "Reminder",
+            "audio_url": "https://example.com/memo.mp3",
+            "transcript": "Bring tickets",
+            "duration": 3
+          }
+        ]
+      },
+      "journal": {
+        "entries": [
+          {
+            "id": "journal1",
+            "title": "Trip",
+            "body": "Today we leave"
+          }
+        ]
+      },
+      "weather": {
+        "temperature": 22,
+        "humidity": 40
+      },
+      "future_app": {
+        "opaque": [
+          {
+            "custom": true
+          }
+        ]
+      }
+    },
+    "future_device": {
+      "retain": false
+    }
+  },
+  "script": {
+    "format_version": 2,
+    "flow": {
+      "start": "opening",
+      "scenes": [
+        {
+          "id": "opening",
+          "type": "chat",
+          "contact": "leo",
+          "app": "imessage",
+          "messages": [
+            {
+              "id": "m1",
+              "sender": "leo",
+              "text": "Ready?",
+              "delay_ms": 80,
+              "drafts": [
+                "Are you"
+              ],
+              "media_url": "https://example.com/ticket.png"
+            },
+            {
+              "id": "m2",
+              "sender": "me",
+              "text": "Almost",
+              "future_line": {
+                "retain": true
+              }
+            }
+          ],
+          "next": "decision"
+        },
+        {
+          "id": "decision",
+          "type": "choice",
+          "choices": [
+            {
+              "text": "Read the message",
+              "to": "mail",
+              "point": 1,
+              "responses": [
+                {
+                  "sender": "me",
+                  "text": "Checking now",
+                  "delay_ms": 90
+                }
+              ]
+            },
+            {
+              "text": "Leave now",
+              "to": "happy",
+              "point": 2,
+              "responses": []
+            }
+          ]
+        },
+        {
+          "id": "mail",
+          "type": "mail",
+          "action": "receive",
+          "mail_id": "mail1",
+          "next": "happy"
+        }
+      ],
+      "endings": {
+        "happy": {
+          "title": "At the station",
+          "summary": "Together",
+          "lines": [
+            {
+              "sender": "leo",
+              "text": "You made it"
+            }
+          ],
+          "presentation": "notes",
+          "target": "note1"
+        }
+      },
+      "single_ending": true,
+      "ending_threshold": 1,
+      "ending_presentation": "notes"
+    },
+    "future_script": {
+      "retain": [
+        "a",
+        "b"
+      ]
+    }
+  }
+}

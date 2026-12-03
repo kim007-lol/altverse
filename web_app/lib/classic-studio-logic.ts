@@ -6,10 +6,15 @@ import {
   rewriteMediaForSameOriginCapture,
   type ClassicAspectRatio,
 } from "./classic-render-engine.ts";
+import type { ClassicEmojiStyle } from "./classic-emoji.ts";
+
+export type ClassicCharacterGender = "female" | "male" | "unspecified";
+export type ClassicCharacterTheme = "auto" | "light" | "dark";
 
 export interface ClassicCastMember {
   char_key: string;
   display_name: string;
+  full_name?: string;
   handle?: string;
   avatar_url?: string;
   avatar_color?: string;
@@ -17,6 +22,9 @@ export interface ClassicCastMember {
   role_color?: string;
   role_tag?: string;
   is_protagonist?: boolean;
+  gender?: ClassicCharacterGender;
+  default_theme?: ClassicCharacterTheme;
+  contact_aliases?: Record<string, string>;
 }
 
 export interface ClassicStatusBarConfig {
@@ -36,18 +44,30 @@ export const STATUS_BAR_PRESETS: Record<
 > = {
   pagi_0941: { time: "09:41", network: "5G", battery: 100, carrier: "" },
   malam_2115: { time: "21:15", network: "Wi-Fi", battery: 78, carrier: "" },
-  tengah_malam_2359: { time: "23:59", network: "LTE", battery: 34, carrier: "" },
-  lowbat_07: { time: "01:42", network: "5G", battery: 7, carrier: "Hemat Daya" },
+  tengah_malam_2359: {
+    time: "23:59",
+    network: "LTE",
+    battery: 34,
+    carrier: "",
+  },
+  lowbat_07: {
+    time: "01:42",
+    network: "5G",
+    battery: 7,
+    carrier: "Hemat Daya",
+  },
 };
 
 export type ClassicChatBubbleKind =
-  | "text"
-  | "photo"
-  | "voice"
-  | "typing"
-  | "separator"
-  | "call_pill"
-  | "unsent";
+  "text" | "photo" | "voice" | "typing" | "separator" | "call_pill" | "unsent";
+
+export interface ClassicStoryReplyRef {
+  platform: "ig_story" | "wa_status";
+  authorName: string;
+  caption?: string;
+  imageUrl?: string;
+  bgPreset?: string;
+}
 
 export interface ClassicChatMessage {
   id: string;
@@ -58,17 +78,27 @@ export interface ClassicChatMessage {
   time?: string;
   isMe: boolean;
   bubbleColor?: "auto" | "blue" | "green" | "gray";
-  status?: "sent" | "delivered" | "read";
+  status?: "sending" | "sent" | "delivered" | "read";
   edited?: boolean;
   photos?: string[];
   voiceDuration?: string;
   replyToSender?: string;
   replyToText?: string;
+  storyReply?: ClassicStoryReplyRef;
   reaction?: string;
 }
 
+export type ClassicChatHeaderStyle = "glass" | "classic";
+export type ClassicChatWallpaperPreset =
+  | "default_wa"
+  | "solid"
+  | "gradient"
+  | "sunset"
+  | "custom";
+
 export interface ClassicPanelDocJson {
   contactId?: string;
+  contactName?: string;
   groupName?: string;
   isGroup?: boolean;
   messageArea?: "imessage" | "sms";
@@ -77,8 +107,33 @@ export interface ClassicPanelDocJson {
   participantNameOverrides?: Record<string, string>;
   statusBar?: ClassicStatusBarConfig;
   watermarkText?: string;
+  showWatermark?: boolean;
+  headerStyle?: ClassicChatHeaderStyle;
+  wallpaperPreset?: ClassicChatWallpaperPreset | string;
+  wallpaperUrl?: string;
+  meBubbleColor?: string;
+  fontScale?: number;
+  emojiStyle?: ClassicEmojiStyle;
   messages?: ClassicChatMessage[];
   [key: string]: unknown;
+}
+
+export const CLASSIC_FONT_SCALE_MIN = 0.8;
+export const CLASSIC_FONT_SCALE_MAX = 1.35;
+export const CLASSIC_FONT_SCALE_DEFAULT = 1.0;
+export const CLASSIC_FONT_SCALE_STEP = 0.05;
+
+export function clampClassicFontScale(value: unknown): number {
+  if (value === null || value === undefined || value === "") {
+    return CLASSIC_FONT_SCALE_DEFAULT;
+  }
+  const num = typeof value === "number" ? value : Number(value);
+  if (!Number.isFinite(num)) return CLASSIC_FONT_SCALE_DEFAULT;
+  const clamped = Math.min(
+    CLASSIC_FONT_SCALE_MAX,
+    Math.max(CLASSIC_FONT_SCALE_MIN, num),
+  );
+  return Math.round(clamped * 100) / 100;
 }
 
 export interface ClassicPanelRecord {
@@ -116,6 +171,8 @@ export const CLASSIC_CHAT_SKIN_IDS = [
   "discord",
   "kakao",
   "creative_collage",
+  "bumble_chat",
+  "x_dm",
 ] as const;
 
 export const REACTION_CHOICES = ["❤️", "😂", "👍", "😭", "😮", "!!"] as const;
@@ -127,7 +184,7 @@ export function makeClassicUid(prefix = "uid"): string {
 export function resolvePanelParticipant(
   cast: ClassicCastMember[],
   charKey?: string,
-  overrides?: Record<string, string>
+  overrides?: Record<string, string>,
 ): ClassicCastMember {
   const cleanKey = (charKey || "").trim();
   const matched =
@@ -135,7 +192,7 @@ export function resolvePanelParticipant(
     cast.find(
       (c) =>
         cleanKey !== "" &&
-        c.display_name.toLowerCase() === cleanKey.toLowerCase()
+        c.display_name.toLowerCase() === cleanKey.toLowerCase(),
     );
 
   const override =
@@ -157,7 +214,10 @@ export function resolvePanelParticipant(
   return {
     ...matched,
     display_name: override || matched.display_name,
-    handle: (matched.handle || matched.display_name || "user").replace(/^@/, ""),
+    handle: (matched.handle || matched.display_name || "user").replace(
+      /^@/,
+      "",
+    ),
     avatar_url: rewriteMediaForSameOriginCapture(matched.avatar_url),
   };
 }
@@ -180,7 +240,7 @@ function messageSenderKey(msg: ClassicChatMessage): string {
 }
 
 export function computeGroupedBubbleShapes(
-  messages: ClassicChatMessage[]
+  messages: ClassicChatMessage[],
 ): BubbleBurstShape[] {
   return messages.map((msg, idx) => {
     const key = messageSenderKey(msg);
@@ -214,13 +274,13 @@ export function computeGroupedBubbleShapes(
 }
 
 export function cloneClassicDocJson(
-  doc: ClassicPanelDocJson
+  doc: ClassicPanelDocJson,
 ): ClassicPanelDocJson {
   return JSON.parse(JSON.stringify(doc ?? {})) as ClassicPanelDocJson;
 }
 
 export function duplicateClassicPanel(
-  panel: ClassicPanelRecord
+  panel: ClassicPanelRecord,
 ): ClassicPanelRecord {
   const safeSkin = isBannedClassicSkin(panel.skin)
     ? "imessage_glass"
@@ -228,19 +288,51 @@ export function duplicateClassicPanel(
   return {
     ...panel,
     id: undefined,
+    panel_uid: undefined,
     client_uid: makeClassicUid("dup"),
     skin: safeSkin,
+    doc_hash: undefined,
     rendered_hash: undefined,
+    rendered_doc_hash: undefined,
+    render_r2_key: undefined,
+    render_status: undefined,
+    render_width: undefined,
+    render_height: undefined,
     rendered_image_url: undefined,
     needs_rerender: true,
     doc_json: cloneClassicDocJson(panel.doc_json),
   };
 }
 
+/** Explicit members plus speakers in older documents, counted once per identity. */
+export function classicGroupMemberCount(doc: ClassicPanelDocJson): number {
+  const keys = new Set((doc.participantKeys ?? []).map(key => key.trim()).filter(Boolean));
+  const contact = doc.contactId?.trim();
+  if (contact) keys.add(contact);
+  for (const message of doc.messages ?? []) {
+    if (["separator", "call_pill"].includes(message.kind ?? "")) continue;
+    const key = message.senderId?.trim() || (message.isMe ? "me" : message.sender?.trim());
+    if (key) keys.add(key);
+  }
+  return keys.size;
+}
+
+export function advanceClassicClock(time?: string, minutes = 1): string {
+  const parts = /^(\d{1,2}):(\d{2})$/.exec(time || "");
+  if (!parts) return time || "00:00";
+  const total =
+    (Number(parts[1]) * 60 + Number(parts[2]) + minutes + 1440) % 1440;
+  return (
+    String(Math.floor(total / 60)).padStart(2, "0") +
+    ":" +
+    String(total % 60).padStart(2, "0")
+  );
+}
+
 export function splitMessagesToNewSlide(
   panel: ClassicPanelRecord,
   splitAtIndex: number,
-  options?: { carryLastContext?: boolean }
+  options?: { carryLastContext?: boolean },
 ): {
   currentUpdated: ClassicPanelRecord;
   nextSlide: ClassicPanelRecord;
@@ -250,14 +342,21 @@ export function splitMessagesToNewSlide(
     : [];
   const boundedIdx = Math.max(
     1,
-    Math.min(Math.max(1, msgs.length - 1), splitAtIndex)
+    Math.min(Math.max(1, msgs.length - 1), splitAtIndex),
   );
   const head = msgs.slice(0, boundedIdx);
   const tail = msgs.slice(boundedIdx);
 
   const carried =
     options?.carryLastContext && head.length > 0
-      ? [{ ...cloneClassicDocJson(head[head.length - 1] as unknown as ClassicPanelDocJson) as unknown as ClassicChatMessage, id: makeClassicUid("ctx") }]
+      ? [
+          {
+            ...(cloneClassicDocJson(
+              head[head.length - 1] as unknown as ClassicPanelDocJson,
+            ) as unknown as ClassicChatMessage),
+            id: makeClassicUid("ctx"),
+          },
+        ]
       : [];
 
   const clonedDoc = cloneClassicDocJson(panel.doc_json);
@@ -282,6 +381,10 @@ export function splitMessagesToNewSlide(
     needs_rerender: true,
     doc_json: {
       ...cloneClassicDocJson(clonedDoc),
+      statusBar: {
+        ...(clonedDoc.statusBar || STATUS_BAR_PRESETS.malam_2115),
+        time: advanceClassicClock(clonedDoc.statusBar?.time),
+      },
       messages: [...carried, ...tail],
     },
   };
@@ -301,7 +404,7 @@ export function parseOutlineDialogueLines(
     aspectRatio?: ClassicAspectRatio;
     defaultTime?: string;
     watermarkText?: string;
-  }
+  },
 ): ClassicPanelRecord[] {
   const safeRaw = (rawOutline || "").slice(0, CLASSIC_LIMITS.maxOutlineLen);
   const lines = safeRaw
@@ -313,7 +416,10 @@ export function parseOutlineDialogueLines(
 
   const chunkSize = Math.max(
     1,
-    Math.min(CLASSIC_LIMITS.maxMessagesPerPanel, options?.messagesPerSlide ?? 6)
+    Math.min(
+      CLASSIC_LIMITS.maxMessagesPerPanel,
+      options?.messagesPerSlide ?? 6,
+    ),
   );
   const skin = isBannedClassicSkin(options?.defaultSkin)
     ? "imessage_glass"
@@ -335,7 +441,9 @@ export function parseOutlineDialogueLines(
     }
 
     const rawSpeaker = colonMatch[1].trim().replace(/^@/, "");
-    const messageText = colonMatch[2].trim().slice(0, CLASSIC_LIMITS.maxTextLen);
+    const messageText = colonMatch[2]
+      .trim()
+      .slice(0, CLASSIC_LIMITS.maxTextLen);
     const isMe = ME_ALIASES.has(rawSpeaker.toLowerCase());
     if (isMe) {
       return {
@@ -354,13 +462,15 @@ export function parseOutlineDialogueLines(
       (c) =>
         c.display_name.toLowerCase() === rawSpeaker.toLowerCase() ||
         (c.handle || "").toLowerCase() === rawSpeaker.toLowerCase() ||
-        c.char_key.toLowerCase() === rawSpeaker.toLowerCase()
+        c.char_key.toLowerCase() === rawSpeaker.toLowerCase(),
     );
 
     return {
       id: makeClassicUid(`ol_${idx}`),
       kind: "text",
-      senderId: matched?.char_key || `ext_${rawSpeaker.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`,
+      senderId:
+        matched?.char_key ||
+        `ext_${rawSpeaker.toLowerCase().replace(/[^a-z0-9_]/g, "_")}`,
       sender: matched?.display_name || rawSpeaker,
       text: messageText,
       time: baseTime,
@@ -372,8 +482,8 @@ export function parseOutlineDialogueLines(
     new Set(
       parsed
         .filter((m) => !m.isMe && m.kind !== "separator" && m.senderId)
-        .map((m) => m.senderId as string)
-    )
+        .map((m) => m.senderId as string),
+    ),
   );
   const primaryContact = nonMeSpeakers[0] || cast[0]?.char_key || "c_lead";
   const isGroup = nonMeSpeakers.length > 1;
@@ -416,7 +526,7 @@ export function createClassicUndoHistory<T>(
   initial: T,
   maxSteps = 25,
   pastInit: T[] = [],
-  futureInit: T[] = []
+  futureInit: T[] = [],
 ): ClassicUndoHistory<T> {
   const cap = Math.max(20, maxSteps);
   return {
@@ -434,7 +544,7 @@ export function createClassicUndoHistory<T>(
         previous,
         cap,
         this.past.slice(0, -1),
-        [this.present, ...this.future].slice(0, cap)
+        [this.present, ...this.future].slice(0, cap),
       );
     },
     redo() {
@@ -444,14 +554,14 @@ export function createClassicUndoHistory<T>(
         next,
         cap,
         [...this.past, this.present].slice(-cap),
-        this.future.slice(1)
+        this.future.slice(1),
       );
     },
   };
 }
 
 export function findDirtyPanels(
-  panels: ClassicPanelRecord[]
+  panels: ClassicPanelRecord[],
 ): ClassicPanelRecord[] {
   return panels.filter((p) => {
     if (p.needs_rerender) return true;
@@ -464,13 +574,45 @@ export function findDirtyPanels(
   });
 }
 
+export function resolveContactAliasesForViewer(
+  cast: ClassicCastMember[],
+  viewerCharKey?: string,
+): Record<string, string> {
+  const viewer = (viewerCharKey || "").trim();
+  if (!viewer) return {};
+  const overrides: Record<string, string> = {};
+  for (const member of cast) {
+    const alias = member.contact_aliases?.[viewer]?.trim();
+    if (alias) {
+      overrides[member.char_key] = alias;
+    }
+  }
+  return overrides;
+}
+
 export function fromServerClassicCharacter(raw: any): ClassicCastMember {
+  let aliases: Record<string, string> = {};
+  if (raw?.contact_aliases && typeof raw.contact_aliases === "object") {
+    for (const [k, v] of Object.entries(raw.contact_aliases)) {
+      const ck = String(k).trim();
+      const cv = String(v ?? "").trim();
+      if (ck && cv) aliases[ck] = cv;
+    }
+  }
+  const rawGender = String(raw?.gender || "").toLowerCase();
+  const gender: ClassicCharacterGender =
+    rawGender === "female" || rawGender === "male" ? rawGender : "unspecified";
+  const rawTheme = String(raw?.default_theme || "").toLowerCase();
+  const defaultTheme: ClassicCharacterTheme =
+    rawTheme === "light" || rawTheme === "dark" ? rawTheme : "auto";
+
   return {
     char_key: String(raw?.char_key || raw?.id || makeClassicUid("c")),
     display_name: String(raw?.display_name || raw?.name || "Karakter"),
+    full_name: raw?.full_name ? String(raw.full_name) : "",
     handle: raw?.handle ? String(raw.handle).replace(/^@/, "") : "",
     avatar_url: rewriteMediaForSameOriginCapture(
-      raw?.avatar_r2_key || raw?.avatar_url || raw?.avatarUrl
+      raw?.avatar_r2_key || raw?.avatar_url || raw?.avatarUrl,
     ),
     avatar_color: String(raw?.avatar_color || raw?.avatarColor || "#6366F1"),
     verified_tier:
@@ -482,12 +624,15 @@ export function fromServerClassicCharacter(raw: any): ClassicCastMember {
     role_color: raw?.role_color ? String(raw.role_color) : "#38BDF8",
     role_tag: raw?.role_tag ? String(raw.role_tag) : "",
     is_protagonist: Boolean(raw?.is_protagonist),
+    gender,
+    default_theme: defaultTheme,
+    contact_aliases: aliases,
   };
 }
 
 export function fromServerClassicPanel(
   raw: any,
-  fallbackAspectRatio: ClassicAspectRatio = "4:5"
+  fallbackAspectRatio: ClassicAspectRatio = "4:5",
 ): ClassicPanelRecord {
   let docObj: ClassicPanelDocJson = {};
   if (raw?.doc_json && typeof raw.doc_json === "object") {
@@ -519,10 +664,16 @@ export function fromServerClassicPanel(
     theme: docObj.theme === "dark" || raw?.theme === "dark" ? "dark" : "light",
     aspect_ratio: normalizedRatio,
     doc_hash: raw?.doc_hash ? String(raw.doc_hash) : undefined,
-    rendered_doc_hash: raw?.rendered_doc_hash ? String(raw.rendered_doc_hash) : undefined,
-    rendered_hash: raw?.rendered_doc_hash ? String(raw.rendered_doc_hash) : undefined,
+    rendered_doc_hash: raw?.rendered_doc_hash
+      ? String(raw.rendered_doc_hash)
+      : undefined,
+    rendered_hash: raw?.rendered_doc_hash
+      ? String(raw.rendered_doc_hash)
+      : undefined,
     render_r2_key: r2Key || undefined,
-    rendered_image_url: r2Key ? rewriteMediaForSameOriginCapture(r2Key) : undefined,
+    rendered_image_url: r2Key
+      ? rewriteMediaForSameOriginCapture(r2Key)
+      : undefined,
     render_status: status,
     render_width: Number(raw?.render_width || 0),
     render_height: Number(raw?.render_height || 0),
@@ -530,14 +681,16 @@ export function fromServerClassicPanel(
     doc_json: {
       ...docObj,
       aspectRatio: normalizedRatio,
-      theme: docObj.theme === "dark" || raw?.theme === "dark" ? "dark" : "light",
+      theme:
+        docObj.theme === "dark" || raw?.theme === "dark" ? "dark" : "light",
     },
   };
 }
 
-export function buildSettingsClonePatch(
-  source: ClassicPanelRecord
-): Pick<ClassicPanelRecord, "skin" | "theme" | "aspect_ratio"> & {
+export function buildSettingsClonePatch(source: ClassicPanelRecord): Pick<
+  ClassicPanelRecord,
+  "skin" | "theme" | "aspect_ratio"
+> & {
   statusBar: ClassicStatusBarConfig;
   watermarkText: string;
 } {
@@ -549,5 +702,151 @@ export function buildSettingsClonePatch(
       ? { ...source.doc_json.statusBar }
       : { ...STATUS_BAR_PRESETS.malam_2115 },
     watermarkText: clampWatermarkText(source.doc_json?.watermarkText),
+  };
+}
+
+export interface SyncChatPanelsToPovResult {
+  panels: ClassicPanelRecord[];
+  changedPanelUids: string[];
+  changedCount: number;
+}
+
+export function syncAllChatPanelsToPov(
+  panels: ClassicPanelRecord[],
+  cast: ClassicCastMember[],
+  povCharKey: string,
+  primaryPartnerKey?: string,
+): SyncChatPanelsToPovResult {
+  const cleanPovKey = (povCharKey || "").trim();
+  const cleanPartnerKey = (primaryPartnerKey || "").trim();
+  if (!cleanPovKey || !Array.isArray(panels) || panels.length === 0) {
+    return {
+      panels: Array.isArray(panels) ? [...panels] : [],
+      changedPanelUids: [],
+      changedCount: 0,
+    };
+  }
+
+  const povChar = cast.find((c) => c.char_key === cleanPovKey);
+  const viewerAliases = resolveContactAliasesForViewer(cast, cleanPovKey);
+  const combinedAliases: Record<string, string> = { ...viewerAliases };
+  if (povChar?.contact_aliases && typeof povChar.contact_aliases === "object") {
+    for (const [targetKey, aliasVal] of Object.entries(povChar.contact_aliases)) {
+      const k = targetKey.trim();
+      const v = typeof aliasVal === "string" ? aliasVal.trim() : "";
+      if (k && v && k !== cleanPovKey) {
+        combinedAliases[k] = v;
+      }
+    }
+  }
+
+  const povThemeOverride: "light" | "dark" | null =
+    povChar?.default_theme === "light" || povChar?.default_theme === "dark"
+      ? povChar.default_theme
+      : null;
+
+  const changedPanelUids: string[] = [];
+
+  const nextPanels = panels.map((panel) => {
+    if (panel.mode !== "chat") return panel;
+
+    const currentDoc = panel.doc_json || {};
+    const nextDoc = cloneClassicDocJson(currentDoc);
+
+    // 1. Update message isMe flags based on senderId === povCharKey
+    if (Array.isArray(nextDoc.messages)) {
+      nextDoc.messages = nextDoc.messages.map((msg) => {
+        if (msg.kind === "separator" || msg.kind === "call_pill") return msg;
+        const senderId = (msg.senderId || "").trim();
+        if (!senderId) return msg;
+        const nextIsMe = senderId === cleanPovKey;
+        if (msg.isMe === nextIsMe) return msg;
+        return { ...msg, isMe: nextIsMe };
+      });
+    }
+
+    // 2. Apply POV contact aliases into participantNameOverrides
+    const aliasKeys = Object.keys(combinedAliases);
+    if (aliasKeys.length > 0) {
+      nextDoc.participantNameOverrides = {
+        ...(nextDoc.participantNameOverrides || {}),
+        ...combinedAliases,
+      };
+    }
+
+    // 3. Preserve group chats untouched; for 1:1 chats, update contactId / contactName when needed
+    if (!nextDoc.isGroup) {
+      const hasValidPartner =
+        cleanPartnerKey !== "" && cleanPartnerKey !== cleanPovKey;
+      let targetContactId = (nextDoc.contactId || "").trim();
+
+      if (hasValidPartner) {
+        targetContactId = cleanPartnerKey;
+      } else if (targetContactId === cleanPovKey || !targetContactId) {
+        const otherFromMessages = (nextDoc.messages || []).find(
+          (m) =>
+            m.kind !== "separator" &&
+            m.kind !== "call_pill" &&
+            !m.isMe &&
+            m.senderId &&
+            m.senderId.trim() !== cleanPovKey,
+        )?.senderId;
+        const otherFromCast = cast.find(
+          (c) => c.char_key !== cleanPovKey,
+        )?.char_key;
+        if (otherFromMessages) {
+          targetContactId = otherFromMessages;
+        } else if (otherFromCast) {
+          targetContactId = otherFromCast;
+        }
+      }
+
+      if (targetContactId) {
+        const contactChanged = targetContactId !== (currentDoc.contactId || "").trim();
+        nextDoc.contactId = targetContactId;
+        const resolvedContact = resolvePanelParticipant(
+          cast,
+          targetContactId,
+          nextDoc.participantNameOverrides,
+        );
+        if (
+          contactChanged ||
+          hasValidPartner ||
+          typeof currentDoc.contactName === "string"
+        ) {
+          nextDoc.contactName = resolvedContact.display_name;
+        }
+      }
+    }
+
+    // 4. Apply POV phone theme when explicitly light or dark (not auto)
+    const nextTheme: "light" | "dark" = povThemeOverride ?? panel.theme;
+    if (povThemeOverride) {
+      nextDoc.theme = povThemeOverride;
+    }
+
+    const docChanged =
+      JSON.stringify(nextDoc) !== JSON.stringify(currentDoc);
+    const themeChanged = nextTheme !== panel.theme;
+
+    if (!docChanged && !themeChanged) {
+      return panel;
+    }
+
+    const uid = panel.panel_uid || panel.client_uid;
+    if (uid) changedPanelUids.push(uid);
+
+    return {
+      ...panel,
+      theme: nextTheme,
+      needs_rerender: true,
+      doc_json: nextDoc,
+    };
+  });
+
+  return {
+    panels: nextPanels,
+    changedPanelUids,
+    changedCount: changedPanelUids.length,
   };
 }

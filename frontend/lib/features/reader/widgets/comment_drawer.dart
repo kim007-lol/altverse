@@ -1,3 +1,8 @@
+import 'package:provider/provider.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/services/auth_provider.dart';
+import '../../shared/widgets/guest_auth_prompt.dart';
+import '../../shared/widgets/report_dialog.dart';
 import 'package:flutter/material.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
@@ -12,8 +17,8 @@ class CommentDrawer extends StatefulWidget {
 
   const CommentDrawer({super.key, required this.episodeId});
 
-  static void show(BuildContext context, int episodeId) {
-    showModalBottomSheet(
+  static Future<void> show(BuildContext context, int episodeId) {
+    return showModalBottomSheet(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
@@ -71,6 +76,13 @@ class _CommentDrawerState extends State<CommentDrawer> {
   }
 
   void _startReply(Map<String, dynamic> comment) {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'reply to comments',
+      actionId: 'membalas komentar',
+    )) {
+      return;
+    }
     setState(() => _replyingTo = comment);
     _focusNode.requestFocus();
   }
@@ -80,6 +92,13 @@ class _CommentDrawerState extends State<CommentDrawer> {
   }
 
   Future<void> _postComment() async {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'post comments',
+      actionId: 'menulis komentar',
+    )) {
+      return;
+    }
     final text = _commentController.text.trim();
     if (text.isEmpty) return;
 
@@ -118,6 +137,13 @@ class _CommentDrawerState extends State<CommentDrawer> {
   }
 
   Future<void> _toggleLike(int index) async {
+    if (!requireAuthForAction(
+      context,
+      actionEn: 'like comments',
+      actionId: 'menyukai komentar',
+    )) {
+      return;
+    }
     final comment = _comments[index];
     final commentId = comment['id'];
     final isLiked = comment['is_liked'] == true;
@@ -161,6 +187,7 @@ class _CommentDrawerState extends State<CommentDrawer> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final isDark = theme.brightness == Brightness.dark;
+    final s = context.strings;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.75,
@@ -200,7 +227,10 @@ class _CommentDrawerState extends State<CommentDrawer> {
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Text(
-                          'Comments (${_comments.length})',
+                          s.tr(
+                            'Comments (${_comments.length})',
+                            'Komentar (${_comments.length})',
+                          ),
                           style: const TextStyle(
                             fontSize: 18,
                             fontWeight: FontWeight.bold,
@@ -209,14 +239,16 @@ class _CommentDrawerState extends State<CommentDrawer> {
                         DropdownButton<String>(
                           value: _sort,
                           underline: const SizedBox(),
-                          items: const [
+                          items: [
                             DropdownMenuItem(
                               value: 'top',
-                              child: Text('Top Comments'),
+                              child: Text(
+                                s.tr('Top Comments', 'Komentar Teratas'),
+                              ),
                             ),
                             DropdownMenuItem(
                               value: 'new',
-                              child: Text('Newest'),
+                              child: Text(s.tr('Newest', 'Terbaru')),
                             ),
                           ],
                           onChanged: (val) {
@@ -248,7 +280,10 @@ class _CommentDrawerState extends State<CommentDrawer> {
                             ),
                             const SizedBox(height: 12),
                             Text(
-                              'Belum ada komentar.\nJadi yang pertama berkomentar!',
+                              s.tr(
+                                'No comments yet.\nBe the first to comment!',
+                                'Belum ada komentar.\nJadi yang pertama berkomentar!',
+                              ),
                               textAlign: TextAlign.center,
                               style: TextStyle(color: Colors.grey[500]),
                             ),
@@ -264,6 +299,8 @@ class _CommentDrawerState extends State<CommentDrawer> {
                         itemBuilder: (context, i) {
                           final c = _comments[i];
                           final user = c['user'] ?? {};
+                          final accountId = context.read<AuthProvider>().user?['id'];
+                          final commentId = int.tryParse('${c['id']}');
                           final role = user['role'] ?? 'reader';
                           final avatarField = role == 'author'
                               ? 'author_avatar_url'
@@ -396,7 +433,7 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                         GestureDetector(
                                           onTap: () => _startReply(Map<String, dynamic>.from(c)),
                                           child: Text(
-                                            'Reply',
+                                            s.tr('Reply', 'Balas'),
                                             style: TextStyle(
                                               color: theme.primaryColor,
                                               fontSize: 12,
@@ -404,6 +441,16 @@ class _CommentDrawerState extends State<CommentDrawer> {
                                             ),
                                           ),
                                         ),
+                                        if (accountId != null && commentId != null &&
+                                            '${user['id']}' != '$accountId')
+                                          IconButton(
+                                            tooltip: s.tr(
+                                              'Report comment',
+                                              'Laporkan komentar',
+                                            ),
+                                            icon: const Icon(Icons.flag_outlined, size: 16),
+                                            onPressed: () => ReportDialog.show(context, targetType: 'comment', targetId: commentId),
+                                          ),
                                       ],
                                     ),
                                   ],
@@ -437,7 +484,10 @@ class _CommentDrawerState extends State<CommentDrawer> {
                             const SizedBox(width: 6),
                             Expanded(
                               child: Text(
-                                'Membalas ${_replyingTo!['user']?['name'] ?? 'komentar'}',
+                                s.tr(
+                                  'Replying to ${_replyingTo!['user']?['name'] ?? 'comment'}',
+                                  'Membalas ${_replyingTo!['user']?['name'] ?? 'komentar'}',
+                                ),
                                 style: TextStyle(fontSize: 12, color: theme.primaryColor, fontWeight: FontWeight.w500),
                                 overflow: TextOverflow.ellipsis,
                               ),
@@ -463,7 +513,9 @@ class _CommentDrawerState extends State<CommentDrawer> {
                               controller: _commentController,
                               focusNode: _focusNode,
                               decoration: InputDecoration(
-                                hintText: _replyingTo != null ? 'Tulis balasan...' : 'Tulis komentar...',
+                                hintText: _replyingTo != null
+                                    ? s.tr('Write a reply...', 'Tulis balasan...')
+                                    : s.readingWriteCommentHint,
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(24),
                                   borderSide: BorderSide.none,

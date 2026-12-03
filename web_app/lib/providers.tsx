@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "sonner";
 import { useThemeStore } from "./theme-store";
 import { useAuthStore } from "./auth-store";
+import { useLanguageStore } from "./language-store";
 
 export function AppProviders({ children }: { children: React.ReactNode }) {
   const [queryClient] = useState(
@@ -27,11 +28,19 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
   const customAccent = useThemeStore((s) => s.customAccent);
   const tokens = useThemeStore((s) => s.tokens);
   const hydrateSession = useAuthStore((s) => s.hydrateSession);
+  const hydrateLanguage = useLanguageStore((s) => s.hydrate);
+  const locale = useLanguageStore((s) => s.locale);
 
   useEffect(() => {
+    hydrateLanguage();
     hydrateTheme();
     hydrateSession();
-  }, [hydrateTheme, hydrateSession]);
+  }, [hydrateLanguage, hydrateTheme, hydrateSession]);
+
+  useEffect(() => {
+    if (typeof document === "undefined") return;
+    document.documentElement.lang = locale;
+  }, [locale]);
 
   useEffect(() => {
     if (typeof document === "undefined") return;
@@ -76,4 +85,3 @@ export function AppProviders({ children }: { children: React.ReactNode }) {
     </QueryClientProvider>
   );
 }
-

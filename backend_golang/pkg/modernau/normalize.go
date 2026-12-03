@@ -49,9 +49,11 @@ func NormalizeToV2(raw string, kind string) (string, error) {
 	}
 
 	if kind == KindPhone {
-		return normMarshalPhone(normBuildPhone(source))
+		normalized, err := normMarshalPhone(normBuildPhone(source))
+		return mergeLegacyDocument(raw, normalized, err)
 	}
-	return normMarshalScript(normBuildScript(source))
+	normalized, err := normMarshalScript(normBuildScript(source))
+	return mergeLegacyDocument(raw, normalized, err)
 }
 
 // normMinimalDoc menghasilkan dokumen kosong yang tetap sah untuk kind terkait.
@@ -124,13 +126,13 @@ func normBuildDevice(source map[string]any) *Device {
 		populated = true
 	}
 	for key, target := range map[string]*string{
-		"story_date":    &d.StartDate,
-		"phone_owner":   &d.Owner,
-		"city":          &d.City,
-		"weather_temp":  &d.WeatherTemp,
-		"weather_cond":  &d.WeatherCond,
-		"passcode":      &d.Passcode,
-		"passcode_clue": &d.PasscodeClue,
+		"story_date":         &d.StartDate,
+		"phone_owner":        &d.Owner,
+		"city":               &d.City,
+		"weather_temp":       &d.WeatherTemp,
+		"weather_cond":       &d.WeatherCond,
+		"passcode":           &d.Passcode,
+		"passcode_clue":      &d.PasscodeClue,
 		"appearance":         &d.Appearance,
 		"chat_app":           &d.ChatApp,
 		"secondary_chat_app": &d.SecondaryChatApp,

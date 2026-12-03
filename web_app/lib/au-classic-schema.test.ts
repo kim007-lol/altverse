@@ -10,12 +10,15 @@ import {
 } from "./au-classic-schema.ts";
 
 describe("au-classic-schema", () => {
-  test("provides all 11 panel categories and 31+ skins", () => {
-    assert.equal(CLASSIC_PANEL_CATEGORIES.length, 11);
-    assert.ok(CLASSIC_SKINS.length >= 30);
+  test("provides all 13 panel categories and 54+ skins", () => {
+    assert.equal(CLASSIC_PANEL_CATEGORIES.length, 13);
+    assert.ok(CLASSIC_SKINS.length >= 54);
     assert.ok(CLASSIC_SKINS.some((s) => s.id === "imessage_glass"));
     assert.ok(CLASSIC_SKINS.some((s) => s.id === "creative_collage"));
     assert.ok(CLASSIC_SKINS.some((s) => s.id === "ios_lockscreen"));
+    assert.ok(CLASSIC_SKINS.some((s) => s.id === "wa_status"));
+    assert.ok(CLASSIC_SKINS.some((s) => s.id === "bumble_swipe"));
+    assert.ok(CLASSIC_SKINS.some((s) => s.id === "google_search"));
   });
 
   test("resolves character live from cast and applies per-panel nickname override", () => {

@@ -3,10 +3,57 @@ import 'dart:math';
 
 import 'classic_panel_tokens.dart';
 
+export 'classic_export_helpers.dart';
+
+const double classicFontScaleMin = 0.80;
+const double classicFontScaleMax = 1.35;
+const double classicFontScaleStep = 0.05;
+const double classicFontScaleDefault = 1.0;
+
+double clampClassicFontScale(num? value) {
+  if (value == null) return classicFontScaleDefault;
+  final d = value.toDouble();
+  if (!d.isFinite) return classicFontScaleDefault;
+  final clamped = d.clamp(classicFontScaleMin, classicFontScaleMax).toDouble();
+  return (clamped * 100).round() / 100.0;
+}
+
+double stepClassicFontScale(num? current, int deltaSteps) {
+  final base = clampClassicFontScale(current);
+  return clampClassicFontScale(base + deltaSteps * classicFontScaleStep);
+}
+
+class ClassicPovSyncResult {
+  const ClassicPovSyncResult({
+    required this.panels,
+    required this.changedPanelUids,
+    required this.changedCount,
+  });
+
+  final List<Map<String, dynamic>> panels;
+  final List<String> changedPanelUids;
+  final int changedCount;
+}
+
+ClassicPovSyncResult syncAllChatPanelsToPov({
+  required List<Map<String, dynamic>> panels,
+  required List<ClassicCastMember> cast,
+  required String povCharKey,
+  String? primaryPartnerKey,
+  String? previousPovCharKey,
+}) => ClassicStudioLogic.syncAllChatPanelsToPov(
+  panels: panels,
+  cast: cast,
+  povCharKey: povCharKey,
+  primaryPartnerKey: primaryPartnerKey,
+  previousPovCharKey: previousPovCharKey,
+);
+
 class ClassicCastMember {
   const ClassicCastMember({
     required this.charKey,
     required this.displayName,
+    this.fullName = '',
     this.handle = '',
     this.avatarUrl = '',
     this.avatarColor = '#6366F1',
@@ -14,10 +61,14 @@ class ClassicCastMember {
     this.roleColor = '#38BDF8',
     this.roleTag = '',
     this.isProtagonist = false,
+    this.gender = 'unspecified',
+    this.defaultTheme = 'auto',
+    this.contactAliases = const {},
   });
 
   final String charKey;
   final String displayName;
+  final String fullName;
   final String handle;
   final String avatarUrl;
   final String avatarColor;
@@ -25,36 +76,104 @@ class ClassicCastMember {
   final String roleColor;
   final String roleTag;
   final bool isProtagonist;
+  final String gender;
+  final String defaultTheme;
+  final Map<String, String> contactAliases;
 
   factory ClassicCastMember.fromJson(Map<String, dynamic> json) {
-    final name = (json['display_name'] ?? json['name'] ?? 'Karakter').toString();
+    final name = (json['display_name'] ?? json['name'] ?? 'Karakter')
+        .toString();
     final key = (json['char_key'] ?? json['id'] ?? name).toString();
+    final rawAliases = json['contact_aliases'] ?? json['contactAliases'];
+    final aliases = <String, String>{};
+    if (rawAliases is Map) {
+      for (final entry in rawAliases.entries) {
+        final ck = entry.key.toString().trim();
+        final cv = (entry.value ?? '').toString().trim();
+        if (ck.isNotEmpty && cv.isNotEmpty) aliases[ck] = cv;
+      }
+    }
+    final rawGender = (json['gender'] ?? 'unspecified').toString().toLowerCase();
+    final safeGender = rawGender == 'female' || rawGender == 'male'
+        ? rawGender
+        : 'unspecified';
+    final rawTheme = (json['default_theme'] ?? json['defaultTheme'] ?? 'auto')
+        .toString()
+        .toLowerCase();
+    final safeTheme = rawTheme == 'light' || rawTheme == 'dark'
+        ? rawTheme
+        : 'auto';
+
     return ClassicCastMember(
       charKey: key,
       displayName: name,
-      handle: (json['handle'] ?? name).toString().replaceFirst(RegExp(r'^@'), ''),
+      fullName: (json['full_name'] ?? json['fullName'] ?? '').toString(),
+      handle: (json['handle'] ?? name).toString().replaceFirst(
+        RegExp(r'^@'),
+        '',
+      ),
       avatarUrl: (json['avatar_url'] ?? json['avatarUrl'] ?? '').toString(),
-      avatarColor: (json['avatar_color'] ?? json['avatarColor'] ?? '#6366F1').toString(),
-      verifiedTier: (json['verified_tier'] ?? json['verifiedTier'] ?? 'none').toString(),
-      roleColor: (json['role_color'] ?? json['roleColor'] ?? '#38BDF8').toString(),
+      avatarColor: (json['avatar_color'] ?? json['avatarColor'] ?? '#6366F1')
+          .toString(),
+      verifiedTier: (json['verified_tier'] ?? json['verifiedTier'] ?? 'none')
+          .toString(),
+      roleColor: (json['role_color'] ?? json['roleColor'] ?? '#38BDF8')
+          .toString(),
       roleTag: (json['role_tag'] ?? json['roleTag'] ?? '').toString(),
-      isProtagonist: json['is_protagonist'] == true || json['isProtagonist'] == true,
+      isProtagonist:
+          json['is_protagonist'] == true || json['isProtagonist'] == true,
+      gender: safeGender,
+      defaultTheme: safeTheme,
+      contactAliases: aliases,
     );
   }
 
-  ClassicCastMember copyWith({String? displayName, String? handle, String? avatarUrl}) {
+  ClassicCastMember copyWith({
+    String? displayName,
+    String? fullName,
+    String? handle,
+    String? avatarUrl,
+    String? avatarColor,
+    String? verifiedTier,
+    String? roleColor,
+    String? roleTag,
+    bool? isProtagonist,
+    String? gender,
+    String? defaultTheme,
+    Map<String, String>? contactAliases,
+  }) {
     return ClassicCastMember(
       charKey: charKey,
       displayName: displayName ?? this.displayName,
+      fullName: fullName ?? this.fullName,
       handle: handle ?? this.handle,
       avatarUrl: avatarUrl ?? this.avatarUrl,
-      avatarColor: avatarColor,
-      verifiedTier: verifiedTier,
-      roleColor: roleColor,
-      roleTag: roleTag,
-      isProtagonist: isProtagonist,
+      avatarColor: avatarColor ?? this.avatarColor,
+      verifiedTier: verifiedTier ?? this.verifiedTier,
+      roleColor: roleColor ?? this.roleColor,
+      roleTag: roleTag ?? this.roleTag,
+      isProtagonist: isProtagonist ?? this.isProtagonist,
+      gender: gender ?? this.gender,
+      defaultTheme: defaultTheme ?? this.defaultTheme,
+      contactAliases: contactAliases ?? this.contactAliases,
     );
   }
+
+  Map<String, dynamic> toStorageJson() => {
+    'char_key': charKey,
+    'display_name': displayName,
+    'full_name': fullName,
+    'handle': handle,
+    'avatar_url': avatarUrl,
+    'avatar_color': avatarColor,
+    'verified_tier': verifiedTier,
+    'role_color': roleColor,
+    'role_tag': roleTag,
+    'is_protagonist': isProtagonist,
+    'gender': gender,
+    'default_theme': defaultTheme,
+    'contact_aliases': contactAliases,
+  };
 }
 
 class ClassicChatMessage {
@@ -66,6 +185,7 @@ class ClassicChatMessage {
     required this.text,
     this.time = '',
     required this.isMe,
+    this.bubbleColor = 'auto',
     this.status = 'read',
     this.edited = false,
     this.photos = const [],
@@ -73,6 +193,7 @@ class ClassicChatMessage {
     this.replyToSender = '',
     this.replyToText = '',
     this.reaction = '',
+    this.storyReply,
   });
 
   final String id;
@@ -82,6 +203,7 @@ class ClassicChatMessage {
   final String text;
   final String time;
   final bool isMe;
+  final String bubbleColor;
   final String status;
   final bool edited;
   final List<String> photos;
@@ -89,9 +211,17 @@ class ClassicChatMessage {
   final String replyToSender;
   final String replyToText;
   final String reaction;
+  final Map<String, dynamic>? storyReply;
 
   factory ClassicChatMessage.fromMap(Map<String, dynamic> map) {
     final rawPhotos = map['photos'];
+    final rawBubbleColor = (map['bubbleColor'] ?? 'auto').toString();
+    final safeBubbleColor =
+        rawBubbleColor == 'blue' ||
+            rawBubbleColor == 'green' ||
+            rawBubbleColor == 'gray'
+        ? rawBubbleColor
+        : 'auto';
     return ClassicChatMessage(
       id: (map['id'] ?? '').toString(),
       kind: (map['kind'] ?? 'text').toString(),
@@ -100,6 +230,7 @@ class ClassicChatMessage {
       text: (map['text'] ?? '').toString(),
       time: (map['time'] ?? '').toString(),
       isMe: map['isMe'] == true || map['is_me'] == true,
+      bubbleColor: safeBubbleColor,
       status: (map['status'] ?? 'read').toString(),
       edited: map['edited'] == true,
       photos: rawPhotos is List
@@ -109,25 +240,28 @@ class ClassicChatMessage {
       replyToSender: (map['replyToSender'] ?? '').toString(),
       replyToText: (map['replyToText'] ?? '').toString(),
       reaction: (map['reaction'] ?? '').toString(),
+      storyReply: ClassicStudioLogic.sanitizeStoryReply(map['storyReply']),
     );
   }
 
   Map<String, dynamic> toMap() => {
-        'id': id,
-        'kind': kind,
-        if (senderId.isNotEmpty) 'senderId': senderId,
-        if (sender.isNotEmpty) 'sender': sender,
-        'text': text,
-        if (time.isNotEmpty) 'time': time,
-        'isMe': isMe,
-        'status': status,
-        if (edited) 'edited': true,
-        if (photos.isNotEmpty) 'photos': photos,
-        if (voiceDuration.isNotEmpty) 'voiceDuration': voiceDuration,
-        if (replyToSender.isNotEmpty) 'replyToSender': replyToSender,
-        if (replyToText.isNotEmpty) 'replyToText': replyToText,
-        if (reaction.isNotEmpty) 'reaction': reaction,
-      };
+    'id': id,
+    'kind': kind,
+    if (senderId.isNotEmpty) 'senderId': senderId,
+    if (sender.isNotEmpty) 'sender': sender,
+    'text': text,
+    if (time.isNotEmpty) 'time': time,
+    'isMe': isMe,
+    if (bubbleColor != 'auto') 'bubbleColor': bubbleColor,
+    'status': status,
+    if (edited) 'edited': true,
+    if (photos.isNotEmpty) 'photos': photos,
+    if (voiceDuration.isNotEmpty) 'voiceDuration': voiceDuration,
+    if (replyToSender.isNotEmpty) 'replyToSender': replyToSender,
+    if (replyToText.isNotEmpty) 'replyToText': replyToText,
+    if (reaction.isNotEmpty) 'reaction': reaction,
+    if (storyReply != null) 'storyReply': storyReply,
+  };
 }
 
 class SocialTextToken {
@@ -169,8 +303,8 @@ class ClassicUndoStack<T> {
     this.maxSteps = 25,
     List<T>? past,
     List<T>? future,
-  })  : past = past ?? const [],
-        future = future ?? const [];
+  }) : past = past ?? const [],
+       future = future ?? const [];
 
   final List<T> past;
   final T present;
@@ -180,9 +314,15 @@ class ClassicUndoStack<T> {
   ClassicUndoStack<T> push(T next) {
     final cap = max(20, maxSteps);
     final combined = [...past, present];
-    final trimmed =
-        combined.length > cap ? combined.sublist(combined.length - cap) : combined;
-    return ClassicUndoStack<T>(next, maxSteps: cap, past: trimmed, future: const []);
+    final trimmed = combined.length > cap
+        ? combined.sublist(combined.length - cap)
+        : combined;
+    return ClassicUndoStack<T>(
+      next,
+      maxSteps: cap,
+      past: trimmed,
+      future: const [],
+    );
   }
 
   ClassicUndoStack<T> undo() {
@@ -206,7 +346,9 @@ class ClassicUndoStack<T> {
     return ClassicUndoStack<T>(
       next,
       maxSteps: cap,
-      past: combined.length > cap ? combined.sublist(combined.length - cap) : combined,
+      past: combined.length > cap
+          ? combined.sublist(combined.length - cap)
+          : combined,
       future: future.sublist(1),
     );
   }
@@ -218,10 +360,30 @@ class ClassicStudioLogic {
   static final Random _rng = Random();
 
   static const Map<String, Map<String, dynamic>> statusBarPresets = {
-    'pagi_0941': {'time': '09:41', 'network': '5G', 'battery': 100, 'carrier': ''},
-    'malam_2115': {'time': '21:15', 'network': 'Wi-Fi', 'battery': 78, 'carrier': ''},
-    'tengah_malam_2359': {'time': '23:59', 'network': 'LTE', 'battery': 34, 'carrier': ''},
-    'lowbat_07': {'time': '01:42', 'network': '5G', 'battery': 7, 'carrier': 'Hemat Daya'},
+    'pagi_0941': {
+      'time': '09:41',
+      'network': '5G',
+      'battery': 100,
+      'carrier': '',
+    },
+    'malam_2115': {
+      'time': '21:15',
+      'network': 'Wi-Fi',
+      'battery': 78,
+      'carrier': '',
+    },
+    'tengah_malam_2359': {
+      'time': '23:59',
+      'network': 'LTE',
+      'battery': 34,
+      'carrier': '',
+    },
+    'lowbat_07': {
+      'time': '01:42',
+      'network': '5G',
+      'battery': 7,
+      'carrier': 'Hemat Daya',
+    },
   };
 
   static const Set<String> _meAliases = {
@@ -249,21 +411,25 @@ class ClassicStudioLogic {
     ClassicCastMember? matched;
     for (final c in cast) {
       if (c.charKey == key ||
-          (key.isNotEmpty && c.displayName.toLowerCase() == key.toLowerCase())) {
+          (key.isNotEmpty &&
+              c.displayName.toLowerCase() == key.toLowerCase())) {
         matched = c;
         break;
       }
     }
 
     final map = overrides ?? const <String, String>{};
-    final override = (matched != null ? map[matched.charKey]?.trim() : null) ??
+    final override =
+        (matched != null ? map[matched.charKey]?.trim() : null) ??
         (key.isNotEmpty ? map[key]?.trim() : null) ??
         '';
 
     if (matched == null) {
       return ClassicCastMember(
         charKey: key.isEmpty ? 'c_unknown' : key,
-        displayName: override.isNotEmpty ? override : (key.isEmpty ? 'Karakter' : key),
+        displayName: override.isNotEmpty
+            ? override
+            : (key.isEmpty ? 'Karakter' : key),
       );
     }
 
@@ -310,19 +476,66 @@ class ClassicStudioLogic {
   static Map<String, dynamic> cloneMap(Map<String, dynamic> src) =>
       jsonDecode(jsonEncode(src)) as Map<String, dynamic>;
 
+  static Map<String, dynamic> duplicatePanel(Map<String, dynamic> panel) {
+    final copy = cloneMap(panel);
+    for (final key in [
+      'id',
+      'panel_uid',
+      'doc_hash',
+      'rendered_hash',
+      'rendered_doc_hash',
+      'render_r2_key',
+      'render_status',
+      'render_width',
+      'render_height',
+      'rendered_image_url',
+    ]) {
+      copy.remove(key);
+    }
+    return copy
+      ..['client_uid'] = makeUid('dup')
+      ..['needs_rerender'] = true;
+  }
+
+  static int groupMemberCount(Map<String, dynamic> doc) {
+    final keys = <String>{
+      for (final key in (doc['participantKeys'] as List? ?? []))
+        key.toString().trim(),
+      if (doc['contactId'] != null) doc['contactId'].toString().trim(),
+    }..remove('');
+    for (final row in (doc['messages'] as List? ?? []).whereType<Map>()) {
+      if (['separator', 'call_pill'].contains(row['kind'])) continue;
+      final senderId = row['senderId']?.toString().trim() ?? '';
+      final key = senderId.isNotEmpty
+          ? senderId
+          : row['isMe'] == true
+          ? 'me'
+          : row['sender']?.toString().trim() ?? '';
+      if (key.isNotEmpty) keys.add(key);
+    }
+    return keys.length;
+  }
+
   static ClassicSplitResult splitMessagesToNewSlide(
     Map<String, dynamic> panel,
     int splitAtIndex, {
     bool carryLastContext = true,
   }) {
-    final doc = cloneMap((panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? {});
+    final doc = cloneMap(
+      (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? {},
+    );
     final rawMsgs = (doc['messages'] as List?) ?? const [];
-    final msgs = rawMsgs.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
+    final msgs = rawMsgs
+        .whereType<Map>()
+        .map((m) => m.cast<String, dynamic>())
+        .toList();
 
     final upper = max(1, msgs.length - 1);
     final idx = splitAtIndex.clamp(1, upper);
     final head = msgs.sublist(0, min(idx, msgs.length));
-    final tail = idx < msgs.length ? msgs.sublist(idx) : <Map<String, dynamic>>[];
+    final tail = idx < msgs.length
+        ? msgs.sublist(idx)
+        : <Map<String, dynamic>>[];
 
     final carried = <Map<String, dynamic>>[];
     if (carryLastContext && head.isNotEmpty) {
@@ -333,9 +546,27 @@ class ClassicStudioLogic {
 
     final currentDoc = cloneMap(doc)..['messages'] = head;
     final nextDoc = cloneMap(doc)..['messages'] = [...carried, ...tail];
+    final status = (nextDoc['statusBar'] as Map?)?.cast<String, dynamic>();
+    if (status != null) {
+      final parts = '${status['time'] ?? '21:15'}'.split(':');
+      if (parts.length == 2) {
+        final minute =
+            ((int.tryParse(parts[0]) ?? 0) * 60 +
+                (int.tryParse(parts[1]) ?? 0) +
+                1) %
+            1440;
+        nextDoc['statusBar'] = {
+          ...status,
+          'time':
+              '${(minute ~/ 60).toString().padLeft(2, '0')}:${(minute % 60).toString().padLeft(2, '0')}',
+        };
+      }
+    }
 
     final rawSkin = (panel['skin'] ?? 'imessage_glass').toString();
-    final safeSkin = ClassicPanelTokens.isBannedSkin(rawSkin) ? 'imessage_glass' : rawSkin;
+    final safeSkin = ClassicPanelTokens.isBannedSkin(rawSkin)
+        ? 'imessage_glass'
+        : rawSkin;
 
     final currentUpdated = {
       ...cloneMap(panel),
@@ -370,7 +601,9 @@ class ClassicStudioLogic {
     String defaultTime = '21:15',
     String? watermarkText,
   }) {
-    final safe = rawOutline.length > 5000 ? rawOutline.substring(0, 5000) : rawOutline;
+    final safe = rawOutline.length > 5000
+        ? rawOutline.substring(0, 5000)
+        : rawOutline;
     final lines = safe
         .split(RegExp(r'\r?\n'))
         .map((e) => e.trim())
@@ -428,7 +661,8 @@ class ClassicStudioLogic {
           break;
         }
       }
-      final senderId = found?.charKey ??
+      final senderId =
+          found?.charKey ??
           'ext_${speaker.toLowerCase().replaceAll(RegExp(r'[^a-z0-9_]'), '_')}';
       nonMeSet.add(senderId);
 
@@ -481,11 +715,13 @@ class ClassicStudioLogic {
     final Map<String, dynamic> docObj = docRaw is Map
         ? cloneMap(docRaw.cast<String, dynamic>())
         : (docRaw is String && docRaw.isNotEmpty
-            ? (jsonDecode(docRaw) as Map).cast<String, dynamic>()
-            : <String, dynamic>{});
-    final uid = (raw['panel_uid'] ?? raw['client_uid'] ?? makeUid('p')).toString();
+              ? (jsonDecode(docRaw) as Map).cast<String, dynamic>()
+              : <String, dynamic>{});
+    final uid = (raw['panel_uid'] ?? raw['client_uid'] ?? makeUid('p'))
+        .toString();
     final ratio = ClassicPanelTokens.ratioSpec(
-      (docObj['aspectRatio'] ?? raw['aspect_ratio'] ?? fallbackRatio).toString(),
+      (docObj['aspectRatio'] ?? raw['aspect_ratio'] ?? fallbackRatio)
+          .toString(),
     ).ratio;
     final theme = (docObj['theme'] == 'dark' || raw['theme'] == 'dark')
         ? 'dark'
@@ -496,7 +732,7 @@ class ClassicStudioLogic {
     return {
       'id': raw['id'],
       'panel_uid': uid,
-      'client_uid': uid,
+      'client_uid': raw['client_uid'] ?? uid,
       'sort_order': (raw['position'] as num?)?.toInt() ?? 1,
       'source_kind': (raw['source_kind'] ?? 'studio').toString(),
       'mode': (raw['mode'] ?? 'chat').toString(),
@@ -508,11 +744,7 @@ class ClassicStudioLogic {
       'render_r2_key': r2Key,
       'render_status': status,
       'needs_rerender': status != 'rendered' || r2Key.isEmpty,
-      'doc_json': {
-        ...docObj,
-        'theme': theme,
-        'aspectRatio': ratio,
-      },
+      'doc_json': {...docObj, 'theme': theme, 'aspectRatio': ratio},
     };
   }
 
@@ -523,10 +755,10 @@ class ClassicStudioLogic {
       if (p['needs_rerender'] == true) return true;
       final status = (p['render_status'] ?? '').toString();
       if (status.isNotEmpty && status != 'rendered') return true;
-      final imgUrl =
-          (p['render_r2_key'] ?? p['rendered_image_url'] ?? '').toString();
-      final rHash =
-          (p['rendered_doc_hash'] ?? p['rendered_hash'] ?? '').toString();
+      final imgUrl = (p['render_r2_key'] ?? p['rendered_image_url'] ?? '')
+          .toString();
+      final rHash = (p['rendered_doc_hash'] ?? p['rendered_hash'] ?? '')
+          .toString();
       final dHash = (p['doc_hash'] ?? '').toString();
       if (imgUrl.isEmpty || rHash.isEmpty) return true;
       if (dHash.isNotEmpty && dHash != rHash) return true;
@@ -534,8 +766,41 @@ class ClassicStudioLogic {
     }).toList();
   }
 
+  static Map<String, dynamic>? sanitizeStoryReply(dynamic raw) {
+    if (raw is! Map) return null;
+    final m = raw.cast<String, dynamic>();
+    final rawPlatform = (m['platform'] ?? 'ig_story')
+        .toString()
+        .trim()
+        .toLowerCase();
+    final platform = rawPlatform == 'wa_status' ? 'wa_status' : 'ig_story';
+    final authorName = (m['authorName'] ?? '').toString().trim();
+    final caption = (m['caption'] ?? '').toString().trim();
+    final imageUrl = _sanitizeImagePathOrUrl(
+      (m['imageUrl'] ?? m['storyReplyImageUrl'] ?? '').toString(),
+    );
+    final rawBg = (m['bgPreset'] ?? 'senja').toString().trim().toLowerCase();
+    const validPresets = {'senja', 'fajar', 'malam', 'laut', 'mawar', 'abu'};
+    final bgPreset = validPresets.contains(rawBg) ? rawBg : 'senja';
+    if (authorName.isEmpty && caption.isEmpty && imageUrl.isEmpty) {
+      return null;
+    }
+    return <String, dynamic>{
+      'platform': platform,
+      'authorName': authorName.length > 48
+          ? authorName.substring(0, 48)
+          : authorName,
+      'caption': caption.length > 200 ? caption.substring(0, 200) : caption,
+      if (imageUrl.isNotEmpty) 'imageUrl': imageUrl,
+      'bgPreset': bgPreset,
+    };
+  }
+
+  static const int maxXHomeFeedPosts = 6;
+
   static const List<Map<String, String>> postSkins = [
     {'id': 'twitter', 'label': 'X / Twitter'},
+    {'id': 'x_home', 'label': 'Beranda X (Multi-Post)'},
     {'id': 'threads_post', 'label': 'Threads'},
     {'id': 'instagram', 'label': 'Instagram Feed'},
     {'id': 'facebook', 'label': 'Facebook Wall'},
@@ -550,6 +815,8 @@ class ClassicStudioLogic {
       case 'twitter_x':
       case 'x':
         return 'twitter';
+      case 'x_home':
+        return 'x_home';
       case 'threads_post':
       case 'threads':
         return 'threads_post';
@@ -594,7 +861,12 @@ class ClassicStudioLogic {
     var cursor = 0;
     for (final m in regex.allMatches(text)) {
       if (m.start > cursor) {
-        out.add(SocialTextToken(text: text.substring(cursor, m.start), highlight: false));
+        out.add(
+          SocialTextToken(
+            text: text.substring(cursor, m.start),
+            highlight: false,
+          ),
+        );
       }
       out.add(SocialTextToken(text: m.group(0) ?? '', highlight: true));
       cursor = m.end;
@@ -613,6 +885,17 @@ class ClassicStudioLogic {
   }) {
     final safeSkin = normalizePostSkin(skin);
     final contactId = cast.isNotEmpty ? cast.first.charKey : 'c_lead';
+    final second = cast.length > 1 ? cast[1] : (cast.isNotEmpty ? cast.first : null);
+    final first = cast.isNotEmpty ? cast.first : null;
+    final p1Name = first?.displayName ?? 'Kai Pratama';
+    final p1Handle = first != null && first.handle.isNotEmpty
+        ? first.handle.replaceFirst(RegExp(r'^@'), '')
+        : 'kaipratama';
+    final p2Name = second?.displayName ?? 'Sena Kirana';
+    final p2Handle = second != null && second.handle.isNotEmpty
+        ? second.handle.replaceFirst(RegExp(r'^@'), '')
+        : 'senakirana';
+
     return {
       'client_uid': makeUid('post'),
       'sort_order': 1,
@@ -626,13 +909,66 @@ class ClassicStudioLogic {
         'statusBar': statusBarPresets['malam_2115']!,
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'postText': 'Ada yang lihat dia jalan sendirian tadi malam? #AULokal',
-        'time': '21:15 · Hari ini',
+        'time': '21:15',
+        'date': 'Hari ini',
         'location': safeSkin == 'instagram' ? 'Senopati, Jakarta' : '',
-        'musicTitle': safeSkin == 'tiktok_post' ? 'Original Sound - Cast OST' : '',
+        'musicTitle': safeSkin == 'tiktok_post'
+            ? 'Original Sound - Cast OST'
+            : '',
+        if (safeSkin == 'x_home') ...{
+          'tab': 'for_you',
+          'feedPosts': [
+            {
+              'id': makeUid('xfp'),
+              'authorId': first?.charKey ?? 'c_lead',
+              'authorName': p1Name,
+              'authorHandle': p1Handle,
+              'avatarUrl': first?.avatarUrl ?? '',
+              'verifiedTier': first?.verifiedTier ?? 'blue',
+              'time': '12m',
+              'text': 'Jam 11 malam masih di kantor dan lift lantai 14 mati lagi. #JakartaMalam',
+              'imageUrl': '',
+              'replies': '18',
+              'reposts': '42',
+              'likes': '310',
+              'views': '4.2K',
+            },
+            {
+              'id': makeUid('xfp'),
+              'authorId': second?.charKey ?? 'c_second',
+              'authorName': p2Name,
+              'authorHandle': p2Handle,
+              'avatarUrl': second?.avatarUrl ?? '',
+              'verifiedTier': second?.verifiedTier ?? 'none',
+              'time': '38m',
+              'text': 'Kadang orang yang paling tenang justru lagi nutupin sesuatu.',
+              'imageUrl': '',
+              'replies': '9',
+              'reposts': '64',
+              'likes': '528',
+              'views': '6.8K',
+            },
+            {
+              'id': makeUid('xfp'),
+              'authorId': '',
+              'authorName': 'Info Jakarta Selatan',
+              'authorHandle': 'jakselupdate',
+              'avatarUrl': '',
+              'verifiedTier': 'gold',
+              'time': '1h',
+              'text': 'Hujan deras terpantau di kawasan Sudirman hingga Senopati malam ini.',
+              'imageUrl': '',
+              'replies': '24',
+              'reposts': '112',
+              'likes': '1.4K',
+              'views': '28K',
+            },
+          ],
+        },
         'metrics': {
           'likes': 12400,
           'reposts': 3200,
-          'comments': 418,
+          'comments': 42,
           'views': 185000,
           'bookmarks': 890,
         },
@@ -662,10 +998,7 @@ class ClassicStudioLogic {
     } else if (existing.length < 20) {
       existing.add(rep);
     }
-    return {
-      ...cloneMap(docJson),
-      'replies': existing,
-    };
+    return {...cloneMap(docJson), 'replies': existing};
   }
 
   static const int maxNotificationsPerPanel = 8;
@@ -755,26 +1088,33 @@ class ClassicStudioLogic {
     return '';
   }
 
-  static Map<String, dynamic> extractNarrationDoc(Map<String, dynamic>? docJson) {
+  static Map<String, dynamic> extractNarrationDoc(
+    Map<String, dynamic>? docJson,
+  ) {
     final d = docJson ?? const <String, dynamic>{};
     final rawStyle = (d['fontStyle'] ?? 'sans').toString();
-    final fontStyle =
-        rawStyle == 'serif' || rawStyle == 'mono' ? rawStyle : 'sans';
+    final fontStyle = rawStyle == 'serif' || rawStyle == 'mono'
+        ? rawStyle
+        : 'sans';
     final rawSize = (d['fontSize'] ?? 'md').toString();
-    final fontSizeTier =
-        rawSize == 'sm' || rawSize == 'lg' || rawSize == 'xl' ? rawSize : 'md';
+    final fontSizeTier = rawSize == 'sm' || rawSize == 'lg' || rawSize == 'xl'
+        ? rawSize
+        : 'md';
     final fontSizePx = fontSizeTier == 'sm'
         ? 14.0
         : fontSizeTier == 'lg'
-            ? 20.0
-            : fontSizeTier == 'xl'
-                ? 24.0
-                : 17.0;
+        ? 20.0
+        : fontSizeTier == 'xl'
+        ? 24.0
+        : 17.0;
     final rawAlign = (d['textAlign'] ?? 'center').toString();
-    final textAlign =
-        rawAlign == 'left' || rawAlign == 'right' ? rawAlign : 'center';
+    final textAlign = rawAlign == 'left' || rawAlign == 'right'
+        ? rawAlign
+        : 'center';
     final rawParas = d['paragraphs'] is List
-        ? (d['paragraphs'] as List).map((e) => (e ?? '').toString()).join('\n\n')
+        ? (d['paragraphs'] as List)
+              .map((e) => (e ?? '').toString())
+              .join('\n\n')
         : (d['paragraphs'] ?? d['text'] ?? d['body'] ?? '').toString();
     final photosRaw = d['photos'] is List ? (d['photos'] as List) : const [];
     final photos = photosRaw
@@ -798,15 +1138,20 @@ class ClassicStudioLogic {
     };
   }
 
-  static Map<String, dynamic> extractLockscreenDoc(Map<String, dynamic>? docJson) {
+  static Map<String, dynamic> extractLockscreenDoc(
+    Map<String, dynamic>? docJson,
+  ) {
     final d = docJson ?? const <String, dynamic>{};
-    final rawNotifs = d['notifications'] is List ? (d['notifications'] as List) : const [];
+    final rawNotifs = d['notifications'] is List
+        ? (d['notifications'] as List)
+        : const [];
     final notifications = <Map<String, dynamic>>[];
     for (final item in rawNotifs) {
       if (item is! Map) continue;
       if (notifications.length >= maxNotificationsPerPanel) break;
       final appRaw = (item['app'] ?? 'imessage').toString().toLowerCase();
-      final app = (appRaw == 'whatsapp' ||
+      final app =
+          (appRaw == 'whatsapp' ||
               appRaw == 'instagram' ||
               appRaw == 'x' ||
               appRaw == 'tiktok')
@@ -816,8 +1161,9 @@ class ClassicStudioLogic {
       notifications.add({
         'id': (item['id'] ?? 'n_${notifications.length + 1}').toString(),
         'app': app,
-        'senderId': (item['senderId'] ?? item['sender'] ?? d['contactId'] ?? 'c_lead')
-            .toString(),
+        'senderId':
+            (item['senderId'] ?? item['sender'] ?? d['contactId'] ?? 'c_lead')
+                .toString(),
         'text': rawText.length > 2000 ? rawText.substring(0, 2000) : rawText,
         'time': (item['time'] ?? 'sekarang').toString(),
       });
@@ -825,7 +1171,10 @@ class ClassicStudioLogic {
     final mp = (d['musicPlayer'] is Map)
         ? (d['musicPlayer'] as Map).cast<String, dynamic>()
         : const <String, dynamic>{};
-    final progress = ((mp['progress'] as num?)?.toDouble() ?? 0.65).clamp(0.1, 1.0);
+    final progress = ((mp['progress'] as num?)?.toDouble() ?? 0.65).clamp(
+      0.1,
+      1.0,
+    );
     return {
       'wallpaperPreset': (d['wallpaperPreset'] ?? 'midnight').toString(),
       'wallpaperUrl': sanitizeSafeMediaUrl(d['wallpaperUrl']?.toString()),
@@ -845,7 +1194,9 @@ class ClassicStudioLogic {
 
   static Map<String, dynamic> extractCallDoc(Map<String, dynamic>? docJson) {
     final d = docJson ?? const <String, dynamic>{};
-    final rawKeys = d['participantKeys'] is List ? (d['participantKeys'] as List) : const [];
+    final rawKeys = d['participantKeys'] is List
+        ? (d['participantKeys'] as List)
+        : const [];
     final participantKeys = rawKeys
         .map((e) => (e ?? '').toString().trim())
         .where((s) => s.isNotEmpty)
@@ -853,14 +1204,19 @@ class ClassicStudioLogic {
         .toList();
     final rawCaption = (d['caption'] ?? d['text'] ?? '').toString();
     return {
-      'contactId': (d['contactId'] ??
-              (participantKeys.isNotEmpty ? participantKeys.first : 'c_lead'))
-          .toString(),
+      'contactId':
+          (d['contactId'] ??
+                  (participantKeys.isNotEmpty
+                      ? participantKeys.first
+                      : 'c_lead'))
+              .toString(),
       'participantKeys': participantKeys,
       'callStatus': (d['callStatus'] ?? 'Terhubung').toString(),
       'callDuration': (d['callDuration'] ?? '04:12').toString(),
       'channelName': (d['channelName'] ?? '#voice-lounge').toString(),
-      'caption': rawCaption.length > 2000 ? rawCaption.substring(0, 2000) : rawCaption,
+      'caption': rawCaption.length > 2000
+          ? rawCaption.substring(0, 2000)
+          : rawCaption,
       'micMuted': d['micMuted'] == true,
       'speakerOn': d['speakerOn'] != false,
     };
@@ -877,7 +1233,9 @@ class ClassicStudioLogic {
       'sort_order': 1,
       'mode': 'narration',
       'skin': safeSkin,
-      'theme': (safeSkin == 'dark' || safeSkin == 'creative_bg') ? 'dark' : 'light',
+      'theme': (safeSkin == 'dark' || safeSkin == 'creative_bg')
+          ? 'dark'
+          : 'light',
       'aspect_ratio': ClassicPanelTokens.ratioSpec(aspectRatio).ratio,
       'needs_rerender': true,
       'doc_json': {
@@ -986,10 +1344,7 @@ class ClassicStudioLogic {
     } else if (existing.length < maxNotificationsPerPanel) {
       existing.add(item);
     }
-    return {
-      ...cloneMap(docJson),
-      'notifications': existing,
-    };
+    return {...cloneMap(docJson), 'notifications': existing};
   }
 
   static Map<String, dynamic> reorderLockscreenNotification(
@@ -1011,10 +1366,7 @@ class ClassicStudioLogic {
     }
     final item = list.removeAt(fromIdx);
     list.insert(toIdx, item);
-    return {
-      ...cloneMap(docJson),
-      'notifications': list,
-    };
+    return {...cloneMap(docJson), 'notifications': list};
   }
 
   static const int maxCollagePhotos = 4;
@@ -1045,9 +1397,7 @@ class ClassicStudioLogic {
 
   static String normalizePhotoEffect(String? raw) {
     final key = (raw ?? 'none').trim().toLowerCase();
-    if (key == 'flashback_sepia' ||
-        key == 'film_grain' ||
-        key == 'cold_blue') {
+    if (key == 'flashback_sepia' || key == 'film_grain' || key == 'cold_blue') {
       return key;
     }
     return 'none';
@@ -1089,12 +1439,12 @@ class ClassicStudioLogic {
   }
 
   static Map<String, dynamic> extractImageSlideDoc(
-      Map<String, dynamic>? docJson) {
+    Map<String, dynamic>? docJson,
+  ) {
     final d = docJson ?? const <String, dynamic>{};
     final layoutRaw = (d['collageLayout'] ?? '2_h').toString().toLowerCase();
-    final collageLayout = (layoutRaw == '2_v' ||
-            layoutRaw == '3_grid' ||
-            layoutRaw == '4_grid')
+    final collageLayout =
+        (layoutRaw == '2_v' || layoutRaw == '3_grid' || layoutRaw == '4_grid')
         ? layoutRaw
         : '2_h';
 
@@ -1123,7 +1473,9 @@ class ClassicStudioLogic {
       'crop': clampCropTransform(
         d['crop'] is Map ? (d['crop'] as Map).cast<String, dynamic>() : null,
       ),
-      'partLabel': partLabel.length > 60 ? partLabel.substring(0, 60) : partLabel,
+      'partLabel': partLabel.length > 60
+          ? partLabel.substring(0, 60)
+          : partLabel,
       'title': title.length > 140 ? title.substring(0, 140) : title,
       'subtitle': subtitle.length > 300 ? subtitle.substring(0, 300) : subtitle,
       'caption': caption.length > 500 ? caption.substring(0, 500) : caption,
@@ -1147,9 +1499,7 @@ class ClassicStudioLogic {
       'aspect_ratio': spec.ratio,
       'needs_rerender': true,
       'doc_json': {
-        'statusBar': Map<String, dynamic>.from(
-          statusBarPresets['malam_2115']!,
-        ),
+        'statusBar': Map<String, dynamic>.from(statusBarPresets['malam_2115']!),
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'imageUrl': _sanitizeImagePathOrUrl(imageUrl),
         'caption': '',
@@ -1175,9 +1525,7 @@ class ClassicStudioLogic {
       'aspect_ratio': spec.ratio,
       'needs_rerender': true,
       'doc_json': {
-        'statusBar': Map<String, dynamic>.from(
-          statusBarPresets['malam_2115']!,
-        ),
+        'statusBar': Map<String, dynamic>.from(statusBarPresets['malam_2115']!),
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'collageLayout': collageLayout,
         'photos': <String>[],
@@ -1204,9 +1552,7 @@ class ClassicStudioLogic {
       'aspect_ratio': spec.ratio,
       'needs_rerender': true,
       'doc_json': {
-        'statusBar': Map<String, dynamic>.from(
-          statusBarPresets['malam_2115']!,
-        ),
+        'statusBar': Map<String, dynamic>.from(statusBarPresets['malam_2115']!),
         'watermarkText': ClassicPanelTokens.clampWatermarkText(watermarkText),
         'partLabel': partLabel,
         'title': title,
@@ -1239,7 +1585,9 @@ class ClassicStudioLogic {
     } else if (normMode == 'image') {
       safeSkin = normalizeImageSkin(skin);
     } else {
-      safeSkin = ClassicPanelTokens.isBannedSkin(skin) ? 'imessage_glass' : skin;
+      safeSkin = ClassicPanelTokens.isBannedSkin(skin)
+          ? 'imessage_glass'
+          : skin;
     }
 
     if (normMode == 'post' &&
@@ -1263,10 +1611,11 @@ class ClassicStudioLogic {
           'kind': 'text',
           'senderId': (doc['contactId'] ?? 'c_lead').toString(),
           'sender': 'Karakter',
-          'text': (doc['postText'] ?? doc['paragraphs'] ?? 'Pesan baru...').toString(),
+          'text': (doc['postText'] ?? doc['paragraphs'] ?? 'Pesan baru...')
+              .toString(),
           'time': '21:15',
           'isMe': false,
-        }
+        },
       ];
     }
 
@@ -1277,5 +1626,211 @@ class ClassicStudioLogic {
       'needs_rerender': true,
       'doc_json': doc,
     };
+  }
+
+  static Map<String, dynamic> moveChatMessage(
+    Map<String, dynamic> docJson,
+    int fromIdx,
+    int toIdx,
+  ) {
+    final rawMsgs = (docJson['messages'] as List?) ?? const [];
+    final list = rawMsgs
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m.cast<String, dynamic>()))
+        .toList();
+    if (fromIdx < 0 ||
+        toIdx < 0 ||
+        fromIdx >= list.length ||
+        toIdx >= list.length ||
+        fromIdx == toIdx) {
+      return cloneMap(docJson);
+    }
+    final moved = list.removeAt(fromIdx);
+    list.insert(toIdx, moved);
+    return {...cloneMap(docJson), 'messages': list};
+  }
+
+  static double clampFontScale(num? value) => clampClassicFontScale(value);
+
+  static ClassicPovSyncResult syncAllChatPanelsToPov({
+    required List<Map<String, dynamic>> panels,
+    required List<ClassicCastMember> cast,
+    required String povCharKey,
+    String? primaryPartnerKey,
+    String? previousPovCharKey,
+  }) {
+    final targetPov = povCharKey.trim();
+    ClassicCastMember? povChar;
+    for (final c in cast) {
+      if (c.charKey == targetPov) {
+        povChar = c;
+        break;
+      }
+    }
+    if (povChar == null) {
+      return ClassicPovSyncResult(
+        panels: panels.map(cloneMap).toList(),
+        changedPanelUids: const [],
+        changedCount: 0,
+      );
+    }
+
+    final cleanPartner = (primaryPartnerKey ?? '').trim();
+    final effectivePartnerOverride =
+        cleanPartner.isNotEmpty && cleanPartner != targetPov
+        ? cleanPartner
+        : '';
+    final prevPov = (previousPovCharKey ?? '').trim();
+
+    // Prefer explicit viewer->target aliases stored on povChar; fall back to
+    // target->viewer aliases stored across cast members when povChar has none.
+    final resolvedAliases = <String, String>{};
+    for (final entry in povChar.contactAliases.entries) {
+      final ck = entry.key.trim();
+      final cv = entry.value.trim();
+      if (ck.isNotEmpty && cv.isNotEmpty && ck != targetPov) {
+        resolvedAliases[ck] = cv;
+      }
+    }
+    if (resolvedAliases.isEmpty) {
+      for (final member in cast) {
+        if (member.charKey == targetPov) continue;
+        final alias = (member.contactAliases[targetPov] ?? '').trim();
+        if (alias.isNotEmpty) {
+          resolvedAliases[member.charKey] = alias;
+        }
+      }
+    }
+
+    final castByKey = {for (final c in cast) c.charKey: c};
+    final updatedPanels = <Map<String, dynamic>>[];
+    final changedUids = <String>[];
+
+    for (var i = 0; i < panels.length; i++) {
+      final original = panels[i];
+      final panel = cloneMap(original);
+      final mode = (panel['mode'] ?? 'chat').toString().trim().toLowerCase();
+      if (mode != 'chat') {
+        updatedPanels.add(panel);
+        continue;
+      }
+
+      final doc = cloneMap(
+        (panel['doc_json'] as Map?)?.cast<String, dynamic>() ?? const {},
+      );
+      var changed = false;
+
+      // 1. Update isMe for every message with senderId.
+      final rawMsgs = (doc['messages'] as List?) ?? const [];
+      final nextMsgs = <Map<String, dynamic>>[];
+      String? firstOtherSenderId;
+      for (final raw in rawMsgs) {
+        if (raw is! Map) continue;
+        final msg = cloneMap(raw.cast<String, dynamic>());
+        final kind = (msg['kind'] ?? 'text').toString();
+        final senderId = (msg['senderId'] ?? msg['sender_id'] ?? '')
+            .toString()
+            .trim();
+        if (kind != 'separator' &&
+            kind != 'call_pill' &&
+            senderId.isNotEmpty) {
+          final nextIsMe = senderId == targetPov;
+          final curIsMe = msg['isMe'] == true || msg['is_me'] == true;
+          if (curIsMe != nextIsMe || !msg.containsKey('isMe')) {
+            msg['isMe'] = nextIsMe;
+            if (msg.containsKey('is_me')) msg['is_me'] = nextIsMe;
+            changed = true;
+          }
+          if (!nextIsMe &&
+              firstOtherSenderId == null &&
+              senderId != 'me' &&
+              senderId != 'system') {
+            firstOtherSenderId = senderId;
+          }
+        }
+        nextMsgs.add(msg);
+      }
+      if (rawMsgs.isNotEmpty) {
+        doc['messages'] = nextMsgs;
+      }
+
+      // 2. Apply POV contact aliases to participantNameOverrides.
+      if (resolvedAliases.isNotEmpty) {
+        final rawOverrides =
+            (doc['participantNameOverrides'] as Map?) ?? const {};
+        final existingOverrides = <String, String>{
+          for (final e in rawOverrides.entries)
+            e.key.toString(): e.value.toString(),
+        };
+        final mergedOverrides = <String, String>{
+          ...existingOverrides,
+          ...resolvedAliases,
+        };
+        if (jsonEncode(mergedOverrides) != jsonEncode(existingOverrides)) {
+          doc['participantNameOverrides'] = mergedOverrides;
+          changed = true;
+        }
+      }
+
+      // 3. Update 1:1 chat partner contact info; preserve group chats untouched.
+      final isGroup = doc['isGroup'] == true;
+      if (!isGroup) {
+        final currentContactId = (doc['contactId'] ?? '').toString().trim();
+        String targetContact = currentContactId;
+        if (effectivePartnerOverride.isNotEmpty) {
+          targetContact = effectivePartnerOverride;
+        } else if (currentContactId.isEmpty || currentContactId == targetPov) {
+          if (prevPov.isNotEmpty && prevPov != targetPov) {
+            targetContact = prevPov;
+          } else if (firstOtherSenderId != null &&
+              firstOtherSenderId != targetPov) {
+            targetContact = firstOtherSenderId;
+          } else {
+            for (final c in cast) {
+              if (c.charKey != targetPov) {
+                targetContact = c.charKey;
+                break;
+              }
+            }
+          }
+        }
+        if (targetContact.isNotEmpty && targetContact != currentContactId) {
+          doc['contactId'] = targetContact;
+          final partner = castByKey[targetContact];
+          if (partner != null && doc.containsKey('contactName')) {
+            doc['contactName'] =
+                resolvedAliases[targetContact] ?? partner.displayName;
+          }
+          changed = true;
+        }
+      }
+
+      // 4. Update theme when POV character specifies light or dark.
+      if (povChar.defaultTheme == 'light' || povChar.defaultTheme == 'dark') {
+        final curPanelTheme = (panel['theme'] ?? 'light').toString();
+        final curDocTheme = (doc['theme'] ?? curPanelTheme).toString();
+        if (curPanelTheme != povChar.defaultTheme ||
+            curDocTheme != povChar.defaultTheme) {
+          panel['theme'] = povChar.defaultTheme;
+          doc['theme'] = povChar.defaultTheme;
+          changed = true;
+        }
+      }
+
+      if (changed) {
+        panel['doc_json'] = doc;
+        panel['needs_rerender'] = true;
+        final uid = (panel['panel_uid'] ?? panel['client_uid'] ?? 'idx_$i')
+            .toString();
+        changedUids.add(uid);
+      }
+      updatedPanels.add(panel);
+    }
+
+    return ClassicPovSyncResult(
+      panels: updatedPanels,
+      changedPanelUids: changedUids,
+      changedCount: changedUids.length,
+    );
   }
 }

@@ -3,14 +3,29 @@ import 'dart:io';
 import 'dart:async';
 import 'package:http/http.dart' as http;
 import 'package:http/io_client.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/foundation.dart';
 import '../constants/api_constants.dart';
+import '../constants/api_endpoints.dart';
+import '../l10n/app_strings.dart';
+import 'session_storage.dart';
 
 class ApiService {
   static final ApiService _instance = ApiService._internal();
   factory ApiService() => _instance;
   ApiService._internal();
+
+  static String _languageCode = 'en';
+  static String get languageCode => _languageCode;
+  static void setLanguageCode(String code) {
+    final normalized = code.trim().toLowerCase().startsWith('id') ? 'id' : 'en';
+    if (_languageCode != normalized) {
+      _languageCode = normalized;
+      _instance._cacheVersion++;
+      _instance._getCache.clear();
+      _instance._staleCache.clear();
+      _instance._inFlightGet.clear();
+    }
+  }
 
   static const Duration _timeout = Duration(seconds: 12);
 
@@ -18,12 +33,14 @@ class ApiService {
   /// mengompresi/transcode sebelum menjawab, jadi plafon request JSON biasa
   /// terlalu ketat untuk jalur ini.
   static const Duration _uploadTimeout = Duration(seconds: 180);
-  final http.Client _client = IOClient(
+  final http.Client _defaultClient = IOClient(
     HttpClient()
       ..idleTimeout = const Duration(seconds: 6)
       ..connectionTimeout = const Duration(seconds: 8)
       ..maxConnectionsPerHost = 6,
   );
+  http.Client? _testClient;
+  http.Client get _client => _testClient ?? _defaultClient;
   String? _token;
   String? _refreshToken;
   int _sessionVersion = 0;
@@ -61,13 +78,13 @@ class ApiService {
       _refreshInFlight = null;
     }
     _token = token;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('auth_token', token);
+    await SessionStorage.write('auth_token', token);
   }
 
   Future<void> loadToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    _token = prefs.getString('auth_token');
+    final version = _sessionVersion;
+    final token = await SessionStorage.read('auth_token');
+    if (version == _sessionVersion) _token = token;
   }
 
   Future<void> clearToken() async {
@@ -78,20 +95,18 @@ class ApiService {
     _getCache.clear();
     _staleCache.clear();
     _inFlightGet.clear();
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.remove('auth_token');
-    await prefs.remove('refresh_token');
+    await SessionStorage.clear();
   }
 
-  Future<void> setRefreshToken(String token) async {
+  Future<void> setRefreshToken(String? token) async {
     _refreshToken = token;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setString('refresh_token', token);
+    await SessionStorage.write('refresh_token', token);
   }
 
   Future<void> loadRefreshToken() async {
-    final prefs = await SharedPreferences.getInstance();
-    _refreshToken = prefs.getString('refresh_token');
+    final version = _sessionVersion;
+    final token = await SessionStorage.read('refresh_token');
+    if (version == _sessionVersion) _refreshToken = token;
   }
 
   String? get token => _token;
@@ -100,6 +115,7 @@ class ApiService {
   Map<String, String> get _headers => {
     'Content-Type': 'application/json',
     'Accept': 'application/json',
+    'Accept-Language': _languageCode,
     if (_token != null) 'Authorization': 'Bearer $_token',
   };
 
@@ -110,6 +126,12 @@ class ApiService {
     Map<String, dynamic>? queryParams,
   }) {
     return _instance._getCached(endpoint, queryParams: queryParams);
+  }
+
+  /// Explicit cache invalidation helper for mutations triggered outside
+  /// standard REST helpers (e.g. Studio publish/duplicate wrappers).
+  static void invalidateCacheFor(String endpoint) {
+    _instance._invalidateCacheFor(endpoint);
   }
 
   static Future<ApiResponse> get(
@@ -145,8 +167,19 @@ class ApiService {
     return _instance._patch(endpoint, body: body);
   }
 
-  static Future<ApiResponse> delete(String endpoint) async {
-    return _instance._delete(endpoint);
+  static Future<ApiResponse> delete(
+    String endpoint, {
+    Map<String, dynamic>? body,
+  }) async {
+    return _instance._delete(endpoint, body: body);
+  }
+
+  @visibleForTesting
+  static void setClientForTesting(http.Client? client) {
+    _instance._testClient = client;
+    _instance._getCache.clear();
+    _instance._staleCache.clear();
+    _instance._inFlightGet.clear();
   }
 
   // ─── Image URL Helper ───
@@ -242,6 +275,7 @@ class ApiService {
         request.headers['Authorization'] = 'Bearer ${_instance._token}';
       }
       request.headers['Accept'] = 'application/json';
+      request.headers['Accept-Language'] = _languageCode;
 
       if (fields != null) {
         request.fields.addAll(fields);
@@ -254,9 +288,11 @@ class ApiService {
         }
       }
 
-      final streamedResponse = await request.send().timeout(
-        timeout ?? _uploadTimeout,
-      );
+      // Share the same transport as JSON requests (connection reuse, session
+      // boundaries, and injected transports in integration tests).
+      final streamedResponse = await _instance._client
+          .send(request)
+          .timeout(timeout ?? _uploadTimeout);
       return http.Response.fromStream(streamedResponse);
     }
 
@@ -280,13 +316,150 @@ class ApiService {
     return multipart(ApiConstants.uploadMedia, files: {field: file});
   }
 
+  // ─── Fase 3: Universe, Unified Cast & Backup/Restore ───
+
+  static Future<ApiResponse> listUniverses({bool forceRefresh = false}) {
+    return get(ApiEndpoints.authorUniverses, forceRefresh: forceRefresh);
+  }
+
+  static Future<ApiResponse> createUniverse({
+    required String name,
+    String premise = '',
+    String coverUrl = '',
+  }) {
+    return post(
+      ApiEndpoints.authorUniverses,
+      body: {
+        'name': name.trim(),
+        if (premise.trim().isNotEmpty) 'premise': premise.trim(),
+        if (coverUrl.trim().isNotEmpty) 'cover_url': coverUrl.trim(),
+      },
+    );
+  }
+
+  static Future<ApiResponse> getUniverse(
+    int universeId, {
+    bool forceRefresh = false,
+  }) {
+    return get(
+      ApiEndpoints.authorUniverseDetail(universeId),
+      forceRefresh: forceRefresh,
+    );
+  }
+
+  static Future<ApiResponse> updateUniverse(
+    int universeId, {
+    required String name,
+    String premise = '',
+    String coverUrl = '',
+  }) {
+    return put(
+      ApiEndpoints.authorUniverseDetail(universeId),
+      body: {
+        'name': name.trim(),
+        'premise': premise.trim(),
+        'cover_url': coverUrl.trim(),
+      },
+    );
+  }
+
+  static Future<ApiResponse> deleteUniverse(int universeId) {
+    return delete(ApiEndpoints.authorUniverseDetail(universeId));
+  }
+
+  static Future<ApiResponse> listUniverseCharacters(
+    int universeId, {
+    bool forceRefresh = true,
+  }) {
+    return get(
+      ApiEndpoints.authorUniverseCharacters(universeId),
+      forceRefresh: forceRefresh,
+    );
+  }
+
+  static Future<ApiResponse> upsertUniverseCharacter(
+    int universeId,
+    Map<String, dynamic> character,
+  ) {
+    return post(
+      ApiEndpoints.authorUniverseCharacters(universeId),
+      body: character,
+    );
+  }
+
+  static Future<ApiResponse> deleteUniverseCharacter(
+    int universeId,
+    String charKey,
+  ) {
+    return delete(
+      ApiEndpoints.authorUniverseCharacterDelete(universeId, charKey),
+    );
+  }
+
+  static Future<ApiResponse> getCastSources({bool forceRefresh = true}) {
+    return get(ApiEndpoints.authorCastSources, forceRefresh: forceRefresh);
+  }
+
+  static Future<ApiResponse> importClassicCharacters(
+    int seriesId, {
+    required String sourceType,
+    required int sourceId,
+    List<String>? charKeys,
+  }) {
+    return post(
+      ApiEndpoints.authorClassicCharactersImport(seriesId),
+      body: {
+        'source_type': sourceType,
+        'source_id': sourceId,
+        if (charKeys != null && charKeys.isNotEmpty) 'char_keys': charKeys,
+      },
+    );
+  }
+
+  static Future<ApiResponse> importModernCharacters(
+    int seriesId, {
+    required String sourceType,
+    required int sourceId,
+    List<Map<String, dynamic>>? existingCharacters,
+    List<String>? charKeys,
+  }) {
+    return post(
+      ApiEndpoints.authorModernCharactersImport(seriesId),
+      body: {
+        'source_type': sourceType,
+        'source_id': sourceId,
+        'existing_characters': ?existingCharacters,
+        if (charKeys != null && charKeys.isNotEmpty) 'char_keys': charKeys,
+      },
+    );
+  }
+
+  static Future<ApiResponse> exportClassicEpisodeBackup(int episodeId) {
+    return get(
+      ApiEndpoints.authorEpisodeClassicBackup(episodeId),
+      forceRefresh: true,
+    );
+  }
+
+  static Future<ApiResponse> restoreClassicEpisodeBackup(
+    int episodeId, {
+    required String mode,
+    required Map<String, dynamic> backup,
+  }) {
+    return post(
+      ApiEndpoints.authorEpisodeClassicRestore(episodeId),
+      body: {'mode': mode, 'backup': backup},
+    );
+  }
+
   // ─── Internal Instance Methods ───
 
   Uri _buildUri(String endpoint, {Map<String, dynamic>? queryParams}) {
     final cleanEndpoint = endpoint.startsWith('/')
         ? endpoint.substring(1)
         : endpoint;
-    var uri = Uri.parse('${ApiConstants.baseUrl}/$cleanEndpoint');
+    final base = ApiConstants.baseUrl.replaceFirst(RegExp(r'/+$'), '');
+    var uri = Uri.parse('$base/$cleanEndpoint');
     if (queryParams != null && queryParams.isNotEmpty) {
       final merged = <String, String>{
         ...uri.queryParameters,
@@ -397,18 +570,57 @@ class ApiService {
     }
     if (ep.contains('bookmark')) {
       _removeMatchingKeys(
-        (k) => k.contains('bookmark') || k.contains('library'),
+        (k) =>
+            k.contains('bookmark') ||
+            k.contains('library') ||
+            k.contains('series'),
+      );
+      return;
+    }
+    if (ep.contains('missions') || ep.contains('gamification')) {
+      _removeMatchingKeys(
+        (k) =>
+            k.contains('missions') ||
+            k.contains('gamification') ||
+            k.contains('profile') ||
+            k.contains('auth/me') ||
+            k.contains('badges') ||
+            k.contains('leaderboard'),
+      );
+      return;
+    }
+    if (ep.contains('follow')) {
+      _removeMatchingKeys(
+        (k) =>
+            k.contains('follow') ||
+            k.contains('series') ||
+            k.contains('author') ||
+            k.contains('profile') ||
+            k.contains('/reader/fyp'),
+      );
+      return;
+    }
+    if (ep.contains('comment')) {
+      _removeMatchingKeys(
+        (k) =>
+            k.contains('comment') ||
+            k.contains('episode') ||
+            k.contains('series'),
       );
       return;
     }
     if (ep.contains('series') ||
         ep.contains('episode') ||
-        ep.contains('pages')) {
+        ep.contains('pages') ||
+        ep.contains('universe') ||
+        ep.contains('cast-sources')) {
       _removeMatchingKeys(
         (k) =>
             k.contains('series') ||
             k.contains('episode') ||
             k.contains('author') ||
+            k.contains('universe') ||
+            k.contains('cast-sources') ||
             k.contains('/reader/fyp') ||
             k.contains('/reader/search'),
       );
@@ -472,11 +684,11 @@ class ApiService {
     ).then((res) => _completeMutation(endpoint, res));
   }
 
-  Future<ApiResponse> _delete(String endpoint) {
+  Future<ApiResponse> _delete(String endpoint, {Map<String, dynamic>? body}) {
     _invalidateCacheFor(endpoint);
     final uri = _buildUri(endpoint);
     return _send(
-      () => _client.delete(uri, headers: _headers).timeout(_timeout),
+      () => _client.delete(uri, headers: _headers, body: body == null ? null : jsonEncode(body)).timeout(_timeout),
     ).then((res) => _completeMutation(endpoint, res));
   }
 
@@ -504,14 +716,13 @@ class ApiService {
       debugPrint('[api] HTTP timeout');
       return ApiResponse(
         success: false,
-        message: 'Koneksi lambat. Coba lagi ya.',
+        message: AppStrings.current.networkTimeoutMessage,
       );
     } catch (e) {
       debugPrint('[api] request failed: $e');
       return ApiResponse(
         success: false,
-        message:
-            'Tidak bisa terhubung ke server. Periksa koneksimu lalu coba lagi.',
+        message: AppStrings.current.networkOfflineMessage,
       );
     }
 
@@ -554,13 +765,12 @@ class ApiService {
         } on TimeoutException {
           return ApiResponse(
             success: false,
-            message: 'Koneksi lambat. Coba lagi ya.',
+            message: AppStrings.current.networkTimeoutMessage,
           );
         } catch (_) {
           return ApiResponse(
             success: false,
-            message:
-                'Tidak bisa terhubung ke server. Periksa koneksimu lalu coba lagi.',
+            message: AppStrings.current.networkOfflineMessage,
           );
         }
       }
@@ -572,7 +782,10 @@ class ApiService {
 
   ApiResponse _sessionChanged() => ApiResponse(
     success: false,
-    message: 'Sesi telah berubah. Silakan coba lagi.',
+    message: AppStrings.current.tr(
+      'Session changed. Please try again.',
+      'Sesi telah berubah. Silakan coba lagi.',
+    ),
   );
 
   /// Single-flight refresh: concurrent callers share one in-flight refresh.
@@ -595,6 +808,7 @@ class ApiService {
             headers: {
               'Content-Type': 'application/json',
               'Accept': 'application/json',
+              'Accept-Language': _languageCode,
             },
             body: jsonEncode({'refresh_token': _refreshToken}),
           )
@@ -607,22 +821,25 @@ class ApiService {
           data['access_token'] is String &&
           (data['access_token'] as String).isNotEmpty &&
           (data['refresh_token'] == null || data['refresh_token'] is String)) {
-        final prefs = await SharedPreferences.getInstance();
         if (sessionVersion != _sessionVersion) return _sessionChanged();
         // Rotation keeps the same account/cache scope, unlike setToken(login).
         _token = data['access_token'] as String;
         _refreshToken = data['refresh_token'] as String? ?? _refreshToken;
-        await prefs.setString('auth_token', _token!);
+        final writing = Future.wait([
+          SessionStorage.write('auth_token', _token),
+          SessionStorage.write('refresh_token', _refreshToken),
+        ]);
+        await writing;
         if (sessionVersion != _sessionVersion) return _sessionChanged();
-        if (_refreshToken != null) {
-          await prefs.setString('refresh_token', _refreshToken!);
-        }
         return result;
       }
     } catch (_) {}
     return ApiResponse(
       success: false,
-      message: 'Tidak dapat memperbarui sesi. Coba lagi ya.',
+      message: AppStrings.current.tr(
+        'Unable to refresh session. Please try again.',
+        'Tidak dapat memperbarui sesi. Coba lagi ya.',
+      ),
     );
   }
 
@@ -647,22 +864,24 @@ class ApiService {
       final data = jsonDecode(body);
 
       if (statusCode >= 200 && statusCode < 300) {
+        final rawMsg = data is Map ? (data['message'] ?? 'Success').toString() : 'Success';
         return ApiResponse(
           success: true,
           data: data,
-          message: data is Map ? (data['message'] ?? 'Success') : 'Success',
+          message: AppStrings.translateServerMessage(rawMsg, _languageCode),
           statusCode: statusCode,
         );
       } else {
         // `errors` bisa datang sebagai String dari beberapa handler lama;
         // cast implisit ke Map akan melempar TypeError dan menutupi pesan asli.
         final rawErrors = data is Map ? data['errors'] : null;
+        final rawMsg = data is Map
+            ? (data['message'] ?? 'Request failed').toString()
+            : 'Request failed';
         return ApiResponse(
           success: false,
           data: data,
-          message: data is Map
-              ? (data['message'] ?? 'Request failed')
-              : 'Request failed',
+          message: AppStrings.translateServerMessage(rawMsg, _languageCode),
           statusCode: statusCode,
           errors: rawErrors is Map<String, dynamic>
               ? rawErrors

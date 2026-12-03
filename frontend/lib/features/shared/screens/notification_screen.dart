@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
-import 'package:timeago/timeago.dart' as timeago;
+import 'package:shared_preferences/shared_preferences.dart';
+import '../../../core/constants/notification_preferences.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/constants/api_endpoints.dart';
 import '../../shared/providers/notification_provider.dart';
@@ -95,28 +97,34 @@ class _NotificationScreenState extends State<NotificationScreen> {
     navigateFromNotification(context, notif, currentRole: role);
   }
 
-  String _formatTime(String? dateString) {
+  String _formatTime(String? dateString, AppStrings s) {
     if (dateString == null) return '';
     try {
       final date = DateTime.parse(dateString);
-      return timeago.format(date);
+      return s.formatTimeAgo(date);
     } catch (_) {
       return '';
     }
   }
 
   Future<void> _cleanupNotifications() async {
+    final s = context.strings;
     final confirm = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text('Bersihkan Notifikasi?'),
-        content: const Text('Notifikasi yang sudah dibaca (lebih dari 7 hari) akan dihapus permanen.'),
+        title: Text(s.tr('Clear Notifications?', 'Bersihkan Notifikasi?')),
+        content: Text(
+          s.tr(
+            'Read notifications older than 7 days will be permanently deleted.',
+            'Notifikasi yang sudah dibaca (lebih dari 7 hari) akan dihapus permanen.',
+          ),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: Text(s.cancel)),
           ElevatedButton(
             onPressed: () => Navigator.pop(ctx, true),
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text('Hapus'),
+            child: Text(s.delete),
           ),
         ],
       ),
@@ -125,16 +133,25 @@ class _NotificationScreenState extends State<NotificationScreen> {
     try {
       final res = await ApiService.delete(ApiEndpoints.notificationCleanup);
       if (res.success && mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Notifikasi lama berhasil dibersihkan')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.tr('Old notifications cleared', 'Notifikasi lama berhasil dibersihkan'),
+            ),
+          ),
+        );
         _fetchNotifications();
       }
     } catch (_) {}
   }
 
   Future<void> _showPreferences() async {
+    final s = context.strings;
     Map<String, bool> prefs = {};
+    bool pushEnabled = true;
     try {
       final res = await ApiService.get(ApiEndpoints.notificationPreferences);
+      if (!res.success) throw StateError('preferences unavailable');
       if (res.success) {
         final data = res.payload;
         if (data is Map) {
@@ -143,60 +160,106 @@ class _NotificationScreenState extends State<NotificationScreen> {
           });
         }
       }
-    } catch (_) {}
+      pushEnabled = (await SharedPreferences.getInstance()).getBool(pushNotificationsPreferenceKey) ?? true;
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              s.tr(
+                'Failed to load notification settings. Please try again.',
+                'Gagal memuat pengaturan notifikasi. Coba lagi.',
+              ),
+            ),
+          ),
+        );
+      }
+      return;
+    }
 
     if (!mounted) return;
 
-    // Key harus sama persis dengan tipe notifikasi di backend, karena peta ini
-    // dikirim apa adanya sebagai body dan dipakai untuk membaca balikan GET.
     final labels = {
-      'announcement': 'Pengumuman & Info Penting',
-      'new_follower': 'Follower baru',
-      'new_comment': 'Komentar baru',
-      'comment_reply': 'Balasan komentar',
-      'comment_like': 'Suka pada komentar',
-      'episode_like': 'Suka pada episode',
-      'series_like': 'Suka pada serial',
-      'series_like_milestone': 'Pencapaian suka serial',
-      'new_episode': 'Episode baru dari penulis yang kamu ikuti',
-      'episode_unlock': 'Episode kamu di-unlock pembaca',
-      'tip_received': 'Tips yang kamu terima',
-      'mission_complete': 'Misi selesai',
-      'badge_earned': 'Badge baru',
-      'level_up': 'Naik level',
-      'daily_reward': 'Hadiah harian',
+      'announcement': s.tr('Announcements & Important Info', 'Pengumuman & Info Penting'),
+      'new_follower': s.tr('New follower', 'Follower baru'),
+      'new_comment': s.tr('New comment', 'Komentar baru'),
+      'comment_reply': s.tr('Comment reply', 'Balasan komentar'),
+      'comment_like': s.tr('Comment likes', 'Suka pada komentar'),
+      'episode_like': s.tr('Episode likes', 'Suka pada episode'),
+      'series_like': s.tr('Series likes', 'Suka pada serial'),
+      'series_like_milestone': s.tr('Series like milestones', 'Pencapaian suka serial'),
+      'new_episode': s.tr('New episodes from followed authors', 'Episode baru dari penulis yang kamu ikuti'),
+      'episode_unlock': s.tr('Readers unlocked your episode', 'Episode kamu di-unlock pembaca'),
+      'tip_received': s.tr('Tips received', 'Tips yang kamu terima'),
+      'mission_complete': s.tr('Mission completed', 'Misi selesai'),
+      'badge_earned': s.tr('New badge earned', 'Badge baru'),
+      'level_up': s.tr('Level up', 'Naik level'),
+      'daily_reward': s.tr('Daily reward', 'Hadiah harian'),
     };
 
+    bool saving = false;
+    String? saveError;
     await showDialog(
       context: context,
       builder: (ctx) => StatefulBuilder(
         builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('Pengaturan Notifikasi'),
+          title: Text(s.settingsNotifications),
           content: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              children: labels.entries.map((entry) {
+              children: [
+                if (saveError != null) Text(saveError!, style: TextStyle(color: Theme.of(ctx).colorScheme.error)),
+                ...labels.entries.map((entry) {
                 return SwitchListTile(
                   dense: true,
                   title: Text(entry.value, style: const TextStyle(fontSize: 14)),
                   value: prefs[entry.key] ?? true,
-                  onChanged: (val) {
+                  onChanged: saving ? null : (val) {
                     setDialogState(() => prefs[entry.key] = val);
                   },
                 );
-              }).toList(),
+                }),
+              ],
             ),
           ),
           actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+            TextButton(onPressed: saving ? null : () => Navigator.pop(ctx), child: Text(s.cancel)),
             ElevatedButton(
-              onPressed: () async {
+              onPressed: saving ? null : () async {
+                setDialogState(() { saving = true; saveError = null; });
                 try {
-                  await ApiService.put(ApiEndpoints.notificationPreferences, body: prefs.map((k, v) => MapEntry(k, v)));
-                } catch (_) {}
-                if (ctx.mounted) Navigator.pop(ctx);
+                  final result = await ApiService.put(ApiEndpoints.notificationPreferences, body: {
+                    'preferences': [for (final entry in prefs.entries) {
+                      'type': entry.key,
+                      'enabled': entry.value,
+                      'push_enabled': pushEnabled && entry.value,
+                    }],
+                  });
+                  if (!ctx.mounted) return;
+                  if (result.success) {
+                    Navigator.pop(ctx);
+                  } else {
+                    setDialogState(
+                      () => saveError = s.tr(
+                        'Settings could not be saved. Please try again.',
+                        'Pengaturan belum tersimpan. Coba lagi.',
+                      ),
+                    );
+                  }
+                } catch (_) {
+                  if (ctx.mounted) {
+                    setDialogState(
+                      () => saveError = s.tr(
+                        'Settings could not be saved. Please try again.',
+                        'Pengaturan belum tersimpan. Coba lagi.',
+                      ),
+                    );
+                  }
+                } finally {
+                  if (ctx.mounted) setDialogState(() => saving = false);
+                }
               },
-              child: const Text('Simpan'),
+              child: Text(saving ? s.saving : s.save),
             ),
           ],
         ),
@@ -207,11 +270,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final s = context.strings;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text(
-          'Notifications',),
+        title: Text(s.notificationsTitle),
         backgroundColor: theme.scaffoldBackgroundColor,
         elevation: 0,
         actions: [
@@ -223,9 +286,9 @@ class _NotificationScreenState extends State<NotificationScreen> {
               if (val == 'prefs') _showPreferences();
             },
             itemBuilder: (_) => [
-              const PopupMenuItem(value: 'read_all', child: Text('Tandai semua dibaca')),
-              const PopupMenuItem(value: 'cleanup', child: Text('Bersihkan notifikasi lama')),
-              const PopupMenuItem(value: 'prefs', child: Text('Pengaturan notifikasi')),
+              PopupMenuItem(value: 'read_all', child: Text(s.notificationsMarkAllRead)),
+              PopupMenuItem(value: 'cleanup', child: Text(s.tr('Clear old notifications', 'Bersihkan notifikasi lama'))),
+              PopupMenuItem(value: 'prefs', child: Text(s.settingsNotifications)),
             ],
           ),
         ],
@@ -237,11 +300,11 @@ class _NotificationScreenState extends State<NotificationScreen> {
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
-                  const Text('Gagal memuat notifikasi'),
+                  Text(s.tr('Failed to load notifications', 'Gagal memuat notifikasi')),
                   const SizedBox(height: 8),
                   ElevatedButton(
                     onPressed: _fetchNotifications,
-                    child: const Text('Coba Lagi'),
+                    child: Text(s.retry),
                   ),
                 ],
               ),
@@ -258,7 +321,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                   ),
                   const SizedBox(height: 16),
                   Text(
-                    'Belum ada notifikasi',
+                    s.notificationsEmptyTitle,
                     style: TextStyle(color: Colors.grey[600]),
                   ),
                 ],
@@ -324,7 +387,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
                                   Text(
-                                    notif['title'] ?? '',
+                                    AppStrings.translateServerMessage(
+                                      (notif['title'] ?? '').toString(),
+                                      s.code,
+                                    ),
                                     style: TextStyle(
                                       fontWeight: isUnread
                                           ? FontWeight.bold
@@ -336,7 +402,10 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                       notif['body'].toString().isNotEmpty) ...[
                                     const SizedBox(height: 4),
                                     Text(
-                                      notif['body'].toString(),
+                                      AppStrings.translateServerMessage(
+                                        notif['body'].toString(),
+                                        s.code,
+                                      ),
                                       style: TextStyle(
                                         fontSize: 12,
                                         color: Colors.grey[600],
@@ -347,7 +416,7 @@ class _NotificationScreenState extends State<NotificationScreen> {
                                   Row(
                                     children: [
                                       Text(
-                                        _formatTime(notif['created_at']),
+                                        _formatTime(notif['created_at'], s),
                                         style: TextStyle(
                                           fontSize: 10,
                                           color: Colors.grey[400],

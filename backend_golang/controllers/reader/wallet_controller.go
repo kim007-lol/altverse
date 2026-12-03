@@ -19,8 +19,8 @@ import (
 	"aureader/backend/helper"
 	"aureader/backend/middleware"
 	"aureader/backend/models"
+	"aureader/backend/pkg/l10n"
 	"aureader/backend/pkg/media"
-	"aureader/backend/pkg/midtrans"
 	"aureader/backend/pkg/platformsettings"
 	"aureader/backend/pkg/r2"
 	"aureader/backend/repositories"
@@ -169,6 +169,19 @@ func NewWalletController(
 	}
 }
 
+func translateTransactions(locale string, txs []models.Transaction) []models.Transaction {
+	if locale == "" || len(txs) == 0 {
+		return txs
+	}
+	for i := range txs {
+		if txs[i].Description != nil && *txs[i].Description != "" {
+			tr := l10n.TranslateMessage(locale, *txs[i].Description)
+			txs[i].Description = &tr
+		}
+	}
+	return txs
+}
+
 func (h *WalletController) GetTransactions(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	page, perPage := controllers.PaginationParams(c)
@@ -177,13 +190,18 @@ func (h *WalletController) GetTransactions(c *gin.Context) {
 		controllers.HandleErr(c, err)
 		return
 	}
-	helper.Paginated(c, "Transactions fetched", txs, page, perPage, total)
+	helper.Paginated(c, "Transactions fetched", translateTransactions(helper.RequestLocale(c), txs), page, perPage, total)
 }
 
 func (h *WalletController) CreateTopUp(c *gin.Context) {
 	var req dto.TopUpRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		helper.UnprocessableEntity(c, err)
+		return
+	}
+	method := strings.TrimSpace(req.PaymentMethod)
+	if method != "" && method != "manual_qris" {
+		helper.UnprocessableEntity(c, gin.H{"payment_method": "Metode pembayaran tidak dikenali. Pilih QRIS dari halaman Top-Up."})
 		return
 	}
 
@@ -196,38 +214,14 @@ func (h *WalletController) CreateTopUp(c *gin.Context) {
 	userID := uint64(middleware.GetUserID(c))
 	orderID := fmt.Sprintf("AU-%s-%d", uuid.NewString()[:8], time.Now().Unix())
 
-	user, err := h.userRepo.FindByID(userID)
-	if err != nil {
+	if _, err := h.userRepo.FindByID(userID); err != nil {
 		helper.InternalError(c, "Gagal memuat data pengguna.")
 		return
 	}
 
-	// Buat transaksi Snap sungguhan. Tanpa server key, lebih baik gagal dengan
-	// jelas daripada mengembalikan URL palsu yang tidak bisa dibayar.
-	itemID := req.PackageID
-	if itemID == "" {
-		itemID = fmt.Sprintf("coins_%d", coins)
-	}
-	snap := midtrans.New(config.App.MidtransServerKey, config.App.MidtransProduction)
-	paymentURL, err := snap.CreateSnapTransaction(
-		orderID,
-		int64(math.Round(amountIDR)),
-		itemID,
-		fmt.Sprintf("%d Coin", coins),
-		user.Name,
-		user.Email,
-	)
-	if err != nil {
-		if errors.Is(err, midtrans.ErrNotConfigured) {
-			// Midtrans belum dikonfigurasi: fallback ke QRIS Dinamis manual.
-			// Klien menampilkan QR dan meminta unggah bukti transfer di aplikasi.
-			paymentURL = ""
-		} else {
-			log.Printf("[TOPUP] Snap gagal untuk order %s: %v", orderID, err)
-			helper.ServiceUnavailable(c, "Gagal membuat transaksi pembayaran. Coba lagi.")
-			return
-		}
-	}
+	// All new top-ups use manual QRIS and wait for screenshot/admin review.
+	// Gateway configuration is retained only for historical reconciliation.
+	paymentURL := ""
 
 	topup, err := h.txSvc.CreateTopUp(userID, services.CreateTopUpInput{
 		CoinsRequested: coins,
@@ -246,6 +240,9 @@ func (h *WalletController) CreateTopUp(c *gin.Context) {
 		"amount_idr":  topup.AmountIDR,
 		"coins":       topup.CoinsRequested,
 		"bonus":       bonus,
+		"created_at":  topup.CreatedAt,
+		"expires_at":  models.ManualQRISExpiresAt(topup.CreatedAt),
+		"server_time": time.Now().UTC(),
 	})
 }
 
@@ -454,7 +451,7 @@ func (h *WalletController) GetWalletSummary(c *gin.Context) {
 	}
 	helper.OK(c, "Wallet fetched", gin.H{
 		"coins":                  coins,
-		"transactions":           txs,
+		"transactions":           translateTransactions(helper.RequestLocale(c), txs),
 		"total":                  total,
 		"page":                   page,
 		"per_page":               perPage,
@@ -476,8 +473,9 @@ func (h *WalletController) TopUpStatus(c *gin.Context) {
 	orderID := c.Param("order_id")
 	userID := uint64(middleware.GetUserID(c))
 
-	// Status resmi tetap ditulis oleh webhook Midtrans; endpoint ini hanya
-	// membaca hasilnya supaya klien bisa polling setelah kembali dari WebView.
+	// Pesanan baru menunggu verifikasi QRIS manual setelah bukti diunggah.
+	// Riwayat Midtrans lama tetap dapat dibaca; endpoint ini hanya melaporkan
+	// status tersimpan dan tidak memberi kredit berdasarkan polling klien.
 	var topup models.TopUp
 	if err := h.db.Where("midtrans_order_id = ? AND user_id = ?", orderID, userID).First(&topup).Error; err != nil {
 		helper.NotFound(c, "Top-up tidak ditemukan")
@@ -508,6 +506,8 @@ func (h *WalletController) GetTopupHistory(c *gin.Context) {
 		ProofURL       *string    `gorm:"column:proof_url"       json:"proof_url"`
 		PaidAt         *time.Time `gorm:"column:paid_at"         json:"paid_at"`
 		CreatedAt      time.Time  `gorm:"column:created_at"      json:"created_at"`
+		ExpiresAt      time.Time  `gorm:"-" json:"expires_at"`
+		ServerTime     time.Time  `gorm:"-" json:"server_time"`
 	}
 
 	var total int64
@@ -520,6 +520,10 @@ func (h *WalletController) GetTopupHistory(c *gin.Context) {
 		Order("created_at DESC, id DESC").
 		Offset((page - 1) * perPage).Limit(perPage).
 		Scan(&items)
+	for i := range items {
+		items[i].ExpiresAt = models.ManualQRISExpiresAt(items[i].CreatedAt)
+		items[i].ServerTime = time.Now().UTC()
+	}
 
 	helper.Paginated(c, "Top-up history fetched", items, page, perPage, total)
 }
@@ -528,7 +532,7 @@ func (h *WalletController) GetTopupHistory(c *gin.Context) {
 // and attaches its public URL to the user's pending QRIS order (Coin or Author Pro).
 func (h *WalletController) UploadTopUpProof(c *gin.Context) {
 	if h.storage == nil {
-		helper.ServiceUnavailable(c, "penyimpanan objek (R2) tidak dikonfigurasi")
+		helper.ServiceUnavailable(c, "Unggah bukti belum tersedia. Coba lagi nanti.")
 		return
 	}
 	userID := uint64(middleware.GetUserID(c))
@@ -546,8 +550,8 @@ func (h *WalletController) UploadTopUpProof(c *gin.Context) {
 		helper.NotFound(c, "Pesanan pembayaran tidak ditemukan.")
 		return
 	}
-	if topup.Status == "success" {
-		helper.BadRequest(c, "Pesanan ini sudah disetujui.", nil)
+	if topup.Status != "pending" {
+		helper.Conflict(c, "Pesanan ini sudah diproses. Bukti baru tidak dapat diunggah.")
 		return
 	}
 
@@ -558,32 +562,41 @@ func (h *WalletController) UploadTopUpProof(c *gin.Context) {
 		return
 	}
 
-	url, key, rep, err := h.storage.StoreProcessed(
-		c.Request.Context(), "proofs", file.Filename, file.Declared, file.Bytes, policy,
-		media.KindImage,
-	)
+	processed, mime, rep, err := media.ProcessImage(c.Request.Context(), file.Filename, file.Declared, file.Bytes, policy)
 	if err != nil {
 		if helper.IsRejectedUpload(err) {
 			helper.RejectUpload(c, err, policy)
 			return
 		}
-		helper.InternalError(c, "Gagal menyimpan foto bukti transfer ke R2. Coba lagi ya.")
+		helper.InternalError(c, "Bukti belum berhasil diunggah. Coba lagi.")
 		return
 	}
 
-	if err := h.db.Model(&models.TopUp{}).
-		Where("id = ?", topup.ID).
-		Update("payment_url", url).Error; err != nil {
-		helper.InternalError(c, "Gagal mencatat bukti transfer.")
+	result, err := h.replacePreparedTopUpProof(c.Request.Context(), &topup, processed, mime, rep)
+	if err != nil {
+		var cooldown *proofCooldownError
+		if errors.As(err, &cooldown) {
+			helper.TooManyRequests(c, cooldown.RetryAfter)
+			return
+		}
+		var appErr *errorhandler.AppError
+		if errors.As(err, &appErr) {
+			controllers.HandleErr(c, appErr)
+		} else {
+			helper.InternalError(c, "Bukti belum berhasil disimpan. Coba lagi.")
+		}
 		return
 	}
 
-	helper.OK(c, "Bukti transfer berhasil diunggah", gin.H{
-		"order_id":       topup.MidtransOrderID,
-		"proof_url":      url,
-		"path":           key,
-		"stored_bytes":   rep.StoredByte,
-		"original_bytes": rep.OriginalByte,
+	helper.OK(c, "Bukti pembayaran terbaru sudah tersimpan. Mengunggah bukti baru menggantikan bukti sebelumnya.", gin.H{
+		"order_id":            topup.MidtransOrderID,
+		"proof_url":           result.URL,
+		"path":                result.Key,
+		"stored_bytes":        rep.StoredByte,
+		"original_bytes":      rep.OriginalByte,
+		"reused":              result.Reused,
+		"replaced":            result.Replaced,
+		"retry_after_seconds": int(proofReplacementCooldown / time.Second),
 	})
 }
 

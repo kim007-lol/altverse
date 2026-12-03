@@ -3,8 +3,11 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/l10n/app_strings.dart';
+import '../../../core/routing/classic_playground_route.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../../core/theme/app_theme.dart';
+import '../../shared/widgets/language_selector_sheet.dart';
 import '../widgets/auth_banner.dart';
 import '../widgets/forgot_password_sheet.dart';
 
@@ -20,6 +23,7 @@ class _LoginScreenState extends State<LoginScreen> {
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscurePassword = true;
+  bool _showAdminPortalNotice = false;
 
   @override
   void initState() {
@@ -41,25 +45,34 @@ class _LoginScreenState extends State<LoginScreen> {
 
   void _goToRoleHome(AuthProvider authProvider) {
     final role = authProvider.role;
+    final route = GoRouterState.of(context);
     final target = authProvider.lastGoogleNewAccount
-        ? '/role-choice'
+        ? keepClassicPlaygroundReturn('/role-choice', route.uri)
+        : returnsToClassicPlayground(route.uri)
+        ? classicPlaygroundPath
         : ((role == 'admin' || role == 'author') ? '/author-home' : '/home');
-    final current = GoRouterState.of(context).matchedLocation;
+    final current = route.uri.toString();
     if (current != target) {
       context.go(target);
     }
   }
 
-  void _showAuthError(AuthProvider authProvider, String fallback) {
+  void _showAuthError(
+    AuthProvider authProvider,
+    String fallback, {
+    SnackBarAction? action,
+  }) {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
         content: Text(authProvider.errorMessage ?? fallback),
         backgroundColor: AppTheme.errorColor,
+        action: action,
       ),
     );
   }
 
   Future<void> _handleLogin() async {
+    if (context.read<AuthProvider>().isLoading) return;
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -71,22 +84,49 @@ class _LoginScreenState extends State<LoginScreen> {
     if (!mounted) return;
 
     if (success) {
+      if (_showAdminPortalNotice) {
+        setState(() => _showAdminPortalNotice = false);
+      }
       _goToRoleHome(authProvider);
     } else {
-      _showAuthError(authProvider, 'Login failed');
+      final err = authProvider.errorMessage ?? '';
+      final isAdminBlock = RegExp(
+        r'administrator|web admin',
+        caseSensitive: false,
+      ).hasMatch(err);
+      if (_showAdminPortalNotice != isAdminBlock) {
+        setState(() => _showAdminPortalNotice = isAdminBlock);
+      }
+      _showAuthError(authProvider, context.strings.tr('Sign in failed', 'Gagal masuk'));
     }
   }
 
   Future<void> _handleGoogleSignIn() async {
+    if (context.read<AuthProvider>().isLoading) return;
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
-    final success = await authProvider.googleSignIn();
+    final success = await authProvider.googleSignIn(signup: false);
 
     if (!mounted) return;
 
     if (success) {
       _goToRoleHome(authProvider);
     } else if (authProvider.errorMessage != null) {
-      _showAuthError(authProvider, 'Google sign-in failed');
+      final router = GoRouter.of(context);
+      final target = keepClassicPlaygroundReturn(
+        '/register',
+        GoRouterState.of(context).uri,
+      );
+      _showAuthError(
+        authProvider,
+        context.strings.tr('Google sign-in failed', 'Login Google gagal'),
+        action: authProvider.lastGoogleSignupRequired
+            ? SnackBarAction(
+                label: context.strings.signUpButton,
+                textColor: Colors.white,
+                onPressed: () => router.go(target),
+              )
+            : null,
+      );
     }
   }
 
@@ -104,6 +144,7 @@ class _LoginScreenState extends State<LoginScreen> {
     final authProvider = Provider.of<AuthProvider>(context);
     final isLoading = authProvider.isLoading;
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: tokens.background,
@@ -116,14 +157,29 @@ class _LoginScreenState extends State<LoginScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  const Align(
+                    alignment: Alignment.centerRight,
+                    child: LanguagePillButton(),
+                  ),
+                  const SizedBox(height: 8),
                   // ─── Clean Illustration Hero Banner ───
-                  const ComicAuthBanner(
-                    icon: Icons.auto_stories_rounded,
+                  const ComicAuthBanner(icon: Icons.auto_stories_rounded),
+                  TextButton(
+                    onPressed: () {
+                      authProvider.enterGuestMode();
+                      context.go('/home');
+                    },
+                    child: Text(
+                      s.tr(
+                        'Try without signing in',
+                        'Coba tanpa masuk',
+                      ),
+                    ),
                   ),
 
                   // ─── Header Typography ───
                   Text(
-                    'Welcome Back',
+                    s.loginWelcomeTitle,
                     style: TextStyle(
                       fontFamily: tokens.displayFamily,
                       fontSize: 26,
@@ -135,7 +191,10 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Continue your reading journey',
+                    s.tr(
+                      'Continue your reading journey',
+                      'Lanjutkan perjalanan membacamu',
+                    ),
                     style: TextStyle(
                       fontFamily: AppTheme.bodyFontFamily,
                       fontSize: 14,
@@ -153,7 +212,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       children: [
                         // Label Email
                         Text(
-                          'Email',
+                          s.emailLabel,
                           style: TextStyle(
                             fontFamily: AppTheme.bodyFontFamily,
                             fontSize: 13,
@@ -171,7 +230,7 @@ class _LoginScreenState extends State<LoginScreen> {
                             fontSize: 14,
                           ),
                           decoration: InputDecoration(
-                            hintText: 'your@email.com',
+                            hintText: s.emailHint,
                             hintStyle: TextStyle(
                               color: tokens.textSecondary.withAlpha(140),
                               fontSize: 14,
@@ -212,10 +271,10 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.trim().isEmpty) {
-                              return 'Email wajib diisi';
+                              return s.tr('Email is required', 'Email wajib diisi');
                             }
                             if (!value.contains('@')) {
-                              return 'Format email tidak valid';
+                              return s.tr('Invalid email format', 'Format email tidak valid');
                             }
                             return null;
                           },
@@ -224,7 +283,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
                         // Label Password
                         Text(
-                          'Password',
+                          s.passwordLabel,
                           style: TextStyle(
                             fontFamily: AppTheme.bodyFontFamily,
                             fontSize: 13,
@@ -297,19 +356,19 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                           validator: (value) {
                             if (value == null || value.isEmpty) {
-                              return 'Password wajib diisi';
+                              return s.tr('Password is required', 'Password wajib diisi');
                             }
                             return null;
                           },
                         ),
 
-                        // Lupa password: rata kanan, aksen halus, membuka
-                        // bottom sheet permintaan link reset (bukan form
-                        // reset in-app; reset terjadi di web lewat email).
+                        // Forgot password button
                         Align(
                           alignment: Alignment.centerRight,
                           child: TextButton(
-                            onPressed: isLoading ? null : _openForgotPasswordSheet,
+                            onPressed: isLoading
+                                ? null
+                                : _openForgotPasswordSheet,
                             style: TextButton.styleFrom(
                               foregroundColor: tokens.accent,
                               padding: const EdgeInsets.symmetric(
@@ -320,7 +379,7 @@ class _LoginScreenState extends State<LoginScreen> {
                               tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                             ),
                             child: Text(
-                              'Lupa password?',
+                              s.forgotPasswordQuestion,
                               style: TextStyle(
                                 fontFamily: AppTheme.bodyFontFamily,
                                 fontSize: 13,
@@ -357,7 +416,7 @@ class _LoginScreenState extends State<LoginScreen> {
                                     ),
                                   )
                                 : Text(
-                                    'Login',
+                                    s.signInButton,
                                     style: TextStyle(
                                       fontFamily: tokens.displayFamily,
                                       fontSize: 15,
@@ -368,6 +427,46 @@ class _LoginScreenState extends State<LoginScreen> {
                           ),
                         ),
 
+                        if (_showAdminPortalNotice) ...[
+                          const SizedBox(height: 12),
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            decoration: BoxDecoration(
+                              color: tokens.surfaceSecondary,
+                              borderRadius: BorderRadius.circular(12),
+                              border: Border.all(
+                                color: tokens.accent,
+                                width: 1.5,
+                              ),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  s.tr(
+                                    'Administrator accounts sign in via the Web Admin Portal.',
+                                    'Akun administrator masuk melalui Portal Web Admin.',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    color: tokens.textPrimary,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                SelectableText(
+                                  'https://admin.altverse.web.id/login',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: tokens.accent,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+
                         // Google Auth Button
                         GoogleAuthSection(onPressed: _handleGoogleSignIn),
                       ],
@@ -377,11 +476,12 @@ class _LoginScreenState extends State<LoginScreen> {
                   const SizedBox(height: 24),
 
                   // ─── Simple Clean Footer (No pill wrapper) ───
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
+                  Wrap(
+                    alignment: WrapAlignment.center,
+                    crossAxisAlignment: WrapCrossAlignment.center,
                     children: [
                       Text(
-                        "Don't have an account? ",
+                        '${s.noAccountPrompt} ',
                         style: TextStyle(
                           fontFamily: AppTheme.bodyFontFamily,
                           color: tokens.textSecondary,
@@ -389,9 +489,14 @@ class _LoginScreenState extends State<LoginScreen> {
                         ),
                       ),
                       GestureDetector(
-                        onTap: () => context.push('/register'),
+                        onTap: () => context.push(
+                          keepClassicPlaygroundReturn(
+                            '/register',
+                            GoRouterState.of(context).uri,
+                          ),
+                        ),
                         child: Text(
-                          'Register',
+                          s.tr('Register', 'Daftar'),
                           style: TextStyle(
                             fontFamily: tokens.displayFamily,
                             fontWeight: FontWeight.w700,
@@ -420,11 +525,11 @@ class GoogleAuthSection extends StatelessWidget {
   const GoogleAuthSection({
     super.key,
     required this.onPressed,
-    this.label = 'Continue with Google',
+    this.label,
   });
 
-  final VoidCallback onPressed;
-  final String label;
+  final VoidCallback? onPressed;
+  final String? label;
 
   @override
   Widget build(BuildContext context) {
@@ -432,6 +537,8 @@ class GoogleAuthSection extends StatelessWidget {
     if (!authProvider.googleSignInEnabled) return const SizedBox.shrink();
 
     final tokens = AppTheme.tokensOf(context);
+    final s = context.strings;
+    final buttonLabel = label ?? s.continueWithGoogle;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -448,7 +555,7 @@ class GoogleAuthSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: Text(
-                'or continue with',
+                s.orContinueWith,
                 style: TextStyle(
                   fontFamily: AppTheme.bodyFontFamily,
                   fontSize: 12,
@@ -466,8 +573,8 @@ class GoogleAuthSection extends StatelessWidget {
           ],
         ),
         const SizedBox(height: 16),
-        SizedBox(
-          height: 48,
+        ConstrainedBox(
+          constraints: const BoxConstraints(minHeight: 48),
           child: OutlinedButton(
             onPressed: authProvider.isLoading ? null : onPressed,
             style: OutlinedButton.styleFrom(
@@ -502,19 +609,34 @@ class GoogleAuthSection extends StatelessWidget {
                         width: 20,
                       ),
                       const SizedBox(width: 10),
-                      Text(
-                        label,
-                        style: TextStyle(
-                          fontFamily: tokens.displayFamily,
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: tokens.textPrimary,
+                      Flexible(
+                        child: Text(
+                          buttonLabel,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontFamily: tokens.displayFamily,
+                            fontSize: 14,
+                            fontWeight: FontWeight.w600,
+                            color: tokens.textPrimary,
+                          ),
                         ),
                       ),
                     ],
                   ),
           ),
         ),
+        if (authProvider.googleSignInProgress != null)
+          Padding(
+            padding: const EdgeInsets.only(top: 10),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                authProvider.googleSignInProgress!,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12, color: tokens.textSecondary),
+              ),
+            ),
+          ),
       ],
     );
   }

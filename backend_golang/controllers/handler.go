@@ -5,6 +5,7 @@ import (
 
 	"aureader/backend/errorhandler"
 	"aureader/backend/helper"
+	"aureader/backend/pkg/l10n"
 
 	"github.com/gin-gonic/gin"
 )
@@ -14,11 +15,12 @@ import (
 func HandleErr(c *gin.Context, err error) {
 	var appErr *errorhandler.AppError
 	if errors.As(err, &appErr) {
+		locale := helper.RequestLocale(c)
 		c.JSON(appErr.Code, helper.Response{
 			Success: false,
 			Code:    appErr.ErrorCode,
-			Message: appErr.Message,
-			Errors:  appErr.Details,
+			Message: l10n.TranslateMessage(locale, appErr.Message),
+			Errors:  l10n.TranslateErrors(locale, appErr.Details),
 		})
 		return
 	}

@@ -1,13 +1,18 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
+import 'package:go_router/go_router.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../../../core/constants/api_endpoints.dart';
+import '../../../core/constants/notification_preferences.dart';
+import '../../../core/l10n/app_strings.dart';
 import '../../../core/services/api_service.dart';
 import '../../../core/services/auth_provider.dart';
 import '../../reader/screens/design_theme_screen.dart';
 import '../../reader/screens/theme_color_screen.dart';
+import '../widgets/language_selector_sheet.dart';
 
 class SettingsScreen extends StatefulWidget {
   const SettingsScreen({super.key});
@@ -17,14 +22,17 @@ class SettingsScreen extends StatefulWidget {
 }
 
 class _SettingsScreenState extends State<SettingsScreen> {
-  static const String _appVersion = '2.0.0';
-  static const String _prefKeyPushNotif = 'pref_push_notifications';
+  String _appVersion = '1.0.1';
+  bool _loadingAccount = false;
+  static const String _prefKeyPushNotif = pushNotificationsPreferenceKey;
   static const String _prefKeyMissionAlert = 'pref_mission_alerts';
 
   bool _pushEnabled = true;
   bool _missionAlerts = true;
   bool _togglingTheme = false;
   bool _linkingGoogle = false;
+  bool _savingNotifications = false;
+  bool _remotePrefsFailed = false;
 
   /// Preferensi per tipe dari backend; dipakai agar toggle push global tidak
   /// menimpa status enabled tiap tipe notifikasi.
@@ -34,6 +42,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
   void initState() {
     super.initState();
     _loadPrefs();
+    unawaited(_loadVersion());
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final auth = context.read<AuthProvider>();
@@ -42,6 +51,56 @@ class _SettingsScreenState extends State<SettingsScreen> {
         unawaited(auth.fetchGoogleLinkStatus());
       }
     });
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (mounted && info.version.isNotEmpty) {
+        setState(() => _appVersion = info.version);
+      }
+    } catch (_) {
+      // The bundled version is shown if platform information is unavailable.
+    }
+  }
+
+  Future<void> _openDeleteAccount(AuthProvider auth) async {
+    if (_loadingAccount) return;
+    setState(() => _loadingAccount = true);
+    final accountId = auth.user?['id'];
+    final messenger = ScaffoldMessenger.of(context);
+    final s = context.strings;
+    final response = await ApiService.get(ApiEndpoints.deleteAccount, forceRefresh: true);
+    if (!mounted) return;
+    setState(() => _loadingAccount = false);
+    if (auth.user?['id'] != accountId || !auth.isLoggedIn) return;
+    if (!response.success || response.payload is! Map) {
+      messenger.showSnackBar(SnackBar(
+        content: Text(s.tr(
+          'Account information could not be loaded. Please try again.',
+          'Informasi akun belum bisa dimuat. Coba lagi.',
+        )),
+      ));
+      return;
+    }
+    final data = response.payload as Map;
+    final router = GoRouter.of(context);
+    final deleted = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DeleteAccountDialog(
+        auth: auth,
+        accountId: accountId,
+        passwordRequired: data['password_required'] != false,
+        googleReauthRequired: data['google_reauth_required'] == true,
+        onGoogleReauthenticate: () async {
+          final ok = await auth.googleSignIn(signup: false);
+          if (!mounted || !ok || auth.user?['id'] != accountId) return;
+          await _openDeleteAccount(auth);
+        },
+      ),
+    );
+    if (deleted == true && !auth.isLoggedIn) router.go('/login');
   }
 
   Future<void> _loadPrefs() async {
@@ -60,16 +119,27 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _refreshRemotePrefs() async {
+    final auth = context.read<AuthProvider>();
+    final accountId = auth.user?['id'];
     try {
-      final response = await ApiService.get(ApiEndpoints.notificationPreferences);
+      final response = await ApiService.get(
+        ApiEndpoints.notificationPreferences,
+        forceRefresh: true,
+      );
       final data = response.payload;
-      if (!response.success || data is! Map) return;
-      _remotePrefs = {
+      if (!mounted || auth.user?['id'] != accountId) return;
+      final loaded = !response.success || data is! Map ? <String, bool>{} : {
         for (final entry in data.entries)
           if (entry.value is bool) entry.key.toString(): entry.value as bool,
       };
-    } catch (e) {
-      debugPrint('Notification prefs fetch failed: $e');
+      setState(() {
+        _remotePrefs = loaded;
+        _remotePrefsFailed = loaded.isEmpty && auth.isLoggedIn;
+      });
+    } catch (_) {
+      if (mounted && auth.user?['id'] == accountId) {
+        setState(() => _remotePrefsFailed = auth.isLoggedIn);
+      }
     }
   }
 
@@ -80,11 +150,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
 
   /// Push global: kirim ulang semua tipe yang dikenal backend dengan
   /// `enabled` tetap dan `push_enabled` sesuai toggle.
-  Future<void> _syncPushEnabled(bool enabled) async {
+  Future<bool> _syncPushEnabled(bool enabled) async {
     try {
       if (_remotePrefs.isEmpty) await _refreshRemotePrefs();
-      if (_remotePrefs.isEmpty) return;
-      await ApiService.put(
+      if (_remotePrefs.isEmpty) return false;
+      final response = await ApiService.put(
         ApiEndpoints.notificationPreferences,
         body: {
           'preferences': [
@@ -97,14 +167,16 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         },
       );
+      return response.success;
     } catch (e) {
       debugPrint('Push preference sync failed: $e');
+      return false;
     }
   }
 
-  Future<void> _syncMissionAlert(bool enabled) async {
+  Future<bool> _syncMissionAlert(bool enabled) async {
     try {
-      await ApiService.put(
+      final response = await ApiService.put(
         ApiEndpoints.notificationPreferences,
         body: {
           'preferences': [
@@ -116,9 +188,53 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
         },
       );
-      _remotePrefs['mission_complete'] = enabled;
+      if (response.success) _remotePrefs['mission_complete'] = enabled;
+      return response.success;
     } catch (e) {
       debugPrint('Mission preference sync failed: $e');
+      return false;
+    }
+  }
+
+  Future<void> _saveNotificationToggle(bool value, {required bool push}) async {
+    if (_savingNotifications) return;
+    final auth = context.read<AuthProvider>();
+    final accountId = auth.user?['id']?.toString();
+    final wasLoggedIn = auth.isLoggedIn;
+    final previous = push ? _pushEnabled : _missionAlerts;
+    setState(() {
+      _savingNotifications = true;
+      if (push) { _pushEnabled = value; } else { _missionAlerts = value; }
+    });
+    final saved = await (push ? _syncPushEnabled(value) : _syncMissionAlert(value));
+    if (saved) {
+      final prefs = await SharedPreferences.getInstance();
+      if (auth.isLoggedIn != wasLoggedIn ||
+          auth.user?['id']?.toString() != accountId) {
+        return;
+      }
+      // The server confirmation remains valid after this page is closed.
+      await prefs.setBool(push ? _prefKeyPushNotif : _prefKeyMissionAlert, value);
+    }
+    if (!mounted) return;
+    setState(() {
+      _savingNotifications = false;
+      if (!saved) {
+        if (push) { _pushEnabled = previous; } else { _missionAlerts = previous; }
+      }
+    });
+    if (!saved) {
+      final s = context.strings;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            s.tr(
+              'Settings could not be saved. Please try again.',
+              'Pengaturan belum tersimpan. Coba lagi.',
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -133,11 +249,12 @@ class _SettingsScreenState extends State<SettingsScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final auth = context.watch<AuthProvider>();
+    final s = context.strings;
 
     return Scaffold(
       backgroundColor: theme.scaffoldBackgroundColor,
       appBar: AppBar(
-        title: const Text('Settings',),
+        title: Text(s.settingsTitle),
         centerTitle: false,
         elevation: 0,
         backgroundColor: theme.scaffoldBackgroundColor,
@@ -147,7 +264,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
         padding: const EdgeInsets.symmetric(vertical: 8),
         children: [
           if (auth.isLoggedIn) ...[
-            _sectionHeader(theme, 'Account'),
+            _sectionHeader(theme, s.settingsAccountSection),
             _buildNavTile(
               theme: theme,
               icon: auth.googleLinked
@@ -157,35 +274,48 @@ class _SettingsScreenState extends State<SettingsScreen> {
                   ? Colors.green[600]!
                   : theme.primaryColor,
               title: auth.googleLinked
-                  ? 'Akun Google Tertaut'
-                  : 'Tautkan Akun Google',
+                  ? s.tr('Google Account Linked', 'Akun Google Tertaut')
+                  : s.tr('Link Google Account', 'Tautkan Akun Google'),
               subtitle: auth.googleLinked
                   ? (auth.googleLinkedEmail ?? auth.userEmail)
                   : (auth.googleSignInEnabled
-                        ? 'Ketuk untuk menautkan Google ke akun ini'
-                        : 'Login Google belum aktif di server'),
+                        ? s.tr(
+                            'Tap to link Google to this account',
+                            'Ketuk untuk menautkan Google ke akun ini',
+                          )
+                        : s.tr(
+                            'Google Sign-In is not active on the server',
+                            'Login Google belum aktif di server',
+                          )),
               onTap: (_linkingGoogle ||
                       auth.googleLinked ||
                       !auth.googleSignInEnabled)
                   ? () {}
                   : () async {
+                      final messenger = ScaffoldMessenger.of(context);
                       setState(() => _linkingGoogle = true);
                       final ok = await auth.linkGoogleAccount();
                       if (!mounted) return;
                       setState(() => _linkingGoogle = false);
                       if (ok) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: Text(
                               auth.googleLinkedEmail != null
-                                  ? 'Akun Google (${auth.googleLinkedEmail}) berhasil ditautkan!'
-                                  : 'Akun Google berhasil ditautkan!',
+                                  ? s.tr(
+                                      'Google account (${auth.googleLinkedEmail}) linked successfully!',
+                                      'Akun Google (${auth.googleLinkedEmail}) berhasil ditautkan!',
+                                    )
+                                  : s.tr(
+                                      'Google account linked successfully!',
+                                      'Akun Google berhasil ditautkan!',
+                                    ),
                             ),
                             backgroundColor: Colors.green[600],
                           ),
                         );
                       } else if (auth.errorMessage != null) {
-                        ScaffoldMessenger.of(context).showSnackBar(
+                        messenger.showSnackBar(
                           SnackBar(
                             content: Text(auth.errorMessage!),
                             backgroundColor: Colors.red[600],
@@ -198,12 +328,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
           ],
 
           // ─── Appearance ───────────────────────────────
-          _sectionHeader(theme, 'Appearance'),
+          _sectionHeader(theme, s.settingsAppearance),
+          _buildNavTile(
+            theme: theme,
+            icon: Icons.language_rounded,
+            iconColor: theme.colorScheme.primary,
+            title: s.systemLanguage,
+            subtitle: s.languageName,
+            onTap: () => LanguageSelectorSheet.show(context),
+          ),
           _buildNavTile(
             theme: theme,
             icon: auth.designPreset.icon,
             iconColor: theme.colorScheme.primary,
-            title: 'Tema Tampilan',
+            title: s.tr('Display Theme', 'Tema Tampilan'),
             subtitle: '${auth.designPreset.label} • ${auth.designPreset.tagline}',
             onTap: () => Navigator.push(
               context,
@@ -214,8 +352,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
             theme: theme,
             icon: Icons.dark_mode_rounded,
             iconColor: Colors.indigo[400]!,
-            title: 'Dark Mode',
-            subtitle: auth.isDarkMode ? 'Currently dark' : 'Currently light',
+            title: s.tr('Dark Mode', 'Mode Gelap'),
+            subtitle: auth.isDarkMode
+                ? s.tr('Currently dark', 'Sedang mode gelap')
+                : s.tr('Currently light', 'Sedang mode terang'),
             value: auth.isDarkMode,
             onChanged: _togglingTheme ? null : (_) => _toggleDarkMode(auth),
           ),
@@ -223,8 +363,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             theme: theme,
             icon: Icons.palette_rounded,
             iconColor: auth.primaryColor,
-            title: 'Accent Color',
-            subtitle: 'Customize app accent color',
+            title: s.settingsThemeColor,
+            subtitle: s.tr(
+              'Customize app accent color',
+              'Sesuaikan warna aksen aplikasi',
+            ),
             onTap: () => Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ThemeColorScreen()),
@@ -234,43 +377,54 @@ class _SettingsScreenState extends State<SettingsScreen> {
           const SizedBox(height: 8),
 
           // ─── Notifications ─────────────────────────────
-          _sectionHeader(theme, 'Notifications'),
+          _sectionHeader(theme, s.notificationsTitle),
           _buildSwitchTile(
             theme: theme,
             icon: Icons.notifications_rounded,
             iconColor: Colors.amber[700]!,
-            title: 'Push Notifications',
-            subtitle: 'New chapters, follows, and updates',
+            title: s.settingsPushNotifications,
+            subtitle: s.tr(
+              'New chapters, follows, and updates',
+              'Episode baru, pengikut, dan pembaruan',
+            ),
             value: _pushEnabled,
-            onChanged: (val) {
-              setState(() => _pushEnabled = val);
-              unawaited(_setPref(_prefKeyPushNotif, val));
-              unawaited(_syncPushEnabled(val));
-            },
+            onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: true),
           ),
+          if (_remotePrefsFailed)
+            ListTile(
+              title: Text(
+                s.tr(
+                  'Notification preferences could not be loaded.',
+                  'Preferensi notifikasi belum dapat dimuat.',
+                ),
+              ),
+              trailing: TextButton(
+                onPressed: _savingNotifications ? null : _refreshRemotePrefs,
+                child: Text(s.tr('Reload', 'Muat ulang')),
+              ),
+            ),
           _buildSwitchTile(
             theme: theme,
             icon: Icons.track_changes_rounded,
             iconColor: Colors.green[600]!,
-            title: 'Mission Alerts',
-            subtitle: 'Notify when a mission is ready to claim',
+            title: s.tr('Mission Alerts', 'Peringatan Misi'),
+            subtitle: s.tr(
+              'Notify when a mission is ready to claim',
+              'Beri tahu saat misi siap diklaim',
+            ),
             value: _missionAlerts,
-            onChanged: (val) {
-              setState(() => _missionAlerts = val);
-              unawaited(_setPref(_prefKeyMissionAlert, val));
-              unawaited(_syncMissionAlert(val));
-            },
+            onChanged: _savingNotifications ? null : (val) => _saveNotificationToggle(val, push: false),
           ),
 
           const SizedBox(height: 8),
 
           // ─── About & Legal ───────────────────────────
-          _sectionHeader(theme, 'About & Legal'),
+          _sectionHeader(theme, s.tr('About & Legal', 'Tentang & Kebijakan')),
           _buildInfoTile(
             theme: theme,
             icon: Icons.info_outline_rounded,
             iconColor: Colors.grey[600]!,
-            title: 'App Version',
+            title: s.settingsAppVersion,
             trailing: Text(
               _appVersion,
               style: TextStyle(fontSize: 13, color: Colors.grey[500], fontWeight: FontWeight.w500),
@@ -280,8 +434,11 @@ class _SettingsScreenState extends State<SettingsScreen> {
             theme: theme,
             icon: Icons.privacy_tip_outlined,
             iconColor: theme.primaryColor,
-            title: 'Privacy Policy',
-            subtitle: 'Kebijakan privasi & perlindungan data',
+            title: s.settingsPrivacyPolicy,
+            subtitle: s.tr(
+              'Privacy policy & data protection',
+              'Kebijakan privasi & perlindungan data',
+            ),
             onTap: () async {
               final uri = Uri.parse('https://altverse.web.id/privacy');
               if (await canLaunchUrl(uri)) {
@@ -289,44 +446,20 @@ class _SettingsScreenState extends State<SettingsScreen> {
               }
             },
           ),
-          _buildNavTile(
-            theme: theme,
-            icon: Icons.delete_outline_rounded,
-            iconColor: Colors.red[600]!,
-            title: 'Penghapusan Akun & Data',
-            subtitle: 'Prosedur hapus akun sesuai aturan Play Store',
-            onTap: () {
-              showDialog(
-                context: context,
-                builder: (ctx) => AlertDialog(
-                  title: const Text('Penghapusan Akun & Data'),
-                  content: const Text(
-                    'Sesuai ketentuan Google Play Store, Anda berhak menghapus akun dan seluruh data pribadi kapan saja.\n\n'
-                    'Untuk mengajukan penghapusan akun, silakan kirim email ke support@altverse.web.id atau privacy@altverse.web.id '
-                    'menggunakan alamat email yang terdaftar pada akun AltVerse Anda. Akun dan data pribadi akan dihapus permanen dalam 30 hari.',
-                    style: TextStyle(fontSize: 13, height: 1.4),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.pop(ctx),
-                      child: const Text('Tutup'),
+          if (auth.isLoggedIn)
+            _buildNavTile(
+              theme: theme,
+              icon: Icons.delete_outline_rounded,
+              iconColor: theme.colorScheme.error,
+              title: s.tr('Delete Account & Data', 'Hapus Akun & Data'),
+              subtitle: _loadingAccount
+                  ? s.tr('Loading account info...', 'Memuat informasi akun...')
+                  : s.tr(
+                      'Delete account access and personal data',
+                      'Hapus akses dan data pribadi akun',
                     ),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.red[600]),
-                      onPressed: () async {
-                        Navigator.pop(ctx);
-                        final uri = Uri.parse('mailto:privacy@altverse.web.id?subject=Permintaan%20Penghapusan%20Akun%20AltVerse');
-                        if (await canLaunchUrl(uri)) {
-                          await launchUrl(uri);
-                        }
-                      },
-                      child: const Text('Kirim Email', style: TextStyle(color: Colors.white)),
-                    ),
-                  ],
-                ),
-              );
-            },
-          ),
+              onTap: () => _openDeleteAccount(auth),
+            ),
           const SizedBox(height: 32),
         ],
       ),
@@ -414,6 +547,164 @@ class _SettingsScreenState extends State<SettingsScreen> {
       title: Text(title, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
       trailing: trailing,
       contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+    );
+  }
+}
+
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog({
+    required this.auth,
+    required this.accountId,
+    required this.passwordRequired,
+    required this.googleReauthRequired,
+    required this.onGoogleReauthenticate,
+  });
+
+  final AuthProvider auth;
+  final Object? accountId;
+  final bool passwordRequired;
+  final bool googleReauthRequired;
+  final Future<void> Function() onGoogleReauthenticate;
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _input = TextEditingController();
+  bool _submitting = false;
+  String? _error;
+
+  bool get _isValidConfirmWord {
+    final trimmed = _input.text.trim();
+    return trimmed == 'DELETE' || trimmed == 'HAPUS';
+  }
+
+  @override
+  void dispose() {
+    _input.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    final value = _input.text;
+    final s = context.strings;
+    if (_submitting || (widget.passwordRequired ? value.isEmpty : !_isValidConfirmWord)) return;
+    if (widget.auth.user?['id'] != widget.accountId) {
+      setState(() => _error = s.tr(
+        'Session changed. Please reopen settings.',
+        'Sesi berubah. Buka pengaturan lagi.',
+      ));
+      return;
+    }
+    final ownRoute = ModalRoute.of(context);
+    final navigator = Navigator.of(context);
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    String? error;
+    try {
+      error = await widget.auth.deleteAccount(confirmation: {
+        if (widget.passwordRequired) 'password': value else 'confirmation': value.trim(),
+      });
+    } catch (_) {
+      error = s.tr(
+        'Deletion status could not be confirmed. Please check your session again.',
+        'Status penghapusan belum dapat dikonfirmasi. Coba periksa sesi kembali.',
+      );
+    }
+    if (!mounted) return;
+    if (error == null) {
+      // Auth redirects may already have removed this dialog while keychain
+      // cleanup was finishing. Never pop the new login page from an old context.
+      if (ownRoute?.isCurrent == true && navigator.mounted) {
+        navigator.pop(true);
+      }
+    } else {
+      setState(() {
+        _submitting = false;
+        _error = error;
+      });
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = context.strings;
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        scrollable: true,
+        title: Text(s.tr('Delete Account & Data', 'Hapus Akun & Data')),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              s.tr(
+                'Account access and personal data will be deleted. Transaction records may be retained for audit purposes.',
+                'Akses akun dan data pribadi akan dihapus. Catatan transaksi dapat dipertahankan untuk audit.',
+              ),
+            ),
+            if (widget.googleReauthRequired)
+              Padding(
+                padding: const EdgeInsets.only(top: 12),
+                child: Text(
+                  s.tr(
+                    'Enter your password or confirm via the same Google account.',
+                    'Masukkan kata sandi atau konfirmasikan lewat akun Google yang sama.',
+                  ),
+                ),
+              ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _input,
+              enabled: !_submitting,
+              obscureText: widget.passwordRequired,
+              autocorrect: false,
+              enableSuggestions: false,
+              onChanged: (_) => setState(() => _error = null),
+              decoration: InputDecoration(
+                labelText: widget.passwordRequired
+                    ? s.tr('Password', 'Kata sandi')
+                    : s.tr('Type DELETE', 'Ketik HAPUS'),
+                errorText: _error,
+                errorMaxLines: 3,
+              ),
+            ),
+          ],
+        ),
+        actions: [
+          if (widget.googleReauthRequired)
+            TextButton(
+              onPressed: _submitting ? null : () {
+                Navigator.of(context).pop(false);
+                unawaited(widget.onGoogleReauthenticate());
+              },
+              child: Text(s.tr('Confirm via Google', 'Konfirmasi lewat Google')),
+            ),
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.of(context).pop(false),
+            child: Text(s.cancel),
+          ),
+          FilledButton(
+            onPressed: _submitting ||
+                    (widget.passwordRequired ? _input.text.isEmpty : !_isValidConfirmWord)
+                ? null : _submit,
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            child: Text(
+              _submitting
+                  ? s.tr('Deleting...', 'Menghapus...')
+                  : s.tr('Delete account', 'Hapus akun'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

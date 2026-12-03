@@ -22,6 +22,7 @@ import {
   saveLocalClassicDraft,
   type LocalClassicDraft,
 } from "@/lib/classic-local-draft";
+import { useTranslation } from "@/lib/use-translation";
 
 type PlaygroundSkin = "imessage_glass" | "whatsapp" | "twitter" | "light";
 
@@ -33,7 +34,24 @@ interface ChatLine {
   isMe: boolean;
 }
 
-const DEFAULT_LINES: ChatLine[] = [
+const DEFAULT_LINES_EN: ChatLine[] = [
+  {
+    id: "m_1",
+    sender: "Haechan",
+    text: "Did you really wait at the library until this late?",
+    time: "21:14",
+    isMe: false,
+  },
+  {
+    id: "m_2",
+    sender: "You",
+    text: "Because you said you would explain everything tonight.",
+    time: "21:15",
+    isMe: true,
+  },
+];
+
+const DEFAULT_LINES_ID: ChatLine[] = [
   {
     id: "m_1",
     sender: "Haechan",
@@ -51,23 +69,34 @@ const DEFAULT_LINES: ChatLine[] = [
 ];
 
 export default function ClassicPlaygroundPage() {
-  const [title, setTitle] = useState("AU Malam Hujan di Perpus");
+  const { locale, t, tr } = useTranslation();
+  const defaultTitle = tr("Rainy Night AU at the Library", "AU Malam Hujan di Perpus");
+  const defaultLines = locale === "id" ? DEFAULT_LINES_ID : DEFAULT_LINES_EN;
+
+  const [title, setTitle] = useState(defaultTitle);
   const [contactName, setContactName] = useState("Haechan");
   const [skin, setSkin] = useState<PlaygroundSkin>("imessage_glass");
   const [theme, setTheme] = useState<"light" | "dark">("light");
   const [aspectRatio, setAspectRatio] = useState<ClassicAspectRatio>("4:5");
   const [watermarkText, setWatermarkText] = useState(CLASSIC_DEFAULT_WATERMARK);
-  const [lines, setLines] = useState<ChatLine[]>(DEFAULT_LINES);
+  const [lines, setLines] = useState<ChatLine[]>(defaultLines);
   const [draftInput, setDraftInput] = useState("");
   const [isMeNext, setIsMeNext] = useState(true);
   const [exporting, setExporting] = useState(false);
 
   const canvasRef = useRef<HTMLDivElement | null>(null);
+  const [cloudTarget, setCloudTarget] = useState<LocalClassicDraft["cloudTarget"]>(undefined);
+  const [draftLoaded,setDraftLoaded]=useState(false);
+  const restoredDraftRef = useRef(false);
+  const initialFormRef = useRef(JSON.stringify({ title, contactName, skin, theme, aspectRatio, watermarkText, lines }));
 
   useEffect(() => {
     const saved = loadLocalClassicDraft();
+    setDraftLoaded(true);
     if (!saved) return;
-    setTitle(saved.title || "AU Malam Hujan di Perpus");
+    restoredDraftRef.current = true;
+    setCloudTarget(saved.cloudTarget);
+    setTitle(saved.title || defaultTitle);
     setAspectRatio(saved.aspectRatio || "4:5");
     setWatermarkText(saved.watermarkText || CLASSIC_DEFAULT_WATERMARK);
     const firstChar = saved.characters[0];
@@ -86,9 +115,9 @@ export default function ClassicPlaygroundPage() {
         setTheme(firstPanel.theme);
       }
       const msgs = firstPanel.doc_json?.messages;
-      if (Array.isArray(msgs) && msgs.length > 0) {
+      if (Array.isArray(msgs)) {
         setLines(
-          msgs.slice(0, 12).map((m, idx) => {
+          msgs.slice(0, 40).map((m, idx) => {
             const row = m as Record<string, unknown>;
             return {
               id: `restored_${idx}`,
@@ -104,15 +133,20 @@ export default function ClassicPlaygroundPage() {
   }, []);
 
   useEffect(() => {
+    if(!draftLoaded)return;
+    if (cloudTarget?.seriesId) return;
+    // Merely reopening the sample must not recreate a successfully imported draft.
+    if (!restoredDraftRef.current && !cloudTarget && initialFormRef.current === JSON.stringify({ title, contactName, skin, theme, aspectRatio, watermarkText, lines })) return;
     const draft: LocalClassicDraft = {
+      cloudTarget,
       ...createEmptyLocalClassicDraft(title),
       aspectRatio,
       watermarkText: clampWatermarkText(watermarkText),
       characters: [
         {
           char_key: "c_lead",
-          display_name: contactName.trim() || "Tokoh Utama",
-          handle: (contactName.trim() || "tokoh").toLowerCase().replace(/[^a-z0-9_]/g, ""),
+          display_name: contactName.trim() || tr("Lead Character", "Tokoh Utama"),
+          handle: (contactName.trim() || "character").toLowerCase().replace(/[^a-z0-9_]/g, ""),
           avatar_color: "#6366F1",
           verified_tier: "blue",
         },
@@ -128,7 +162,7 @@ export default function ClassicPlaygroundPage() {
             contactId: "c_lead",
             messages: lines.map((l) => ({
               senderId: l.isMe ? "me" : "c_lead",
-              sender: l.isMe ? "Kamu" : contactName,
+              sender: l.isMe ? t.classicPlayground.youSender : contactName,
               text: l.text,
               time: l.time,
               isMe: l.isMe,
@@ -138,7 +172,7 @@ export default function ClassicPlaygroundPage() {
       ],
     };
     saveLocalClassicDraft(draft);
-  }, [title, contactName, skin, theme, aspectRatio, watermarkText, lines]);
+  }, [draftLoaded, title, contactName, skin, theme, aspectRatio, watermarkText, lines, cloudTarget]);
 
   const dims = useMemo(() => getClassicCanvasDimensions(aspectRatio), [aspectRatio]);
   const chatPalette =
@@ -151,11 +185,12 @@ export default function ClassicPlaygroundPage() {
       ...prev.slice(-14),
       {
         id: `m_${Date.now()}`,
-        sender: isMeNext ? "Kamu" : contactName,
+        sender: isMeNext ? t.classicPlayground.youSender : contactName,
         text: clean.slice(0, 500),
-        time: new Date().toLocaleTimeString("id-ID", {
+        time: new Date().toLocaleTimeString(locale === "id" ? "id-ID" : "en-US", {
           hour: "2-digit",
           minute: "2-digit",
+          hour12: false,
         }),
         isMe: isMeNext,
       },
@@ -178,25 +213,31 @@ export default function ClassicPlaygroundPage() {
       a.click();
       URL.revokeObjectURL(url);
       toast.success(
-        `Slide ${captured.width}x${captured.height} siap (${Math.round(captured.blob.size / 1024)} KB)`
+        t.classicPlayground.slideExportReadyToast(
+          captured.width,
+          captured.height,
+          Math.round(captured.blob.size / 1024)
+        )
       );
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Gagal mengekspor slide.");
+      toast.error(err instanceof Error ? err.message : t.classicPlayground.exportSlideFailedToast);
     } finally {
       setExporting(false);
     }
   }
 
   function handleReset() {
+    restoredDraftRef.current = false;
     clearLocalClassicDraft();
-    setTitle("AU Malam Hujan di Perpus");
+    setCloudTarget(undefined);
+    setTitle(defaultTitle);
     setContactName("Haechan");
     setSkin("imessage_glass");
     setTheme("light");
     setAspectRatio("4:5");
     setWatermarkText(CLASSIC_DEFAULT_WATERMARK);
-    setLines(DEFAULT_LINES);
-    toast.success("Draft playground direset.");
+    setLines(defaultLines);
+    toast.success(t.classicPlayground.draftResetToast);
   }
 
   return (
@@ -209,10 +250,10 @@ export default function ClassicPlaygroundPage() {
             </span>
             <div>
               <h1 className="text-sm font-semibold text-white">
-                AU Classic Studio · Coba Tanpa Login
+                {t.classicPlayground.headerTitle}
               </h1>
               <p className="text-xs text-slate-400">
-                Draft tersimpan otomatis di browser (kanvas {dims.outputWidth}x{dims.outputHeight} px)
+                {t.classicPlayground.headerSubtitle(dims.outputWidth, dims.outputHeight)}
               </p>
             </div>
           </div>
@@ -224,7 +265,7 @@ export default function ClassicPlaygroundPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 hover:bg-white/5"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset
+              {t.classicPlayground.resetBtn}
             </button>
             <button
               type="button"
@@ -233,24 +274,29 @@ export default function ClassicPlaygroundPage() {
               className="inline-flex items-center gap-1.5 rounded-xl border border-indigo-400/40 bg-indigo-500/20 px-3 py-2 text-xs font-semibold text-indigo-200 hover:bg-indigo-500/30 disabled:opacity-50"
             >
               <Download className="h-3.5 w-3.5" />
-              {exporting ? "Merender..." : "Unduh Slide 1080px"}
+              {exporting ? t.classicPlayground.rendering : t.classicPlayground.downloadSlideBtn}
             </button>
             <Link
-              href="/login?next=/author/series&sync=classic-playground"
+              href="/login?next=%2Fauthor%2Fseries%3Fsync%3Dclassic-playground"
               className="inline-flex items-center gap-1.5 rounded-xl bg-indigo-500 px-3.5 py-2 text-xs font-semibold text-white hover:bg-indigo-400"
             >
               <LogIn className="h-3.5 w-3.5" />
-              Simpan ke Akun
+              {t.classicPlayground.saveToAccountBtn}
             </Link>
           </div>
         </div>
       </header>
 
+      {Boolean(cloudTarget?.seriesId) && (
+        <p className="mx-auto max-w-6xl px-4 pt-5 text-sm text-indigo-200" role="status">
+          {t.classicPlayground.preparedForAccountNotice}
+        </p>
+      )}
       <main className="mx-auto grid max-w-6xl gap-6 px-4 py-6 lg:grid-cols-[380px_1fr]">
-        <section className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+        <fieldset disabled={Boolean(cloudTarget?.seriesId)} className="min-w-0 space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-4 disabled:opacity-75">
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Judul Draft AU
+              {t.classicPlayground.draftTitleLabel}
             </label>
             <input
               value={title}
@@ -263,7 +309,7 @@ export default function ClassicPlaygroundPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Skin Panel
+                {t.classicPlayground.panelSkinLabel}
               </label>
               <select
                 value={skin}
@@ -278,7 +324,7 @@ export default function ClassicPlaygroundPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Rasio Carousel
+                {t.classicPlayground.carouselRatioLabel}
               </label>
               <select
                 value={aspectRatio}
@@ -297,7 +343,7 @@ export default function ClassicPlaygroundPage() {
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Nama Karakter
+                {t.classicPlayground.characterNameLabel}
               </label>
               <input
                 value={contactName}
@@ -308,19 +354,19 @@ export default function ClassicPlaygroundPage() {
             </div>
             <div>
               <label className="mb-1 block text-xs font-medium text-slate-300">
-                Tema
+                {t.classicPlayground.themeLabel}
               </label>
               <div className="grid grid-cols-2 gap-1.5 rounded-xl border border-white/10 bg-black/30 p-1">
-                {(["light", "dark"] as const).map((t) => (
+                {(["light", "dark"] as const).map((mode) => (
                   <button
-                    key={t}
+                    key={mode}
                     type="button"
-                    onClick={() => setTheme(t)}
-                    className={`rounded-lg py-1.5 text-xs font-medium capitalize ${
-                      theme === t ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-white"
+                    onClick={() => setTheme(mode)}
+                    className={`rounded-lg py-1.5 text-xs font-medium ${
+                      theme === mode ? "bg-indigo-500 text-white" : "text-slate-400 hover:text-white"
                     }`}
                   >
-                    {t}
+                    {mode === "light" ? tr("Light", "Terang") : tr("Dark", "Gelap")}
                   </button>
                 ))}
               </div>
@@ -329,7 +375,7 @@ export default function ClassicPlaygroundPage() {
 
           <div>
             <label className="mb-1 block text-xs font-medium text-slate-300">
-              Watermark (maks 48 karakter)
+              {t.classicPlayground.watermarkLabel}
             </label>
             <input
               value={watermarkText}
@@ -341,13 +387,13 @@ export default function ClassicPlaygroundPage() {
 
           <div className="border-t border-white/10 pt-3">
             <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-medium text-slate-300">Tambah Dialog Cepat</span>
+              <span className="text-xs font-medium text-slate-300">{t.classicPlayground.quickDialogueLabel}</span>
               <button
                 type="button"
                 onClick={() => setIsMeNext((v) => !v)}
                 className="rounded-lg bg-white/10 px-2 py-1 text-[11px] font-medium text-slate-200"
               >
-                Sisi: {isMeNext ? "Kamu (Kanan)" : `${contactName || "Lawan"} (Kiri)`}
+                {t.classicPlayground.sideLabelPrefix} {isMeNext ? t.classicPlayground.youRight : `${contactName || t.classicPlayground.characterFallback} ${t.classicPlayground.leftSuffix}`}
               </button>
             </div>
             <div className="flex gap-2">
@@ -360,14 +406,14 @@ export default function ClassicPlaygroundPage() {
                     addMessage();
                   }
                 }}
-                placeholder="Ketik chat lalu tekan Enter..."
+                placeholder={t.classicPlayground.chatInputPlaceholder}
                 className="flex-1 rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs text-white outline-none focus:border-indigo-400"
               />
               <button
                 type="button"
                 onClick={addMessage}
                 className="inline-flex items-center justify-center rounded-xl bg-indigo-500 px-3 py-2 text-white hover:bg-indigo-400"
-                aria-label="Tambah pesan"
+                aria-label={t.classicPlayground.addMessageAria}
               >
                 <Plus className="h-4 w-4" />
               </button>
@@ -382,7 +428,7 @@ export default function ClassicPlaygroundPage() {
               >
                 <span className="truncate text-slate-200">
                   <strong className="text-indigo-300">
-                    {line.isMe ? "Kamu" : contactName}:
+                    {line.isMe ? t.classicPlayground.youSender : contactName}:
                   </strong>{" "}
                   {line.text}
                 </span>
@@ -392,14 +438,14 @@ export default function ClassicPlaygroundPage() {
                     setLines((prev) => prev.filter((item) => item.id !== line.id))
                   }
                   className="text-slate-500 hover:text-rose-400"
-                  aria-label="Hapus pesan"
+                  aria-label={t.classicPlayground.deleteMessageAria}
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </li>
             ))}
           </ul>
-        </section>
+        </fieldset>
 
         <section className="flex flex-col items-center justify-center rounded-2xl border border-white/10 bg-black/40 p-6">
           <div className="max-w-full overflow-x-auto">
@@ -439,17 +485,17 @@ export default function ClassicPlaygroundPage() {
                   <div className="space-y-3 rounded-2xl border border-slate-500/20 p-4">
                     <div className="flex items-center gap-3">
                       <div className="flex h-10 w-10 items-center justify-center rounded-full bg-indigo-500 font-bold text-white">
-                        {(contactName || "T").slice(0, 1).toUpperCase()}
+                        {(contactName || "C").slice(0, 1).toUpperCase()}
                       </div>
                       <div>
-                        <p className="text-[15px] font-semibold">{contactName || "Tokoh"}</p>
+                        <p className="text-[15px] font-semibold">{contactName || t.classicPlayground.characterFallback}</p>
                         <p className="text-xs opacity-60">
-                          @{(contactName || "tokoh").toLowerCase().replace(/[^a-z0-9_]/g, "")}
+                          @{(contactName || "character").toLowerCase().replace(/[^a-z0-9_]/g, "")}
                         </p>
                       </div>
                     </div>
                     <p className="text-[16px] leading-[22px]">
-                      {lines[0]?.text || "Ketik cuitan atau dialog utama di sebelah kiri."}
+                      {lines[0]?.text || t.classicPlayground.twitterEmptyPrompt}
                     </p>
                   </div>
                 ) : skin === "light" ? (
@@ -471,11 +517,11 @@ export default function ClassicPlaygroundPage() {
                       className="mb-4 flex items-center gap-3 rounded-2xl px-3.5 py-2.5"
                     >
                       <div className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-500 text-sm font-bold text-white">
-                        {(contactName || "T").slice(0, 1).toUpperCase()}
+                        {(contactName || "C").slice(0, 1).toUpperCase()}
                       </div>
                       <div>
                         <p className="text-[16px] font-semibold leading-[20px]">
-                          {contactName || "Tokoh"}
+                          {contactName || t.classicPlayground.characterFallback}
                         </p>
                         <p
                           style={{ color: chatPalette.subText }}
@@ -517,7 +563,7 @@ export default function ClassicPlaygroundPage() {
                     ? ` · ${clampWatermarkText(watermarkText)}`
                     : ""}
                 </span>
-                <span className="shrink-0">Slide 1</span>
+                <span className="shrink-0">{t.classicPlayground.slide1Label}</span>
               </div>
             </div>
           </div>

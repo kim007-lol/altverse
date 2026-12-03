@@ -1,6 +1,8 @@
 /// API endpoint constants for AU Reader V2
 /// All endpoints are relative to ApiService.baseUrl (/api/v1/)
 class ApiEndpoints {
+  static const deleteAccount = 'auth/account';
+  static const wsTicket = 'ws/ticket';
   ApiEndpoints._();
 
   // ─── Auth ───
@@ -11,6 +13,9 @@ class ApiEndpoints {
   static const String logout = 'auth/logout';
   static const String me = 'auth/me';
   static const String updateProfile = 'auth/profile';
+  static const String profileBanner = 'user/profile/banner';
+  static String profileBannerForRole(String role) =>
+      'user/profile/banner?profile_role=$role';
   static const String switchRole = 'auth/switch-role';
 
   /// Permintaan link reset password (publik, tanpa sesi). Backend menjawab 200
@@ -102,6 +107,8 @@ class ApiEndpoints {
   /// jalur utama; endpoint ini jaring pengamannya.
   static String auProgress(int seriesId, int episodeId) =>
       'reader/series/$seriesId/episodes/$episodeId/au-progress';
+  static String modernProgressById(int seriesId, int episodeId) =>
+      '${auProgress(seriesId, episodeId)}?by=id';
   static String readerSeriesMasterlist(dynamic seriesIdOrSlug) =>
       'reader/series/$seriesIdOrSlug/masterlist';
   static String readerPanelBookmark(String panelUid) =>
@@ -110,6 +117,7 @@ class ApiEndpoints {
     final base = 'reader/bookmarks/panels?limit=$limit';
     return seriesId != null ? '$base&series_id=$seriesId' : base;
   }
+
   static String readerPanelComments(
     String panelUid, {
     int cursor = 0,
@@ -135,8 +143,11 @@ class ApiEndpoints {
   static const String deleteBanner = 'author/banner';
   static const String authorDashboard = 'author/dashboard';
   static const String authorProStatus = 'author/pro/status';
+
   /// Kontrak skema AU Modern. Diambil dari server supaya Studio app dan web
   /// memakai katalog adegan, aplikasi, dan batas kuota yang sama persis.
+  static String authorModernStudio(int episodeId) =>
+      'author/episodes/$episodeId/modern-studio';
   static const String authorAuSchema = 'author/au/schema';
   static const String auSchema = authorAuSchema;
   static const String authorProSubscribe = 'author/pro/subscribe';
@@ -194,6 +205,8 @@ class ApiEndpoints {
       'author/panels/$panelUid/duplicate';
   static String authorEpisodeClassicPanelsReorder(int episodeId) =>
       'author/episodes/$episodeId/panels/reorder';
+  static String authorEpisodeClassicMoveOverflow(int episodeId) =>
+      'author/episodes/$episodeId/panels/move-overflow';
   static String authorClassicPanelRenderUpload(String panelUid) =>
       'author/panels/$panelUid/render-upload';
   static String authorEpisodeExportZip(int episodeId) =>
@@ -204,6 +217,24 @@ class ApiEndpoints {
       'author/series/$seriesId/classic-assets/$assetId';
   static String authorEpisodeClassicUploadSlides(int episodeId) =>
       'author/episodes/$episodeId/panels/upload-slides';
+  static String authorEpisodeClassicBackup(int episodeId) =>
+      'author/episodes/$episodeId/classic-backup';
+  static String authorEpisodeClassicRestore(int episodeId) =>
+      'author/episodes/$episodeId/classic-restore';
+
+  // ─── Author: Universe & Unified Cast (Fase 3) ───
+  static const String authorUniverses = 'author/universes';
+  static String authorUniverseDetail(int universeId) =>
+      'author/universes/$universeId';
+  static String authorUniverseCharacters(int universeId) =>
+      'author/universes/$universeId/characters';
+  static String authorUniverseCharacterDelete(int universeId, String charKey) =>
+      'author/universes/$universeId/characters/${Uri.encodeComponent(charKey)}';
+  static const String authorCastSources = 'author/cast-sources';
+  static String authorClassicCharactersImport(int seriesId) =>
+      'author/series/$seriesId/classic-characters/import';
+  static String authorModernCharactersImport(int seriesId) =>
+      'author/series/$seriesId/modern-characters/import';
 
   // ─── Leaderboard ───
   static const String leaderboardOverview = 'leaderboard/overview';
@@ -247,5 +278,4 @@ class ApiEndpoints {
 
   // ─── Withdrawal (Author) ───
   static const String withdrawals = 'author/withdrawals';
-
 }

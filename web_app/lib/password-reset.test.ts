@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import ts from "typescript";
+import { en } from "./i18n/en.ts";
 
 // Pola harness sama dengan payment-flow.test.ts dan google-sign-in.test.ts:
 // transpile TypeScript lalu jalankan handler komponen asli tanpa DOM dan tanpa
@@ -12,15 +13,11 @@ const loginFile = "../app/login/page.tsx";
 const resetFile = "../app/reset-password/page.tsx";
 const nativeFetch = globalThis.fetch;
 
-const FORGOT_SUCCESS_MESSAGE =
-  "Jika email ini terdaftar, link reset password sudah dikirim. Cek inbox atau folder spam kamu.";
-const SMTP_503_MESSAGE = "Fitur reset password belum dikonfigurasi di server.";
-const INVALID_LINK_MESSAGE =
-  "Link reset tidak valid atau sudah kedaluwarsa. Minta link baru dari halaman login.";
-const RESET_SUCCESS_MESSAGE =
-  "Password berhasil diperbarui. Silakan masuk dengan password baru kamu.";
-const NETWORK_ERROR_MESSAGE =
-  "Gagal menghubungi server. Periksa koneksi internet kamu, lalu coba lagi.";
+const FORGOT_SUCCESS_MESSAGE = en.auth.forgotSuccessUniform;
+const SMTP_503_MESSAGE = "Password reset is not configured on the server yet.";
+const INVALID_LINK_MESSAGE = en.auth.resetInvalidLinkMessage;
+const RESET_SUCCESS_MESSAGE = en.auth.resetSuccessMessage;
+const NETWORK_ERROR_MESSAGE = en.auth.resetNetworkErrorMessage;
 
 function harness(file: string, overrides: Record<string, any> = {}, search = "") {
   const slots: any[] = [];
@@ -81,6 +78,18 @@ function harness(file: string, overrides: Record<string, any> = {}, search = "")
         }),
     },
     "@/lib/api-client": { apiGet: async () => ({ success: true, data: null }) },
+    "@/lib/use-translation": {
+      useTranslation: () => ({
+        locale: "en",
+        t: en,
+        tr: (enText: string) => enText,
+        isEn: true,
+        isId: false,
+      }),
+    },
+    "@/components/shared/language-switcher": {
+      LanguageSwitcher: () => null,
+    },
     "@/components/shared/google-sign-in-button": { __esModule: true, default: "google-sign-in" },
     ...overrides,
   };
@@ -150,12 +159,12 @@ function cleanupFetch() {
 // ---------- Forgot password (modal di halaman login) ----------
 
 function forgotForm(tree: any) {
-  const found = nodes(tree).find(n => n.type === "form" && text(n).includes("Kirim Link Reset"));
+  const found = nodes(tree).find(n => n.type === "form" && text(n).includes("Send Reset Link"));
   assert.ok(found, "Missing forgot password form");
   return found;
 }
 function openForgot(h: ReturnType<typeof harness>) {
-  button(h.render(), "Lupa Password?").onClick();
+  button(h.render(), "Forgot Password?").onClick();
   return h.render();
 }
 function setForgotEmail(tree: any, value: string) {
@@ -194,9 +203,9 @@ test("forgot sukses: pesan seragam backend + catatan spam + Tutup, modal tetap t
   assert.ok(content.includes(FORGOT_SUCCESS_MESSAGE));
   assert.ok(content.includes("spam"));
   assert.ok(nodes(tree).some(n => n.props?.role === "dialog"), "modal stays open");
-  button(tree, "Tutup");
+  button(tree, "Close");
   // Anti-enumeration: tidak pernah menyebut email tidak terdaftar.
-  assert.ok(!content.includes("email tidak terdaftar"));
+  assert.ok(!content.includes("not registered"));
   assert.ok(!content.includes("support@altverse.web.id"));
 });
 
@@ -219,7 +228,7 @@ test("forgot 503: pesan backend SMTP tampil inline dan form bisa retry", async (
   await submitForgot(h.render());
   tree = h.render();
   assert.ok(text(tree).includes(SMTP_503_MESSAGE));
-  assert.equal(button(tree, "Kirim Link Reset").disabled, false);
+  assert.equal(button(tree, "Send Reset Link").disabled, false);
   assert.ok(nodes(tree).some(n => n.props?.role === "dialog"));
 });
 
@@ -246,7 +255,7 @@ test("forgot 422: field errors backend diekstrak menjadi pesan inline", async (t
   assert.ok(text(h.render()).includes("Format email tidak valid."));
 });
 
-test("forgot gagal jaringan: pesan retry generik Indonesia", async (t) => {
+test("forgot gagal jaringan: pesan retry generik", async (t) => {
   installFetch(async () => { throw new Error("offline"); });
   t.after(cleanupFetch);
   const h = harness(loginFile);
@@ -254,8 +263,8 @@ test("forgot gagal jaringan: pesan retry generik Indonesia", async (t) => {
   setForgotEmail(tree, "sobat@altverse.web.id");
   await submitForgot(h.render());
   const content = text(h.render());
-  assert.ok(content.includes("Gagal menghubungi server"));
-  assert.ok(content.includes("coba lagi"));
+  assert.ok(content.includes("Could not reach the server"));
+  assert.ok(content.includes("try again"));
 });
 
 test("forgot email kosong: diblok di client tanpa fetch", async (t) => {
@@ -265,7 +274,7 @@ test("forgot email kosong: diblok di client tanpa fetch", async (t) => {
   openForgot(h);
   await submitForgot(h.render());
   assert.equal(calls.length, 0);
-  assert.ok(text(h.render()).includes("Email wajib diisi"));
+  assert.ok(text(h.render()).includes("Email is required"));
 });
 
 test("forgot double submit: dua klik cepat hanya menghasilkan satu request", async (t) => {
@@ -280,24 +289,24 @@ test("forgot double submit: dua klik cepat hanya menghasilkan satu request", asy
   const submit = forgotForm(tree).props.onSubmit;
   const first = submit({ preventDefault() {} });
   const second = submit({ preventDefault() {} });
-  assert.ok(text(h.render()).includes("Mengirim..."));
+  assert.ok(text(h.render()).includes("Sending..."));
   pending.resolve(jsonResponse(200, { success: true, message: FORGOT_SUCCESS_MESSAGE }));
   await Promise.all([first, second]);
   assert.equal(count, 1);
 });
 
-test("forgot Tutup menutup modal, buka lagi kembali ke form idle", async (t) => {
+test("forgot Close menutup modal, buka lagi kembali ke form idle", async (t) => {
   installFetch(async () => jsonResponse(200, { success: true, message: FORGOT_SUCCESS_MESSAGE }));
   t.after(cleanupFetch);
   const h = harness(loginFile);
   let tree = openForgot(h);
   setForgotEmail(tree, "sobat@altverse.web.id");
   await submitForgot(h.render());
-  button(h.render(), "Tutup").onClick();
+  button(h.render(), "Close").onClick();
   tree = h.render();
   assert.ok(!nodes(tree).some(n => n.props?.role === "dialog"));
   tree = openForgot(h);
-  assert.ok(text(tree).includes("Kirim Link Reset"));
+  assert.ok(text(tree).includes("Send Reset Link"));
   assert.ok(!text(tree).includes(FORGOT_SUCCESS_MESSAGE));
 });
 
@@ -328,7 +337,7 @@ test("reset memvalidasi token lewat GET proxy saat mount", async (t) => {
   assert.equal(calls[0].init.credentials, "same-origin");
   const tree = h.render();
   assert.equal(nodes(tree).filter(n => n.type === "input").length, 2);
-  button(tree, "Simpan Password Baru");
+  button(tree, "Save New Password");
 });
 
 test("reset token khusus karakter: di-encode pada URL validasi", async (t) => {
@@ -373,8 +382,8 @@ test("reset konfirmasi tidak cocok: diblok di client tanpa POST", async (t) => {
   await submitReset(h.render());
   assert.equal(calls.length, 1, "only the validate GET, no reset POST");
   const tree = h.render();
-  assert.ok(text(tree).includes("Konfirmasi password tidak cocok."));
-  button(tree, "Simpan Password Baru");
+  assert.ok(text(tree).includes("Password confirmation does not match."));
+  button(tree, "Save New Password");
 });
 
 test("reset password kurang dari 8 karakter: diblok di client tanpa POST", async (t) => {
@@ -386,7 +395,7 @@ test("reset password kurang dari 8 karakter: diblok di client tanpa POST", async
   fillResetForm(h.render(), "short", "short");
   await submitReset(h.render());
   assert.equal(calls.length, 1);
-  assert.ok(text(h.render()).includes("Password minimal 8 karakter."));
+  assert.ok(text(h.render()).includes("Password must be at least 8 characters."));
 });
 
 test("reset sukses: POST {token,password}, toast, dan redirect ke /login", async (t) => {
@@ -410,7 +419,7 @@ test("reset sukses: POST {token,password}, toast, dan redirect ke /login", async
   assert.deepEqual(h.toasts.success, [RESET_SUCCESS_MESSAGE]);
   const content = text(h.render());
   assert.ok(content.includes(RESET_SUCCESS_MESSAGE));
-  assert.ok(content.includes("Mengalihkan ke halaman login"));
+  assert.ok(content.includes("Redirecting to sign-in page"));
 });
 
 test("reset 400: pesan backend tampil inline, tanpa redirect, form tetap bisa dipakai", async (t) => {
@@ -427,11 +436,11 @@ test("reset 400: pesan backend tampil inline, tanpa redirect, form tetap bisa di
   const tree = h.render();
   assert.ok(text(tree).includes(INVALID_LINK_MESSAGE));
   assert.deepEqual(h.routerCalls, []);
-  assert.equal(button(tree, "Simpan Password Baru").disabled, false);
+  assert.equal(button(tree, "Save New Password").disabled, false);
 });
 
 test("reset 422: pesan backend tampil inline", async (t) => {
-  const message = "Password minimal 8 karakter.";
+  const message = "Password must be at least 8 characters.";
   installFetch(async (url: string) => {
     if (url.startsWith("/api/proxy/auth/reset-password/validate")) return validTokenResponse();
     return jsonResponse(422, { success: false, message });
@@ -446,7 +455,7 @@ test("reset 422: pesan backend tampil inline", async (t) => {
   assert.deepEqual(h.routerCalls, []);
 });
 
-test("reset gagal jaringan saat validasi: panel retry, Coba lagi memvalidasi ulang", async (t) => {
+test("reset gagal jaringan saat validasi: panel retry, Try again memvalidasi ulang", async (t) => {
   const state = { offline: true };
   const calls = installFetch(async () => {
     if (state.offline) throw new Error("offline");
@@ -459,7 +468,7 @@ test("reset gagal jaringan saat validasi: panel retry, Coba lagi memvalidasi ula
   let tree = h.render();
   assert.ok(text(tree).includes(NETWORK_ERROR_MESSAGE));
   state.offline = false;
-  button(tree, "Coba lagi").onClick();
+  button(tree, "Try again").onClick();
   await tick();
   assert.equal(calls.length, 2);
   tree = h.render();
@@ -482,20 +491,20 @@ test("reset double submit: dua klik cepat hanya menghasilkan satu POST", async (
   const form = nodes(h.render()).find(n => n.type === "form");
   const first = form.props.onSubmit({ preventDefault() {} });
   const second = form.props.onSubmit({ preventDefault() {} });
-  assert.ok(text(h.render()).includes("Menyimpan..."));
+  assert.ok(text(h.render()).includes("Saving..."));
   pending.resolve(jsonResponse(200, { success: true, message: RESET_SUCCESS_MESSAGE }));
   await Promise.all([first, second]);
   assert.equal(postCount, 1);
   assert.deepEqual(h.routerCalls, ["/login"]);
 });
 
-// ---------- Aturan keras sumber (copy Indonesia, tanpa emoji/em-dash, tanpa localStorage) ----------
+// ---------- Aturan keras sumber (tanpa emoji/em-dash, tanpa localStorage) ----------
 
 test("sumber login dan reset memenuhi aturan keras UI", () => {
   const loginSource = readFileSync(new URL(loginFile, import.meta.url), "utf8");
   const resetSource = readFileSync(new URL(resetFile, import.meta.url), "utf8");
   assert.ok(loginSource.includes("/api/proxy/auth/forgot-password"));
-  assert.ok(loginSource.includes("Kirim Link Reset"));
+  assert.ok(loginSource.includes("sendResetLinkBtn"));
   assert.ok(!loginSource.includes("support@altverse.web.id"));
   assert.ok(!loginSource.includes("sedang disiapkan"));
   assert.ok(resetSource.includes("useSearchParams"));
